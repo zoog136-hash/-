@@ -13,6 +13,7 @@ extends RefCounted
 ## an area): the area of a tapped cell / of a spawn region is the area of the
 ## same Land whose box centre is nearest.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const ADDED_DROPS = preload("res://scripts/loot/added_drops523.gd")
 const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
 const TEST_TAGS: Array[String] = ["[테스트]", "테스트]", "[미사용]"]
 ## Map_Tab_Area filter tabs -> UIMapAreaType IDs.
@@ -56,20 +57,46 @@ static func area(world_id: int, area_id: int) -> Dictionary:
 ## The area of `cell` on Land `land_id` (TWILIGHT 근사, see above), with the
 ## distance in cells; empty when the map has no area on that Land.
 static func nearest(world_id: int, land_id: int, cell: Vector2) -> Dictionary:
+	var best: Dictionary = _nearest_row(areas(world_id), land_id, cell)
+	if best.is_empty(): return {}
+	var result: Dictionary = best.duplicate()
+	result["distance"] = _distance(best, cell)
+	result["approximation"] = APPROXIMATION
+	return result
+
+static func _distance(row: Dictionary, cell: Vector2) -> float:
+	var box: Rect2 = row.box
+	return 0.0 if box.grow(0.5).has_point(cell) else cell.distance_to(box.get_center())
+
+static func _nearest_row(rows: Array, land_id: int, cell: Vector2) -> Dictionary:
 	var best: Dictionary = {}
 	var best_distance: float = INF
-	for row: Dictionary in areas(world_id):
+	for row: Dictionary in rows:
 		if int(row.land_id) != land_id: continue
-		var box: Rect2 = row.box
-		var distance: float = 0.0 if box.grow(0.5).has_point(cell) else cell.distance_to(box.get_center())
+		var distance: float = _distance(row, cell)
 		if distance < best_distance:
 			best_distance = distance
 			best = row
-	if best.is_empty(): return {}
-	var result: Dictionary = best.duplicate()
-	result["distance"] = best_distance
-	result["approximation"] = APPROXIMATION
-	return result
+	return best
+
+## area_id -> the field's spawn regions it owns, worked out once per field: a
+## later 지역 정보 of the same field looks its area up.
+static var _owned: Dictionary = {}
+
+static func _owned_regions(world_id: int, land_id: int, field: Object) -> Dictionary:
+	var spawns: Array = (field.data as Dictionary).get("monster_spawn", [])
+	var rows: Array = areas(world_id)
+	var held: Variant = _owned.get("field")
+	if held is WeakRef and held.get_ref() == field and _owned.world_id == world_id and _owned.land_id == land_id and _owned.count == spawns.size() and is_same(_owned.rows, rows): return _owned.regions
+	var regions: Dictionary = {}
+	for raw: Variant in spawns:
+		if not raw is Dictionary or not (raw as Dictionary).get("source_rect") is Rect2i: continue
+		var owner: Dictionary = _nearest_row(rows, land_id, Vector2((raw.source_rect as Rect2i).get_center()))
+		if owner.is_empty(): continue
+		if not regions.has(int(owner.area_id)): regions[int(owner.area_id)] = []
+		regions[int(owner.area_id)].append(raw)
+	_owned = {"field": weakref(field), "world_id": world_id, "land_id": land_id, "count": spawns.size(), "rows": rows, "regions": regions}
+	return regions
 
 static func _area(area: Dictionary) -> Dictionary:
 	var area_id: int = int(area.get("ID", 0))
@@ -112,12 +139,7 @@ static func monsters(world_id: int, area_id: int, field: Object) -> Array:
 	var target: Dictionary = area(world_id, area_id)
 	if target.is_empty() or field == null or not field.get("data") is Dictionary: return []
 	var by_npc: Dictionary = {}
-	for raw: Variant in (field.data as Dictionary).get("monster_spawn", []):
-		if not raw is Dictionary or not (raw as Dictionary).get("source_rect") is Rect2i: continue
-		var region: Dictionary = raw
-		var rect: Rect2i = region.source_rect
-		var owner: Dictionary = nearest(world_id, int(target.land_id), Vector2(rect.get_center()))
-		if owner.is_empty() or int(owner.area_id) != area_id: continue
+	for region: Dictionary in _owned_regions(world_id, int(target.land_id), field).get(area_id, []):
 		var npc_id: int = _npc_of(str(region.get("source_m_key", "")))
 		if npc_id <= 0: continue
 		var entry: Dictionary = by_npc.get(npc_id, {"npc_id": npc_id, "level": int(region.get("source_npc_level", 0)), "boss": str(region.get("mode", "")) == "boss"})
@@ -147,7 +169,9 @@ static func _npc_of(key: String) -> int:
 static func drops(npc_id: int, limit: int = 30) -> Array:
 	var out: Array = []
 	var seen: Dictionary = {}
-	for row: Dictionary in DEF.related("NpcItemDropView", "NpcClassID", npc_id):
+	var rows: Array = DEF.related("NpcItemDropView", "NpcClassID", npc_id).duplicate()
+	for item_id: int in ADDED_DROPS.items_of(npc_id): rows.append({"ItemClassID": item_id})
+	for row: Dictionary in rows:
 		if int(row.get("RequiredQuestID", 0)) != 0: continue
 		var item_id: int = int(row.get("ItemClassID", 0))
 		if item_id <= 0 or seen.has(item_id): continue

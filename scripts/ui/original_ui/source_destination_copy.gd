@@ -28,7 +28,9 @@ static func match_target(item: CanvasItem) -> void:
 static func requires_copy(item: CanvasItem) -> bool:
 	# An inherited or unknown material may still sample the destination.
 	if item == null or item.use_parent_material or not item.material is ShaderMaterial: return true
-	var shader: Shader = (item.material as ShaderMaterial).shader
+	return shader_reads_copy((item.material as ShaderMaterial).shader)
+
+static func shader_reads_copy(shader: Shader) -> bool:
 	return shader == null or int(shader.get_meta(SHADER_ID,0)) != shader.get_instance_id() or not bool(shader.get_meta(COPY_FREE,false))
 
 func _init(automatic_sync: bool = true) -> void:

@@ -68,7 +68,7 @@ func exact(_archive: String) -> void:
 	ck(window._help_box!=null and window._help_box.is_open() and str(window._help_box.last_result.get("member"))==ORIM_HELP.ORIM,"authored help is actually displayed")
 	if window._help_box!=null: window._help_box.close()
 	await frames()
-	if not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"authored Kaspa button"): return
+	if not await choose_hero(window): return
 	if not await challenge(window): return
 	if not ck(w.orim_current_land().get("land_id")==48752 and w.ain_service.blessing==40,"original paid arrival"): return
 	var message_result: Dictionary=h.original_main_ui_status.get("system_message",{})
@@ -91,7 +91,7 @@ func exact(_archive: String) -> void:
 	first.position=w.monsters_root.to_local(w.player.global_position)
 	var before_hp: int=first.hp
 	play.tick(0.0,start+10)
-	ck(first.hp<before_hp and not play.orim_ready.is_empty(),"existing Kaspa starter auto-cast applies actual HP loss")
+	ck(first.hp<before_hp and not play.orim_magic.ready.is_empty(),"existing Kaspa starter auto-cast applies actual HP loss")
 	play.tick(0.51,start+320)
 	for actor: Node in play.actors.values(): actor.set_physics_process(false)
 	var boss: TwilightMonster=play.actors.get("77344:boss")
@@ -106,6 +106,8 @@ func exact(_archive: String) -> void:
 		denied[0]+=1
 		return ERR_CANT_CREATE
 	boss.take_damage(boss.hp+10,false,"melee")
+	ck(not boss.dead,"the character's own hit does not touch an Orim actor")
+	boss.take_hero_damage(boss.hp+10)
 	await frames()
 	var during: int=int(w.orim_current_land().get("land_id",0))
 	var rejection: Dictionary={"pending":not play.pending.is_empty(),"writes":denied[0],"land":during,"saved_unchanged":hash_file()==old_sha,"ain":w.ain_service.blessing}
@@ -114,6 +116,8 @@ func exact(_archive: String) -> void:
 	w.equipment_collections.test_save_writer=Callable()
 	w.portal_cooldown=0.0
 	play.tick(0.51,start+320)
+	await frames()
+	while LOADING.busy(w): await process_frame
 	await frames()
 	ck(play.state.active.get("status")=="cleared" and play.pending.is_empty(),"existing retry stores one clear")
 	ck(w.orim_current_land().get("land_id")==4,"the accepted clear returns to Giran")

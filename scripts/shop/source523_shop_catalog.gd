@@ -3,6 +3,7 @@ extends "res://scripts/shop/source523_shop_input.gd"
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const ItemData = preload("res://scripts/resources/current523_item_data.gd")
+const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 
 static var _session: RefCounted
 
@@ -204,8 +205,10 @@ func market_purchase_restrictions(offer: Dictionary) -> Array:
 	var rows: Array = offer.restrictions
 	# User rule (not an original row): see CashMarket.ONCE_PER_CHARACTER.
 	var purchase_id: int = int(offer.purchase.ID)
+	# 용옥: the two-factor account row means nothing offline (dragon_jade523.gd).
+	if purchase_id == DragonJade.PURCHASE: rows = rows.filter(func(row: Dictionary) -> bool: return not DragonJade.waives(purchase_id, row))
 	if CashMarket.once_per_character(purchase_id): return rows + [CashMarket.once_restriction(purchase_id)]
-	if not rows.any(_daily_market_count): return rows
+	if CashMarket.KEEPS_DAILY_LIMIT.has(purchase_id) or not rows.any(_daily_market_count): return rows
 	var payment: Dictionary = offer.payment
 	var unit: int = int(payment.get("UnitID", 0))
 	if unit == CashMarket.STORE_UNIT:

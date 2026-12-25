@@ -16,9 +16,11 @@ class QuoteProbe extends TwilightOriginalSkillService:
 	var refuse := false
 	var chance := 1.0
 	var roll_depths: Array[int] = []
+	var rolled_powers: Array[int] = []
 
 	func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionary:
 		roll_depths.append(world._stat_memo_depth)
+		rolled_powers.append(int(skill.get("power", 0)))
 		return super._roll_skill_damage(skill, target)
 
 	func material_plan(skill: Dictionary) -> Dictionary:
@@ -181,7 +183,7 @@ func run() -> void:
 		"scheduled AUTO starts the spell without a selected target or a flight target"):
 		check(world.auto_target_path_checks == path_checks and int(world.hud_publish_counts.full) == full_hud,
 			"area cast bypasses hunt pathfinding and the full HUD rebuild")
-		check(world.mp == 1000 - int(skill.mp) and world.skill_global_cooldown > 0,
+		check(world.mp == 1000 - world.STAT_EFFECTS523.skill_mp(world, skill) and world.skill_global_cooldown > 0,
 			"the real area spell pays once and begins its cooldown")
 		check(primary.damage_hit_count == 0 and second.damage_hit_count == 0, "windup does not damage either target")
 		world.selected_monster = null
@@ -213,7 +215,7 @@ func run() -> void:
 	if check(world.pending_attack.has("area_skill") and not world.pending_attack.has("target"),
 		"manual quickslot press casts into an empty area without selecting an actor"):
 		marker(world)
-		check(world.mp == before_mp - int(skill.mp) and marker_effects == [origin, origin]
+		check(world.mp == before_mp - world.STAT_EFFECTS523.skill_mp(world, skill) and marker_effects == [origin, origin]
 			and primary.damage_hit_count == 1 and second.damage_hit_count == 1,
 			"manual empty cast pays once and creates one effect with no victims")
 
@@ -294,7 +296,7 @@ func run() -> void:
 		"targeted original AUTO does not cast or pay while its separate charge is in progress")
 	world.halphas_star.combat.charge.clear()
 	world.stat_hud_refresh_pending = true
-	check(world._run_auto_combat_quickslots() and world.pending_attack.has("target") and world.mp == auto_mp - int(service.catalog.resolve(single).mp),
+	check(world._run_auto_combat_quickslots() and world.pending_attack.has("target") and world.mp == auto_mp - world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(single)),
 		"targeted original AUTO keeps its single cast, selected target and exact MP debit")
 	check(not world.stat_hud_refresh_pending and int(world.hud_publish_counts.stat_snapshots) > before_single and world.hud.character_state.mp == world.mp,
 		"pending stat changes force a full update on the next targeted AUTO cast")
@@ -371,10 +373,6 @@ func check_material_hud(world: TwilightWorld) -> void:
 	world.stat_hud_refresh_pending = true
 	check(not world._try_publish_skill_material_hud(), "a pending stats change still requires the full publish")
 	world.stat_hud_refresh_pending = false
-	var settled_speed: float = world._speed_encumbrance
-	world._speed_encumbrance = 0.0
-	check(not world._try_publish_skill_material_hud(), "an encumbrance threshold change keeps the full speed refresh")
-	world._speed_encumbrance = settled_speed
 	world.combinations.progress.selected_id = 1
 	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
 
@@ -446,9 +444,16 @@ func check_bound_hits(world: TwilightWorld, service: QuoteProbe, origin: Vector2
 	service.impact(pure, target)
 	check(target.damage_hit_count == 2 and target.is_stunned(), "a status with only a host power field never deals a default hit")
 	var replaced := hit.duplicate()
-	replaced["approx_extra_child"] = {"effect":"damage", "base":30}
+	# A replaced cast: the replacing row's damage in the record's own fields
+	# (60, no dice), then the rest of its chain (player_skills523._replace_hit).
+	replaced.merge({"power":60, "source_damage_dice":{"number":0,"sides":0}, "attack_type":"magic",
+		"approx_tail523":{"effect":"damage", "base":30, "number":0, "attack_type":"magic", "spell_id":1, "next":{"effect":"debuff", "hit_chance":1.0, "duration":[2.0,2.0], "modifiers":{"ac":-5.0}, "buff_id":7}}}, true)
+	replaced.erase("status")
+	service.status.clear()
+	service.rolled_powers.clear()
 	service.impact(replaced, target)
-	check(target.damage_hit_count == 3, "a transformed damage child replaces the base hit exactly once")
+	check(target.damage_hit_count == 4 and service.rolled_powers == ([60, 30] as Array[int]), "the replacing hit lands once and its follow-up once, the base 124 never: %d, %s" % [target.damage_hit_count, service.rolled_powers])
+	check(service.status.modifier(target, "ac") == -5.0, "and the rest of the chain runs")
 	var combo := hit.duplicate()
 	combo["reference_approx523"] = true
 	combo["reference_mana_gain"] = 7
@@ -502,7 +507,7 @@ func check_recovery(world: TwilightWorld, service: QuoteProbe) -> void:
 	world.hp = world._effective_max_hp()
 	world.player.apply_poison(5.0, 70)
 	world.player.apply_bleed(5.0, 60)
-	check(service.auto_wants(remedy) and service.cast(remedy, false) and world.mp == 80,
+	check(service.auto_wants(remedy) and service.cast(remedy, false) and world.mp == 100 - world.STAT_EFFECTS523.skill_mp(world, remedy),
 		"AUTO cleanses a listed condition even at full HP and pays once")
 	check(not world.player.is_poisoned() and not world.player.is_bleeding(), "both listed effects are removed")
 	world.player.apply_poison(5.0, 3)

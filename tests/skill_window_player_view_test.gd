@@ -219,6 +219,8 @@ var card_skills: Dictionary = {}
 
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
+	# RequiredEquipSlotID 19: 다크 스턴 and 다크 미러 are used with a shield.
+	if bool(record.get("requires_shield523", false)): world.equipped_items["offhand"] = {"name":"검사 방패","type":"방패","slot":"offhand"}
 	if weapon_by_type.is_empty():
 		# Weapons come from the original 523 item registration (catalog_db 아이템)
 		# since #1513 removed the Inven catalog from item_db; item_db is kept
@@ -315,7 +317,10 @@ func audit_job(job: String) -> void:
 			if not view.use.disabled and str(resolved.get("mode","")) != "teleport":
 				var pressed: Dictionary = await press_use(panel, record)
 				view["press"] = pressed
-				if not pressed.accepted: found.append("스킬 사용 눌러도 시전 안 됨: " + str(pressed.msg))
+				# 클리어 샷 (TargetKind 601, a party member other than oneself) has no
+				# target in this game: its press must say exactly that.
+				if str(record.id) == "m523:spell:17744": check(not pressed.accepted and str(pressed.msg).contains("파티원에게만"), "클리어 샷 says why it does nothing: " + str(pressed.msg))
+				elif not pressed.accepted: found.append("스킬 사용 눌러도 시전 안 됨: " + str(pressed.msg))
 				elif pressed.buff_stats and not pressed.stats_changed: found.append("버프 능력치 변화 없음")
 		dump.append({"job":job,"state":"learned","id":str(record.id),"name":str(record.name),"view":view,"flags":found})
 		if not found.is_empty() and not ALLOWLIST.has(str(record.id)):
@@ -431,6 +436,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await frames(8)
 	service = world.original_skills
 	metrics["pack"] = not service.catalog.source523.profiles.is_empty()

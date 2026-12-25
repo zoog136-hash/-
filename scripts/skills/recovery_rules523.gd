@@ -145,12 +145,18 @@ func spec_for(id: String, profile: Dictionary) -> Dictionary:
 			for entry: Dictionary in buff.bonuses:
 				if str(entry.type.Name)=="SpecialResistance" and str(entry.unit.Name)=="Percentage" and int(entry.bonus.BonusApplicationTypeID)==2 and int(entry.bonus.BonusApplicationTargetID)==6 and int(entry.link.get("MinSpellLevel",0))==0 and int(entry.link.get("CharacterLevel",0))==0 and int(entry.link.get("CharacterClass",0))==0:
 					runtime.stats["stunResistance"]=float(entry.bonus.Value)/percent_denominator
+	if int(rule.spell_id)==54703:
+		# 클리어 66391 → BuffClass 68641: read against AI users (world._pvp_stat).
+		for buff: Dictionary in components[int(rule.buff_component)].buffs:
+			for amount: Variant in values(buff,"PVPDamageReduction","Value"):runtime.stats["pvpDamageReduction"]=float(runtime.stats.get("pvpDamageReduction",0))+float(amount)
 	if int(rule.spell_id)==69601:
 		# Native70041/70051: ignore hit motion, no looting, erased on attack.
 		for child: int in [69611,69641]:
 			for buff: Dictionary in components[child].buffs:
 				if values(buff,"IgnoreDamageMotionDelay","TrueFalse")==[1.0]:runtime.stats["ignoreDamageMotion"]=1
 				if values(buff,"CannotLoot","TrueFalse")==[1.0]:runtime.stats["cannotLoot"]=1
+				# StatusEffect 1374 of 쉐도우 하이딩 / 고스트 바디: drawn translucent.
+				if values(buff,"StatusEffectID","StatusEffectID").has(1374.0):runtime.stats["translucent"]=1
 				runtime["break_on_attack"]=bool(buff.row.IsEraseOnAttack)
 	if values(healer,"OverHealBuff","TrueFalse")==[1.0]:
 		runtime.overflow_shield=true
@@ -161,7 +167,7 @@ func spec_for(id: String, profile: Dictionary) -> Dictionary:
 	if runtime.has("heal_dice"):
 		var dice: Dictionary=runtime.heal_dice
 		summary="자기 HP 회복: %d + %dd%d + SP×%.1f · 계수는 원본 / 조합·반올림은 TWILIGHT 산식 · %s · 재사용 %.1f초(설정)" % [int(dice.base),int(dice.number),int(dice.sides),float(dice.sp_scale),"주사위 평균값" if bool(dice.average) else "주사위 굴림",float(runtime.cooldown)]
-	if int(rule.spell_id)==54703:summary+="\nPvP 리덕션5/5초 원문 · 현재 PvE 피해에는 미적용"
+	if int(rule.spell_id)==54703:summary+="\nPvP 대미지 리덕션 +%d (원본 · AI 유저의 공격에만)" % int(runtime.stats.get("pvpDamageReduction",0))
 	if int(rule.spell_id)==35443:summary+="\n스턴 내성 +%.0f%% (원본 유형 확인)" % float(runtime.stats.get("stunResistance",0))
 	if int(rule.spell_id)==69601:summary+="\n피격 모션 지연/줍기 제한 · 공격 시 해제 · 기존 NPC 비충돌 유지"
 	if bool(runtime.overflow_shield):summary+="\n초과 회복 → 보호막 %.1f초(원본), 상한 최대HP %.0f%%(TWILIGHT 설정) · 자기 회복 분기" % [float(runtime.shield_duration),float(runtime.shield_cap_percent)]

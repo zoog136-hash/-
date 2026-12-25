@@ -135,9 +135,11 @@ func run() -> void:
 	for card: String in source.collections["38828"].cards: check(service.execute("register",card,int(service.state.revision)).ok,"register real earned token")
 	check(int(host.inventory[Source.item_key(Source.TOKEN)]) == 24,"three distinct requirements consume exactly three real tokens")
 	check(not service.quote("register",first_card).ok,"duplicate registration rejected")
+	check(service.bonus("local_reduction_efficiency:percent") == 5,"a completed collection gives its percent effect at once")
+	check(service.execute("effects_policy","source_only",int(service.state.revision)).ok,"the player holds the estimated effects")
 	var snap: Dictionary = service.snapshot()
-	check(snap.collections[0].complete and service.bonus("local_reduction_efficiency:percent") == 0,"raw percent formula is not invented by default")
-	check(service.execute("effects_policy","twilight_estimates",int(service.state.revision)).ok and service.bonus("local_reduction_efficiency:percent") == 5,"explicit estimated effect policy enables existing offline model")
+	check(snap.collections[0].complete and service.bonus("local_reduction_efficiency:percent") == 0,"the player's own choice holds the percent effects")
+	check(service.execute("effects_policy","twilight_estimates",int(service.state.revision)).ok and service.bonus("local_reduction_efficiency:percent") == 5,"and turns them on again")
 	# A separate, explicitly synthetic inventory fixture tests all63 paths. It is
 	# never a production grant or evidence that a single character earned63 tokens.
 	service.restore(Runtime.fresh()); host.inventory = {Source.item_key(Source.TOKEN):63}; service.state.effects_policy = "twilight_estimates"
@@ -152,9 +154,9 @@ func run() -> void:
 		check(service.bonus("pvp_"+kind+"_damage:flat") == 5 and service.bonus("pve_"+kind+"_damage:flat") == 0,"original PvP flat rows stay PvP-only")
 		check(service.bonus(kind+"_critical_damage:flat") == 7,"actual critical damage effect")
 		check(service.bonus("local_"+kind+"_ignore:percent") == 5,"channel-specific optional percent model")
-	# IgnorePVPDamageReductionPercent / PVPPierceDamageReductionPercent stay
-	# PvP-only (3c3f20de 2026-12-07, user decision 2026-12-10 090894a1).
-	check(service.bonus("pvp_reduction_ignore:percent") == 10 and service.bonus("local_ignore:percent") == 0 and service.status_accuracy(40) == 42,"both distinct PvP percent effects stay PvP-only and opt-in4-status multiplier")
+	# IgnorePVPDamageReductionPercent (PVP 대미지 감소 무시) and
+	# PVPPierceDamageReductionPercent (PVP 대미지 증가) stay PvP-only (3c3f20de 2026-12-07, user decision 2026-12-10 090894a1).
+	check(service.bonus("pvp_reduction_ignore:percent") == 5 and service.bonus("pvp_damage_amplification:percent") == 5 and service.bonus("local_ignore:percent") == 0 and service.status_accuracy(40) == 42,"both distinct PvP percent effects stay PvP-only and opt-in4-status multiplier")
 	check(not service.quote("register",first_card).ok,"full registration never reconsumes")
 	saved = JSON.parse_string(FileAccess.get_file_as_string(host.path))
 	service.restore(saved.growth96)

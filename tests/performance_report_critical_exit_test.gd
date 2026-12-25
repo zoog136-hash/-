@@ -207,6 +207,20 @@ func _initialize() -> void:
 	ck(last.size() == EXIT.ERROR_LINES and str(last[-1]).contains("'ItemClass' 24") and str(last[0]).contains("'ItemClass' 5"), "the next report carries the last %d error lines: %s" % [EXIT.ERROR_LINES, str(last.slice(0, 1))])
 	var with_errors: Dictionary = REPORT.clean_snapshot({"session":"s", "previous_exit":{"errors":last}})
 	ck((with_errors.get("previous_exit", {}).get("errors", []) as Array).size() == EXIT.ERROR_LINES, "the report keeps them")
+	var run: Dictionary = ERRORS.previous_run(dir)
+	ck(int(run.get("lines", 0)) == 26 and absf(float(run.get("started_unix_utc", 0)) - Time.get_unix_time_from_system()) < 60.0, "the lines name their run: %s" % [run])
+	run.merge({"version_name":"523.2064", "commit":"b9dc998a", "path":"/data/user"}, true)
+	var named: Variant = REPORT.clean_snapshot({"session":"s", "previous_exit":{"errors":last, "errors_run":run}}).get("previous_exit", {}).get("errors_run")
+	ck(named is Dictionary and named.version_name == "523.2064" and named.commit == "b9dc998a" and named.lines == 26 and named.has("started_unix_utc") and not named.has("path"), "the report says which version and when: %s" % [named])
+	# The next run has no errors: its own, empty record replaces the old one.
+	var installed: Logger = ERRORS._installed
+	for start: int in 2:
+		ERRORS._installed = null
+		ERRORS.install(dir)
+		OS.remove_logger(ERRORS._installed)
+		if start == 0: ck(ERRORS.previous_lines(20, dir).is_empty(), "a run is followed by its own record, not an older one")
+	ck(ERRORS.previous_lines(20, dir).is_empty() and int(ERRORS.previous_run(dir).get("lines", -1)) == 0, "a run without errors leaves an empty list")
+	ERRORS._installed = installed
 	ck(ERRORS.MAX_BYTES == 2 * 1024 * 1024, "the error file is capped at 2 MB")
 	for name: String in [ERRORS.FILE_NAME, ERRORS.PREV_NAME]: DirAccess.remove_absolute(dir.path_join(name))
 	ERRORS._dir = saved_dir

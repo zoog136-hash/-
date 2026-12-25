@@ -101,6 +101,17 @@ class OutsideCloser extends Node:
 		if not event.pressed:return
 		_pressed_outside=outside
 		if outside:_close.call_deferred()
+		else:_raise()
+	## GUI picking follows tree order, not z: a window that rebuilt its scene
+	## while this popup was open would take a press on the popup (a covered
+	## 보상 받기 claimed its quest). A window drawn above the popup keeps it.
+	func _raise() -> void:
+		var scene: Node2D=get_parent() as Node2D
+		if scene==null or scene.get_parent()==null:return
+		for index: int in range(scene.get_index()+1,scene.get_parent().get_child_count()):
+			var above: Node=scene.get_parent().get_child(index)
+			if above is CanvasItem and (above as CanvasItem).visible and (above as CanvasItem).z_index>scene.z_index:return
+		scene.move_to_front()
 	## The popup's Bg panel in canvas coordinates (empty when gone).
 	func panel_rect() -> Rect2:
 		var node: Variant=panel.get_ref() if panel!=null else null
@@ -575,11 +586,12 @@ static func _set_text(row: Array) -> Dictionary:
 ## like the basic rows.
 func _add_set_rows(rows: Array) -> int:
 	if rows.is_empty() or not is_open():return 0
+	# The row tree starts at ListView_SetBuff itself: its rule has no ItemInfo.
 	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_SET_LIST_OFFSET]})
 	var added: int=0
 	for index: int in rows.size():
 		var out: Dictionary={}
-		var built: Dictionary=row_tree.scene_of(member,{"ItemInfo/ListView_SetBuff":{"visible":true},"ListView_SetBuff/Panel_set/Text_Desc":_set_text(rows[index])},out)
+		var built: Dictionary=row_tree.scene_of(member,{"ListView_SetBuff":{"visible":true},"ListView_SetBuff/Panel_set/Text_Desc":_set_text(rows[index])},out)
 		if not built.get("ok",false):
 			last_rows_problem=str(built.get("error",built.get("code","")))+str(built.get("details",""))
 			break

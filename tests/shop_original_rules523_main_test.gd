@@ -148,11 +148,11 @@ func weight_main() -> void:
 	var old_revision: int=auto._bag_revision
 	for tick: int in range(60):
 		if auto.schedule_occupied_slots()!=occupied:check(false,"idle schedule slot reuse")
-	check(auto._bag_revision==old_revision and auto._bag_weight==world._inventory_weight_units(),"unchanged AUTO observation retained")
+	check(auto._bag_revision==old_revision and auto._bag_slots==auto._occupied_slots(),"unchanged AUTO observation retained")
 	world.inventory[key]-=1
 	world.mark_ownership_changed()
 	auto.schedule_occupied_slots()
-	check(auto._bag_revision>old_revision and auto._bag_weight==world._inventory_weight_units(),"same-size debit invalidates AUTO observation")
+	check(auto._bag_revision>old_revision and auto._bag_slots==auto._occupied_slots(),"same-size debit invalidates AUTO observation")
 	var original_shop: RefCounted=world.source_shop
 	var previous_gold: int=world.gold
 	var fixture:=GoodsRuntime.new()
@@ -868,9 +868,11 @@ func _sales(runtime) -> void:
 	# Automatic selling: a target off the BuyList is refused in the cart.
 	# The item must pass the existing target protection (_protected: lock,
 	# quest, TestItem, ... checked before any price), so the refusal seen is
-	# the BuyList one and not an earlier protection.
+	# the BuyList one and not an earlier protection. One a merchant buys for
+	# diamonds has its own refusal (2026-12-24, shop_points523_main_test).
 	var off_list: String = ""
 	for name: String in refused_off_list:
+		if preload("res://scripts/exchange/hero_buyback523.gd").eligible(int(runtime.catalog.record("ItemClass", int(world.loot_catalog.by_name[name].get("source_item_class_id",0))).get("GradeID",0))): continue
 		if str(world.loot_catalog.by_name[name].get("slot","")) in ["consumable","material"] and not name.contains("각인") and not auto._protected(name, "", "sell"):
 			off_list = name; break
 	if check(not off_list.is_empty(), "an unprotected catalog item off the BuyList exists"):
@@ -884,7 +886,8 @@ func _sales(runtime) -> void:
 		next["sell"] = [{"name":off_list,"id":"","keep":0,"identity":auto._identity(off_list,"")}]
 		auto.state = next
 		var plan: Dictionary = auto.preview("sell")
-		check(not plan.get("ok",true) and str(plan.get("reason","")).contains("원본 매입 목록"), "automatic selling refuses a saved target %s (not on the BuyList): %s" % [off_list, str(plan.get("reason",""))])
+		# 2026-12-24: skipped with its reason; it no longer fails the other targets.
+		check(plan.get("ok",false) and plan.cart.is_empty() and int(plan.payment) == 0 and plan.skipped.size() == 1 and str(plan.skipped[0]).contains("원본 매입 목록"), "automatic selling refuses a saved target %s (not on the BuyList): %s" % [off_list, str(plan.get("skipped",plan.get("reason","")))])
 		var manual: Dictionary = auto.sale_quote(off_list, 1, "", world.inventory, world.item_instances, int(world.gold), false)
 		check(not manual.get("ok",true) and str(manual.reason).contains("원본 매입 목록"), "the sale screen refuses it with the BuyList reason")
 		auto.state = saved_state

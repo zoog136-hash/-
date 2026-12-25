@@ -61,7 +61,7 @@ func fusion_category(w: Node, category: String) -> void:
 	w.hud._close_workspace()
 	var material: String=""
 	for row: Dictionary in w.catalog_db[category]:
-		if row.get("grade")=="고급" and MIX._eligible(row):
+		if row.get("grade")=="고급":
 			material=CARDS.card_id(row)
 			if not material.is_empty(): break
 	if not check(not material.is_empty(),"installed original fusion material for "+category): return
@@ -102,6 +102,7 @@ func fusion_category(w: Node, category: String) -> void:
 		var box: Node = w.hud.get_node_or_null("Root/TwilightConfirmation")
 		if not check(is_instance_valid(box) and box.get_script()==REVIEW,"original Common_MessageBox for the selected quantity"): break
 		check(calls.is_empty() and _ledger(w)==before and w.card_draw_fusion.rng.state==rng,"opening the review never rolls or pays")
+		check(count>1 or str(box._pages[0]).contains("소모하시겠습니까?\n최초 획득 1장은 보존됩니다.\n실패하면"),"each sentence of the review has its own line: "+str(box._pages[0]))
 		if count==1 and category=="변신":
 			await _confirm(w.hud,true)
 			check(calls.is_empty() and _ledger(w)==before and w.card_draw_fusion.rng.state==rng,"cancelling single fusion preserves duplicates")
@@ -161,7 +162,7 @@ func fusion_overflow(w: Node) -> bool:
 	var cards: RefCounted=w.card_draw_fusion
 	var material: String=""
 	for row: Dictionary in w.catalog_db["변신"]:
-		if row.get("grade")=="희귀" and MIX._eligible(row):
+		if row.get("grade")=="희귀":
 			material=CARDS.card_id(row)
 			if not material.is_empty():break
 	if not check(not material.is_empty() and POINTS.reward(w,"변신","희귀").get("ok",false),"exact source material and point-reward pool are available"):return false
@@ -186,7 +187,7 @@ func fusion_overflow(w: Node) -> bool:
 		for attempt: int in range(10):
 			if simulator.randi_range(0,9999)<CARDS.FUSION_WEIGHTS["희귀"]:break
 			failures_in_batch+=1
-			simulator.randi_range(0,cards.pools["변신"]["희귀"].size()-1)
+			simulator.randi_range(0,cards.fusion_pools["변신"]["희귀"].size()-1)
 		if failures_in_batch==10:
 			failure_seed=seed_value
 			break
@@ -238,16 +239,23 @@ func claim_overflow(w: Node) -> void:
 	await _tap(claim)
 	w._finish_background_save(true)
 	DirAccess.remove_absolute(path+".tmp")
-	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,
-		"worker failure leaves the old file intact and keeps the in-session debit and grant together")
+	# The reward is given only with its save (a27cd436): a refused write leaves the
+	# file, the points and every card as they were, and opens no result.
+	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==40 and JSON.stringify(cards.export_state())==JSON.stringify(cards_base) and w.hud.message_label.text.contains("저장"),
+		"a refused write gives nothing, takes nothing and says so")
 	var result: RefCounted=controller.feature_window("card_gacha_result")
+	check(result==null or not result.is_open(),"a refused claim opens no result")
+	await _tap(claim)
+	w._finish_background_save(true)
+	check(FileAccess.get_sha256(path)!=sha and cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,"the same button then pays 20 points for one card")
+	result=controller.feature_window("card_gacha_result")
 	if not check(result!=null and result.is_open() and result.results.size()==1,"one original reward opens one result"):return
 	_pointer(at,true)
 	await process_frame
 	_pointer(at,false)
 	await settle()
 	check(cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,"another touch at the reward position cannot spend the next 20 under the result")
-	check(w._save_game(true)==OK,"retry saves the existing debit and reward together")
+	check(w._save_game(true)==OK,"the debit and the reward are saved together")
 	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
 	_check_points(page,20)
 	await _tap(_hit(_node(page,MILEAGE+"Btn_Reward")))

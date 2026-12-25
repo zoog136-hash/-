@@ -1,0 +1,6 @@
+{
+	"schema": 1,
+	"source": "Share of the original damage a boss deals to the player: normal hits, arrows and spells alike. 1.0 = original (user decision 2026-12-24: everything original, adjust later if needed). \"boss\" is every monster with the boss mark; \"by_npc_class\" names one NpcClass ID and goes first, also for a class without the mark. Poison left on the player is not scaled.",
+	"boss": 1.0,
+	"by_npc_class": {}
+}

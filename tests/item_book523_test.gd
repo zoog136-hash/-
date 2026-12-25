@@ -378,7 +378,7 @@ func _effects() -> void:
 	check(host.hud.notices==[["100",true,PackedStringArray(["최대 HP +30","경험치 추가 +1.5%"])]],"one completion, both committed effects in original units: "+str(host.hud.notices))
 	check(legacy.suppressed_by_item_book == {"eqc_a":true} and is_equal_approx(float(legacy.totals.get("max_mp:flat", -1)), 0.0), "the linked legacy collection stops counting")
 	check(is_equal_approx(float(legacy.totals.get("max_hp:flat", 0)), 30.0) and is_equal_approx(float(legacy.totals.get("experience_bonus:percent", 0)), 1.5), "the original effects count once: " + str(legacy.totals))
-	check(Runtime.stat_key({"type":"ElementalResistance","application_type":3,"application_target":1}) == "fire_resistance:percent" and Runtime.stat_key({"type":"PVPDamageReduction","application_type":0,"application_target":0}) == "pvp_damage_reduction:flat" and Runtime.stat_key({"type":"PVPPierceDamageReductionPercent","application_type":0,"application_target":0}).is_empty(), "targeted, PvP and unsupported bonus types")
+	check(Runtime.stat_key({"type":"ElementalResistance","application_type":3,"application_target":1}) == "fire_resistance:percent" and Runtime.stat_key({"type":"PVPDamageReduction","application_type":0,"application_target":0}) == "pvp_damage_reduction:flat" and Runtime.stat_key({"type":"PVPPierceDamageReductionPercent","application_type":0,"application_target":0}) == "pvp_damage_amplification:percent" and Runtime.stat_key({"type":"AttackAbleOverWeight","application_type":0,"application_target":0}) == "attack_over_weight:flag" and Runtime.stat_key({"type":"HitSpecialResistanceScale","application_type":0,"application_target":0}).is_empty(), "targeted, PvP and unsupported bonus types")
 	var shown: Dictionary = book.detail(book.rows("Btn_Identified")[1])
 	check(not str(shown.effects[0].display).contains("미적용"), "a supported effect is shown plainly")
 	var armor: Dictionary = {"type":"ArmorClass","application_type":0,"application_target":0}
@@ -387,7 +387,7 @@ func _effects() -> void:
 
 func _wiring() -> void:
 	var world: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	check(world.contains("ITEM_BOOK523.SAVE_KEY: item_book523.export_state(),") and world.contains("item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))") and world.contains("DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]"), "world saves, loads and admits the new save key")
+	check(world.contains("ITEM_BOOK523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_BOOK523.SAVE_KEY,item_book523.export_state()),") and world.contains("item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))") and world.contains("DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]"), "world saves, loads and admits the new save key")
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud.contains("if _open_original_feature(\"item_book\"):return\n\tif _hold_original_inventory_window(\"아이템 컬렉션\",") and hud.contains("open_legacy_equipment_collections()"), "장비 컬렉션 requires its selected original pack and retains the unconfigured offline route")
 	check(world.contains("item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))\n\t# Original 아이템 컬렉션 effects join the collection stats (no double count).\n\tequipment_collections.refresh_item_book_totals()"), "a load recounts the collection stats")

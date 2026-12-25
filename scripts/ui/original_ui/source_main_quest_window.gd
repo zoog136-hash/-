@@ -24,6 +24,9 @@ extends RefCounted
 ## A row that can be accepted shows the receive button (수락 = 즉시 완료, the
 ## existing World claim); the detail shows text_page's status, repeat cycle
 ## included (#658), and an empty tab shows quest_service.problem (#653).
+## A press changes only what it touched (_update_in_place): the rows whose
+## quest or selection changed, the detail texts, the reward slots and the tab
+## marks. Another tab or chapter mounts its page again.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const RoutinePage=preload("res://scripts/ui/original_ui/source_main_routine_page.gd")
@@ -45,11 +48,22 @@ const CHAPTER_ROW="UI/Quest/Quest_List_Button.csb"
 ## Quest_Tab_Main Nd_Button/ListView and the Quest_List_Button nodes.
 const CHAPTER_LIST=904
 const CHAPTER={"panel":156,"normal":3340,"normal_img":3844,"normal_label":3392,"pressed":1772,"pressed_img":2188,"pressed_label":1824,"lock":988,"new":612,"event":220}
-const CHAPTER_HEIGHT: float=66.0
+## Quest_List_Button panel height and the list's itemMargin (5).
+const CHAPTER_HEIGHT: float=62.0
+const CHAPTER_GAP: float=5.0
 ## Tabs whose quests carry QuestLevel chapters (TypeID 1 메인, 3 일반).
 const CHAPTER_TABS: Array[String]=["main","common"]
 const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const RewardInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
+const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
+const IconScenes=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
+const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
+const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
+## AssetView pictures of the rewards that are no item. Their Reward row names
+## the Icon row as RewardClassID: every Exp row 281 (Item/exp_on.png), Einasad
+## 1859 (Item/BlessPoint.png; its class 7049 is the item with that same icon).
+const REWARD_ASSETS={"Exp":649,"Einasad":3773}
 const MAIN_PROJECT=1728
 const CLOSE=2412
 const TITLE=3176
@@ -58,6 +72,13 @@ const ROOT_SCOPE: Array[int]=[32064,31608,28632,26500,25048,22696,21288,18928,17
 ## routine tab (Btn_Mission_On/Off, ProjectNode 1000, world.routines).
 const TABS={"main":[26500,25048],"common":[22696,21288],"achievement":[18928,17520],"mission":[15168,13764]}
 const TAB_LABELS={26500:26952,25048:25100,22696:23148,21288:21340,18928:19380,17520:17572,15168:15620,13764:13816}
+## Icon of each tab button (the "on" buttons add their underline Img_On) and
+## the tab's new mark, shown while the tab has something to receive.
+const TAB_ART: Array[int]=[27408,26556,25428,23476,22752,21668,19708,18984,17900,15948,15224,14144]
+const TAB_NEW={"main":24716,"common":20956,"achievement":17188,"mission":13432}
+## Btn_Move "혈맹 바로가기": opens the game's 혈맹 window.
+const CLAN_MOVE=3724
+const CLAN_MOVE_ART: Array[int]=[3772,3820]
 ## Quest_Tab_Main nodes.
 const PAGE_SCOPE: Array[int]=[8084,7696,7308,6904,6444,5564,5124,4312,3984,3636,3380,2756,2332,1912,1284,172]
 const GOAL_TEXT=5616
@@ -67,6 +88,12 @@ const REWARD_TITLE=3636
 const LIST=1912
 const NOTICE=172
 const NOTICE_TEXT=224
+## Quest_All ProjectNode 1256 (Quest_Tab_Achievement): the 업적 page has no
+## chapter list, its quest list is 662 wide. The same nodes as the main page's.
+const TAB_ACHIEVEMENT="UI/Quest/Quest_Tab_Achievement.csb"
+const ACHIEVEMENT_PROJECT=1256
+const MAIN_PAGE={"member":TAB_MAIN,"project":MAIN_PROJECT,"scope":PAGE_SCOPE,"goals":5564,"goal":GOAL_TEXT,"stories":4312,"story":STORY_TEXT,"title":DETAIL_TITLE,"reward_title":REWARD_TITLE,"slots":3380,"list":LIST,"notice":NOTICE,"notice_text":NOTICE_TEXT,"chapters":CHAPTER_LIST,"gap":0.0}
+const ACHIEVEMENT_PAGE={"member":TAB_ACHIEVEMENT,"project":ACHIEVEMENT_PROJECT,"scope":[8384,7996,7608,7204,6744,5864,5424,4616,4288,3940,3684,3060,2636,2256,176],"goals":5864,"goal":5916,"stories":4616,"story":4668,"title":6744,"reward_title":3940,"slots":3684,"list":2256,"notice":176,"notice_text":232,"chapters":0,"gap":2.0}
 const REWARD_SLOTS: Array[int]=[1200,900,660,420,136]
 const SLOT_ICON=15012
 const SLOT_BUTTON=15728
@@ -75,16 +102,14 @@ const SLOT_AMOUNT=6880
 ## Row nodes per original row member: panel, label, normal/pressed buttons,
 ## receive button, new mark.
 const ROWS={
-	ROW_REWARD:{"panel":196,"label":6024,"icon":5584,"bg":6496,"normal":4872,"pressed":3924,"receive":616,"new":276},
-	ROW_PROGRESS:{"panel":192,"label":5728,"icon":5292,"bg":6200,"normal":4580,"pressed":3584,"receive":268,"new":-1},
-	ROW_COMPLETE:{"panel":160,"label":3932,"icon":3492,"bg":4404,"normal":2780,"pressed":1784,"receive":628,"new":236,"complete":1380},
+	ROW_REWARD:{"panel":196,"label":6024,"icon":5584,"bg":6496,"normal":4872,"pressed":3924,"receive":616,"new":276,"select":3972},
+	ROW_PROGRESS:{"panel":192,"label":5728,"icon":5292,"bg":6200,"normal":4580,"pressed":3584,"receive":268,"new":-1,"select":3632},
+	ROW_COMPLETE:{"panel":160,"label":3932,"icon":3492,"bg":4404,"normal":2780,"pressed":1784,"receive":628,"new":236,"complete":1380,"select":1832},
 }
+## Fx_Quest_Select, the mark of the selected row (in its Btn_Pressed).
+const SELECT_SCOPE: Array[int]=[136,948,564,196]
 const ROW_HEIGHT: float=80.0
 const LIST_SIZE:=Vector2(450,460)
-## The list content origin sits this far below the ListView's top edge.
-const LIST_TOP_INSET: float=50.0
-## text_page() page size (its own maximum); the window reads every page.
-const MAX_ROWS: int=60
 const ROW_OVERSCAN: int=1
 signal closed
 var _pack: RefCounted
@@ -108,6 +133,15 @@ var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
 var _parent: WeakRef
+## The mounted page (MAIN_PAGE or ACHIEVEMENT_PAGE), its category, and the
+## rewards its slots show.
+var _layout: Dictionary=MAIN_PAGE
+var _staged: String=""
+var _shown_rewards: Array[Dictionary]=[]
+## Set when the quests may have changed, not only the selection.
+var _rows_dirty: bool=false
+## Tab -> has something to receive, read once until the quests change.
+var _tab_memo: Dictionary={}
 ## The 미션 tab page, or null when its original members are not in the pack.
 var _routine_page: RefCounted
 var _refresh_pending: bool=false
@@ -145,12 +179,18 @@ func open(parent: Node, world: Node, claim: Callable) -> Dictionary:
 	_parent=weakref(parent)
 	_world=weakref(world)
 	_claim=claim
+	_tab_memo.clear()
 	return _stage()
 
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
-	if _refresh_pending:return {"ok":true,"handled":true,"member":ROOT,"category":_category,"rows":_quest_rows.size(),"selected_id":_selected_id}
+	_mark_changed()
+	if _refresh_pending or _update_in_place():return {"ok":true,"handled":true,"member":ROOT,"category":_category,"rows":_quest_rows.size(),"selected_id":_selected_id}
 	return _stage()
+
+func _mark_changed() -> void:
+	_rows_dirty=true
+	_tab_memo.clear()
 
 func close() -> void:
 	_cancel_pending_refresh()
@@ -221,21 +261,16 @@ func _with_growth(world: Object, shown: Array[Dictionary]) -> Array[Dictionary]:
 
 ## Resident text rows (quest_service.text_page, every page): the tab's
 ## selected chapter, acceptable first, then still waiting, then completed.
-## text_page() keeps its status texts, gate and repeat cycle.
+## text_rows() keeps text_page()'s status texts, gate and repeat cycle.
 func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 	var level: int=int(world.get("level"))
-	var source: Variant=service.get("source")
-	var classes: Variant=source.get("class_ids") if source is Object else null
-	var class_id: int=int(classes.get(str(world.get("job_class")),-1)) if classes is Dictionary else -1
+	var class_id: int=_class_id(world,service)
 	var listed: Array[Dictionary]=[]
 	var open: Dictionary={}
-	var first: Dictionary=service.text_page(level,_category,0,MAX_ROWS,"","all",-1,class_id)
-	for page: int in range(int(first.get("pages",1))):
-		var rows: Array=first.get("rows",[]) if page==0 else service.text_page(level,_category,page,MAX_ROWS,"","all",-1,class_id).get("rows",[])
-		for row: Dictionary in rows:
-			if not _listed(world,int(row.get("source_id",0)),bool(row.get("completed",false))):continue
-			listed.append(row)
-			if bool(row.get("can_accept",false)):open[_quest_chapter(int(row.get("source_id",0)))]=true
+	for row: Dictionary in service.text_rows(level,_category,class_id):
+		if not _listed(world,int(row.get("source_id",0)),bool(row.get("completed",false))):continue
+		listed.append(row)
+		if bool(row.get("can_accept",false)):open[_quest_chapter(int(row.get("source_id",0)))]=true
 	var chapter: int=_current_chapter(world,service,open)
 	var ready: Array[Dictionary]=[]
 	var waiting: Array[Dictionary]=[]
@@ -324,7 +359,7 @@ func _detail(row: Dictionary) -> Dictionary:
 	var service: Variant=world.get("quest_service") if world!=null else null
 	var full: Dictionary=service.full_quest(str(row.id)) if service!=null and service.has_method("full_quest") else {}
 	var merged: Dictionary=row.duplicate()
-	for key: String in ["goals","source_rewards"]:
+	for key: String in ["goals","source_rewards","description"]:
 		if full.has(key):merged[key]=full[key]
 	return merged
 
@@ -339,6 +374,56 @@ func _tab_bindings(scope: Array[int], bindings: Dictionary) -> void:
 	for offset: int in TAB_LABELS:
 		scope.append(int(TAB_LABELS[offset]))
 		bindings[int(TAB_LABELS[offset])]={"role":"static_source_text"}
+	scope.append_array(TAB_ART)
+	for category: String in TAB_NEW:
+		scope.append(int(TAB_NEW[category]))
+		bindings[int(TAB_NEW[category])]={"visible":_has_receivable(category)}
+	scope.append(CLAN_MOVE)
+	scope.append_array(CLAN_MOVE_ART)
+	bindings[CLAN_MOVE]={"role":"button","activate":Callable(self,"_open_clan")}
+	bindings[CLAN_MOVE_ART[0]]={"role":"static_source_text"}
+
+## Whether a tab has something to receive (its Sprite_New). The missions count
+## once their tables were read; the mark never reads them itself.
+func _has_receivable(category: String) -> bool:
+	var world: Object=_world.get_ref() if _world!=null else null
+	if world==null:return false
+	if category=="mission":
+		var routines: Variant=world.get("routines")
+		if not routines is Object or not routines.has_method("tables_loaded") or not routines.tables_loaded():return false
+		for ids: Array in routines.contract().get("by_type",{}).values():
+			for id: int in ids:
+				if routines.receivable(id):return true
+		return false
+	var service: Variant=world.get("quest_service")
+	if not service is Object or service.get("source")==null or not service.get("quests") is Array:return false
+	if not _tab_memo.has(category):_tab_memo[category]=_first_receivable(world,service,category)
+	return bool(_tab_memo[category])
+
+func _first_receivable(world: Object, service: Object, category: String) -> bool:
+	var context: Dictionary=(service.source_context as Dictionary).duplicate()
+	context["level"]=int(world.get("level"))
+	context["max_level"]=int(world.get("level"))
+	context["class_id"]=_class_id(world,service)
+	var now: int=int(Time.get_unix_time_from_system())
+	for quest: Dictionary in ([] if bool(service.get("save_blocked")) else service.get("quests")):
+		if not quest.has("source_id") or str(quest.get("category",""))!=category or service.done(str(quest.id),now):continue
+		if service.source.gate(quest,context,service.claimed,now).is_empty() and _listed(world,int(quest.source_id),false):return true
+	if category=="achievement":
+		for row: Dictionary in GrowthRows.rows(world.get("growth96")):
+			if _receivable(row):return true
+	return false
+
+static func _class_id(world: Object, service: Object) -> int:
+	var source: Variant=service.get("source")
+	var classes: Variant=source.get("class_ids") if source is Object else null
+	return int(classes.get(str(world.get("job_class")),-1)) if classes is Dictionary else -1
+
+func _open_clan() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_clan523"):return {"ok":false}
+	hud.call_deferred("open_clan523")
+	return {"ok":true,"opened":"clan523"}
 
 ## The 미션 tab: Quest_All with ProjectNode 1000 (Quest_Tab_Mission) in place
 ## of the main page.
@@ -366,6 +451,7 @@ func _stage_mission(parent: Object) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_page=null
+	_staged="mission"
 	_rows_content=null
 	_clear_row_window()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -376,7 +462,9 @@ func _stage_mission(parent: Object) -> Dictionary:
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	if parent==null:return _fail("source_quest_window_host_unavailable")
+	_rows_dirty=false
 	if _category=="mission" and _routine_page!=null:return _stage_mission(parent)
+	_layout=ACHIEVEMENT_PAGE if _category=="achievement" and _pack.manifest.get("scenes",{}).has(TAB_ACHIEVEMENT) else MAIN_PAGE
 	var rows: Array[Dictionary]=_rows()
 	var selected: Dictionary={}
 	for quest: Dictionary in rows:
@@ -387,29 +475,26 @@ func _stage() -> Dictionary:
 	selected=_detail(selected)
 	var bindings: Dictionary={CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},TITLE:{"role":"static_source_text"}}
 	var scope: Array[int]=ROOT_SCOPE.duplicate()
+	var project: int=int(_layout.project)
+	scope.erase(MAIN_PROJECT)
+	scope.append(project)
 	_tab_bindings(scope,bindings)
 	var page: Dictionary=_page_bindings(selected,rows.is_empty())
 	if not page.get("ok",false):return page
 	_consume_touch(ROOT,scope,bindings)
-	_consume_touch(TAB_MAIN,page.scope,page.bindings)
-	bindings[MAIN_PROJECT]={"role":"project","visible":true,"source_node_offsets":page.scope,"bindings":page.bindings}
+	_consume_touch(str(_layout.member),page.scope,page.bindings)
+	bindings[project]={"role":"project","visible":true,"source_node_offsets":page.scope,"bindings":page.bindings}
 	var next:=Scene.new()
 	var result: Dictionary=next.configure_nodes(_pack,ROOT,scope,bindings)
 	if not result.get("ok",false):next.free();return result
-	var main: Dictionary=next.project_player([MAIN_PROJECT])
+	var main: Dictionary=next.project_player([project])
 	if not main.get("ok",false):next.free();return main
 	var page_player: Node2D=main.player
-	# Reward slots: the selected quest's original reward items.
-	for index: int in range(page.reward_owners.size()):
-		var owner: Dictionary=page.reward_owners[index]
-		var slot: Dictionary=page_player.project_player([3380,REWARD_SLOTS[index]])
-		if not slot.get("ok",false):continue
-		var uploaded: Dictionary=slot.player.set_bound_source_visual_result(SLOT_ICON,owner)
-		if uploaded.get("ok",false):slot.player.set_bound_visible(SLOT_ICON,true)
-	var list_node: Variant=page_player.get("source_nodes").get(LIST)
+	_fill_slots(page_player,page.rewards)
+	var list_node: Variant=page_player.get("source_nodes").get(int(_layout.list))
 	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
 	if not content is Node2D:next.free();return _fail("source_quest_window_list_content_missing")
-	var scroll_min: float=minf(0.0,LIST_SIZE.y-ROW_HEIGHT*float(rows.size()))
+	var scroll_min: float=minf(0.0,LIST_SIZE.y+float(_layout.gap)-_row_step()*float(rows.size()))
 	var scroll: float=clampf(_scroll,scroll_min,0.0)
 	var visible_rows: Vector2i=_visible_rows(rows.size(),scroll)
 	var row_scenes: Dictionary={}
@@ -423,6 +508,7 @@ func _stage() -> Dictionary:
 	parent.add_child(next)
 	next.z_index=150
 	_scene=next
+	_staged=_category
 	_page=page_player
 	_rows_content=content
 	_quest_rows=rows
@@ -436,9 +522,82 @@ func _stage() -> Dictionary:
 		previous.queue_free()
 	return {"ok":true,"handled":true,"member":ROOT,"category":_category,"chapter":_chapter if not _chapter_rows.is_empty() else 0,"chapters":_chapter_rows.size(),"rows":rows.size(),"selected_id":_selected_id}
 
+func _row_step() -> float:
+	return ROW_HEIGHT+float(_layout.gap)
+
+## Updates the mounted page for a new selection or changed quests without
+## building it again. False when the page itself must change.
+func _update_in_place() -> bool:
+	if _staged!=_category or not is_open():return false
+	if _category=="mission":
+		if not _routine_page.update_in_place(_world.get_ref()):return false
+		_rows_dirty=false
+		_update_tab_marks()
+		return true
+	if not is_instance_valid(_page) or not is_instance_valid(_rows_content):return false
+	var rows: Array[Dictionary]=_quest_rows
+	if _rows_dirty:
+		var chapters: Array[Dictionary]=_chapter_rows
+		var chapter: int=_chapter
+		rows=_rows()
+		if rows.is_empty() or _quest_rows.is_empty() or _chapter!=chapter or _chapter_rows!=chapters:return false
+	if rows.is_empty():return false
+	var selected: Dictionary={}
+	for quest: Dictionary in rows:
+		if str(quest.id)==_selected_id:selected=quest
+	if selected.is_empty():selected=rows[0]
+	_selected_id=str(selected.id)
+	selected=_detail(selected)
+	var scroll_min: float=minf(0.0,LIST_SIZE.y+float(_layout.gap)-_row_step()*float(rows.size()))
+	var scroll: float=clampf(_scroll,scroll_min,0.0)
+	var window: Vector2i=_visible_rows(rows.size(),scroll)
+	if not _replace_rows(rows,window):return false
+	_quest_rows=rows
+	_row_window=window
+	_scroll_min=scroll_min
+	_scroll=scroll
+	_rows_content.position.y=scroll
+	if not _page.set_bound_text(int(_layout.goal),_goal_text(selected)).get("ok",false):return false
+	if not _page.set_bound_text(int(_layout.story),_story_text(selected)).get("ok",false):return false
+	_page.set_bound_list_position(int(_layout.stories),_list_rest(_page,int(_layout.stories)))
+	_fill_slots(_page,_reward_views(selected))
+	if _rows_dirty:_update_tab_marks()
+	_rows_dirty=false
+	return true
+
+func _update_tab_marks() -> void:
+	for category: String in TAB_NEW:_scene.set_bound_visible(int(TAB_NEW[category]),_has_receivable(category))
+
+## Shows `rows` in the mounted list: a row scene of the same quest in the same
+## state keeps its nodes (moved when its place changed), the others are built.
+func _replace_rows(rows: Array[Dictionary], window: Vector2i) -> bool:
+	var previous: Dictionary={}
+	for index: int in _row_scenes:previous[str(_quest_rows[index].id)]=[_row_scenes[index],_quest_rows[index]]
+	var kept: Dictionary={}
+	for index: int in range(window.x,window.y):
+		var id: String=str(rows[index].id)
+		if not previous.has(id) or previous[id][1]!=rows[index]:continue
+		var scene: Node2D=previous[id][0]
+		if bool(scene.get_meta("selected",false))!=(id==_selected_id):continue
+		kept[index]=scene
+		previous.erase(id)
+	if not _mount_rows(_rows_content,rows,window,kept).get("ok",false):return false
+	for index: int in kept:kept[index].position.y=_row_y(index)
+	for entry: Array in previous.values():
+		entry[0].hide()
+		entry[0].queue_free()
+	_row_scenes=kept
+	return true
+
+## Row scenes hang from their panel's middle; the content origin is the list's
+## lower left.
+func _row_y(index: int) -> float:
+	return ROW_HEIGHT*0.5-LIST_SIZE.y+_row_step()*float(index)
+
 ## One Quest_List_Button per chapter in Nd_Button's ListView (at most the
 ## six QuestLevel bands, which fit its 460 height without scrolling).
 func _mount_chapters(page_player: Node2D) -> Dictionary:
+	if int(_layout.chapters)==0:return {"ok":true}
 	var list_node: Variant=page_player.get("source_nodes").get(CHAPTER_LIST)
 	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
 	if not content is Node2D:return _fail("source_quest_window_chapter_list_missing")
@@ -446,7 +605,7 @@ func _mount_chapters(page_player: Node2D) -> Dictionary:
 		var row: Dictionary=_chapter_row(_chapter_rows[index])
 		if not row.get("ok",false):return row
 		var scene: Node2D=row.scene
-		scene.position=Vector2(-float(row.panel_x),-LIST_SIZE.y-LIST_TOP_INSET+CHAPTER_HEIGHT*float(index+1))
+		scene.position=Vector2(-float(row.panel_x),CHAPTER_HEIGHT*0.5-float(row.panel_y)-LIST_SIZE.y+(CHAPTER_HEIGHT+CHAPTER_GAP)*float(index))
 		content.add_child(scene)
 	return {"ok":true}
 
@@ -468,8 +627,9 @@ func _chapter_row(chapter: Dictionary) -> Dictionary:
 	var panel: Dictionary=Scene._node_at_offset(tree,int(CHAPTER.panel))
 	var widget: Dictionary=panel.get("options",{}).get("widgetOptions",{})
 	var anchor: Array=widget.get("anchorPoint",[0,0])
-	var panel_x: float=float(widget.get("position",[0,0])[0])-float(anchor[0])*float(widget.get("size",[0,0])[0])
-	return {"ok":true,"scene":scene,"panel_x":panel_x}
+	var position: Array=widget.get("position",[0,0])
+	var panel_x: float=float(position[0])-float(anchor[0])*float(widget.get("size",[0,0])[0])
+	return {"ok":true,"scene":scene,"panel_x":panel_x,"panel_y":-float(position[1])}
 
 ## A chapter button: its quests replace the list. A locked chapter (below
 ## its QuestLevel MinLevel) does not open.
@@ -493,9 +653,9 @@ func _clear_row_window() -> void:
 
 ## Scroll is the unscaled displacement of the list. The extra row on each
 ## side covers the authored inset/alignment; the range end is exclusive.
-static func _visible_rows(count: int,scroll: float) -> Vector2i:
+func _visible_rows(count: int,scroll: float) -> Vector2i:
 	var top: float=-scroll
-	return Vector2i(maxi(0,floori(top/ROW_HEIGHT)-ROW_OVERSCAN),mini(count,ceili((top+LIST_SIZE.y)/ROW_HEIGHT)+ROW_OVERSCAN))
+	return Vector2i(maxi(0,floori(top/_row_step())-ROW_OVERSCAN),mini(count,ceili((top+LIST_SIZE.y)/_row_step())+ROW_OVERSCAN))
 
 func _mount_rows(content: Node2D,rows: Array[Dictionary],window: Vector2i,mounted: Dictionary) -> Dictionary:
 	var prepared: Dictionary={}
@@ -506,7 +666,8 @@ func _mount_rows(content: Node2D,rows: Array[Dictionary],window: Vector2i,mounte
 			for pending: Node2D in prepared.values():pending.free()
 			return row
 		var scene: Node2D=row.scene
-		scene.position=Vector2(-float(row.panel_x),-LIST_SIZE.y-LIST_TOP_INSET+ROW_HEIGHT*float(index+1))
+		scene.position=Vector2(-float(row.panel_x),_row_y(index))
+		scene.set_meta("selected",str(rows[index].id)==_selected_id)
 		prepared[index]=scene
 	# A failed row keeps the previous clip and hit targets live. Retire the
 	# old rows only after all incoming rows have been verified and built.
@@ -520,68 +681,127 @@ func _mount_rows(content: Node2D,rows: Array[Dictionary],window: Vector2i,mounte
 		var scene: Node2D=prepared[index]
 		content.add_child(scene)
 		mounted[index]=scene
+		if scene.get_meta("selected"):_play_select(scene)
 	return {"ok":true}
 
+## The selected row's mark plays its original Fx_Select_Active once.
+static func _play_select(scene: Node2D) -> void:
+	if not scene.has_method("project_player"):return
+	for member: String in ROWS:
+		var mark: Dictionary=scene.project_player([int(ROWS[member].select)])
+		if mark.get("ok",false) and scene.source_member==member:mark.player.play("Fx_Select_Active",false)
+
 func _page_bindings(selected: Dictionary, empty: bool) -> Dictionary:
-	var scope: Array[int]=PAGE_SCOPE.duplicate()
-	var bindings: Dictionary={DETAIL_TITLE:{"role":"static_source_text"},REWARD_TITLE:{"role":"static_source_text"},LIST:{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")},NOTICE:{"visible":empty},NOTICE_TEXT:{"role":"static_source_text"}}
+	var scope: Array[int]=[]
+	scope.assign(_layout.scope)
+	var notice_text: int=int(_layout.notice_text)
+	var bindings: Dictionary={int(_layout.title):{"role":"static_source_text"},int(_layout.reward_title):{"role":"static_source_text"},int(_layout.list):{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")},int(_layout.notice):{"visible":empty},notice_text:{"role":"static_source_text"}}
 	# No quest at all: the reason the quest data was refused (#653).
 	var problem: String=_problem()
-	if empty and not problem.is_empty():bindings[NOTICE_TEXT]={"role":"source_text","text":problem}
-	# The two detail ListViews hold their one authored text row each.
-	bindings[5564]={"role":"source_list","row_offsets":[GOAL_TEXT],"input":Callable(self,"_ignore_input")}
-	bindings[4312]={"role":"source_list","row_offsets":[STORY_TEXT],"input":Callable(self,"_ignore_input")}
-	scope.append(NOTICE_TEXT)
+	if empty and not problem.is_empty():bindings[notice_text]={"role":"source_text","text":problem}
+	scope.append(notice_text)
+	# The two detail ListViews hold their one authored text row each; a story
+	# longer than its list scrolls.
+	bindings[int(_layout.goals)]={"role":"source_list","row_offsets":[int(_layout.goal)],"input":Callable(self,"_ignore_input")}
+	bindings[int(_layout.stories)]={"role":"source_list","row_offsets":[int(_layout.story)],"input":Callable(self,"_story_input")}
 	# Nd_Button: the chapter buttons (Quest_List_Button rows) of this tab.
-	scope.append(CHAPTER_LIST)
-	bindings[CHAPTER_LIST]={"role":"source_list","row_offsets":[],"input":Callable(self,"_ignore_input")}
-	scope.append(GOAL_TEXT)
-	scope.append(STORY_TEXT)
-	var goals: PackedStringArray=[]
-	for goal: Dictionary in selected.get("goals",[]):goals.append(str(goal.get("description",goal.get("type_name",""))))
-	var count: int=int((selected.get("objective",{}) as Dictionary).get("count",1)) if selected.get("objective") is Dictionary else 1
-	var goal_text: String="\n".join(goals) if not goals.is_empty() else str(selected.get("title",""))
-	var text_row: bool=bool(selected.get("text_row",false))
-	if not selected.is_empty() and not text_row:goal_text+=" (%d/%d)"%[int(selected.get("progress",0)),count]
-	bindings[GOAL_TEXT]={"role":"source_text","text":goal_text}
-	# A text row's status carries the repeat cycle (완료 · 다음 초기화 ...).
-	var status: String=str(selected.get("status_reason","")) if text_row else ("완료" if bool(selected.get("completed",false)) else str(selected.get("status_reason","")))
-	bindings[STORY_TEXT]={"role":"source_text","text":(str(selected.get("title",""))+"\n"+status).strip_edges()}
-	# Reward slots (Quest_Slot_Set): original item pictures of the rewards.
+	if int(_layout.chapters)>0:
+		scope.append(CHAPTER_LIST)
+		bindings[CHAPTER_LIST]={"role":"source_list","row_offsets":[],"input":Callable(self,"_ignore_input")}
+	scope.append(int(_layout.goal))
+	scope.append(int(_layout.story))
+	bindings[int(_layout.goal)]={"role":"source_text","text":_goal_text(selected)}
+	bindings[int(_layout.story)]={"role":"source_text","text":_story_text(selected),"cocos_wrap":true}
+	# Reward slots (Quest_Slot_Set): filled by _fill_slots.
 	var slot_scope: Array[int]=[]
 	var slot_bindings: Dictionary={}
-	var owners: Array[Dictionary]=[]
-	var rewards: Array=[]
+	for index: int in range(REWARD_SLOTS.size()):
+		slot_scope.append(REWARD_SLOTS[index])
+		var common_scope: Array[int]=[SLOT_BUTTON,SLOT_BACKGROUND,SLOT_ICON,SLOT_AMOUNT]
+		slot_bindings[REWARD_SLOTS[index]]={"role":"project","source_node_offsets":common_scope,"bindings":{
+			SLOT_BUTTON:{"role":"button","activate":Callable(self,"_slot_pressed").bind(index)},
+			SLOT_ICON:{"role":"source_asset_slot","visible":false},SLOT_AMOUNT:{"role":"source_text","text":"","visible":false}}}
+	bindings[int(_layout.slots)]={"role":"project","source_node_offsets":slot_scope,"bindings":slot_bindings}
+	return {"ok":true,"scope":scope,"bindings":bindings,"rewards":_reward_views(selected)}
+
+static func _goal_text(selected: Dictionary) -> String:
+	var goals: PackedStringArray=[]
+	for goal: Dictionary in selected.get("goals",[]):goals.append(str(goal.get("description",goal.get("type_name",""))))
+	var text: String="\n".join(goals) if not goals.is_empty() else str(selected.get("title",""))
+	if not selected.is_empty() and not bool(selected.get("text_row",false)):
+		var count: int=int((selected.get("objective",{}) as Dictionary).get("count",1)) if selected.get("objective") is Dictionary else 1
+		text+=" (%d/%d)"%[int(selected.get("progress",0)),count]
+	return text
+
+## QuestView's own story (ScenarioDescID; a quest without one shows its title),
+## then why it cannot be received now or its repeat cycle.
+func _story_text(selected: Dictionary) -> String:
+	var story: String=str(selected.get("description","")).strip_edges()
+	if story.is_empty():story=str(selected.get("title",""))
+	# A text row's status carries the repeat cycle (완료 · 다음 초기화 ...).
+	var status: String=str(selected.get("status_reason",""))
+	if not bool(selected.get("text_row",false)) and bool(selected.get("completed",false)):status="완료"
+	var text: String=(story+"\n"+("" if status==ACCEPTABLE else _named_prerequisite(status))).strip_edges()
+	# Points are not an ItemClass: named in the text, too.
 	var blessing_points: int=0
 	for reward: Variant in selected.get("source_rewards",[]):
-		if not reward is Dictionary:continue
-		if reward.get("type_name")=="Einasad":blessing_points+=preload("res://scripts/quests/source_quest523.gd").base_blessing_points(reward)
-		if int(reward.get("RewardEnhancementTypeID",1))!=1 or not reward.get("source_item") is Dictionary:continue
-		if not RETIRED.item(reward.get("RewardClassID")) and not RETIRED.item(reward.source_item.get("ItemClassID",reward.source_item.get("ID"))):
-			rewards.append(reward)
-	if blessing_points>0:
-		# Points are not an ItemClass: use the existing detail text instead
-		# of rendering a fake clickable item or manufacturing an icon.
-		bindings[STORY_TEXT].text+="\n수령 보상 · 아인하사드의 축복 +%d" % blessing_points
+		if reward is Dictionary:blessing_points+=QuestSource.base_blessing_points(reward)
+	if blessing_points>0:text+="\n수령 보상 · 아인하사드의 축복 +%d" % blessing_points
+	return _wrapped(text.replace("\r",""))
+
+## Breaks the story at its node's width where the engine's own wrap rule finds
+## no break in a long word (two stories; the text would be refused).
+func _wrapped(text: String) -> String:
+	if _pack==null:return text
+	var options: Dictionary=Scene._node_at_offset(_pack.scene(str(_layout.member)).get("nodeTree",{}),int(_layout.story)).get("options",{})
+	var font: FontFile=_pack.font(options.get("fontResource",{}))
+	if font==null:return text
+	var wrapped: Dictionary=TextWrap.flow_lines(font,text,int(options.fontSize),float(options.widgetOptions.size[0]))
+	return "\n".join(wrapped.lines) if wrapped.get("ok",false) else text
+
+## text_page's status of a quest with its receive button.
+const ACCEPTABLE="수락 가능"
+## gate() names a missing prerequisite by its quest number ("선행 퀘스트 264
+## 필요"); the window shows that quest's title.
+const PREREQUISITE="선행 퀘스트 "
+func _named_prerequisite(status: String) -> String:
+	if not status.begins_with(PREREQUISITE):return status
+	var number: String=status.trim_prefix(PREREQUISITE).get_slice(" ",0)
+	var world: Object=_world.get_ref() if _world!=null else null
+	var service: Variant=world.get("quest_service") if world!=null else null
+	var title: String=str(service.index.get("m523:quest:"+number,{}).get("title","")) if service is Object and service.get("index") is Dictionary else ""
+	return status if title.is_empty() else status.replace(PREREQUISITE+number,"선행 퀘스트 '%s'" % title)
+
+## [{kind, item, amount}] of the selected quest's base rewards this class
+## receives (reward_plan's CharacterClassID rule), in table order.
+func _reward_views(selected: Dictionary) -> Array[Dictionary]:
+	var views: Array[Dictionary]=[]
+	var world: Object=_world.get_ref() if _world!=null else null
+	var service: Variant=world.get("quest_service") if world!=null else null
+	var class_id: int=_class_id(world,service) if service is Object else -1
+	for reward: Variant in selected.get("source_rewards",[]):
+		if not reward is Dictionary or int(reward.get("RewardEnhancementTypeID",1))!=1:continue
+		var character: int=int(reward.get("CharacterClassID",0))
+		if character!=0 and class_id>=0 and character!=class_id:continue
+		var amount: int=int(reward.get("Amount",0))
+		if REWARD_ASSETS.has(reward.get("type_name")):
+			views.append({"kind":str(reward.type_name),"item":0,"amount":amount})
+			continue
+		if not reward.get("source_item") is Dictionary:continue
+		var item: int=int(reward.source_item.get("ItemClassID",reward.source_item.get("ID",0)))
+		if not RETIRED.item(reward.get("RewardClassID")) and not RETIRED.item(item):views.append({"kind":"Item","item":item,"amount":amount,"name":str(reward.source_item.get("Name",""))})
+	return views
+
+## Original pictures and amounts of `rewards` into the page's five slots.
+func _fill_slots(page: Node2D, rewards: Array[Dictionary]) -> void:
+	_shown_rewards=rewards
 	for index: int in range(REWARD_SLOTS.size()):
-		var offset: int=REWARD_SLOTS[index]
-		slot_scope.append(offset)
-		var common_scope: Array[int]=[SLOT_BUTTON,SLOT_BACKGROUND]
-		var common: Dictionary={SLOT_BUTTON:{"role":"button","displaystate":false,"activate":Callable()}}
-		if index<rewards.size():
-			# A tap on the reward opens its original item information popup.
-			var reward_item: Dictionary=rewards[index].get("source_item",{})
-			common[SLOT_BUTTON]={"role":"button","activate":Callable(self,"_reward_info").bind(int(reward_item.get("ItemClassID",reward_item.get("ID",0))))}
-			var owner: Dictionary=_reward_picture(rewards[index],offset)
-			if owner.get("ok",false):
-				owners.append(owner)
-				common_scope.append(SLOT_ICON)
-				common[SLOT_ICON]={"role":"source_asset_slot","visible":false}
-				common_scope.append(SLOT_AMOUNT)
-				common[SLOT_AMOUNT]={"role":"source_text","text":str(int(rewards[index].get("Amount",0))),"visible":true}
-		slot_bindings[offset]={"role":"project","source_node_offsets":common_scope,"bindings":common}
-	bindings[3380]={"role":"project","source_node_offsets":slot_scope,"bindings":slot_bindings}
-	return {"ok":true,"scope":scope,"bindings":bindings,"reward_owners":owners}
+		var slot: Dictionary=page.project_player([int(_layout.slots),REWARD_SLOTS[index]])
+		if not slot.get("ok",false):continue
+		var shown: bool=index<rewards.size() and _reward_picture(slot.player,rewards[index],REWARD_SLOTS[index])
+		if not shown:slot.player.set_bound_visible(SLOT_ICON,false)
+		if index<rewards.size():slot.player.set_bound_text(SLOT_AMOUNT,Kit._number(int(rewards[index].amount)))
+		slot.player.set_bound_visible(SLOT_AMOUNT,index<rewards.size())
 
 func _problem() -> String:
 	var world: Object=_world.get_ref() if _world!=null else null
@@ -593,12 +813,28 @@ func _problem() -> String:
 func _reward_info(item_class_id: int) -> Dictionary:
 	return RewardInfo.toggle(_hud.get_ref() if _hud!=null else null,item_class_id)
 
-func _reward_picture(reward: Dictionary, offset: int) -> Dictionary:
+## A tap on a reward: an item opens its information popup, experience and
+## blessing points are named.
+func _slot_pressed(index: int) -> Dictionary:
+	if index>=_shown_rewards.size():return {"ok":true,"handled":false}
+	var reward: Dictionary=_shown_rewards[index]
+	if int(reward.item)>0:return _reward_info(int(reward.item))
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("show_message"):hud.call("show_message","%s +%s" % ["경험치" if reward.kind=="Exp" else "아인하사드의 축복",Kit._number(int(reward.amount))])
+	return {"ok":true,"named":true}
+
+func _reward_picture(player: Node2D, reward: Dictionary, offset: int) -> bool:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if REWARD_ASSETS.has(reward.kind):return IconScenes.show_item(player,SLOT_ICON,IMAGES.resolve_asset(int(REWARD_ASSETS[reward.kind])),hud)
+	var owner: Dictionary=_item_picture(hud,int(reward.item),offset)
+	if owner.get("ok",false):return player.set_bound_source_visual_result(SLOT_ICON,owner).get("ok",false) and player.set_bound_visible(SLOT_ICON,true).get("ok",false)
+	# An item without a catalog record (변신 카드 of a quest) still has its icon.
+	return IconScenes.show_item(player,SLOT_ICON,Choices.describe_choice_icon(int(reward.item),str(reward.name)),hud)
+
+func _item_picture(hud: Node, item_class_id: int, offset: int) -> Dictionary:
 	var world: Object=_world.get_ref() if _world!=null else null
 	if hud==null or world==null:return {"ok":false}
-	var item: Dictionary=reward.get("source_item",{})
-	var record: Dictionary=RewardInfo.record_of(world,int(item.get("ItemClassID",item.get("ID",0))))
+	var record: Dictionary=RewardInfo.record_of(world,item_class_id)
 	if record.is_empty():return {"ok":false}
 	var name: String=str(record.get("name",""))
 	var context: Dictionary={"member":SLOT,"node_offset":SLOT_ICON,"slot_project_offset":offset,"reference":name}
@@ -614,6 +850,9 @@ func _row(quest: Dictionary, is_selected: bool) -> Dictionary:
 	if member==ROW_REWARD:
 		scope.append(int(spec.receive))
 		bindings[int(spec.receive)]={"role":"button","activate":Callable(self,"_receive").bind(id)}
+	if is_selected:
+		scope.append(int(spec.select))
+		bindings[int(spec.select)]={"role":"project","visible":true,"source_node_offsets":SELECT_SCOPE,"bindings":{}}
 	if spec.has("complete"):
 		scope.append(int(spec.complete))
 		bindings[int(spec.complete)]={"role":"static_source_text"}
@@ -654,6 +893,7 @@ func _select_category(category: String) -> Dictionary:
 
 func _receive(id: String) -> Dictionary:
 	_selected_id=id
+	_mark_changed()
 	if GrowthRows.is_row(id):
 		var world: Object=_world.get_ref() if _world!=null else null
 		var result: Dictionary=GrowthRows.claim(world.get("growth96") if world!=null else null,id)
@@ -682,7 +922,7 @@ func _flush_refresh(generation: int) -> void:
 	_refresh_pending=false
 	_refresh_tree=null
 	_refresh_callback=Callable()
-	if is_open():_stage()
+	if is_open() and not _update_in_place():_stage()
 
 func _cancel_pending_refresh() -> void:
 	var tree: SceneTree=_refresh_tree.get_ref() as SceneTree if _refresh_tree!=null else null
@@ -699,6 +939,24 @@ func _close_requested() -> Dictionary:
 
 func _ignore_input(_event: InputEvent) -> void:
 	pass
+
+## Drags the story while it is longer than its list.
+func _story_input(event: InputEvent) -> void:
+	if not is_instance_valid(_page) or not (event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT)):return
+	var node: Node2D=_page.source_nodes.get(int(_layout.stories))
+	var label: Node2D=_page.source_nodes.get(int(_layout.story)).get_meta("source_text")
+	var content: Node2D=node.get_meta("source_list_content")
+	var over: float=maxf(0.0,float(label.source_lines.size())*label.source_line_height()-float(node.get_meta("source_size")[1]))
+	var rest: float=-_list_rest(_page,int(_layout.stories)).y
+	var scale_y: float=absf(content.get_global_transform_with_canvas().get_scale().y)
+	content.position.y=clampf(content.position.y+event.relative.y/(scale_y if scale_y>0.0 else 1.0),rest-over,rest)
+
+## The list position that shows the first line.
+static func _list_rest(page: Node2D, offset: int) -> Vector2:
+	var node: Node2D=page.source_nodes.get(offset)
+	var layout: Dictionary=node.get_meta("source_list_layout",{}) if is_instance_valid(node) else {}
+	var rest: Vector2=layout.get("inner_position",Vector2.ZERO)
+	return Vector2(rest.x,-rest.y)
 
 func _list_input(event: InputEvent) -> void:
 	if not is_instance_valid(_rows_content):return

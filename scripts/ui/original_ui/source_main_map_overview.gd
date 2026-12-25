@@ -10,6 +10,10 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## - 던전: the Dungeon_* entrances; 출구 toggles them. 지형맵 is the only map
 ##   art in the pack (평면맵 says so); the dungeon NPC filters belong to a
 ##   floor's own map (the area tab inside a dungeon) and stay out here.
+## - 공성전: Map_Tab_Siege with the castle's own picture (UIMapSiege ->
+##   UIMapImageInfo), who holds it and the time left, and in a siege on this
+##   map 아군 / 적군 / 일반 as the original dots (일반: the guards). The list of
+##   castles is left out: 켄트 성 is the only one with a siege.
 ## A drag pans the picture; a tap on a marker offers the area's teleport
 ## (current523_map_teleport quote, HUD confirmation, the world's own move),
 ## or says the area has no teleport.
@@ -20,11 +24,20 @@ const AREAS=preload("res://scripts/maps/current523_map_areas.gd")
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const WORLD_MEMBER="UI/Map/Map_Tab_World.csb"
 const DUNGEON_MEMBER="UI/Map/Map_Tab_Dungeon.csb"
+const SIEGE_MEMBER="UI/Map/Map_Tab_Siege.csb"
+const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
+const RULES=preload("res://scripts/siege523/castle_rules.gd")
+## Btn_Dot_<n> of Map_Tab_Siege and Com_Siege_Dot_<n>.png of Map_Dot_Siege.
+const DOTS: Dictionary={"ally":1,"foe":3,"other":4}
 const KINDS: Dictionary={"Field":"field","Dungeon":"dungeon","Village":"village"}
 const MARKER_SCALE: float=0.6
 const TAP_RADIUS: float=34.0
 const TAP_SLOP: float=12.0
 static var shown_kinds: Dictionary={"field":true,"dungeon":true,"village":true}
+static var shown_dots: Dictionary={"ally":true,"foe":true,"other":true}
+var _dot_nodes: Array[Sprite2D]=[]
+var _siege_words: Array=[]
+var _siege_castle: int=0
 var mode: String=""
 var _pack: RefCounted
 var _hud: WeakRef
@@ -58,12 +71,16 @@ func is_open() -> bool:
 func scene() -> Node2D:
 	return _scene if is_instance_valid(_scene) else null
 
-## Mounts the tab (`which`: "World" or "Dungeon") right after `area_node` (the
+## Mounts the tab (`which`: "World", "Dungeon" or "Siege") right after `area_node` (the
 ## Map_All area project), which it hides; the tab bar stays above.
-func open(which: String, area_node: Node2D) -> Dictionary:
+## `here` is the UIMapArea the player stands in (0: unknown).
+func open(which: String, area_node: Node2D, here: int=0) -> Dictionary:
+	if which=="Siege" and siege_picture().is_empty():return _remember({"ok":false,"code":"source_map_overview_siege_unavailable"})
 	close()
 	mode=which
-	var member: String=WORLD_MEMBER if which=="World" else DUNGEON_MEMBER
+	# The picture is of one castle: the view stays with it.
+	if which=="Siege":_siege_castle=_war().castle
+	var member: String={"World":WORLD_MEMBER,"Siege":SIEGE_MEMBER}.get(which,DUNGEON_MEMBER)
 	var spec: Dictionary={}
 	for fx: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02","Fx_Smog"]:spec["Panel_Map/"+fx]={"exclude":true}
 	spec["Panel_Map/ScrollView"]={"role":"source_scroll","control_local":true,"input":Callable(self,"_scroll_input")}
@@ -72,11 +89,20 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 			var on: bool=bool(shown_kinds[KINDS[name]])
 			spec["Nd_CheckBox/Btn_%s_On" % name]={"visible":on,"activate":Callable(self,"toggle").bind(KINDS[name])}
 			spec["Nd_CheckBox/Btn_%s_Off" % name]={"visible":not on,"activate":Callable(self,"toggle").bind(KINDS[name])}
+	elif which=="Siege":
+		for kind: String in DOTS:
+			var on: bool=bool(shown_dots[kind])
+			spec["CheckBox_Area/Btn_Dot_%d_On" % DOTS[kind]]={"visible":on,"activate":Callable(self,"toggle_dots").bind(kind)}
+			spec["CheckBox_Area/Btn_Dot_%d_Off" % DOTS[kind]]={"visible":not on,"activate":Callable(self,"toggle_dots").bind(kind)}
+		spec["Panel_Map/ListView_Button"]={"exclude":true}
+		_siege_words=siege_texts()
+		spec["Nd_Title/Label"]={"role":"source_text","text":_siege_words[0]}
+		spec["Nd_Title/Label_Time"]={"role":"source_text","text":_siege_words[1]}
 	else:
 		var on: bool=bool(shown_kinds.dungeon)
 		spec["Btn_Entrance_On"]={"visible":on,"activate":Callable(self,"toggle").bind("dungeon")}
 		spec["Btn_Entrance_Off"]={"visible":not on,"activate":Callable(self,"toggle").bind("dungeon")}
-		spec["Btn_Normal_On"]={"visible":true,"activate":Callable(self,"_flat_map")}
+		spec["Btn_Normal_On"]={"visible":true,"activate":func() -> Dictionary: return {"ok":true,"same":true}}
 		spec["Btn_Normal_Off"]={"visible":false}
 		spec["Btn_WnB_On"]={"visible":false}
 		spec["Btn_WnB_Off"]={"visible":true,"activate":Callable(self,"_flat_map")}
@@ -94,15 +120,28 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 	var located: Dictionary=NamedTree.locate(_scene,_out,"Panel_Map/ScrollView")
 	var scroll_node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	_scroll=scroll_node.get_meta("source_scroll") if is_instance_valid(scroll_node) and scroll_node.has_meta("source_scroll") else null
-	var map: Dictionary=NamedTree.locate(_scene,_out,"ScrollView/Sp_WorldMap")
+	var map: Dictionary=NamedTree.locate(_scene,_out,"ScrollView/Sp_Map" if which=="Siege" else "ScrollView/Sp_WorldMap")
 	var owner: Variant=map.player.source_nodes.get(map.offset) if map.get("ok",false) else null
 	var sprite: Variant=owner.get_meta("source_sprite") if is_instance_valid(owner) and owner.has_meta("source_sprite") else null
 	_sprite=sprite if sprite is Sprite2D else null
 	if _scroll==null or _sprite==null or _sprite.texture==null:
 		close(area_node)
 		return _remember({"ok":false,"code":"source_map_overview_picture_missing"})
+	if which=="Siege":
+		_sprite.texture=siege_picture().texture
+		_sprite.region_enabled=false
 	_clip()
-	_center()
+	_center(0 if which=="Siege" else here) # The siege picture has its own pixels.
+	if which=="Siege":
+		_layer=Node2D.new()
+		_layer.name="MapSiegeDots"
+		_sprite.add_child(_layer)
+		var second:=Timer.new()
+		second.autostart=true
+		second.timeout.connect(refresh_siege)
+		_scene.add_child(second)
+		refresh_siege()
+		return _remember({"ok":true,"mode":mode,"dots":_dot_nodes.size()})
 	_draw_markers()
 	return _remember({"ok":true,"mode":mode,"markers":markers.size()})
 
@@ -115,6 +154,8 @@ func close(area_node: Node2D=null) -> void:
 	_sprite=null
 	_layer=null
 	markers=[]
+	_dot_nodes.clear()
+	_siege_castle=0
 	_press=Vector2.INF
 	if is_instance_valid(area_node):area_node.visible=true
 
@@ -186,6 +227,82 @@ func _say(text: String) -> Dictionary:
 	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 	return {"ok":true,"message":text}
 
+## --- 공성전 --------------------------------------------------------------------
+
+func _war() -> Object:
+	var world: Node=_world.get_ref() if _world!=null else null
+	var users: Variant=world.get("ai_users") if world!=null else null
+	var war: Variant=(users.castle_war(_siege_castle) if _siege_castle>0 else users.siege_war()) if users is Object else null
+	return war if war is Object and war.status().get("ok",false) else null
+
+## {info, texture} of the castle's picture; {} = this pack or siege has none.
+func siege_picture() -> Dictionary:
+	var war: Object=_war()
+	if war==null or not _pack.manifest.get("scenes",{}).has(SIEGE_MEMBER):return {}
+	for row: Dictionary in DEF.related("UIMapSiege","CastleID",war.castle):
+		var info: Dictionary=DEF.row("UIMapImageInfo",int(row.get("UIMapImageInfoID",0)))
+		var found: Dictionary=IMAGES.resolve_asset(int(info.get("ImageID",0))) if not info.is_empty() else {}
+		if found.get("texture") is Texture2D and float(info.get("Ratio",0))>0.0:return {"info":info,"texture":found.texture}
+	return {}
+
+func siege_texts() -> Array:
+	var now: Dictionary=_war().status()
+	if not now.running:
+		return ["%s · %s" % [now.name,RULES.text("UITextData_Korean",19203,"소유 혈맹 : {0}",[now.owner])],
+			"%s %s" % [RULES.text("UITextData_Korean",19253,"{0} 쟁탈까지 남은시간 :",[now.name]),RULES.clock(now.next)]]
+	if now.crown:return [RULES.text("UITextData_Korean",19243,"{0}의 면류관을 빼앗아야 합니다!",[now.name]),RULES.clock(now.left)]
+	return ["%s(%s)" % [RULES.text("UITextData_Korean",19183,"수성혈"),now.holder],RULES.text("UITextData_Korean",19193,"남은 수비 시간 :")+" "+RULES.clock(now.hold)]
+
+## Where a place of the open map lies on the picture. The way of reading
+## UIMapImageInfo is the project's own (current523_world_map_coordinates.gd).
+func siege_pixel(at: Vector2, info: Dictionary) -> Vector2:
+	var world: Node=_world.get_ref()
+	var base: Vector2=world.field_map.coordinates.components_to_world([float(info.BaseLocX)+0.5,float(info.BaseLocY)+0.5])
+	return Vector2(float(info.BasePixelX),float(info.BasePixelY))+(at-base)/float(info.Ratio)
+
+func refresh_siege() -> void:
+	var war: Object=_war()
+	if mode!="Siege" or not is_open() or war==null:return
+	var words: Array=siege_texts()
+	for index: int in 2:
+		if words[index]==_siege_words[index]:continue
+		var located: Dictionary=NamedTree.locate(_scene,_out,["Nd_Title/Label","Nd_Title/Label_Time"][index])
+		if located.get("ok",false):located.player.set_bound_text(located.offset,words[index])
+	_siege_words=words
+	var picture: Dictionary=siege_picture()
+	var used: int=0
+	if not picture.is_empty() and is_instance_valid(_layer):
+		var origin: Vector2=_sprite.get_rect().position
+		var area:=Rect2(Vector2.ZERO,picture.texture.get_size())
+		for dot: Dictionary in war.map_dots():
+			if not bool(shown_dots[dot.side]):continue
+			var pixel: Vector2=siege_pixel(dot.at,picture.info)
+			if not area.has_point(pixel):continue
+			if used==_dot_nodes.size():
+				_dot_nodes.append(Sprite2D.new())
+				_layer.add_child(_dot_nodes[used])
+			var icon: Sprite2D=_dot_nodes[used]
+			icon.texture=_dot_texture(dot.side)
+			icon.scale=Vector2.ONE*(0.8 if dot.side=="other" else 1.0)
+			icon.position=origin+pixel
+			icon.set_meta("siege_side",dot.side)
+			icon.show()
+			used+=1
+	for index: int in range(used,_dot_nodes.size()):_dot_nodes[index].hide()
+
+func _dot_texture(kind: String) -> Texture2D:
+	if not _textures.has(kind):
+		_textures[kind]=_pack.texture({"path":"Com_Siege_Dot_%d.png" % DOTS[kind],"plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1},true)
+	return _textures[kind]
+
+func toggle_dots(kind: String) -> Dictionary:
+	shown_dots[kind]=not bool(shown_dots[kind])
+	for entry: Array in [["On",shown_dots[kind]],["Off",not shown_dots[kind]]]:
+		var located: Dictionary=NamedTree.locate(_scene,_out,"CheckBox_Area/Btn_Dot_%d_%s" % [DOTS[kind],entry[0]])
+		if located.get("ok",false):located.player.set_bound_visible(located.offset,bool(entry[1]))
+	refresh_siege()
+	return {"ok":true,"kind":kind,"shown":shown_dots[kind]}
+
 ## --- Pan and tap -------------------------------------------------------------
 
 func scroll_control() -> Control:
@@ -213,10 +330,43 @@ func _clip() -> void:
 	_scroll.add_child(mask)
 	_scroll.move_child(mask,index)
 
-func _center() -> void:
-	# The picture's middle in the middle of the view.
+## The player's area in the middle of the view; on 던전 the entrance nearest to
+## it. Without a marker of its own the picture's middle.
+func _center(here: int) -> void:
 	var bounds: Rect2=_bounds()
 	_scroll.content.position=bounds.get_center()
+	var at: Vector2=_marker_pixel(here)
+	if not at.is_finite():return
+	if mode=="Dungeon":
+		var entrances: Array=shortcuts()
+		entrances.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return at.distance_squared_to(a.pixel)<at.distance_squared_to(b.pixel))
+		if not entrances.is_empty():at=entrances[0].pixel
+	var control: Control=scroll_control()
+	var shown: Vector2=control.get_global_transform_with_canvas().affine_inverse()*(_sprite.get_global_transform_with_canvas()*(_sprite.get_rect().position+at))
+	var next: Vector2=_scroll.content.position+control.size*0.5-shown
+	_scroll.content.position=Vector2(clampf(next.x,bounds.position.x,bounds.end.x),clampf(next.y,bounds.position.y,bounds.end.y))
+
+## The world-picture pixel of an area: its own UIMapShortcut, else that of the
+## nearest area with one on the same Land.
+static var _pixels: Dictionary={}
+static func _marker_pixel(area_id: int) -> Vector2:
+	if _pixels.get("generation")!=DEF.cache_generation():_pixels={"generation":DEF.cache_generation()}
+	if not _pixels.has(area_id):_pixels[area_id]=_find_marker_pixel(area_id)
+	return _pixels[area_id]
+
+static func _find_marker_pixel(area_id: int) -> Vector2:
+	var here: Dictionary=area_of(area_id)
+	var best: Vector2=Vector2.INF
+	var least: float=INF
+	if here.is_empty():return best
+	for row: Dictionary in DEF.rows("UIMapShortcut"):
+		var area: Dictionary=area_of(int(row.get("AreaID",0)))
+		if area.is_empty() or int(area.land_id)!=int(here.land_id):continue
+		var distance: float=0.0 if int(area.area_id)==area_id else (area.box as Rect2).get_center().distance_to((here.box as Rect2).get_center())
+		if distance<least:
+			least=distance
+			best=Vector2(float(row.get("ImageX",0)),float(row.get("ImageY",0)))
+	return best
 
 ## The scroll's input (control-local events): drag pans, a short tap picks.
 func _scroll_input(event: InputEvent) -> void:
@@ -259,7 +409,7 @@ func offer(area_id: int) -> Dictionary:
 	if not quote.get("ok",false):return _remember(_say("%s · %s" % [str(area.name),str(quote.get("reason",""))]))
 	if not hud.has_method("confirm_action"):return _remember({"ok":false,"code":"source_map_overview_confirmation_missing"})
 	var destination: String=str(area.destination_id)
-	var text: String="%s(으)로 순간이동합니다.\n텔레포트 비용: %s" % [str(area.name),_number(int(area.price))]
+	var text: String="%s%s 순간이동합니다.\n텔레포트 비용: %s" % [str(area.name),_direction(str(area.name)),_number(int(area.price))]
 	FeatureReview.request(hud,"순간 이동",text,"이동",func(_count: int) -> void:_teleport(destination))
 	return _remember({"ok":true,"offered":destination,"area":str(area.name),"price":int(area.price)})
 
@@ -274,6 +424,12 @@ func _teleport(destination: String) -> void:
 	if result.get("ok",false) and hud!=null and hud.has_method("toggle_map"):
 		var controller: Variant=hud.get("original_main_ui_controller")
 		if is_instance_valid(controller) and controller.has_method("world_map_is_open") and controller.world_map_is_open():hud.call("toggle_map")
+
+## 으로 / 로 after a name (로 after a vowel or ㄹ).
+static func _direction(word: String) -> String:
+	var code: int=word.unicode_at(word.length()-1) if not word.is_empty() else 0
+	if code<0xAC00 or code>0xD7A3:return "로" if code in [49,55,56] else "(으)로"
+	return "로" if (code-0xAC00)%28 in [0,8] else "으로"
 
 static func _number(value: int) -> String:
 	var text: String=str(absi(value))

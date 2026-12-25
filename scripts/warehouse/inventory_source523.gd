@@ -360,7 +360,7 @@ func eligible(resolved: Dictionary, mode: String) -> bool:
 func quote(record: Dictionary, name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, equipped: Dictionary, wallet: int, original: Dictionary) -> Dictionary:
 	var resolved: Dictionary = resolve(record,physical.get(id,{}) if id != "" else {})
 	if not eligible(resolved,"sell"): return {"ok":false,"reason":"원본 매입 대상·축복 상태를 확인할 수 없습니다"}
-	if id != "" or quantity < 1 or quantity > BUYBACK.MAX_STACK_SALE or int(inventory.get(name,0)) < quantity or wallet < 0: return {"ok":false,"reason":"매입 수량 또는 소지품이 유효하지 않습니다"}
+	if id != "" or quantity < 1 or int(inventory.get(name,0)) < quantity or wallet < 0: return {"ok":false,"reason":"매입 수량 또는 소지품이 유효하지 않습니다"}
 	if bool(record.get("bound",false)) or record.get("tradeable",true) == false or bool(record.get("quest_item",false)): return {"ok":false,"reason":"귀속·퀘스트·명시적 거래 보호 아이템입니다"}
 	var row: Dictionary = resolved.item
 	var policy: Dictionary = row.price
@@ -368,5 +368,6 @@ func quote(record: Dictionary, name: String, quantity: int, id: String, inventor
 	var unit: int = int(original.unit)
 	if not policy.is_empty() and int(policy.adena) != unit: return {"ok":false,"reason":"원본 매입 목록 가격과 확인 매입가가 다릅니다"}
 	var basis: String = str(original.get("price_basis","원본 매입 목록"))
-	if unit <= 0 or unit > 1000000000 or wallet > BUYBACK.MAX_WALLET-unit*quantity: return {"ok":false,"reason":"매입가 미설정 또는 지갑 한도 초과"}
+	@warning_ignore("integer_division")
+	if unit <= 0 or unit > 1000000000 or quantity > BUYBACK.MAX_WALLET/unit or wallet > BUYBACK.MAX_WALLET-unit*quantity: return {"ok":false,"reason":"매입가 미설정 또는 지갑 한도 초과"}
 	return {"ok":true,"item_name":name,"quantity":quantity,"instance_id":"","enhancement":0,"payment":unit*quantity,"unit_price":unit,"price_basis":basis,"source_item_class_id":int(row.id)}

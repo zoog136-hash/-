@@ -1,6 +1,7 @@
 extends RefCounted
 ## Explicit configurable TWILIGHT fallback, separate from exact source costs.
 const BALANCE = preload("res://data/monsterbook523_balance.json")
+const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
 var settings: Dictionary = BALANCE.data.duplicate(true)
 var _runtime: WeakRef
 var runtime: RefCounted:
@@ -45,7 +46,7 @@ func _exchange(amount: int) -> Dictionary:
 	world.gold -= cost
 	runtime.catalog.import_state(proposed)
 	world._update_hud()
-	return {"ok":true,"message":"게임 다이아 %d개 교환 완료 · 자체 설정 %d 아데나" % [amount,cost]}
+	return {"ok":true,"message":"다이아 %d개 교환 완료 · %d 아데나 소모" % [amount,cost]}
 
 func experience_amount(reward: Dictionary) -> int:
 	if not configured() or int(reward.get("RewardTypeID",0)) != 1 or int(reward.get("RewardClassID",0)) != 281 or int(reward.get("Amount",0)) <= 0: return -1
@@ -57,7 +58,7 @@ func experience_state(amount: int) -> Dictionary:
 	for key: String in ["experience","exp_need","level","max_hp","max_mp","hp","mp","attack_power","defense","stat_points"]: projected[key] = int(world.get(key))
 	projected.experience += amount
 	var gained: bool = false
-	while int(projected.experience) >= int(projected.exp_need):
+	while int(projected.experience) >= int(projected.exp_need) and LEVEL_CAP.open(int(projected.level)):
 		projected.experience -= int(projected.exp_need)
 		projected.level += 1
 		projected.exp_need = world.EXP_PROGRESSION.required_for_level(int(projected.level),int(projected.exp_need))

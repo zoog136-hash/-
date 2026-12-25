@@ -39,7 +39,7 @@ const SCHEMA: int = 2
 const BACKUP_FIRST: String = ".pre-kept-diamond523-first-"
 const BACKUP_LATEST: String = ".pre-kept-diamond523-latest-"
 const LIST_LIMIT: int = 64
-const WAREHOUSE_STACK_LIMIT: int = 1000000
+const WAREHOUSE_STACK_LIMIT: int = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED
 ## The original ItemClass.Name of each id (patch 523 tables), the base of
 ## expedition local_runtime.inventory_name(key); the pack test checks them.
 const NAMES: Dictionary = {

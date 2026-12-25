@@ -131,22 +131,7 @@ static func _decode_body(raw: PackedByteArray, body: PackedByteArray) -> Diction
 	if raw.is_empty() or raw.size() > DECODER.MAX_INPUT_BYTES or raw[0] == 254: return DECODER.parse(raw)
 	if body.size() < 2 or body.size() > DECODER.MAX_BODY_BYTES or body[0] != 254:
 		return DECODER._fail("Invalid, incomplete or oversized Brotli/FE SP2 body.")
-	var marker: int = body[1]
-	var layouts: Array = [1,3] if marker == 1 else [256 if marker == 0 else marker]
-	var passed: Array[Dictionary] = []
-	var errors: Array[String] = []
-	for entries: int in layouts:
-		var candidate: Dictionary = DECODER._parse_candidate(body,entries)
-		if candidate.ok: passed.append(candidate)
-		else: errors.append(str(candidate.error))
-	if passed.size() != 1:
-		return DECODER._fail("SP2 palette marker %d has %d complete valid layouts: %s" % [marker,passed.size(),"; ".join(errors)])
-	var parsed: Dictionary = passed[0]
-	parsed["raw"] = raw
-	parsed["body"] = body
-	parsed["palette_marker"] = marker
-	parsed["estimated"] = true
-	return parsed
+	return DECODER.parse_body(raw, body)
 
 static func _count(stats: Variant, name: String, hitch: String) -> void:
 	if stats is Dictionary:

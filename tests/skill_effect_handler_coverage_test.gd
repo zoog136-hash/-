@@ -9,14 +9,15 @@ extends SceneTree
 ##  - live: each admitted former hold is learned by its own class and casts on
 ##    a monster with a visible effect (damage, debuff, status, buff, counter,
 ##    passive stat or the base skill's upgrade patch).
-## ALLOWLIST: rows that truly cannot run offline, each with its reason (empty now).
+## ALLOWLIST: rows that truly cannot run offline, each with its reason.
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const PROFILES := preload("res://scripts/skills/reference_profiles523.gd")
-const ALLOWLIST: Dictionary = {}
+const ALLOWLIST: Dictionary = {"m523:spell:17744":"클리어 샷: TargetKind 601 is a party member other than the caster; there is no party"}
+const GUNNER := preload("res://scripts/skills/gunner_spells523.gd")
 const PASSIVE_MODES: Array[String] = ["stats", "proc", "mark", "stack_attack", "stack_defense", "upgrade", "amplify", "recovery", "local_passive"]
-const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal", "local_toggle"]
+const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal"]
 
 var checks: int = 0
 var failures: Array[String] = []
@@ -100,8 +101,14 @@ func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
 		if (value is float or value is int) and value != 0: return true
 	var approx: Dictionary = res.get("source_approx523",{})
 	if not approx.get("rows",[]).is_empty() or not approx.get("invokes",[]).is_empty() or not approx.get("transforms",[]).is_empty(): return true
+	# 컨트롤 오라: a row of the step its learned auras reach.
+	var steps: Dictionary = approx.get("steps",{})
+	if not steps.is_empty(): return steps.rows.all(func(rows: Array) -> bool: return not rows.is_empty())
 	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
 	if replaces_a_cast_effect(str(record.id)): return true
+	# 브레이크 샷: 배리어 / 카운터 add buff groups to what 브레이크 샷 removes.
+	var breaks: Dictionary = {GUNNER.BREAK_BARRIER:67471, GUNNER.BREAK_COUNTER:67721}
+	if breaks.has(GUNNER.spell_of(str(record.id))): return not GUNNER.numbers(int(breaks[GUNNER.spell_of(str(record.id))]), "SpellBuffGroup").is_empty()
 	if mode == "upgrade":
 		var parent: Variant = service.catalog.relations.get(str(record.id),{}).get("upgrades_from")
 		return parent != null and not service.catalog.record_for(str(parent)).is_empty()
@@ -142,7 +149,8 @@ func effect_problem(record: Dictionary) -> String:
 	match mode:
 		"attack":
 			var any: bool = int(res.get("power",0)) > 0 or int(res.get("hits",0)) > 0 or not res.get("reference_debuff",{}).is_empty() \
-				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523")
+				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") \
+				or (str(res.get("gunner523","")) in ["break"] and not GUNNER.numbers(67461, "SpellBuffGroup").is_empty())
 			if not any: return "attack without damage or debuff"
 		"status":
 			if str(res.get("status","")).is_empty() and res.get("debuff",{}).is_empty() and not res.has("source_contract"): return "status without status"
@@ -214,6 +222,10 @@ func learn(record: Dictionary) -> bool:
 	if parent != null and not str(parent).is_empty():
 		var base: Dictionary = c.record_for(str(parent))
 		if base.is_empty() or not learn(base): return false
+	# An aura-counting passive (컨트롤 오라) is measured with one aura to count.
+	for aura: String in record.get("source_approx523",{}).get("steps",{}).get("chain",[]).slice(0,1):
+		c.learned[aura] = 1
+		c.revision += 1
 	return learn_one(record)
 
 ## The skill window's 스킬북 구입 -> 습득, or (native 523 rows without a host
@@ -245,8 +257,9 @@ func learn_one(record: Dictionary) -> bool:
 ## weapons: a weapon equipped for one weapon-bound skill must not stay on for
 ## the next skill (its original weapon range and detection would change).
 func unequip_weapon() -> void:
-	if world.equipped_items.has("weapon"):
+	if world.equipped_items.has("weapon") or world.equipped_items.has("offhand"):
 		world.equipped_items.erase("weapon")
+		world.equipped_items.erase("offhand")
 		world._invalidate_equipment_static()
 
 var weapon_by_type: Dictionary = {}
@@ -259,6 +272,8 @@ func equip_for(record: Dictionary) -> void:
 			if rec is Dictionary and str(rec.get("slot","")) == "weapon" and not str(rec.get("name","")).is_empty():
 				var t: String = world._normalized_weapon_type(str(rec.get("type","")))
 				if not t.is_empty() and not weapon_by_type.has(t): weapon_by_type[t] = rec
+	# Original RequiredEquipSlotID 19: 다크 스턴 34842, 다크 미러 34872.
+	if bool(record.get("requires_shield523", false)): world.equipped_items["offhand"] = {"name":"검사 방패","type":"방패","slot":"offhand"}
 	for t: String in weapon_by_type:
 		var rec: Dictionary = weapon_by_type[t]
 		world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
@@ -269,6 +284,14 @@ func equip_for(record: Dictionary) -> void:
 		world.equipped_items["weapon"] = {"name":"검사 " + str(t),"type":str(t),"slot":"weapon"}
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
+	# Without the pack no weapon record is listed: a fixture weapon of a type
+	# its original rows name (피닉스 119732 / 119742).
+	if weapon_by_type.is_empty() and (record.get("weapons",[]) as Array).is_empty() and not record.get("approx_weapon_types",[]).is_empty():
+		var types: Dictionary = preload("res://scripts/animation/source_weapon_banks.gd").data().get("local_weapon_type_to_source",{})
+		for t: String in types:
+			world.equipped_items["weapon"] = {"name":"검사 " + t,"type":t,"slot":"weapon"}
+			world._invalidate_equipment_static()
+			if service.catalog.enabled(record): return
 	# Elf element / class spell-group mastery: select the skill's own group.
 	var groups = world.get("spell_group_conversion")
 	if groups != null and groups.members.has(groups.source_id(record)):
@@ -280,12 +303,32 @@ func equip_for(record: Dictionary) -> void:
 		else:
 			groups.state.classes[str(world.job_class)] = {"group":group,"count":0}
 		service.catalog.revision += 1
+		# With its group chosen, the weapon of its WeaponType row (아쿠아 애로우
+		# 77881: 3, the bow).
+		if not record.get("approx_weapon_types", []).is_empty():
+			for t: String in weapon_by_type:
+				world.equipped_items["weapon"] = {"name":str(weapon_by_type[t].name),"type":str(weapon_by_type[t].get("type","")),"slot":"weapon"}
+				world._invalidate_equipment_static()
+				if service.catalog.enabled(record): return
 
 func player_state() -> Dictionary:
 	return {"buffs":hash(world.active_skill_buffs),"shields":hash(service.shields),"toggles":hash(service.toggles),"progression":hash(service.progression.on),
 		"stacks":hash(service.stacks),"marks":hash(service.marks),"summon":service.summons.active(),
 		"concealed":world.is_player_concealed(),"cloak":float(service.estimated_nodes.get("cloak_lock")),
 		"poisoned":world.player.is_poisoned(),"pos":world.player.global_position,"moving":service.spell_move.busy()}
+
+## A skill that takes hold by chance is cast until it does. The number of casts
+## follows its own chance p, so that all of them missing is under one in a
+## million: (1 - p)^n < 0.000001. The lowest is 위크니스 / 디지즈: 0.14, with the
+## 0.95 of a magic hit 0.133, so 97 casts; the former fixed 30 missed in
+## 0.86^30 = 1.1 % of the runs.
+func casts_for(resolved: Dictionary) -> int:
+	var chance: float = minf(float(resolved.get("approx_child", {}).get("hit_chance", 1.0)), float(resolved.get("status_chance", 1.0)))
+	var actor: TwilightMonster = spawn()
+	chance *= service.hit_chance(resolved, actor)
+	actor.free()
+	if chance <= 0.0: return 30
+	return maxi(30, ceili(log(0.000001) / log(1.0 - minf(chance, 0.95))))
 
 ## One cast with every resource a cast may ask for. "effect" lists what changed.
 func cast_once(record: Dictionary) -> Dictionary:
@@ -343,6 +386,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
 		if service.invokes.contract.get("life_id", -1) == target.life_id: out.changed.append("contract")
+		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
 	elif cast: out.changed.append("damage")
 	for key: String in before:
@@ -401,6 +445,9 @@ func live_admitted() -> void:
 			var patch: Dictionary = c.relations[str(r.id)].get("patch",{})
 			var applied: bool = bool(patched.get("reference_upgrade523",false))
 			for key: String in patch: applied = applied and patched.get(key) == patch[key]
+			# A base open on its original rows runs the replacing spell instead
+			# (데스페라도 48671 -> 115192).
+			applied = applied or (patched.has("approx_transform") and patched.has("source_approx523_active"))
 			check(applied, "upgrade patch reaches its base " + name + " -> " + str(base.name))
 			results[name] = "upgrade"
 			continue
@@ -414,7 +461,7 @@ func live_admitted() -> void:
 		unequip_weapon()
 		if not c.enabled(r): equip_for(r)
 		var outcome: Dictionary = {}
-		for attempt: int in 12:
+		for attempt: int in casts_for(res):
 			outcome = await cast_once(r)
 			if outcome.cast and outcome.effect: break
 		outcome["msg"] = str(outcome.get("msg",""))
@@ -469,7 +516,7 @@ func live_all() -> void:
 			unequip_weapon()
 			if not c.enabled(r): equip_for(r)
 			var outcome: Dictionary = {}
-			for attempt: int in 30:
+			for attempt: int in casts_for(res):
 				outcome = await cast_once(r)
 				if outcome.effect: break
 			if outcome.effect: counts.measured += 1
@@ -491,6 +538,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await frames(8)
 	service = world.original_skills
 	check(PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC, "PvP-only public profiles follow the PvE admission decision")

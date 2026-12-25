@@ -1,10 +1,12 @@
 extends "res://scripts/hud_v20.gd"
 const BACK_KEY = preload("res://scripts/ui/back_key.gd")
+const AUTO_SALE_QUESTION = preload("res://scripts/ui/auto_sale_question.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BUILD_FLAGS_UI = preload("res://scripts/boot/build_flags.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
 
 signal equipment523_open_requested
@@ -59,6 +61,10 @@ var detail_window: PanelContainer
 var status_view: Control
 var pointer_transfer: Node
 var quick_page_buttons: Array[Button] = []
+## Old lines leave the field this long after the last one (the client's own
+## time is not proven); the history keeps them.
+const LOG_REST_SECONDS := 8.0
+var _log_rest: Timer
 var screen_backdrop: ColorRect
 
 const CardSourcePresentation=preload("res://scripts/cards/source_card_operation_presentation.gd")
@@ -82,7 +88,6 @@ var option_awakening_state: Dictionary = {}
 var option_awakening_snapshot: Dictionary = {}
 var option_awakening_view: Control
 var option_awakening_button: Button
-var halphas_star_enchant_button: Button
 const HalphasStarEnchant = preload("res://scripts/cards/native_halphas_star_enchant.gd")
 var option_awakening_catalog_status: Label
 var option_awakening_catalog_border: Control
@@ -102,6 +107,10 @@ var _empty_buff_label: Label
 ## then), else null and buff_row is the TWILIGHT row.
 var _buff_strip: RefCounted
 var _own_buff_row: HBoxContainer
+## The debuffs on the player (player_debuffs523.gd rows) and their slots in the
+## strip's ListView_DBuff. Without the original strip there is no debuff row.
+var _debuffs: Array = []
+var _debuff_views: Dictionary = {}
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -392,13 +401,18 @@ func set_character_state(value: Dictionary) -> void:
 func blocks_keyboard_input() -> bool:
 	return blocks_keyboard_input_except_source_editor(null)
 
-func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
+## The same for the stick alone: it still walks while another finger holds the
+## slot that charges a shot (pointer_transfer.gd).
+func blocks_stick_input() -> bool:
+	return blocks_keyboard_input_except_source_editor(null, true)
+
+func blocks_keyboard_input_except_source_editor(editor: Control, stick: bool = false) -> bool:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return true
 	if is_enhancement_presenting() or is_option_awakening_busy(): return true
 	if active_section == "option_awakening" and is_instance_valid(option_awakening_view): return true
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and focused!=editor: return true
-	if pointer_transfer != null and pointer_transfer.pointer != -2: return true
+	if pointer_transfer != null and pointer_transfer.pointer != -2 and not (stick and pointer_transfer.holds_charge_slot()): return true
 	for dialog: Node in $Root.get_children():
 		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return true
 	return false
@@ -406,6 +420,7 @@ func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
 func blocks_world_input(point: Vector2) -> bool:
 	if is_enhancement_presenting() or is_option_awakening_busy() or source_option_awakening_is_open(): return true
 	if _source_modal_owns_pointer(): return true
+	if original_window_covers_point(point): return true
 	# Native ScreenTouch may reach _unhandled_input on passive panel areas.
 	# Use the same canvas and clipping coordinates as the real controls so
 	# responsive shelves and dragged windows cannot issue a world destination.
@@ -606,6 +621,7 @@ func _build_v20_bottom_bar() -> void:
 	_place(exp_bar,0,717,1280,720)
 	v20_layer.add_child(exp_bar)
 	var sys := HBoxContainer.new()
+	sys.name = "SystemShortcuts"
 	_place(sys,238,662,432,698)
 	v20_layer.add_child(sys)
 	for pair: Array in [["auto","사냥"],["log","기록"],["settings","설정"]]:
@@ -623,11 +639,13 @@ func _build_v20_bottom_bar() -> void:
 	v20_layer.add_child(coordinates_readout)
 	# Tapping the coordinates toggles the 523 map tile inspector (labels of the
 	# TI2 blocks near the player, so a screenshot names a broken block).
-	coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
-	coordinates_readout.gui_input.connect(_on_coordinates_input)
+	# A phone build has no inspector: the tap goes to the field below.
+	if BUILD_FLAGS_UI.developer_ui():
+		coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
+		coordinates_readout.gui_input.connect(_on_coordinates_input)
 
 func _on_coordinates_input(event: InputEvent) -> void:
-	if not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
+	if not BUILD_FLAGS_UI.developer_ui() or not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
 	coordinates_readout.accept_event()
 	toggle_tile_inspector()
 
@@ -663,8 +681,16 @@ func _build_v20_message_and_log() -> void:
 	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_label.add_theme_font_size_override("normal_font_size",11)
 	log_label.add_theme_color_override("default_color",UI.MUTED)
-	_place(log_label,197,536,595,625)
+	# Four lines above the original system message; a longer line is cut at the
+	# edge (the chat window has it whole).
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_place(log_label,197,504,595,556)
 	v20_layer.add_child(log_label)
+	_log_rest = Timer.new()
+	_log_rest.one_shot = true
+	_log_rest.wait_time = LOG_REST_SECONDS
+	_log_rest.timeout.connect(func() -> void: log_label.clear())
+	v20_layer.add_child(_log_rest)
 
 	# Combat history must not cover the playable world with an opaque panel.
 	# Full logs remain accessible in the workspace's 전투 기록 tab.
@@ -725,6 +751,7 @@ func _process(delta: float) -> void:
 func _process_step(delta: float) -> void:
 	super._process(delta)
 	if _notice_left > 0.0 or not _notice_fifo.is_empty(): _tick_system_loot(delta)
+	if not _enhancement_told.is_empty(): _tell_enhancement()
 	if not minimap_mounted:
 		var minimap: Control = $Root.get_node_or_null("FieldMinimap")
 		if minimap != null:
@@ -797,7 +824,7 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
-		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,float(experience_value)*100/maxi(1,exp_need)]
+		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,minf(100.0,float(experience_value)*100/maxi(1,exp_need))]
 	if _player_fields & PlayerField.GOLD:
 		if is_instance_valid(lineage_inventory_ui):
 			lineage_inventory_ui.gold_label.text = "아데나  "+lineage_inventory_ui._format_number(gold)
@@ -887,21 +914,19 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected, strip.get_instance_id() if strip != null else 0]
 	if context != _buff_view_context:
 		if is_instance_valid(buff_row): _clear_children(buff_row)
+		if _buff_strip != null and is_instance_valid(_buff_strip.debuff_row): _clear_children(_buff_strip.debuff_row)
 		if _buff_strip == null: _own_buff_row = buff_row
 		_buff_strip = strip
 		buff_row = strip.row if strip != null else _own_buff_row
 		_buff_views.clear()
+		_debuff_views.clear()
 		_empty_buff_label = null
 		_buff_view_context = context
+		if not _debuffs.is_empty(): publish_debuffs(_debuffs)
 	var passives: Dictionary = passive_buff_rows()
 	var keys: Array = buffs.keys().slice(0, 8)
 	if keys.size() < 8: keys.append_array(passives.keys().slice(0, 8 - keys.size()))
-	for key: Variant in _buff_views.keys():
-		if keys.has(key): continue
-		var button: Button = _buff_views[key].button
-		buff_row.remove_child(button)
-		button.queue_free()
-		_buff_views.erase(key)
+	_drop_effect_views(buff_row, _buff_views, keys)
 	if keys.is_empty() and _buff_strip == null:
 		if not is_instance_valid(_empty_buff_label):
 			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
@@ -913,26 +938,53 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	for index: int in keys.size():
 		var key: Variant = keys[index]
 		var entry: Variant = buffs.get(key, passives.get(key))
-		var effect: Dictionary = entry if entry is Dictionary else {}
-		var passive: bool = effect.get("passive", false)
-		var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
-		var identity: Dictionary = effect.duplicate()
-		identity.erase("remaining")
-		var row: Dictionary = _buff_views.get(key, {})
-		if row.is_empty() or row.identity != identity:
-			if not row.is_empty():
-				buff_row.remove_child(row.button)
-				row.button.queue_free()
-			row = _add_active_buff_view(str(key), identity)
-			_buff_views[key] = row
-		if row.button.get_index() != index: buff_row.move_child(row.button, index)
-		if not row.has("time") or row.time != time:
-			row.time = time
-			if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
-			else: row.remaining.text = "" if passive else "%ds" % time
-			var label: String = str(effect.get("display_name", key))
-			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+		_show_effect_view(buff_row, _buff_views, index, key, entry if entry is Dictionary else {}, "buff")
 	_buff_view_context[1] = images.original_ui_revision()
+
+func _drop_effect_views(list: HBoxContainer, views: Dictionary, kept: Array) -> void:
+	for key: Variant in views.keys():
+		if kept.has(key): continue
+		var button: Button = views[key].button
+		list.remove_child(button)
+		button.queue_free()
+		views.erase(key)
+
+func _show_effect_view(list: HBoxContainer, views: Dictionary, index: int, key: Variant, effect: Dictionary, tab: String) -> void:
+	var identity: Dictionary = effect.duplicate()
+	identity.erase("remaining")
+	var row: Dictionary = views.get(key, {})
+	if row.is_empty() or row.identity != identity:
+		if not row.is_empty():
+			list.remove_child(row.button)
+			row.button.queue_free()
+		row = _add_active_buff_view(list, str(key), identity, tab)
+		views[key] = row
+	if row.button.get_index() != index: list.move_child(row.button, index)
+	_show_effect_time(row, key, effect)
+
+func _show_effect_time(row: Dictionary, key: Variant, effect: Dictionary) -> void:
+	var passive: bool = effect.get("passive", false)
+	var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
+	if row.has("time") and row.time == time: return
+	row.time = time
+	if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
+	else: row.remaining.text = "" if passive else "%ds" % time
+	var label: String = str(effect.get("display_name", key))
+	row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+
+## The debuffs on the player: one slot each in the original ListView_DBuff,
+## beside the eight slots of the good effects. World calls it when one lands or
+## ends, publish_debuff_seconds() once a second while one runs.
+func publish_debuffs(rows: Array) -> void:
+	_debuffs = rows
+	if _buff_strip == null or not is_instance_valid(_buff_strip.debuff_row): return
+	var shown: Array = rows.slice(0, _buff_strip.debuff_slots)
+	_drop_effect_views(_buff_strip.debuff_row, _debuff_views, shown.map(func(row: Dictionary) -> String: return row.key))
+	for index: int in shown.size(): _show_effect_view(_buff_strip.debuff_row, _debuff_views, index, shown[index].key, shown[index].effect, "debuff")
+
+func publish_debuff_seconds(rows: Array) -> void:
+	for row: Dictionary in rows:
+		if is_instance_valid(_debuff_views.get(row.key, {}).get("button")): _show_effect_time(_debuff_views[row.key], row.key, row.effect)
 
 func passive_buff_detail_values(id: String) -> Dictionary:
 	var service: Variant = get_parent().get("original_skills")
@@ -940,10 +992,22 @@ func passive_buff_detail_values(id: String) -> Dictionary:
 
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
-	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	var rows: Dictionary = service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	# The held alignment stage comes first, so eight learned passives never hide it.
+	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
+	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
+	# Then the player's rank buffs of the 랭킹 (ai_users/exp_ranking.gd).
+	var users: Variant = get_parent().get("ai_users") if get_parent() != null else null
+	var ranked: Dictionary = users.state.exp_ranking.player_rows() if users is Object and users.get("state") is Object else {}
+	if stage.is_empty() and ranked.is_empty(): return rows
+	# The stage is in the key, so an open 버프 정보 window rebuilds on a change.
+	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage} if not stage.is_empty() else {}
+	shown.merge(ranked)
+	shown.merge(rows)
+	return shown
 
-func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
-	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
+func _add_active_buff_view(list: HBoxContainer, key: String, identity: Dictionary, tab: String) -> Dictionary:
+	var button := UI.button("", open_buff_info.bind(key, tab), Vector2(36, 42))
 	var icon := TextureRect.new()
 	var source_image: Dictionary = _source523_buff_image(identity)
 	if source_image.handled:
@@ -968,13 +1032,13 @@ func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	var missing_hint: String = ""
 	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
 		missing_hint = " · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
-	buff_row.add_child(button)
+	list.add_child(button)
 	return {"button":button, "remaining":remaining, "identity":identity.duplicate(true), "missing_hint":missing_hint}
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
-func open_buff_info(key: String = "") -> void:
-	if _open_original_feature("buff_info", [key]):return
+func open_buff_info(key: String = "", tab: String = "buff") -> void:
+	if _open_original_feature("buff_info", [key, tab]):return
 	open_character()
 
 func _source523_buff_image(effect: Dictionary) -> Dictionary:
@@ -1067,7 +1131,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var entry: Dictionary = quickslot_entries[absolute]
 		if entry.is_empty(): continue
 		var id: String = str(entry.get("id",""))
-		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
+		button.tooltip_text = (id if BUILD_FLAGS_UI.developer_ui() else id.get_slice(" · 원본#",0))+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
 			UI.apply_item_visual(quickslot_icons[index],slot_record,id,item_image_index.get("아이템",{}),"quickslot")
 			quickslot_captions[index].text = str(slot_count)
@@ -1084,6 +1148,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 				# Only the original 523 skill picture; old icon files are never read.
 				quickslot_icons[index].texture = null
 			quickslot_icons[index].modulate = Color.WHITE
+			if bool(entry.get("form_on",false)): quickslot_captions[index].text = "ON"
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))
@@ -1096,12 +1161,14 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
+	if _craft_report_held(value,false):return
 	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
+	if _log_rest != null and _log_rest.is_inside_tree(): _log_rest.start()
 	if active_section != "log": return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
 		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
@@ -1112,6 +1179,7 @@ func show_message(text: String) -> void:
 	# The original 카드 뽑기 window covers the screen: the grant line stays in
 	# the log (callers append it) and does not lie over the cards.
 	if original_gacha_reveal_open():return
+	if _craft_report_held(text,true):return
 	_show_local_message(text)
 
 ## A refusal of the player's own use while the result is open (hud.gd): the
@@ -1542,8 +1610,10 @@ func _navigate(section: String) -> void:
 		"post": open_post()
 		"pass": open_pass()
 		"pvp_book": open_pvp_book()
+		"ranking": open_ranking()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
+		"siege523": open_siege523()
 		"enhance": _open_enhance_chooser()
 		"warehouse": open_warehouse()
 		"crafting": open_crafting()
@@ -1574,6 +1644,10 @@ func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
 		return null
 	return original_main_ui_controller.original_font("Font/font_B.ttf")
+
+## The mounted UI pack the overhead HP bar takes its pictures from.
+func original_overhead_pack() -> RefCounted:
+	return original_main_ui_controller.get("_pack") if is_instance_valid(original_main_ui_controller) else null
 
 func original_item_name_font() -> FontFile:
 	return original_world_name_font()
@@ -1782,6 +1856,7 @@ func open_npc_shop(npc_id: String = "") -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
+			if original_main_ui_controller.store_window_is_open() and original_main_ui_controller.store_window().sells(): AUTO_SALE_QUESTION.window_opened(self)
 			return
 	# The TWILIGHT shop panel is built only when the original store window
 	# did not open (it was built and hidden on every original store visit).
@@ -1849,8 +1924,7 @@ func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():
 		CraftUI.pending_focus = recipe_id
 		CraftUI.last_focus = {}
-	var source_note: String = " / 원본523 확정 제작" if not get_parent().patch523_equipment.data.is_empty() else ""
-	_open_window("crafting","제작 장인","재료·비용 검사 · 자체 제작식" + source_note)
+	_open_window("crafting","제작 장인","재료와 비용을 확인하고 제작합니다")
 	if _open_original_production(): return
 	if _hold_original_inventory_window("제작",original_main_ui_status.get("production_window",original_main_ui_bind_problem)):
 		CraftUI.pending_focus=""
@@ -1859,9 +1933,16 @@ func open_crafting(recipe_id: String = "") -> void:
 	workspace.mount(screen)
 	screen.configure(self)
 
+## A committed craft names its result in a notice and a log line. The original
+## 제작 window shows the result itself, after its bar: until then it keeps both.
+func _craft_report_held(text: String, notice: bool) -> bool:
+	return text.begins_with("제작 ") and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open() and original_main_ui_controller.production_window().hold_craft_report(text,notice)
+
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open(): return
+	# So does a window that crafts on a page of its own (엘릭서 제조).
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("crafts_in_place") and original_main_ui_controller.crafts_in_place(): return
 	open_crafting()
 
 ## The offline crafting board keeps its existing spellbook flow. The
@@ -1967,7 +2048,7 @@ func _update_system_lines() -> void:
 func _tick_system_loot(delta: float) -> void:
 	# Chat can receive a committed grant during BM_Gacha. Hold its visual
 	# until the reel (including a chain of physical retries) releases input.
-	if original_gacha_reveal_open() or _alchemy_revealing(): return
+	if original_gacha_reveal_open() or _alchemy_revealing() or _enhancement_revealing(): return
 	_notice_left -= delta
 	if _notice_left > 0.0: return
 	if not is_instance_valid(original_main_ui_controller): return
@@ -1982,6 +2063,23 @@ func _tick_system_loot(delta: float) -> void:
 func _alchemy_revealing() -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("refine_window"): return false
 	var window: Variant = original_main_ui_controller.refine_window()
+	return window != null and window.revealing()
+
+## What a 강화 roll writes to the log, held while its result is still unseen.
+var _enhancement_told: Array[Callable] = []
+
+func after_enhancement_reveal(tell: Callable) -> void:
+	_enhancement_told.append(tell)
+	_tell_enhancement()
+
+func _tell_enhancement() -> void:
+	if _enhancement_revealing(): return
+	var told: Array[Callable] = _enhancement_told
+	_enhancement_told = []
+	for tell: Callable in told: tell.call()
+
+func _enhancement_revealing() -> bool:
+	var window: Variant = _original_enchant_window()
 	return window != null and window.revealing()
 
 func reset_inventory_notice() -> void:
@@ -2016,16 +2114,18 @@ func open_item_sell(npc_id: String="") -> void:
 	screen.configure(self)
 	transaction_view = screen
 	show_companion_bag()
+	AUTO_SALE_QUESTION.window_opened(self)
 
-func open_inventory_automation_settings(mode: String) -> void:
-	_open_window("inventory_automation","원본 자동 대상·로컬 정비","원본/자체 매입값 · 기존 이동진 이용 전 한 번 정비")
+func open_inventory_automation_settings(mode: String, ask: bool = true) -> void:
+	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
+	if ask: AUTO_SALE_QUESTION.window_opened(self)
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
-	_open_window("equipment_category","TWILIGHT 자체 범주 장비 선택","현재 소지한 정확한 ID만 · 미리보기 후 확인")
+	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
 	var screen := preload("res://scripts/ui/equipment_category_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,selector_id)
@@ -2144,10 +2244,19 @@ func open_pvp_book() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	workspace.mount(note)
 
+## The original 523 랭킹 window (source_main_ranking_window over
+## ai_users.state.exp_ranking). Without its original scenes it only says so.
+func open_ranking() -> void:
+	_open_window("ranking","랭킹","")
+	if _open_original_feature("ranking"):return
+	var note := UI.label("랭킹은 원본 523 UI 팩이 필요합니다.",14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
-	if _open_original_feature("schedule"):return
-	open_macro_info()
+	if not _open_original_feature("schedule"): open_macro_info()
+	AUTO_SALE_QUESTION.window_opened(self)
 
 func open_macro_info() -> void:
 	_open_window("auto","자동사냥","사냥 상태 · 전투와 습득")
@@ -2289,9 +2398,10 @@ func open_character() -> void:
 ## CharacterInfo_StatInfo's 능력치 엘릭서 button. An older UI add-on without
 ## Elixir_List_Stat keeps the TWILIGHT stats tab (its + buttons) so unspent
 ## points stay spendable, and the player is told to update the add-on.
-func open_stat_distribution() -> void:
+## `elixir`: the held 엘릭서 to spend there (consumable_service.open_owned_elixir).
+func open_stat_distribution(elixir: Dictionary={}) -> void:
 	_open_window("stat_points","스탯","")
-	if _open_original_feature("stat_points"):return
+	if _open_original_feature("stat_points",[] if elixir.is_empty() else [elixir]):return
 	if _hold_original_inventory_window("스탯",original_main_ui_status.get("stat_points_window",{})):return
 	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
 	lineage_side_ui._show_stats_page()
@@ -2415,10 +2525,10 @@ const MENU_VISIBLE_ROWS: int = 7
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","attendance","pass","skill_card523","equipment_collections",
-	"clan523","","memory_places","","",
+	"clan523","","memory_places","ranking","",
 	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
-	"titles","","","settings","restart",
+	"titles","","siege523","settings","restart",
 	"monsterbook523","","","","",
 ]
 
@@ -2455,7 +2565,7 @@ static func menu_category_of(section_id: String) -> String:
 	for group: Array in MENU_EXTRA_GROUPS:
 		if section_id in group[1]:return str(group[0])
 	if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"]:return "캐릭터·성장"
-	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"]:return "사냥·모험"
+	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템","siege523"]:return "사냥·모험"
 	return "상점·생활"
 
 ## Index of a TWILIGHT-only tile's group (MENU_EXTRA_GROUPS; unknown last).
@@ -2577,10 +2687,10 @@ func _build_menu_page() -> void:
 	menu_tiles = tiles
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
-		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["ranking","랭킹"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
-		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
+		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],["siege523","성 관리"],
 		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
 		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
@@ -2779,6 +2889,24 @@ func open_status_board() -> void:
 ## reward, level buffs. The original Clan_All window CSBs are not in the 523
 ## UI add-on (only the emblem popup is), so this panel uses plain controls.
 ## TWILIGHT AI 유저 · PvP · 적대 (scripts/ai_users, docs/ai_users.md).
+## 성 관리 (켄트 성 공성전): the original 523 siege window (source_main_siege_window).
+## Without its scenes the same siege is in the AI user window.
+func open_siege523() -> void:
+	_open_window("siege523","성 관리","")
+	if not _open_original_feature("siege"): open_ai_users()
+
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
+	var scroll := ScrollContainer.new()
+	scroll.name = "KentCastleScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_ai_users() -> void:
 	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
 	var scroll := ScrollContainer.new()
@@ -2802,7 +2930,25 @@ func open_clan_manage523(section: String = "all") -> void:
 	scroll.add_child(view)
 	view.configure(self, scroll, section)
 
+## The original 혈맹 레이드 popup (source_main_clan_raid_window); without its
+## records the 레이드 list of 혈맹 관리.
+func open_clan_raid523() -> void:
+	if get_parent().clan523.has_clan():
+		_open_window("clan_raid523","혈맹 레이드","")
+		if _open_original_feature("clan_raid"):return
+	open_clan_manage523("raids")
+
+## 혈맹 출석: the original attends when a member opens the clan (the window has
+## no button for it, only the notice "혈맹 출석을 완료했습니다."); once a game day.
+func _attend_clan523() -> void:
+	var runtime: Variant = get_parent().get("clan523") if get_parent() != null else null
+	if not runtime is Object or not runtime.has_method("attend") or not runtime.attendance_quote().get("ok",false): return
+	var result: Dictionary = runtime.attend(get_parent())
+	show_message(str(result.get("reason","")))
+	if result.get("ok",false): append_log(str(result.reason))
+
 func open_clan523() -> void:
+	_attend_clan523()
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())
@@ -3257,10 +3403,6 @@ func _build_catalog_panel() -> void:
 	option_awakening_button.custom_minimum_size.y = 48
 	option_awakening_button.pressed.connect(_request_option_awakening_open)
 	right.add_child(option_awakening_button)
-	halphas_star_enchant_button = UI.button("성급 강화", _request_halphas_star_enchant, Vector2(0, 48))
-	halphas_star_enchant_button.name = "OpenHalphasStarEnchant"
-	halphas_star_enchant_button.hide()
-	right.add_child(halphas_star_enchant_button)
 	# Card ownership is a new sidecar state; existing catalog/equip behavior is
 	# preserved to avoid invalidating old playtest saves. No paid/free packs
 	# exist yet: only debug builds can generate 11-card top-tier samples.
@@ -3476,8 +3618,6 @@ func _refresh_option_awakening_markers() -> void:
 	if is_instance_valid(catalog_card_chrome):catalog_card_chrome.refresh()
 
 func _refresh_option_awakening_entry() -> void:
-	if is_instance_valid(halphas_star_enchant_button):
-		halphas_star_enchant_button.visible = HalphasStarEnchant.is_target(catalog_category, selected_catalog_record)
 	if not is_instance_valid(option_awakening_button):
 		return
 	var category_valid: bool = CARD_RULES.CATEGORIES.has(catalog_category)
@@ -3846,6 +3986,7 @@ func _refresh_card_controls() -> void:
 	var grade_name: String = source_grades[clampi(grade_index, 0, source_grades.size() - 1)]
 	var available: int = 0
 	var seen: Dictionary = {}
+	category_spare = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category, []) as Array:
 		if not (raw is Dictionary):
 			continue
@@ -3864,6 +4005,10 @@ func _refresh_card_controls() -> void:
 func _request_card_pack_draw() -> void:
 	if developer_tools_visible() and CARD_RULES.CATEGORIES.has(catalog_category):
 		card_pack_draw_requested.emit(catalog_category)
+
+## The copies a fusion may spend (card_fusion523.gd).
+func _fusion_spares(category: String) -> Dictionary:
+	return preload("res://scripts/cards/card_fusion523.gd").free_spares(card_collection_state.get("spare",{}).get(category,{}),card_collection_state.get("source_card_receipts",[]),category)
 
 func _request_card_fusion() -> void:
 	if card_fusion_grade_select == null or not CARD_RULES.CATEGORIES.has(catalog_category): return
@@ -3889,10 +4034,9 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
 	var seen: Dictionary = {}
-	var category_spare: Dictionary = (card_collection_state.get("spare",{}) as Dictionary).get(category,{}) as Dictionary
+	var category_spare: Dictionary = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category,[]) as Array:
 		if not raw is Dictionary or str((raw as Dictionary).get("grade","")) != grade_name: continue
-		if not preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")._eligible(raw): continue
 		var identity: String = CARD_RULES.card_id(raw as Dictionary)
 		if identity.is_empty() or seen.has(identity): continue
 		seen[identity] = true
@@ -3903,8 +4047,8 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	if not selection.is_empty(): available = mini(available,selection.size())
 	var batch_limit: int = mini(available / required,CARD_RULES.MAX_FUSION_BATCH)
 	if batch_limit<1:return
-	var rules := "최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다."
-	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까? %s" % [category,grade_name,required,rules]
+	var rules := "최초 획득 1장은 보존됩니다.\n실패하면 같은 등급 카드 1장을 획득합니다."
+	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까?\n%s" % [category,grade_name,required,rules]
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return
 	var commit := func(count: int) -> void:
 		var attempts: int = clampi(count,1,batch_limit)
@@ -4139,7 +4283,7 @@ func _apply_catalog_page() -> void:
 				var path := str(record.get("image_path", ""))
 				if path != "" and preload("res://scripts/resources/retired_assets.gd").usable(path):
 					catalog_list.set_item_icon(index, load(path) as Texture2D)
-		catalog_list.set_item_tooltip(index,"%s · %s · 원본 ID: %s" % [grade_name,record.get("name",""),record.get("sourceId","")])
+		catalog_list.set_item_tooltip(index,"%s · %s%s" % [grade_name,record.get("name","")," · 원본 ID: %s" % record.get("sourceId","") if BUILD_FLAGS_UI.developer_ui() else ""])
 	catalog_list.set_meta("source523_card_images",source_card_images)
 	_refresh_option_awakening_markers()
 	_refresh_option_awakening_entry()
@@ -4306,7 +4450,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	if catalog_category=="아이템":
 		var owned := int(lineage_inventory_ui.inventory.get(item_name,0)) if lineage_inventory_ui!=null else 0
 		catalog_detail.text+="\n보유 수량: %d" % owned
-		var native_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record)
+		var native_details: String = preload("res://scripts/cards/mystery_card523.gd").described(preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record), selected_catalog_record)
 		if not native_details.is_empty(): catalog_detail.text += "\n\n" + UI.safe(native_details)
 		var developer: bool = developer_tools_visible()
 		if developer: catalog_detail.text += "\n\n" + UI.safe(preload("res://scripts/loot/patch523_monster_drops.gd").source_text(selected_catalog_record))
@@ -4378,7 +4522,22 @@ func _equip_selected_catalog() -> void:
 
 ## The current Land's original World (the single authored offer) is shown
 ## right away instead of waiting for its row button; same select call.
+## The window is shown first; its World's picture (decoded by a worker) and the
+## player's spot in the middle follow a few frames later.
 func _select_current_world_map() -> void:
+	var offered: Variant=original_main_ui_status.get("world_map",{}).get("offered_world_id")
+	var view: Variant=original_main_ui_controller.get("_world_map")
+	var opened: Variant=view.get("_scene") if is_instance_valid(view) else null
+	if typeof(offered)==TYPE_INT and int(offered)>0 and is_instance_valid(opened):
+		var shown: WeakRef=weakref(opened)
+		var ready:=func() -> void:
+			if shown.get_ref()!=null and original_main_ui_controller.world_map_is_open() and original_main_ui_controller.get("_world_map").get("_scene")==shown.get_ref():_apply_current_world_map()
+		if preload("res://scripts/maps/current523_map_images.gd").prepare_window(int(offered),ready):
+			original_main_ui_status["world_map_selection"]={"ok":false,"pending":true,"selected_world_id":int(offered)}
+			return
+	_apply_current_world_map()
+
+func _apply_current_world_map() -> void:
 	var opened: Dictionary=original_main_ui_status.get("world_map",{})
 	var offered: Variant=opened.get("offered_world_id")
 	var view: Variant=original_main_ui_controller.get("_world_map")
@@ -4685,7 +4844,7 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 	if window != null:
 		if window.has_method("set_result_reward"): window.call("set_result_reward", {"label":"축복의 가루","amount":powder} if powder > 0 else {})
 		if bool(window.call("present_result",result_type,from_level,to_level)):
-			if not powder_text.is_empty(): show_message(powder_text)
+			if not powder_text.is_empty(): after_enhancement_reveal(show_message.bind(powder_text))
 			return
 	if requires_original_inventory_ui():
 		var result: String=str({"success":"강화 성공","decrease":"강화 하락","destroy":"장비 소실","maintain":"강화 유지"}.get(result_type,"강화 결과"))
@@ -4993,7 +5152,7 @@ func source_skill_awakening_active(identity: String) -> bool:
 	var page: RefCounted = original_main_ui_controller.feature_window("card_awakening")
 	return page.is_open() and page.identity == identity and page.submitting
 
-func open_card_skill_awakening(category: String, identity: String) -> void:
+func open_card_skill_awakening(category: String, identity: String, tab: String = "skill") -> void:
 	if category not in ["변신", "마법인형"] or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("feature_window_available"):
 		_unregistered_card_source_operation(CardSourcePresentation.AWAKENING)
 		return
@@ -5005,7 +5164,7 @@ func open_card_skill_awakening(category: String, identity: String) -> void:
 		show_message(str(snapshot.get("error", "스킬 각성 대상 확인 필요")))
 		return
 	_open_window("card_skill_awakening", category+" 스킬 각성", "")
-	if not _open_original_feature("card_awakening", [category, identity]):
+	if not _open_original_feature("card_awakening", [category, identity, tab]):
 		_close_workspace()
 		_unregistered_card_source_operation(CardSourcePresentation.AWAKENING)
 
@@ -5110,9 +5269,7 @@ func _refresh_source_dungeon_progress_deferred() -> void:
 	var view: Node = workspace.find_child("SourceDungeonView",true,false)
 	if is_instance_valid(view) and not view.is_queued_for_deletion(): view._select(int(view.selected))
 
-func _request_halphas_star_enchant() -> void:
-	open_halphas_star_enchant(catalog_category, CARD_RULES.card_id(selected_catalog_record))
-
+## No button leads here (user decision 2026-12-24); kept with the saved records.
 func open_halphas_star_enchant(category: String, identity: String) -> void:
 	var snapshot: Dictionary = HalphasStarEnchant.from_world(get_parent(), category, identity)
 	if not snapshot.ok:
@@ -5401,6 +5558,22 @@ func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 	if original_main_ui_controller.dungeon_blocks_point(viewport_point):return true
 	if original_main_ui_controller.workspace_controls_block_point(viewport_point):return true
 	return original_main_ui_controller.inventory_blocks_point(viewport_point)
+
+## An original window lies over this point: the quick slots, the HUD and the
+## field below it must not take the press.
+func original_window_covers_point(viewport_point: Vector2) -> bool:
+	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("window_covers_point") and original_main_ui_controller.window_covers_point(viewport_point)
+
+## What lies over the field now ("" for nothing): a held charge ends when
+## another one opens (pointer_transfer.gd).
+func open_layer() -> String:
+	if is_card_reveal_busy() or is_option_awakening_busy() or reward_choice_blocks_pointer() or is_enhancement_presenting(): return "presenting"
+	if _source_modal_owns_pointer() or original_drop_confirm_is_open(): return "modal"
+	for dialog: Node in $Root.get_children():
+		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return "dialog"
+	var window: String = original_main_ui_controller.open_window_name() if is_instance_valid(original_main_ui_controller) else ""
+	if window.is_empty() and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.emblem_window_is_open(): window = "emblem"
+	return active_section + window
 
 func _source_modal_owns_pointer() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("modal_owns_pointer") and original_main_ui_controller.modal_owns_pointer()

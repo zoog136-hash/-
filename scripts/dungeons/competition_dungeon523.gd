@@ -8,6 +8,7 @@ const ITEM_WALLETS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const WORLD: int = 274
 const MASTER: int = 284
 const GLOBAL_MASTER: int = 322
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FAMILY := {"world": WORLD, "master": MASTER}
 const POLICY := "TWILIGHT_LOCAL_COMPETITION_LOBBY_LEVEL_ONLY_V2"
 const FISHING := 501
@@ -29,16 +30,19 @@ static func _single(table: String, foreign_key: String, id: int) -> Dictionary:
 
 static func _arrival(teleport_id: int) -> Dictionary:
 	var link: Dictionary = _single("LandTeleportTerritories", "LandTeleportID", teleport_id)
-	var territory: Dictionary = SRC.row("Territories", int(link.get("TerritoryID", -1)))
+	return _box(int(link.get("TerritoryID", -1)), int(link.ID)) if not link.is_empty() else {}
+
+static func _box(territory_id: int, relation_id: int) -> Dictionary:
+	var territory: Dictionary = SRC.row("Territories", territory_id)
 	var land: Dictionary = SRC.row("Land", int(territory.get("LandID", -1)))
-	if link.is_empty() or territory.is_empty() or land.is_empty() or str(land.get("AssetPath", "")).is_empty(): return {}
+	if territory.is_empty() or land.is_empty() or str(land.get("AssetPath", "")).is_empty(): return {}
 	var bounds: Array[int] = []
 	for key: String in ["StartX", "StartY", "EndX", "EndY"]:
 		if not _whole(territory.get(key), 0, 65535): return {}
 		bounds.append(int(territory[key]))
 	if bounds[0] > bounds[2] or bounds[1] > bounds[3]: return {}
 	return {"land_id": int(land.ID), "asset_path": str(land.AssetPath),
-		"territory_id": int(territory.ID), "relation_id": int(link.ID),
+		"territory_id": int(territory.ID), "relation_id": relation_id,
 		"bounds": bounds, "territory_name": str(territory.Name)}
 
 static func _projection() -> Dictionary:
@@ -57,13 +61,16 @@ static func _projection() -> Dictionary:
 			categories[id] = {"row": category, "ui": ui, "title": _desc(int(ui.TitleDescId))}
 	var rows: Dictionary = {}
 	for original: Dictionary in SRC.rows("CompetitionDungeon"):
-		var category_id: int = int(original.DungeonCategoryID)
+		# 기르타스 레이드 is the one 시즌 던전 row TWILIGHT opens (girtas_raid523),
+		# listed among the 마스터 던전: the season page has no window here.
+		var raid: bool = int(original.ID) == GIRTAS.DUNGEON
+		var category_id: int = MASTER if raid else int(original.DungeonCategoryID)
 		if not categories.has(category_id): continue
 		var id: int = int(original.ID)
 		var view: Dictionary = SRC.row("CompetitionDungeonView", id)
 		var teleport_id: int = int(original.LandTeleportId)
 		var tariff: Dictionary = SRC.row("LandTeleport", teleport_id)
-		var move: Dictionary = _arrival(teleport_id)
+		var move: Dictionary = _box(GIRTAS.CAMP, 0) if raid else _arrival(teleport_id)
 		var visual: Dictionary = _single("CompetitionDungeonAsset", "CompetitionDungeonId", id)
 		var asset_id: int = int(visual.get("EntranceAssetId", 0))
 		var asset: Dictionary = _single("AssetView", "AssetId", asset_id) if asset_id > 0 else {}
@@ -79,7 +86,7 @@ static func _projection() -> Dictionary:
 			"original": original, "view": view, "category": categories[category_id],
 			"arrival": move, "tariff": tariff, "levels": levels,
 			"asset_id": asset_id, "asset_type": asset_type, "asset_path": image_path,
-			"currency_name": _currency_name(currency_id), "wallet_key": _currency_wallet(currency_id), "local_block": ""}
+			"currency_name": _currency_name(currency_id), "wallet_key": _currency_wallet(currency_id), "local_block": "", "arrival_text": GIRTAS.ARRIVED if raid else "", "offer_text": GIRTAS.OFFER if raid else ""}
 		row.local_block = _local_block(row)
 		rows[id] = row
 	var lobbies: Dictionary = {}
@@ -181,15 +188,39 @@ static func title(family: String) -> String:
 ## these two (an open window, an old reference) is taken to the village.
 const UNLISTED: Array[int] = [393,304]
 const VILLAGE_ENTRY: int = 182
+## User decision 2026-12-24: #164 is the 격돌의 탑 waiting room (Land 46663), a
+## place without monsters. It leaves the list only. #221 이계의 성지 leaves it for
+## the same reason: an event map (Land 47121) whose one spawn pack has probability
+## 0, with a ticket nothing gives and no server that opens it.
+const HIDDEN: Array[int] = [164,221]
 
 static func entries(category_id: int) -> Array:
 	var out: Array = []
 	for row: Dictionary in _projection().get("rows", {}).values():
-		if row.category_id == category_id and int(row.id) not in UNLISTED: out.append(row.duplicate(true))
+		if row.category_id == category_id and int(row.id) not in UNLISTED and int(row.id) not in HIDDEN: out.append(row.duplicate(true))
+	out = _one_per_name(out)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.original.ViewOrder != b.original.ViewOrder: return a.original.ViewOrder < b.original.ViewOrder
 		return a.id < b.id)
 	return out
+
+## The table repeats a dungeon for other server sets under the same name
+## (고대의 사막 284/294, 에스카로스 442/314, 잊혀진 섬, 라스타바드, 기억의 섬):
+## the list shows one card, the row without a server set, else the one that
+## names the offline world, else the first. The others stay readable by ID.
+static func _one_per_name(rows: Array) -> Array:
+	var kept: Dictionary = {}
+	for row: Dictionary in rows:
+		var name: String = str(row.name)
+		if not kept.has(name) or _server_rank(row) < _server_rank(kept[name]): kept[name] = row
+	return kept.values()
+
+static func _server_rank(row: Dictionary) -> int:
+	var set_id: int = int(row.original.get("ServerLimitSetID", 0))
+	if set_id == 0: return 0
+	for limit: Dictionary in SRC.related("ServerLimit", "ServerLimitSetID", set_id):
+		if limit.get("ServiceRegionCode") == "KR" and int(limit.get("WorldNo", 0)) == 1: return 1
+	return 2
 
 static func entry(id: int) -> Dictionary:
 	return _projection().get("rows", {}).get(id, {}).duplicate(true)
@@ -263,6 +294,9 @@ static func _quote_row(world: Node, row: Dictionary, prepare: bool, checked: Dic
 	if not reason.is_empty(): return {"ok": false, "reason": reason, "row": row}
 	if world.has_method("orim_current_land") and int(world.call("orim_current_land").get("land_id", -1)) == land_id:
 		return {"ok": false, "reason": "이미 이 입구 지도에 있습니다", "row": row}
+	if int(row.id) == GIRTAS.DUNGEON:
+		var empty: String = GIRTAS.entry_refusal(world)
+		if not empty.is_empty(): return {"ok": false, "reason": empty, "row": row}
 	var paid: Dictionary = _payment(world,row,prepare)
 	if not paid.ok: return paid.merged({"row": row})
 	if not prepare: return {"ok":true}

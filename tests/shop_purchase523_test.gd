@@ -452,6 +452,26 @@ static func confirm_cart(tree: SceneTree, window: Object) -> void:
 		tree.root.push_input(event,true)
 		await tree.process_frame
 
+## A stack sale asks once more with its total (source_main_store_window
+## _sale_review): touches 확인 on every page, or 취소. False when none is open.
+static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> bool:
+	var asked: bool = false
+	for page: int in 4:
+		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
+		# The purchase result window that follows takes the same node name.
+		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree() or not "confirm_button" in dialog: return asked
+		asked = true
+		var button: Control = dialog.confirm_button if accept else dialog.cancel_button
+		var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+		for down: bool in [true,false]:
+			var event := InputEventScreenTouch.new()
+			event.position = tree.root.get_final_transform() * point
+			event.index = 42
+			event.pressed = down
+			tree.root.push_input(event,false)
+			await tree.process_frame
+	return asked
+
 static func first_button(node: Node, visible_only: bool = false) -> Variant:
 	if visible_only and node is CanvasItem and not (node as CanvasItem).visible: return null
 	if node.has_meta("source_button"): return node
@@ -841,12 +861,21 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	evidence["draw_refusal"] = {"text": message.get("text", ""), "z": scene.z_index if scene is Node2D else -1}
 	check(not window.calculator.is_open() and str(message.get("text", "")) == "보유한 다이아가 부족하여 아이템을 구매할 수 없습니다.", "다이아 0: the client's own refusal line (%s)" % str(message.get("text", "")))
 	check(scene is Node2D and (scene as Node2D).visible and (scene as Node2D).z_index > int(window.get("_scene").z_index), "the refusal is drawn above Shop_All")
+	var band: Variant = null
+	for line: String in ["안내 바탕 확인", "두 번째 안내", "세 번째 안내"]:
+		world.hud.show_message(line)
+		scene = ctl.get("_system_message_scene")
+		band = ctl.get("_message_band")
+		check(band is Node2D and (band as Node2D).visible and (band as Node2D).get_index() < (scene as Node2D).get_index(), "over the open window it stands on the client's notice band (%s)" % line)
+	ctl._back_system_message("")
+	check(ctl.get("_message_band") == null and not (band as Node2D).visible, "no message, no band")
 	world.inventory["다이아"] = 100000
 	var cards_before: Dictionary = world.card_draw_fusion.export_state()
 	await tap(button_point(routable_button(built[at_card])))
 	for frame: int in 2: await process_frame
 	if not check(window.calculator.is_open(), "a funded draw card opens the keypad"): return
 	await tap(keypad_point(window.calculator, "Btn_Select"))
+	check(await confirm_sale(self, world.hud), "the draw is asked once more")
 	for frame: int in 5: await process_frame
 	var bought: Dictionary = window.get("last_purchase")
 	evidence["draw_purchase"] = {"name": bought.get("name", ""), "reason": bought.get("reason", ""), "draws": bought.get("draw_results", []).size(), "diamonds": world.inventory.get("다이아", 0)}
@@ -953,6 +982,7 @@ func cash_shop(world: Node, ctl: Object) -> void:
 	check(window.calculator.is_open(), "tapping a card opens the original quantity keypad")
 	if not window.calculator.is_open(): return
 	await tap(keypad_point(window.calculator, "Btn_Select"))
+	check(await confirm_sale(self, hud), "the purchase is asked once more")
 	for frame: int in 5: await process_frame
 	var bought: Dictionary = window.get("last_purchase")
 	var wallet_after: int = int(world.gold) if binding.get("gold", false) else int(world.inventory.get(str(binding.name), 0))

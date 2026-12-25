@@ -9,10 +9,9 @@ extends RefCounted
 ## Owned by player_skills523 (one reader per catalog); everything is kept per
 ## row set, so a hit never reads a table.
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
-const SOURCE_BUFFS = preload("res://scripts/resources/current523_buff_data.gd")
-const SOURCE_SPELLS = preload("res://scripts/resources/current523_spell_data.gd")
 const MILLION := 1000000.0
 const DAMAGE_FLAGS := {"IgnoreMagicResistance":"magic_resistance", "IgnoreDamageReductionCalculation":"damage_reduction", "IgnoreCalculateReductionPercent":"reduction_percent"}
+const CHAIN_EFFECTS := ["dash", "pull", "dispel", "cleanse"]
 const ATTACK_TYPES := {1:"melee", 2:"ranged"}
 
 var _owner: WeakRef
@@ -39,11 +38,6 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 	var source: RefCounted = _owner.get_ref()
 	var result: Dictionary = {"attack_type":int(option.get("AttackTypeID", 0))}
 	if int(option.get("TargetEffectSpriteID", 0)) > 0 or int(option.get("AttackerEffectSpriteID", 0)) > 0 or int(option.get("AttackerEffectSpriteGroupID", 0)) > 0: result["shown"] = true
-	if int(option.get("MaterialAmount", 0)) > 0:
-		var material: String = str(int(option.get("MaterialTypeID", 0)))
-		var bridge: Dictionary = source.bindings.get("material_inventory_keys", {}).get(material, {})
-		if bridge.is_empty() or source.material_holds.has(material): return {"reason":"발동 재료 %s 연결 없음" % material}
-		result["items"] = {str(bridge.inventory_key):int(option.MaterialAmount)}
 	match str(rule.kind):
 		"counter":
 			# Param1 증폭율 (0: evades only), Param2 대미지 감소율, Param4 회피 시에도 발동.
@@ -75,7 +69,6 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 				var formula: Dictionary = stat_formula(int(option.Param2))
 				if formula.is_empty(): return {"reason":"추가 대미지 공식 %d" % int(option.Param2)}
 				result.merge(formula)
-		"counter_taken": result.merge({"percent":float(option.get("Param1", 0)) / MILLION, "flat":int(option.get("Param2", 0))})
 		"weapon_scale": result["multiplier"] = float(option.get("Param1", 0)) / MILLION
 		"reinforce": result["target_option"] = int(option.get("Param1", 0))
 		"amplify_stat":
@@ -110,7 +103,7 @@ func buff_invokes(buff_id: int) -> Array:
 	var result: Array = []
 	_buffs[buff_id] = result # a buff whose invoke gives the same buff ends here
 	var source: RefCounted = _owner.get_ref()
-	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	var buff: Dictionary = _owner.get_ref().buff_data(buff_id)
 	if buff.get("buff_class", {}).is_empty() or buff.get("excluded") == true: return result
 	# WeaponType / WeaponGroup rows: the whole buff works with these only (81821: 7).
 	var weapons: Array[int] = []
@@ -158,15 +151,15 @@ func caster_buffs(spell: int) -> Array:
 	_skill_buffs[spell] = result
 	return result
 
-static func _plain(spell: int) -> Array:
-	return SOURCE_SPELLS.describe(spell).get("bonuses", []).filter(func(entry: Dictionary) -> bool: return int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 0 and int(entry.bonus.get("BonusApplicationTargetID", 0)) == 0 and _integer(entry.bonus.get("Value")))
+func _plain(spell: int) -> Array:
+	return _owner.get_ref().spell_rows(spell).filter(func(entry: Dictionary) -> bool: return int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 0 and int(entry.bonus.get("BonusApplicationTargetID", 0)) == 0 and _integer(entry.bonus.get("Value")))
 
 ## What the buff costs every second while it lasts: BuffClass MPCostPercent
 ## (Percentage of the maximum MP, at least MinMPCost; 인비지블리티 "초당 Max MP
 ## 0.5% 소모" is 5000) and the BuffBonus SpellMaterialTypeID × SpellMaterialAmount
 ## (도펠겡어 킹 "초당 흑마법 결정체 4개 소모"; no amount row is 1, 인카네이션).
 func upkeep(buff_id: int) -> Dictionary:
-	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	var buff: Dictionary = _owner.get_ref().buff_data(buff_id)
 	var row: Dictionary = buff.get("buff_class", {})
 	if row.is_empty(): return {}
 	var result: Dictionary = {}
@@ -188,7 +181,7 @@ func upkeep(buff_id: int) -> Dictionary:
 func expire_spell(buff_id: int) -> int:
 	var spell: int = 0
 	var timeout: bool = false
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses", []):
+	for entry: Dictionary in _owner.get_ref().buff_data(buff_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0 or not _integer(entry.bonus.get("Value")): continue
 		match str(entry.type.get("Name", "")):
 			"RemoveBuffAfterSpellClassID": spell = int(entry.bonus.Value)
@@ -247,7 +240,7 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 	var next: Array[int] = []
 	var chain: Dictionary = {}
 	var buff: int = 0
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell).get("bonuses", []):
+	for entry: Dictionary in _owner.get_ref().spell_rows(spell):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0 or not _integer(entry.bonus.get("Value")): continue
 		var name: String = str(entry.type.get("Name", ""))
 		var value: int = int(entry.bonus.Value)
@@ -260,12 +253,14 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 		else: values[name] = value
 	var own: Dictionary = _own(spell, row, values, buff, chain)
 	if not own.is_empty():
-		own.merge({"spell_id":spell, "row_id":spell, "delay":delay}, true)
-		if int(values.get("RequiredSpellClassID", 0)) > 0: own["requires"] = _owner.get_ref().record_for_spell(int(values.RequiredSpellClassID))
+		# The row whose sprites it shows, as approx_child_spell's effect_spell.
+		var shown: Dictionary = {"effect_spell":spell} if _owner.get_ref().has_effect_sprite(row) else {}
+		own.merge(shown.merged({"spell_id":spell, "delay":delay}), true)
+		if int(values.get("RequiredSpellClassID", 0)) > 0: own["requires"] = [int(values.RequiredSpellClassID)]
 		var rider: Dictionary = own.get("rider", {})
 		own.erase("rider")
 		result.append(own)
-		if not rider.is_empty(): result.append(rider.merged({"spell_id":spell, "row_id":spell, "delay":delay, "area":own.get("area", {})}, true))
+		if not rider.is_empty(): result.append(rider.merged(shown.merged({"spell_id":spell, "delay":delay, "area":own.get("area", {})}), true))
 	for child: int in children: _walk(child, delay, depth - 1, result)
 	for follow: int in next: _walk(follow, delay + float(values.get("NextSpellDelay", 0)) / 1000.0, depth - 1, result)
 
@@ -301,7 +296,12 @@ func _own(spell: int, row: Dictionary, values: Dictionary, buff: int, chain: Dic
 		node = _timed_buff(buff, float(values.get("SpellBuffDuration", 0)))
 		if node.is_empty(): node = source._with_expire_spell(source._approx_buff_child(spell, buff, values, {}, ignored), buff)
 		if node.has("reason"): return {}
-	if node.is_empty(): return {}
+	if node.is_empty():
+		# The moves, cleanses and dispels the cast chains know.
+		var other: Dictionary = source.approx_child_spell(spell, 1)
+		if str(other.get("effect", "")) not in CHAIN_EFFECTS or other.has("carrier"): return {}
+		other.erase("next")
+		return other
 	var radius: int = int(row.get("TargetAreaRadius", 0))
 	if radius > 0 and node.effect in ["damage", "debuff", "plate_heal"]:
 		var angle: int = int(values.get("ShiftedCircularSectorAngle", 0))
@@ -312,11 +312,11 @@ func _own(spell: int, row: Dictionary, values: Dictionary, buff: int, chain: Dic
 	return node
 
 ## Self buffs no stat row describes.
-static func _timed_buff(buff: int, seconds: float) -> Dictionary:
+func _timed_buff(buff: int, seconds: float) -> Dictionary:
 	if seconds <= 0.0: return {}
 	var levels: Dictionary = {}
 	var values: Dictionary = {}
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff).get("bonuses", []):
+	for entry: Dictionary in _owner.get_ref().buff_data(buff).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0 or not _integer(entry.bonus.get("Value")): continue
 		var name: String = str(entry.type.get("Name", ""))
 		if name == "IncreaseHPSec": levels[int(entry.link.get("CharacterLevel", 0))] = int(entry.bonus.Value)

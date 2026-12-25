@@ -2,6 +2,7 @@ extends Node
 ## One Android report per game run, independent of loading/world scene changes.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BANDS = preload("res://scripts/boot/frame_hitch_bands.gd")
+const DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
@@ -19,6 +20,7 @@ const MAX_REPORT_BYTES: int = 65536
 const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb", "vmswap_kb", "majflt"]
 const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "nodes", "resources", "objects", "tables", "actors",
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
+	"cook_read", "cook_ahead", "cook_ahead_late", "cook_ahead_unseen", "cook_ahead_again", "cook_ahead_stopped",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max",
 	"field_chunks", "r_raw_chunks", "r_frame_atlases", "r_frame_commands", "r_static_tails", "r_chunk_rects", "r_blocks"]
 ## The heartbeat's busiest sections ("name:ms_per_s") and details
@@ -128,6 +130,7 @@ func _snapshot(state: String) -> Dictionary:
 	var hitch: Dictionary = HITCH.summary()
 	hitch["bands"] = BANDS.band_summary()
 	hitch["causes"] = BANDS.cause_summary()
+	hitch["draws"] = DRAWS.summary()
 	hitch["over_50ms"] = _over_50ms
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
@@ -199,6 +202,9 @@ static func write_private(directory: String, report: Dictionary) -> bool:
 	var session: String = str(report.get("session", ""))
 	if not valid_session(session): return false
 	var bytes: PackedByteArray = JSON.stringify(report).to_utf8_buffer()
+	if bytes.size() > MAX_REPORT_BYTES and report.get("hitch_log") is Dictionary and report.hitch_log.erase("draws"):
+		# The rest of the report is worth more than its newest part.
+		bytes = JSON.stringify(report).to_utf8_buffer()
 	if bytes.size() > MAX_REPORT_BYTES: return false
 	if DirAccess.make_dir_recursive_absolute(directory) != OK: return false
 	var path: String = directory.path_join(_file_name(session))
@@ -317,6 +323,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not totals.is_empty(): log["bands"] = totals
 	var causes: Dictionary = _causes(raw_log.get("causes"))
 	if not causes.is_empty(): log["causes"] = causes
+	var draws: Dictionary = DRAWS.clean(raw_log.get("draws"), _label, _number)
+	if not draws.is_empty(): log["draws"] = draws
 	result.hitch_log = log
 	return result
 
@@ -604,6 +612,10 @@ static func _previous(value: Variant) -> Dictionary:
 		for line: Variant in (value.errors as Array).slice(-PREVIOUS_EXIT.ERROR_LINES):
 			errors.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.ERROR_CHARS))
 	out["errors"] = errors
+	# Which run those lines are from (error_logger.gd).
+	var run: Variant = value.get("errors_run")
+	if run is Dictionary and not run.is_empty():
+		out["errors_run"] = _build(run).merged(_numbers(run, ["started_unix_utc", "lines"]))
 	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
 	return out
 

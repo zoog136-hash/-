@@ -137,8 +137,11 @@ func _cart_input(event: InputEvent) -> void:
 
 func display(weight: int, capacity: int, cost: String, ready: bool) -> void:
 	var percent: float=100.0*weight/capacity if capacity>0 else 0.0
-	var penalty: Dictionary=Menu.penalty_for(weight,capacity)
-	var label: String="무게 패널티 없음" if float(penalty.get("speed",1.0))>=1.0 else str(penalty.text)
+	var owner: Object=_owner.get_ref() if _owner!=null else null
+	var hud: Object=owner._hud.get_ref() if owner!=null else null
+	var free: bool=hud!=null and hud.lineage_inventory_ui.character_state.get(Menu.WEIGHT_RULE.FREE_KEY,false)
+	var penalty: Dictionary=Menu.penalty_for(weight,capacity,free)
+	var label: String=str(penalty.text) if penalty.get("unable",false) else "무게 패널티 없음"
 	var cart: Node2D=scene.project_player([66852]).player
 	cart.set_bound_text(968,"%.3f%%" % BagUnits.displayed_percent(weight,capacity,1000))
 	cart.set_bound_text(616,label)

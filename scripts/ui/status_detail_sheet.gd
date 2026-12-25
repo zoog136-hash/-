@@ -7,8 +7,8 @@ const UI=preload("res://scripts/ui/renewal_theme.gd")
 const ATTRIBUTES={
 	"STR":["melee_damage","melee_accuracy","melee_critical"],
 	"DEX":["ranged_damage","ranged_accuracy","ranged_critical","ac","er"],
-	"CON":["max_hp","hp_regen","max_weight"],
-	"INT":["magic_damage","magic_accuracy","magic_critical"],
+	"CON":["max_hp","hp_regen","potion_heal_percent","max_weight"],
+	"INT":["magic_damage","magic_accuracy","magic_critical","mp_cost_reduction"],
 	"WIS":["max_mp","mp_regen","mr"]
 }
 const OTHER_ORDER=[

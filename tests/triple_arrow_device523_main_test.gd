@@ -176,7 +176,8 @@ func check_triple(phase: String, shot: Dictionary) -> void:
 	# attack while ON is 트리플 애로우, every 0.5 s (사용자 확인(원본 플레이 관찰)).
 	check(int(shot.normal_log_lines) == 0, "%s: while ON every attack is 트리플 애로우 (%d normal attacks)" % [phase, int(shot.normal_log_lines)])
 	check(int(shot.casts) >= 14 and int(shot.casts) <= 17, "%s: 트리플 애로우 every 0.5 s while ON (%d casts in 8 s)" % [phase, int(shot.casts)])
-	check(absi(int(shot.mp_spent) - 15 * int(shot.casts)) <= 15, "%s: original MPCost 15 per cast (%d MP for %d casts)" % [phase, int(shot.mp_spent), int(shot.casts)])
+	var cost: int = world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) # MPCost 15 less the INT reduction
+	check(absi(int(shot.mp_spent) - cost * int(shot.casts)) <= cost, "%s: original MPCost 15 per cast (%d MP for %d casts)" % [phase, int(shot.mp_spent), int(shot.casts)])
 	# No SpellDamageBase on 120712 (SpellAttackType 2): each arrow is a ranged weapon attack.
 	var normal: float = float(normal_reference.get(phase, 0.0))
 	check(normal > 0.0 and absf(float(shot.mean_triple_hit) - normal) <= normal * 0.15, "%s: an arrow deals a normal ranged hit (arrow %.1f, normal %.1f)" % [phase, float(shot.mean_triple_hit), normal])
@@ -333,6 +334,20 @@ func audit_range(target: TwilightMonster) -> void:
 	metrics["range"] = {"repeat_range_cells":skill.get("range_cells"), "attack_range_cells_on":cells_on, "attack_range_cells_off":metrics.get("attack_range_cells_toggle_off"), "cast_buff":buff}
 	check(int(skill.get("range_cells", 0)) == 10, "트리플 애로우 range is CastRange 10 cells (%s)" % str(skill.get("range_cells")))
 	check(cells_on == 10, "while ON the approach/target range is OverridePlanAttackRange 10 cells (%d)" % cells_on)
+	# From the row itself, not the catalog bow's own 10 cells, and for a bow only.
+	check(progression.plan_range_override() == 10, "with a catalog bow in hand (%d)" % progression.plan_range_override())
+	var bow: Variant = world.equipped_items.weapon
+	world.equipped_items.weapon = first_weapon("체인소드")
+	check(not first_weapon("체인소드").is_empty() and progression.plan_range_override() == 0, "not with another weapon (%d)" % progression.plan_range_override())
+	# Invoke 15618 is for WeaponGroup 203, the chain sword.
+	var added: Array = []
+	for weapon: Variant in [world.equipped_items.weapon, bow]:
+		world.equipped_items.weapon = weapon
+		progression.attack_buff = {"active":true, "range_damage":0, "additional":35, "chance":1.0, "weapon_types":[11], "attacks":4, "left":4}
+		added.append(progression.consume_attack_buff("melee"))
+	progression.attack_buff = {}
+	metrics["range"]["foe_slayer_buff_added"] = added
+	check(added == [35, 0], "포우 슬레이어's +35 comes with a catalog chain sword only (%s)" % [added])
 	check(int(buff.get("buff_class_id", 0)) == 53011 and int(buff.get("spell_level", -1)) == 0 and not bool(buff.get("active", true)), "buff 53011 RangeDamage needs spell level >= 1; level 0 adds nothing (%s)" % str(buff))
 	await settle()
 	var home: Vector2 = target.global_position
@@ -487,6 +502,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "요정"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await QA.wait_for_aden_source(self, world)
 	for i: int in 6: await process_frame
 	if world.get("field_population") != null: world.field_population.set_process(false)

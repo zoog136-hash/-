@@ -6,6 +6,7 @@ signal capture_finished
 
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 var hud: Node
 var pointer: int = -2
 var source: Dictionary = {}
@@ -85,6 +86,35 @@ func configure(controller: Node) -> void:
 	get_viewport().size_changed.connect(cancel)
 	get_window().focus_exited.connect(cancel)
 
+func _notification(what: int) -> void:
+	# The app goes to the back: a held charge must not shoot on return.
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and source.has("charge"): cancel()
+
+## The 총사 whose 매지컬 샷 slot this is and who holds it to charge
+## (gunner_runtime523.gd), or null: every other slot and character.
+func _charger(entry: Dictionary) -> RefCounted:
+	if str(entry.get("kind","")) != "skill" or not hud.pending_quickslot_binding.is_empty(): return null
+	var skills: Variant = hud.get_parent().get("original_skills")
+	return skills.gunner if skills != null and skills.gunner.charges(entry) else null
+
+## The pressed slot is one held to charge, also when the charge was refused:
+## the stick keeps walking.
+func holds_charge_slot() -> bool: return pointer != -2 and source.has("area")
+
+## The held 매지컬 샷 slot past the time of a tap. False: refused, the slot is
+## held like any other (it can be picked up and moved).
+func _hold_charge() -> bool:
+	if hud.open_layer() not in ["", source.layer]:
+		cancel()
+		return true
+	if mode == "charge": return true
+	var begun: int = source.charge.hold(L.DETAIL_HOLD_SECONDS)
+	if begun < 0: source.erase("charge")
+	elif begun > 0:
+		mode = "charge"
+		reset_tap_history()
+	return begun >= 0
+
 func inside(control: Control, point: Vector2) -> bool:
 	if not is_instance_valid(control) or not control.is_visible_in_tree(): return false
 	if not Rect2(Vector2.ZERO,control.size).has_point(control.get_global_transform_with_canvas().affine_inverse()*point): return false
@@ -109,11 +139,13 @@ func _source_at(point: Vector2) -> Dictionary:
 	if hud.has_method("original_skill_window_hit_at"):
 		var native_skill: Dictionary=hud.original_skill_window_hit_at(point)
 		if not native_skill.is_empty():return native_skill
-	if hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
+	# A quick slot below an open original window is not shown: it takes no press.
+	var covered: bool=hud.has_method("original_window_covers_point") and hud.original_window_covers_point(point)
+	if not covered and hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
 		var native: Dictionary=hud.original_quickslot_hit_at(point)
 		if not native.is_empty():return native
 	for i: int in range(hud.v20_quickslot_buttons.size()):
-		if inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
+		if not covered and inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
 			var slot: int = hud.quickslot_index(i)
 			return {"from":"quick","slot":slot,"visible":i,"entry":hud.get_parent().quickslots[slot].duplicate(true),"texture":hud.quickslot_icons[i].texture}
 	var bag: Control = hud.lineage_inventory_ui
@@ -173,6 +205,8 @@ func _input(event: InputEvent) -> void:
 	var press: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed or event is InputEventScreenTouch and event.pressed and not event.canceled
 	if press:
 		if pointer != -2:
+			# Another finger still moves the stick and aims during a charge.
+			if source.has("charge") and event is InputEventScreenTouch and event.index != pointer and _source_at(event.position).is_empty(): return
 			get_viewport().set_input_as_handled()
 			return
 		var candidate: Dictionary = _source_at(event.position)
@@ -183,6 +217,11 @@ func _input(event: InputEvent) -> void:
 		source = candidate
 		origin = event.position
 		position = origin
+		if source.from == "quick":
+			var charger: RefCounted = _charger(source.entry)
+			if charger != null:
+				var slot: Control = _quickslot_control(int(source.visible))
+				source.merge({"charge":charger,"layer":hud.open_layer(),"area":slot.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,slot.size)})
 		elapsed = 0
 		pressed_at = Time.get_ticks_msec()
 		down_seen_at = pressed_at
@@ -219,6 +258,21 @@ func _input(event: InputEvent) -> void:
 		cancel()
 		get_viewport().set_input_as_handled()
 		return
+	# A window that opened over the held quick slot (a level-up, another finger's
+	# tap) hides it: its release must not use the potion or skill below.
+	if (move or release) and source.get("from") == "quick" and hud.has_method("original_window_covers_point") and hud.original_window_covers_point(origin):
+		cancel()
+		get_viewport().set_input_as_handled()
+		return
+	if mode == "charge" and (move or release):
+		position = event.position
+		source.charge.hold_outside(not source.area.has_point(position))
+		if release:
+			mode = "charged"
+			source.charge.release()
+			_finish_gesture()
+		get_viewport().set_input_as_handled()
+		return
 	if move:
 		# A move after a busy frame keeps the wall-clock hold: a real
 		# stationary hold must not need a timer tick (skill scroll drag test).
@@ -247,7 +301,8 @@ func _input(event: InputEvent) -> void:
 				elif source.from == "inventory":
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
 				elif absf(distance.x) > absf(distance.y)*1.5:
-					mode = "page" if source.entry.is_empty() else "slide"
+					# 설정 > 퀵 슬롯 좌/우 드래그 잠금: the swipe does nothing.
+					mode = "cancel" if PREFS.setting(PREFS.DRAG_LOCK_KEY) else "page" if source.entry.is_empty() else "slide"
 				elif held < L.DETAIL_HOLD_SECONDS:
 					mode = "pull"
 				else:
@@ -255,7 +310,10 @@ func _input(event: InputEvent) -> void:
 			elif pointer >= 0 and elapsed < L.DETAIL_HOLD_SECONDS:
 				mode = "drag" if source.from == "skill" and absf(distance.y) <= absf(distance.x)*1.25 else "scroll"
 			else: mode = "drag"
-		if mode != "pending": reset_tap_history()
+		if mode != "pending":
+			reset_tap_history()
+			# Moved off the slot: the release casts nothing any more.
+			if source.has("charge_seconds"): hint.hide()
 		if mode == "scroll" and skill_window:
 			hud.original_skill_window_gesture_scroll(int(source.skill_window_epoch),scroll_delta)
 		elif mode == "scroll":
@@ -283,6 +341,8 @@ func _input(event: InputEvent) -> void:
 		if source.from in ["quick","inventory"]:
 			# Some devices deliver only the endpoint. A missed process tick
 			# must neither bypass the hold nor consume a stationary hold.
+			# A charge that could not begin yet is let go of: an ordinary press.
+			if mode == "pending" and source.has("charge") and not moved: held_ms = 0
 			if mode == "pending" and held_ms >= L.TOUCH_HOLD_SECONDS * 1000.0:
 				mode = "drag"
 			if mode in ["pending","pull"]: _quick_pull_at_touch_end(position)
@@ -295,7 +355,7 @@ func _input(event: InputEvent) -> void:
 				mode = "page" if target == -1 or (across_group and held_ms < L.TOUCH_HOLD_SECONDS * 1000.0 and hud.quickslot_index(source.visible) == first) else "cancel"
 			if mode == "pending" and moved: mode = "cancel"
 			if mode == "pending" and pointer >= 0 and held_ms >= L.DETAIL_HOLD_SECONDS * 1000.0:
-				mode = "detail" if source.from == "inventory" else "cancel"
+				mode = "detail" if source.from == "inventory" else "pending" if _charge_seconds() > 0.0 else "cancel"
 		elif event is InputEventScreenTouch and mode == "pending" and moved:
 			var destination: int = _quickslot_target(position)
 			mode = "drag" if source.from == "skill" and destination >= 0 and not source.entry.is_empty() else "cancel"
@@ -353,6 +413,26 @@ func _native_inventory_multi() -> bool:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	return controller is Object and is_instance_valid(controller) and controller.has_method("inventory_multi_pending") and controller.inventory_multi_pending()
 
+func _class_extras() -> Variant:
+	var skills: Variant = hud.get_parent().get("original_skills")
+	return skills.class_extras if skills != null else null
+
+## Hold time of a charged cast of the pressed quick slot's skill (라그나로크),
+## 0 when it has none: that slot's hold below pickup still does nothing.
+func _charge_seconds() -> float:
+	if source.get("from") != "quick" or str(source.entry.get("kind","")) != "skill": return 0.0
+	var extras: Variant = _class_extras()
+	if extras == null: return 0.0
+	return extras.charge_seconds(str(hud.get_parent()._skill_record(str(source.entry.get("skill_id",source.entry.get("id","")))).get("id","")))
+
+func _show_charge() -> void:
+	if hint.visible: return
+	if not source.has("charge_seconds"): source["charge_seconds"] = _charge_seconds()
+	if float(source.charge_seconds) <= 0.0 or elapsed < float(source.charge_seconds): return
+	hint.text = "차징 · 손을 떼면 발동"
+	hint.position = origin-Vector2(60,65)
+	hint.show()
+
 ## Milliseconds the finger is known to have been held (see down_seen_at).
 func _observed_held_ms() -> int:
 	return down_seen_at - pressed_at
@@ -401,9 +481,12 @@ func _process(_delta: float) -> void:
 	if source.from == "warehouse" and (not hud.workspace.visible or hud.active_section != "warehouse" or not is_instance_valid(hud.transaction_view) or hud.transaction_view.mode.selected != 1):
 		cancel()
 		return
+	if mode in ["pending","charge"] and source.has("charge") and elapsed>=L.DETAIL_HOLD_SECONDS and _hold_charge(): return
 	if mode=="pending" and elapsed>=L.DETAIL_HOLD_SECONDS:
 		if source.from in ["inventory","quick"]:
-			if elapsed < L.TOUCH_HOLD_SECONDS:return
+			if elapsed < L.TOUCH_HOLD_SECONDS:
+				_show_charge()
+				return
 		elif native_skill:
 			if source.entry.is_empty() or not _skill_finger_rests(down_seen_at):return
 		elif pointer<0:return
@@ -427,7 +510,11 @@ func _tap(open_skill_detail: bool = false) -> void:
 			if source.has("shown_entry") and (slot >= hud.quickslot_entries.size() or hud.quickslot_entries[slot] != source.shown_entry):return
 			if not hud.pending_quickslot_binding.is_empty():
 				hud._emit_quickslot_assignment(slot,str(hud.pending_quickslot_binding.kind),str(hud.pending_quickslot_binding.id))
-			else: hud.quickslot_pressed.emit(slot)
+			else:
+				var extras: Variant = _class_extras()
+				if extras != null: extras.held_seconds = _observed_held_ms()/1000.0
+				hud.quickslot_pressed.emit(slot)
+				if extras != null: extras.held_seconds = 0.0
 		"inventory":
 			var reference: String = str(source.id)
 			var native: bool=bool(source.get("source_native",false))
@@ -457,6 +544,7 @@ func _tap(open_skill_detail: bool = false) -> void:
 					else:bag._activate_selected()
 					if bag.has_method("disarm_item_action"):bag.disarm_item_action()
 					return
+			if bag.has_method("answer_unusable_tap"):bag.answer_unusable_tap(reference)
 			var activate: bool = not bag.has_method("item_action_armed") and last_tap_id == reference and now-last_tap_at <= DOUBLE_TAP_MS and position.distance_to(last_tap_position) <= 24.0 and last_tap_touch == (pointer >= 0) and bag.selected_item == reference
 			if native:
 				var selected: Dictionary=hud.original_inventory_select(reference)
@@ -511,7 +599,7 @@ func _show_drag() -> void:
 		var slot: String = hud.get_parent()._equipment_slot_for_record(record)
 		for key: String in hud.lineage_side_ui.equipment_buttons:
 			var compatible: bool = key == slot
-			for pair: Array in [["ring1","ring2"],["earring1","earring2"],["seal1","seal2"]]:
+			for pair: Array in [["ring1","ring2","ring3","ring4"],["earring1","earring2"],["seal1","seal2"],["bracelet","bracelet2"]]:
 				if slot in pair and key in pair: compatible = true
 			hud.lineage_side_ui.equipment_buttons[key].modulate = Color("b3f3c0") if compatible else Color("817d75")
 	hint.text = "퀵슬롯에 놓아 등록" if source.from != "quick" else "슬롯 이동 · 아래 AUTO · 위 AUTO 해제"
@@ -607,6 +695,7 @@ func _finish_gesture() -> void:
 	var had_capture: bool = pointer != -2
 	set_process(false)
 	pointer = -2
+	if mode == "charge": source.charge.drop_charge()
 	source.clear()
 	mode = ""
 	skill_hold_moved = false

@@ -2,6 +2,7 @@ extends CanvasLayer
 class_name TwilightHUD
 
 const SKILL_RULES = preload("res://scripts/skill_rules.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const CARD_OPTION_VISIBILITY = preload("res://scripts/card_option_visibility.gd")
 
 enum PlayerField { HP = 1, MP = 2, LEVEL = 4, EXP = 8, GOLD = 16 }
@@ -124,9 +125,9 @@ const CLASS_NAMES: Array[String] = ["전사", "마법사", "궁수", "암살자"
 const EQUIPMENT_SLOT_DISPLAY: Array = [
 	["weapon","무기"], ["offhand","보조무기"], ["helmet","투구"], ["tshirt","티셔츠"],
 	["body","갑옷"], ["pants","하의"], ["cloak","망토"], ["shoulder","견갑"], ["belt","벨트"],
-	["earring1","귀걸이1"], ["earring2","귀걸이2"], ["ring1","반지1"], ["ring2","반지2"],
+	["earring1","귀걸이1"], ["earring2","귀걸이2"], ["ring1","반지1"], ["ring2","반지2"], ["ring3","반지3"], ["ring4","반지4"],
 	["seal1","인장1"], ["seal2","인장2"], ["gaiters","각반"], ["boots","신발"],
-	["gloves","장갑"], ["bracelet","팔찌"], ["necklace","목걸이"], ["badge","휘장"],
+	["gloves","장갑"], ["bracelet","팔찌"], ["bracelet2","팔찌2"], ["bracelet_bm","유료 팔찌"], ["necklace","목걸이"], ["badge","휘장"],
 	["crystal","수정"], ["catalyst","카탈리스트"], ["rune","룬"]
 ]
 
@@ -1205,7 +1206,7 @@ func open_skills() -> void:
 		var skill_name: String = str(skill.get("name", "스킬"))
 		var grade: String = str(skill.get("grade", "일반"))
 		var type_text: String = str(skill.get("type", ""))
-		var mp_cost: int = int(skill.get("mp", 0))
+		var mp_cost: int = STAT_EFFECTS.skill_mp(get_parent(), skill)
 		var desc: String = str(skill.get("desc", ""))
 		var activation: String = str(skill.get("activation", "active")).to_lower()
 		var is_passive: bool = activation == "passive"
@@ -1285,7 +1286,7 @@ func _refresh_character_panel() -> void:
 	for slot_data: Array in EQUIPMENT_SLOT_DISPLAY:
 		var slot_key: String = str(slot_data[0])
 		var slot_label: String = str(slot_data[1])
-		equipment_lines.append("%s: %s" % [slot_label, _equipped_detail(equipped_items.get(slot_key, {}))])
+		equipment_lines.append("%s: %s" % [slot_label, _equipped_detail(equipped_items.get(slot_key, {}), int(character_state.get("weapon_range_cells", 1)))])
 	var equipment_text: String = "\n".join(equipment_lines)
 	var core_stats: String = "STR %d   DEX %d   CON %d\nINT %d   WIS %d   CHA %d" % [
 		int(character_state.get("str", 0)), int(character_state.get("dex", 0)), int(character_state.get("con", 0)),
@@ -1345,7 +1346,8 @@ func _equipped_name(value: Variant) -> String:
 			return str(record.get("name", "없음"))
 	return "없음"
 
-func _equipped_detail(value: Variant) -> String:
+## `weapon_cells`: the worn weapon's live range (its record carries none).
+func _equipped_detail(value: Variant, weapon_cells: int = 1) -> String:
 	if not (value is Dictionary):
 		return "없음"
 	var record: Dictionary = value as Dictionary
@@ -1374,7 +1376,7 @@ func _equipped_detail(value: Variant) -> String:
 		parts.append("HP %+d" % hp_value)
 	if str(record.get("slot", "")) == "weapon":
 		parts.append("%s" % ("원거리" if str(record.get("attackKind", "melee")) == "ranged" else "근거리"))
-		parts.append("사거리 %d칸" % int(record.get("attackRangeCells", 1)))
+		parts.append("사거리 %d칸" % weapon_cells)
 		parts.append("무기공속 +%.2f%%" % float(record.get("weaponAttackSpeed", 0.0)))
 		var ammo_name: String = str(record.get("ammo", ""))
 		if ammo_name != "":

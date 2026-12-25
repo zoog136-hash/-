@@ -42,7 +42,7 @@ func option(id: int) -> Dictionary: return t.SOURCE.row("InvokeOption", id)
 ## The original chance of an option in one buff.
 func odds(buff: int, id: int, level: int = 0) -> float:
 	var best: Array = [-1, 0.0]
-	for entry: Dictionary in t.skills.invokes.reader.SOURCE_BUFFS.describe(buff).bonuses:
+	for entry: Dictionary in t.catalog.source523.buff_data(buff).bonuses:
 		if str(entry.type.Name) == "InvokeOption" and int(entry.bonus.BonusApplicationTargetID) == id and int(entry.link.CharacterLevel) <= level and int(entry.link.CharacterLevel) > best[0]: best = [int(entry.link.CharacterLevel), float(entry.bonus.Value) / 1000000.0]
 	return best[1]
 
@@ -505,13 +505,13 @@ func waves() -> void:
 	draw(false)
 	# 발라카스 65051 (needs its own awakening): the burn, then 87908.
 	var burn: Array = t.skills.invokes.reader.nodes(65051)
-	t.check(burn.size() == 2 and burn[0].status == "poison" and int(burn[0].tick_damage) == 300 and int(burn[1].row_id) == 87908, "the burn and its extra hit both run: %s" % [burn])
+	t.check(burn.size() == 2 and burn[0].status == "poison" and int(burn[0].tick_damage) == 300 and int(burn[1].spell_id) == 87908, "the burn and its extra hit both run: %s" % [burn])
 
 func triple_spirit() -> void:
 	job("요정", ["트리플 애로우", "트리플 애로우(스피릿)"], "활")
 	var progression = t.skills.progression
 	var reader = t.skills.invokes.reader
-	var buff: Dictionary = progression.cast_buff(t.SOURCE.row("SpellClass", 77761), reader.SOURCE_SPELLS.describe(77761).bonuses, {})
+	var buff: Dictionary = progression.cast_buff(t.SOURCE.row("SpellClass", 77761), t.catalog.source523.spell_rows(77761), {})
 	t.check(bool(buff.active) and is_equal_approx(float(buff.scale), option(13021).Param1 / 1000000.0) and int(buff.attacks) == 4, "77761's buff: × 1.5 for four attacks: %s" % [buff])
 	progression.attack_buff = buff.merged({"left":4})
 	var scales: Array = []

@@ -2,6 +2,8 @@ extends RefCounted
 ## Single-flight staging for FieldPopulation. Jobs own no source rows until
 ## they reach the head. Map teardown or a real kill drops the staging refs.
 const Drops = preload("res://scripts/loot/patch523_monster_drops.gd")
+const Added = preload("res://scripts/loot/added_drops523.gd")
+const LocalCards = preload("res://scripts/loot/local_server_card_drops523.gd")
 const Rows = preload("res://scripts/resources/current523_definition_rows.gd")
 const Hitch = preload("res://scripts/boot/frame_hitch_log.gd")
 const EXTRA_LIMIT: int = Drops.DEFINITION_CACHE_LIMIT
@@ -99,7 +101,9 @@ static func finish(job: Dictionary, catalog: Dictionary, clock_minutes: int) -> 
 	var identity: Dictionary = job.identity.duplicate(false)
 	identity["source_clock_offset_minutes"] = clock_minutes
 	var previous: Dictionary = Drops.diagnostics
-	var groups := Drops.candidates_for_roll(identity, catalog, true)
+	# As the kill's own read does: it reuses this answer.
+	LocalCards.admit(identity)
+	var groups := Added.extend(preload("res://scripts/loot/reward_row_drops523.gd").candidates_for_roll(identity, catalog, true), identity, catalog)
 	Drops.diagnostics = previous
 	Hitch.detail("drop.idle_bind", started)
 	return groups

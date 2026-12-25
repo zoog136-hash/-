@@ -21,6 +21,7 @@ extends RefCounted
 ##    ("patch523:<ItemCraftID>").
 ## Without the archive sources() returns ok=false and nothing is shown.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const ADDED_DROPS = preload("res://scripts/loot/added_drops523.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Rows the popup lists at most (the original ListView limit is not in the
@@ -137,7 +138,11 @@ static func sources(item_class_id: int, trial_dungeon_open: bool = true) -> Dict
 	var monsters: Dictionary = {}
 	var retired_npcs: Dictionary = {}
 	var total: int = 0
-	for drop: Dictionary in SOURCE.rows_matching("NpcItemDropView","ItemClassID",ids):
+	var drops: Array = SOURCE.rows_matching("NpcItemDropView","ItemClassID",ids)
+	var added: Array[int] = ADDED_DROPS.npcs_of(item_class_id)
+	# The original owners of such an item never appear: only who drops it here.
+	if not added.is_empty(): drops = added.map(func(npc_id: int) -> Dictionary: return {"NpcClassID":npc_id})
+	for drop: Dictionary in drops:
 		var npc: Dictionary = _shown_npc(int(drop.get("NpcClassID",0)))
 		if npc.is_empty(): continue
 		var npc_name: String = text(int(npc.get("DescId",0)))

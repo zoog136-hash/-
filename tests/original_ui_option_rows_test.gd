@@ -39,6 +39,10 @@ class FakeWorld extends Node:
 	# 출력 · NPC 이름 출력 hands its value to World.set_npc_names_visible
 	# (scripts/world.gd, 4dc450ab); without it the row refuses and keeps on.
 	var npc_names: Array[bool]=[]
+	# 퀵슬롯 귀환 주문서 자동 변경 is World's own per-character setting.
+	var regional_return: bool=false
+	func get_regional_return_enabled() -> bool:return regional_return
+	func set_regional_return_enabled(enabled: bool) -> void:regional_return=enabled
 	func set_npc_names_visible(enabled: bool) -> void:
 		npc_names.append(enabled)
 
@@ -132,16 +136,32 @@ func _reset_review() -> void:
 		host.edits.clear()
 	host.free()
 
+## A touch panel authored in a page's ListView (a settings row) hands its
+## drag to that list; one outside a list keeps consuming it.
+func _row_panels_drag() -> void:
+	var panel: Dictionary={"_offset":2,"classname":"Panel","options":{"widgetOptions":{"name":"Panel_Row","touchEnabled":1}},"children":[]}
+	var list: Dictionary={"_offset":1,"classname":"ListView","options":{"widgetOptions":{"name":"ListView","touchEnabled":1}},"children":[panel]}
+	var settings:=WINDOW.new()
+	var scope: Array[int]=[]
+	var bindings: Dictionary={}
+	settings._walk(list,"page.csb","Page",[],{},scope,bindings,[],{},"")
+	var input: Variant=bindings.get(2,{}).get("input")
+	check(input is Callable and input.get_bound_arguments()==["Page/ListView"] and not bindings[2].has("role"),"a settings row hands its drag to its list")
+	bindings.clear()
+	settings._walk(panel,"page.csb","Page",[],{},scope,bindings,[],{},"")
+	check(bindings.get(2,{}).get("role")=="consume","a panel outside a list keeps its touch")
+
 func _run() -> void:
 	_reset_review()
+	_row_panels_drag()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
-	check(Prefs.active_fps()==60 and Prefs.search_radius_cells(10)==10 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")
+	Prefs.reload_saved()
+	check(Prefs.active_fps()==60 and Prefs.search_radius_cells()==60 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")
 	check(Prefs.store(Prefs.FPS_KEY,"Low") and Prefs.active_fps()==30,"게임 프레임 조절 낮음 caps the frames at 30")
-	check(Prefs.store(Prefs.SEARCH_KEY,"90") and Prefs.search_radius_cells(10)==15 and Prefs.store(Prefs.SEARCH_KEY,"off") and Prefs.search_radius_cells(10)==0,"탐색 범위 90 셀 / Off")
+	check(Prefs.store(Prefs.SEARCH_KEY,"90") and Prefs.search_radius_cells()==90 and Prefs.store(Prefs.SEARCH_KEY,"off") and Prefs.search_radius_cells()==0,"탐색 범위 90 셀 / Off")
 	check(Prefs.store(Prefs.POWER_SAVE_KEY,"5m") and Prefs.power_save_msec()==300000,"자동 절전모드 5분")
 	check(Prefs.store(Prefs.DAMAGE_KEY,"off") and not Prefs.damage_numbers() and Prefs.miss_numbers(),"대미지 이펙트 출력 Off")
-	Prefs.reload()
+	Prefs.reload_saved()
 	check(Prefs.active_fps()==30 and not Prefs.damage_numbers(),"stored rows survive a reload")
 	# The game reads the rows: frame cap, combat numbers, effect gain, warnings.
 	check(PROBE.frame_cap(1000,false,0,Prefs.active_fps())==30,"the frame probe takes the stored frame cap")
@@ -156,7 +176,7 @@ func _run() -> void:
 	check(not WARNINGS.potions(3,1000).is_empty(),"체력 회복제 알림 fires at its count")
 	WARNINGS.reset()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
+	Prefs.reload_saved()
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -246,10 +266,45 @@ func _real_pack(pack_dir: String) -> void:
 					check(not row.is_empty() and window.hunt_page==entry[0],"the 조작 menu opens "+str(entry[1])+" by touch")
 				await _rows(window,host,name)
 		else:await _rows(window,host,name)
+		await _drag_from_row_text(window,name)
 	window.close()
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+	await process_frame
+
+## A finger that lands on a row's text scrolls the page's lists.
+func _drag_from_row_text(window: Object, name: String) -> void:
+	for key: String in window._scrolls.keys():
+		var state: Dictionary=window._scrolls[key]
+		if not state.has("base") or float(state.min)>=-1.0:continue
+		window._scroll_to(key,0.0)
+		var list: String=key.substr(key.rfind("/")+1)
+		var row: Node2D=null
+		for entry: String in window._out:
+			if entry.contains("/"+list+"/") and entry.ends_with("/Label"):
+				var target: Dictionary=window._locate(window._scene,window._out,entry.trim_prefix("/"))
+				if target.get("ok",false) and (target.player.source_nodes.get(target.offset) as Node2D).is_visible_in_tree():
+					row=target.player.source_nodes[target.offset]
+					break
+		check(row!=null,"a row text of "+name+"/"+list)
+		if row==null:continue
+		var at: Vector2=row.get_global_transform_with_canvas().origin
+		await _finger(at,true)
+		for step: int in 4:
+			var move:=InputEventScreenDrag.new()
+			move.position=at+Vector2(0.0,-20.0*float(step+1))
+			move.relative=Vector2(0.0,-20.0)
+			root.push_input(move,true)
+			await process_frame
+		await _finger(at+Vector2(0.0,-80.0),false)
+		check(float(state.value)<-20.0,"a drag from the row text scrolls "+name+"/"+list+": "+str(state.value))
+
+func _finger(at: Vector2, pressed: bool) -> void:
+	var touch:=InputEventScreenTouch.new()
+	touch.pressed=pressed
+	touch.position=at
+	root.push_input(touch,true)
 	await process_frame
 
 ## The Trade_List_Button row of the 조작 menu for `page`.
@@ -297,6 +352,12 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
+					check(after==before and host.hud.shown[-1].contains("지원하지"),"a row without its effect says so: "+key)
+					continue
+				if key in [Prefs.QUEST_FIRST_KEY,WINDOW.QUEST_RANK_KEY]:
+					check(after=="off" and host.hud.shown[-1].contains("퀘스트"),"퀘스트 몬스터 row answers why it stays Off: "+key)
+					continue
 				check(after!=before,"touching "+button+" changes "+key+": "+before+" -> "+after)
 				if key==WINDOW.NPC_NAMES_KEY:
 					var applied: Array=host.world.npc_names
@@ -313,7 +374,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				if button.is_empty():continue
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
-				if WINDOW.POPUPS.has(key):
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
+					check(window._popup=="" and window.row_value(key,found.get("default",""))==before and host.hud.shown[-1].contains("지원하지"),"a choice nothing reads opens no popup and says so: "+key)
+				elif WINDOW.POPUPS.has(key):
 					check(window._popup==key,"the choice opens its popup: "+key)
 					var popup: String=page+str(WINDOW.POPUPS[key])+"/"
 					var pick: String=""
@@ -352,6 +415,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				if not is_instance_valid(slider):continue
 				slider.tap_fraction(0.25)
 				await process_frame
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
+					check(window.slider_percent(key)==0 and host.hud.shown[-1].contains("지원하지"),"a sound the game does not have says so: "+key)
+					continue
 				check(window.slider_percent(key)==(25 if key!=WINDOW.POTION_KEY else 25),"the slider stores its value: "+key+" "+str(window.slider_percent(key)))
 
 func _info(window: Object, host: Dictionary) -> void:

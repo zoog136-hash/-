@@ -117,7 +117,7 @@ func _exercise() -> void:
 	metrics.mp = world.mp
 	for item: String in budget:
 		check(world.inventory[item] == budget[item], "one material debit")
-	check(world.mp == 200 - int(projected.mp),"one MP debit")
+	check(world.mp == 200 - world.STAT_EFFECTS523.skill_mp(world, projected),"one MP debit")
 	check(uses == [slot], "one physical activation")
 	if not check(metrics.hits == [1,1,1,1,0,0], "nearest four once, fifth and outside untouched"): return
 	var plate = service._urakan
@@ -125,7 +125,7 @@ func _exercise() -> void:
 	# 107203 is a SpellPlate too: 80 + 10d3 + weapon every 500 ms for 5800 ms
 	# (tests/skill_effects523/engine_c.gd counts its hits). Set aside here, so
 	# that the riders' own hits and rolls can be told apart.
-	var damage_plates: Array = service.invokes._plates.filter(func(entry: Dictionary) -> bool: return int(entry.node.row_id) == 107203)
+	var damage_plates: Array = service.invokes._plates.filter(func(entry: Dictionary) -> bool: return int(entry.node.spell_id) == 107203)
 	check(damage_plates.size() == 1 and damage_plates[0].node.plate.interval == 0.5 and damage_plates[0].node.plate.duration == 5.8,"107203 repeats every 0.5 s for 5.8 s")
 	service.invokes._plates.clear()
 	for i: int in 6:

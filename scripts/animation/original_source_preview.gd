@@ -394,8 +394,10 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	COOKED_STORE.last_miss = ""
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
-		var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override))
+		var asked: Dictionary = COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override)
+		var cooked: Dictionary = COOKED_STORE.lookup_inputs(asked,card_consumer != "overlay")
 		var looped_roles: Array = []
+		var once_roles: Array = []
 		if cooked.is_empty() and card_consumer == "overlay":
 			# A moving flight (spell EffectSpriteID, arrow) asks its overlay to
 			# loop; the cooked pack holds the same original frames once
@@ -406,14 +408,31 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 			for role: Variant in caller_loop_policy:
 				once[role] = false
 				if caller_loop_policy[role] == true: looped_roles.append(role)
-			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override))
+			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override),false)
+			else:
+				# The other way round: 13 sprites (arrows 66 / 2349, stings, 래피드
+				# 샷 23131) are cooked only as a repeating flight. The same frames
+				# play once when the caller asks for once.
+				var repeated: Dictionary = {}
+				for role: Variant in caller_loop_policy: repeated[role] = true
+				var inputs: Dictionary = COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,repeated,card_consumer,role_actor_ids,playback_mode_override)
+				if COOKED_STORE.has_entry(inputs):
+					cooked = COOKED_STORE.lookup_inputs(inputs)
+					once_roles = repeated.keys()
+			if cooked.is_empty(): COOKED_STORE.report_miss(asked)
 		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id):
 			for role: Variant in looped_roles:
 				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
 				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
 				track["loop"] = true
 				_playback_tracks[role] = track
+			for role: Variant in once_roles:
+				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
+				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
+				track["loop"] = false
+				_playback_tracks[role] = track
 			if not looped_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_loop_on_cooked_once_frames"
+			if not once_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_once_on_cooked_loop_frames"
 			return true
 	if require_cooked:
 		reference_bank_status={"ok":false,"error":"current523_item_effect_cooked_overlay_missing"}
@@ -484,6 +503,7 @@ func _configure_cooked(cooked: Dictionary, manifest_path: String, initial_role: 
 	_cooked = cooked.actor
 	_cooked_entry = entry
 	_cooked_state = -1
+	_ahead_state = -1
 	_current523_source_only = not consumer.is_empty()
 	_root = manifest_path.get_base_dir()
 	_manifest_path = manifest_path
@@ -508,6 +528,16 @@ func keep_cooked_warm() -> void:
 		return
 	_cooked_warm = true
 	COOKED_STORE.warm_entry(_cooked, _cooked_entry)
+
+## A boss or a large monster body (current523_source_bank_view.gd): once per
+## drawn state, asks for the pages it needs next (cooked_actor_store.gd look_ahead).
+var _ahead_state: int = -1
+var _ahead_direction: int = -1
+func look_ahead_cooked(source_direction: int, boss: bool) -> void:
+	if _cooked == null or (_cooked_state == _ahead_state and source_direction == _ahead_direction): return
+	_ahead_state = _cooked_state
+	_ahead_direction = source_direction
+	if boss or COOKED_STORE.large_body(_cooked): COOKED_STORE.look_ahead(_cooked, _cooked_entry, _role, source_direction, _cooked_state)
 
 func release_cooked_warm() -> void:
 	if not _cooked_warm: return
@@ -667,7 +697,7 @@ func _prune_source_overlays() -> void:
 func clear() -> void:
 	release_cooked_warm()
 	_reference_bank = null
-	_root_motion_fits.clear()
+	_forget_walk_fits()
 	walk_root_motion_offset = Vector2.ZERO
 	if cancel_walk_root_motion: position = Vector2.ZERO
 	source_effect_status.clear()
@@ -758,6 +788,34 @@ func role_cycle_seconds(role: String) -> float:
 		if item is Dictionary:total+=PRESENTATION.duration(item)
 	return total
 
+## The shown action and its progress, for resume_source_pose() after this
+## actor's body was set up again with another weapon or class. {} when empty.
+func source_pose() -> Dictionary:
+	if not installed(): return {}
+	return {"role":_role,"clock":_clock,"cycle":role_cycle_seconds(_role),"sequence":_sequence,"source_attack":_source_attack,"attack_completed":_attack_completed}
+
+## Goes on with `pose` in the body just configured: the same walk or idle phase,
+## and an attack already begun plays on instead of starting over. Only this
+## picture's clock is set; hit marker, speed and duration belong to actor_motion.gd.
+func resume_source_pose(pose: Dictionary) -> void:
+	if pose.is_empty() or not installed() or not _playback_tracks.has(pose.role): return
+	_sequence = pose.sequence
+	_source_attack = pose.source_attack
+	_attack_completed = pose.attack_completed
+	_role = pose.role
+	_clock = pose.clock
+	if bool(_playback_tracks[_role].loop):
+		# One loop of the new body's own length, at the same part of it.
+		var cycle: float = role_cycle_seconds(_role)
+		_clock = fposmod(_clock, pose.cycle) / pose.cycle * cycle if pose.cycle > 0.0 and cycle > 0.0 else 0.0
+	else:
+		# What this action has already started (sounds, overlays) is not started twice.
+		var key: String = _role + (":" + str(_sequence) if _role == "attack" else "")
+		_annotation_track_key = key
+		_annotation_clock = _clock
+		_reference_overlay_key = key
+		_reference_overlay_clock = _clock
+
 ## Length of one stored direction of `role` (cooked or raw-bank track), as
 ## _advance_selected_source plays it; 0 when missing or untimed.
 func role_direction_seconds(role: String, direction: int) -> float:
@@ -805,6 +863,15 @@ var cell_origin: Vector2 = CELL_ORIGIN
 var cancel_walk_root_motion: bool = false
 var walk_root_motion_offset: Vector2 = Vector2.ZERO
 var _root_motion_fits: Dictionary = {}
+## The fit of the cooked track and direction shown last (one track belongs to
+## one role of one body).
+var _fit_track: Dictionary = {}
+var _fit_direction: int = -1
+var _fit_value: Vector2 = Vector2.ZERO
+func _forget_walk_fits() -> void:
+	_root_motion_fits.clear()
+	_fit_track = {}
+	_fit_direction = -1
 ## Below this travel per cycle (source px) or fit quality the frames are an
 ## in-place walk and are drawn unchanged.
 const ROOT_MOTION_MIN_TRAVEL: float = 6.0
@@ -818,7 +885,7 @@ var root_motion_cell_steps: Array[Vector2] = []:
 	set(value):
 		if value == root_motion_cell_steps: return
 		root_motion_cell_steps = value
-		_root_motion_fits.clear()
+		_forget_walk_fits()
 ## Followers (magic doll, relic) measure the step end to end instead: the 523
 ## relic 29540 floats up and down while it steps (S: body y -58, -63, -70, -71,
 ## -66, -57, -50, -42), so the least-squares line misses the fit quality and
@@ -844,9 +911,13 @@ const ROOT_MOTION_STEP_TOLERANCE: float = 0.35
 func _apply_walk_root_motion(track: Dictionary, frames: Array, source_direction: int, index: float, static_track: bool) -> void:
 	var correction: Vector2 = Vector2.ZERO
 	if cancel_walk_root_motion and not static_track and _role in ["walk", "run"] and bool(track.get("loop", false)) and frames.size() >= 3:
-		var key: String = "%s:%d:%d:%s:%s:%s" % [_role, source_direction, frames.size(), str(track.get("source_sprite_id", "")), str(track.get("source_action_id", "")), _cooked.key if _cooked != null else "sp2"]
-		if not _root_motion_fits.has(key): _root_motion_fits[key] = _fit_walk_root_motion(frames, source_direction)
-		correction = -(_root_motion_fits[key] as Vector2) * index
+		if _cooked == null or source_direction != _fit_direction or not is_same(track, _fit_track):
+			var key: String = "%s:%d:%d:%s:%s:%s" % [_role, source_direction, frames.size(), str(track.get("source_sprite_id", "")), str(track.get("source_action_id", "")), _cooked.key if _cooked != null else "sp2"]
+			if not _root_motion_fits.has(key): _root_motion_fits[key] = _fit_walk_root_motion(frames, source_direction)
+			_fit_value = _root_motion_fits[key]
+			_fit_track = track
+			_fit_direction = source_direction
+		correction = -_fit_value * index
 	if correction != walk_root_motion_offset or (cancel_walk_root_motion and position != correction * scale):
 		walk_root_motion_offset = correction
 		# Offsets are in this node's (source pixel) space; position is the parent's.
@@ -1434,7 +1505,19 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	var selected: Dictionary = frames[0] if static_track else frames[-1]
 	var selected_index: int = 0 if static_track else frames.size() - 1
 	var scan_index: int = 0
-	for item: Dictionary in ([] if static_track else frames):
+	# A cooked track carries its frames' durations as plain numbers: the same
+	# walk without a call for every pose before the shown one.
+	var durations: PackedFloat64Array = track.direction_durations[source_direction] if _cooked != null and not static_track and track.has("direction_durations") else PackedFloat64Array()
+	var packed: bool = durations.size() == frames.size()
+	if packed:
+		for item_duration: float in durations:
+			if time + boundary_epsilon < item_duration:
+				selected = frames[scan_index]
+				selected_index = scan_index
+				break
+			time -= item_duration
+			scan_index += 1
+	for item: Dictionary in ([] if static_track or packed else frames):
 		var item_duration: float = preload("res://scripts/animation/source_presentation_policy.gd").duration(item)
 		if time + boundary_epsilon < item_duration:
 			selected = item
@@ -1447,6 +1530,7 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var shown: float = preload("res://scripts/animation/source_presentation_policy.gd").duration(selected)
 		if shown > 0.0: loop_position += clampf(time / shown, 0.0, 1.0)
 	_apply_walk_root_motion(track, frames, source_direction, loop_position, static_track)
+	if _cooked == null and selected_index < _aura_travel.size(): position = -_aura_travel[selected_index][0] * scale
 	if (_reference_bank == null or not _reference_card_context.is_empty()) and _role == "attack" and (static_track or _clock >= total):
 		_source_attack = false
 		_attack_completed = true
@@ -1458,6 +1542,9 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var state: int = COOKED_STORE.state_for(_cooked_entry, _role, source_direction, int(selected.get("cooked_index", 0)), time, ended)
 		if state >= 0 and state != _cooked_state and COOKED_STORE.apply_state(self, _cooked_sprites, _cooked, state):
 			_cooked_state = state
+			if selected_index < _aura_travel.size():
+				for layer: int in _aura_travel[selected_index].size(): _cooked_sprites[layer].position -= _aura_travel[selected_index][layer]
+		if not _page_plan.is_empty() and not bool(track.loop) and _page_plan.states.size() > 1: _read_pages_ahead(state)
 		if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 			queue_free()
 		return
@@ -2299,6 +2386,110 @@ func notify_current_source_invoke_effect(original_option: Dictionary, field: Str
 	var selected: Dictionary = CURRENT523_EFFECT.select_invoke_effect(original_option,field,supplied_context)
 	return _spawn_current523_source_effect(selected,world_point,facing)
 
+## The sprite another original row names (TeleportEffect, SpecialSprite ...).
+func notify_current_source_table_effect(table: String, row: Dictionary, field: String, world_point: Vector2, facing: int, explicit_action: int = -1) -> bool:
+	return _spawn_current523_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),world_point,facing)
+
+## A detached picture of a lasting state: it repeats until its owner frees it.
+## The same frames as a one-shot of that row; only the end of a round differs.
+func make_looping_table_effect(table: String, row: Dictionary, field: String, explicit_action: int = -1) -> Node2D:
+	var view: Node2D = _make_selected_current_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),0)
+	if view == null: return null
+	var track: Dictionary = view._playback_tracks.idle.duplicate()
+	track["loop"] = true
+	view._playback_tracks["idle"] = track
+	var key: String = "%d:%d:%d:%s" % [int(view._record.get("source_sprite_id",-1)),int(track.get("source_action_id",-1)),view._overlay_facing,view._cooked != null]
+	if not _aura_travels.has(key): _aura_travels[key] = view._aura_travel_of(track.directions,view._overlay_facing)
+	view._aura_travel = _aura_travels[key]
+	return view
+
+## An aura's walking action carries the step of the walking body: over its 8
+## frames the picture travels one cell in its facing. The body it lies on moves
+## by itself, so that travel is taken off again. Half the distance between two
+## opposite facings, less what it was on the first frame, is the travel, whatever
+## the picture does besides; it counts only when it is an original step (AURA_STEPS), so a picture that is drawn anew
+## for each facing is left alone. Some auras (세인트 카운터 18188) have a layer that
+## stays with the body and one that travels: decided for each layer.
+const AURA_STEPS: Array[Vector2] = [Vector2(48,0), Vector2(24,12), Vector2(24,-12), Vector2(0,24)]
+const AURA_STEP_ERROR: float = 3.0 # mean over the layers; a layer is cut to its pixels
+var _aura_travel: Array = [] # for each frame the travel of each layer
+static var _aura_travels: Dictionary = {} # sprite, action, facing -> its travel
+func _aura_travel_of(directions: Array, own_facing: int) -> Array:
+	var other: int = posmod(own_facing + 4, 8)
+	if directions.size() != 8 or directions[own_facing].size() != 8 or directions[other].size() != 8: return []
+	var moved: Array = []
+	for index: int in 8:
+		var here: PackedVector2Array = _aura_places(directions[own_facing][index], index, own_facing)
+		var there: PackedVector2Array = _aura_places(directions[other][index], index, other)
+		if here.size() != there.size(): return []
+		if index > 0 and here.size() != moved[0].size(): return []
+		for layer: int in here.size(): here[layer] = (here[layer] - there[layer]) / 2.0
+		moved.append(here)
+	var best: Array = []
+	var least: float = AURA_STEP_ERROR
+	for cell: Vector2 in AURA_STEPS:
+		for sense: float in [1.0, -1.0]:
+			var out: Array = []
+			var error: float = 0.0
+			var layers: int = 0
+			var travels: bool = false
+			for index: int in 8:
+				var travel: Vector2 = cell * sense * index / 8.0
+				var row: PackedVector2Array = []
+				for layer: int in moved[index].size():
+					var place: Vector2 = moved[index][layer] - moved[0][layer]
+					var with_body: bool = place.distance_to(travel) <= place.length()
+					row.append(travel if with_body else Vector2.ZERO)
+					error += place.distance_to(row[-1])
+					layers += 1
+					travels = travels or with_body and index == 7
+				out.append(row)
+			if travels and error / layers < least:
+				least = error / layers
+				best = out
+	return best
+
+## The middle of each layer one frame draws, in source pixels.
+func _aura_places(frame: Dictionary, index: int, facing: int) -> PackedVector2Array:
+	var out: PackedVector2Array = []
+	if _cooked != null:
+		var items: PackedInt32Array = _cooked.index.states[COOKED_STORE.state_for(_cooked_entry, "idle", facing, int(frame.get("cooked_index", index)), 0.0, false)]
+		for at: int in range(0, items.size(), COOKED_STORE.FORMAT.ITEM_STRIDE):
+			var image: int = items[at] * 5
+			out.append(Vector2(items[at + 1] + _cooked.index.images[image + 3] / 2.0, items[at + 2] + _cooked.index.images[image + 4] / 2.0))
+		return out
+	# Built from the raw bank the layers move together: the first one stands for all.
+	for layer: Variant in frame.get("layers", []):
+		if layer is Dictionary and layer.get("offset") is Array and layer.offset.size() >= 2: return [Vector2(float(layer.offset[0]), float(layer.offset[1]))]
+	return out
+
+## True once every page of this cooked picture is a texture, read on worker
+## threads a pose at a time. A picture without cooked pages is ready at once.
+var _looping_states: PackedInt32Array = []
+var _looping_pages: Array = [] # keeps the prepared textures for the picture's life
+var _looping_queued: bool = false
+func prepare_looping_pages() -> bool:
+	if _cooked == null: return true
+	if not _looping_queued:
+		_looping_queued = true
+		var seen: Dictionary = {}
+		for state: int in _cooked_entry.tracks.idle.directions[_overlay_facing].seg_state:
+			var pages: Array = COOKED_STORE.state_pages(_cooked,state).keys()
+			if pages.all(func(page: int) -> bool: return seen.has(page)): continue
+			for page: int in pages: seen[page] = true
+			_looping_states.append(state)
+	while not _looping_states.is_empty():
+		var prepared: Dictionary = COOKED_STORE.prepare_state(_cooked,_looping_states[-1])
+		if prepared.status == "pending": return false
+		_looping_pages.append(prepared.get("textures",{}))
+		_looping_states.resize(_looping_states.size() - 1)
+	return true
+
+## The sprite of a Bonus whose owner kept only its value (`kind_name` is the
+## BonusType: ItemConsumeEffectSpriteID, BuffShieldEffectSpriteID ...).
+func notify_current_source_bonus_effect(kind_name: String, sprite: int, world_point: Vector2, facing: int) -> bool:
+	return notify_current_source_table_effect("Bonus",CURRENT523_EFFECT.bonus_row(kind_name,sprite,_reference_request_context),"Value",world_point,facing)
+
 ## Original SkipDamageMotionSprite hit effect of `body_sprite` (this actor's
 ## own original body) at `target_point`, or at `attacker_point` when the row
 ## says DamageEffectNearAttacker. False when the original declares none.
@@ -2389,6 +2580,39 @@ func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: 
 	_reference_texture_budget = shared_texture_budget
 	return _make_selected_current_source_effect(selected,facing)
 
+## A one-shot spread over several pages asks a worker for its next pages while
+## the present ones play; read when first shown, one page of a boss spell held
+## the frame for up to 14 ms on a PC. A page that is not ready in time is still
+## read where it was before. An effect of more than LARGE_EFFECT_BYTES also lets
+## go of each page it has passed.
+const PAGES_AHEAD: int = 2
+const LARGE_EFFECT_BYTES: int = 24 * 1024 * 1024
+var _page_plan: Dictionary = {} # COOKED_STORE.facing_plan
+var _ahead_shown: int = 0
+var _ahead_held: Dictionary = {} # page -> its texture until its step is over
+
+func _plan_pages_ahead() -> void:
+	_page_plan = COOKED_STORE.facing_plan(_cooked,_cooked_entry,_overlay_facing,PAGES_AHEAD)
+
+## What this effect can hold at once: all its pages, or of a large one the
+## pages between the passed and the ones read ahead.
+func _planned_bytes() -> int:
+	return int(_page_plan.bytes if _page_plan.bytes <= LARGE_EFFECT_BYTES else _page_plan.held)
+
+func _read_pages_ahead(state: int) -> void:
+	var at: int = _page_plan.states.find(state,_ahead_shown)
+	if at > _ahead_shown:
+		for step: int in range(_ahead_shown,at):
+			for page: int in _page_plan.opened[step]: _ahead_held.erase(page)
+			if _page_plan.bytes > LARGE_EFFECT_BYTES:
+				for page: int in _page_plan.passed[step+1]: COOKED_STORE.release_page(_cooked,page)
+		_ahead_shown = at
+	for step: int in range(_ahead_shown+1,mini(_ahead_shown+1+PAGES_AHEAD,_page_plan.states.size())):
+		for page: int in _page_plan.opened[step]:
+			if _ahead_held.has(page): continue
+			var texture: Texture2D = COOKED_STORE.effect_page_ahead(_cooked,page)
+			if texture != null: _ahead_held[page] = texture
+
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)
 	if overlay == null: return false
@@ -2431,7 +2655,7 @@ func _make_selected_current_source_effect(selected: Dictionary, facing: int, tex
 func _make_selected_current_source_effect_internal(selected: Dictionary, facing: int, texture_budget_bytes: int, require_cooked: bool) -> Node2D:
 	source_effect_status = selected.duplicate(true)
 	if not bool(selected.get("ok",false)): return null
-	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result"] or not selected.get("source_reference") is Dictionary: return null
+	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result","table_effect"] or not selected.get("source_reference") is Dictionary: return null
 	if texture_budget_bytes < 0:
 		source_effect_status["ok"] = false
 		source_effect_status["status"] = "selection_pending"
@@ -2472,14 +2696,15 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		var current_limit: int = int(shared_budget.get("limit",0))
 		if current_limit <= 0 or texture_budget_bytes < current_limit: shared_budget["limit"] = texture_budget_bytes
 	overlay._reference_texture_budget = shared_budget
-	# Cooked atlas pages bypass the raw frame cache. Reserve their full
-	# decoded size for the effect lifetime, including pages loaded later.
+	overlay._overlay_facing = posmod(facing+3,8)
+	if overlay._cooked != null: overlay._plan_pages_ahead()
+	# Cooked atlas pages bypass the raw frame cache. Reserve what this effect
+	# can hold at once, including later pages: one facing of the eight the file
+	# has. Charging all eight kept 51 boss spell effects (발라카스 8664: 154 MB
+	# in the file, 20 MB for one facing) from ever being drawn.
 	if overlay._cooked != null and int(shared_budget.get("limit",0)) > 0:
-		var atlas_bytes: int = 0
-		for page: Dictionary in overlay._cooked.index.pages:
-			atlas_bytes += int(page.w) * int(page.h) * 4
-		var available: int = int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0))
-		if atlas_bytes > available:
+		var atlas_bytes: int = overlay._planned_bytes()
+		if atlas_bytes > int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0)):
 			source_effect_status["ok"] = false
 			source_effect_status["status"] = "selection_pending"
 			source_effect_status["reason"] = "source_effect_texture_budget_exhausted"
@@ -2490,7 +2715,6 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	overlay._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
 	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
 	overlay._is_overlay = true
-	overlay._overlay_facing = posmod(facing+3,8)
 	overlay.source_facing = overlay._overlay_facing
 	overlay.z_index = 2
 	source_effect_status["texture_budget_limit_bytes"] = int(shared_budget.get("limit",0))

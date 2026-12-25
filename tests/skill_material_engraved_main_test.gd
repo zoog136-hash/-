@@ -458,7 +458,7 @@ func buy(name: String, count: int) -> int:
 ## --- Material bookkeeping ---------------------------------------------------
 
 func cost_of(skill: Dictionary) -> Dictionary:
-	var toggle: bool = str(skill.get("mode","")) in ["toggle_proc","local_toggle"] or (skill.get("items",{}).is_empty() and not skill.get("proc_items",{}).is_empty())
+	var toggle: bool = str(skill.get("mode",""))=="toggle_proc" or (skill.get("items",{}).is_empty() and not skill.get("proc_items",{}).is_empty())
 	return skill.get("proc_items",{}) if toggle else skill.get("items",{})
 
 func original_materials(skill: Dictionary) -> Dictionary:
@@ -559,6 +559,8 @@ func sweep(job: String) -> void:
 			check(got >= mini(int(totals[engraved]), 100), job + " NPC 상점 sells %s (need %d, got %d)" % [engraved,int(totals[engraved]),got])
 			if not metrics.has("bought"): metrics["bought"] = {}
 			metrics.bought[job + ":" + engraved] = [got, engraved_keys(engraved)]
+	# Bought up to the full bag: the original refuses every cast above 82% weight.
+	preload("res://tests/weightless_bag.gd").apply(world)
 	world.player.global_position = home
 	setup_grid()
 	# A new character stands in an original village, a safe zone where casts

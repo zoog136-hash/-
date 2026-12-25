@@ -33,14 +33,19 @@ var _passive_detail_entries: Dictionary = {}
 var static_speed: float = 1.0
 ## TWILIGHT 근사 invoke options of learned approximated passives (rebuilt with the stat index).
 var approx_invokes: Array = []
-## TWILIGHT 근사 "스킬 대체": replaced record id -> transform of a learned approximated passive.
-var approx_transforms: Dictionary = {}
 ## Original WeaponType IDs a shield may be worn with (어스 실드).
 var two_handed_shield_types: Array = []
 ## Non-overlap BuffGroup ID -> priority of the passive whose speed counts in it.
 var _speed_priorities: Dictionary = {}
+## Skills whose own proc a learned passive of the same BuffGroup replaces
+## (브레이브 멘탈 2312 with 마스터 58131, group 1831).
+var superseded: Dictionary = {}
+## The move speed that comes back this many seconds after a fight
+## (NonCombatBuff, 어쏘리티 103841): [percent, seconds].
+var peace_speed: Array = []
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
+const GUNNER523 = preload("res://scripts/skills/gunner_spells523.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
 ## Each record as player_skills523.prepare_source_direct() leaves it (the
 ## original 523 passive/approximation rules derived from the tables: ~0.58 s
@@ -140,7 +145,10 @@ func configure(owner: Node) -> void:
 		# An existing name stays where it is: "셋팅 업" is the roster alias of
 		# the saved 세팅 업 identity (official_roster.json aliases).
 		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
+	GUNNER523.install(self) # 총사 skills built from their original rows
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
+	# 총사 아머 피어싱, 광전사 크리티컬 크래쉬 and 익스플로전, from their rows.
+	preload("res://scripts/skills/combat_book_spells523.gd").install(self)
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
 	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}
@@ -166,6 +174,7 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+		drop_replaced_stats(record)
 		# Original 523 only (user rule 2026-12-08): a skill row bound to no
 		# original SpellClass row never runs, whatever profile unblocked it.
 		if not original_spell_bound(record):
@@ -173,6 +182,7 @@ func configure(owner: Node) -> void:
 			record["blocked_reason"] = "원본 523 스킬이 없는 자체 스킬"
 		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
 		preload("res://scripts/skills/archived_rows523.gd").apply(record)
+		source523.prepare_cast_conditions(record)
 		# An official reference row the native 523 route admitted keeps the
 		# roster's unpublished (null) MP / HP / delay / duration; the skill
 		# window and cost checks read them as numbers (the detail view aborted
@@ -279,7 +289,7 @@ func _ensure_combat_record_index() -> void:
 	# Only the current class's records: every receiver ends in owned() or
 	# enabled(), which require permitted().
 	for base: Dictionary in class_records():
-		if str(base.get("mode", "")) in COMBAT_PROC_MODES:
+		if str(base.get("mode", "")) in COMBAT_PROC_MODES and not base.has("gunner523"):
 			procs.append(base)
 		if base.has("equipment_spell523") or base.has("map_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:
 			possible.append(base)
@@ -442,12 +452,21 @@ func enabled(record: Dictionary) -> bool:
 			if int(learned.get(prerequisite, 0)) <= 0: return false
 	if str(record.get("class", "")) == "요정" and str(record.get("school", "")) in ["water","earth","wind","fire"]:
 		if str(record.school) != str(schools.get("요정", "water")): return false
+	if bool(record.get("requires_shield523", false)) and not _shield_worn(): return false
+	# The original WeaponType / WeaponGroup rows, when there are any, are the
+	# whole condition (토마호크 241: axe and spear, not the axe alone).
 	var approx_weapons: Array = record.get("approx_weapon_types", [])
-	if not approx_weapons.is_empty() and not approx_weapons.has(source_weapon_type_id()): return false
+	if not approx_weapons.is_empty(): return approx_weapons.has(source_weapon_type_id())
 	var required: Array = record.get("weapons", [])
 	# "총" names no weapon type of its own: the gunner's guns are these two.
 	if required.has("총"): required = required + ["라이플", "핸드캐넌"]
 	return required.is_empty() or required.has(world._current_weapon_type())
+
+## Original RequiredEquipSlotID 19 (ShieldHold: 다크 스턴, 다크 미러): a shield
+## or a guarder in the off hand, not a second weapon.
+func _shield_worn() -> bool:
+	var worn: Variant = world.equipped_items.get("offhand", {})
+	return worn is Dictionary and not (worn as Dictionary).is_empty()
 
 ## A learned skill of another spirit school (the original
 ## IsRequireSpellGroupMastery spell outside the current SpellGroup, or a 요정
@@ -597,6 +616,9 @@ func _resolve_in_current_cache(record: Dictionary) -> Dictionary:
 	if not id.is_empty() and by_id.has(id) and (is_same(by_id[id],record) or by_id[id] == record):
 		if not resolved_cache.has(id):
 			var result: Dictionary = _resolve_uncached(by_id[id])
+			# elf_original523: the rows' amount replaced the text; its note goes last.
+			if result.has("heal_note") and not str(result.get("runtime_desc", "")).ends_with(str(result.heal_note)):
+				for field: String in ["desc", "runtime_desc"]: result[field] = str(result.get(field, "")) + " " + str(result.heal_note)
 			var identity: Dictionary = by_id.get(str(result.get("relic_resolved_id", id)), {})
 			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, enabled(record))
 		return resolved_cache[id]
@@ -650,7 +672,10 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 			result.official["learning_level"]=result.minimum_level
 			result.official["mp_cost"]=result.mp
 	if result.has("bow_range") and world._current_weapon_type() == "활": result["range"] = float(result.bow_range)
+	if result.has("other_gun_range") and world._current_weapon_type() != "라이플": result["range"] = float(result.other_gun_range)
+	source523.active_swap = spell_swaps()
 	result = source523.apply_to(result, job, native_upgrade)
+	source523.project_self_buff(result, job, int(world.level), source_weapon_type_id())
 	_replace_cost_and_mana(result)
 	for patch: Dictionary in public_upgrades:
 		result.merge(patch, true)
@@ -662,10 +687,62 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.get("reference_flexible_weapon", false) and world._current_weapon_type() == "활":
 		result["attack_type"] = "ranged"
 		result["range"] = maxf(314, float(result.get("range", 0)))
+	# 피닉스: its form for the held weapon, "0" for every other one.
+	if result.has("weapon_forms523"): result.merge(result.weapon_forms523.get(str(source_weapon_type_id()), result.weapon_forms523["0"]), true)
+	_replace_spell(result, job)
+	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
 	# heal / +12 MP) have no original basis and are not applied (user rule
 	# 2026-12-08).
 	return result
+
+## SpellTransformID replacements in force now, each followed to its end.
+var _swaps: Dictionary = {}
+var _swaps_signature: String = ""
+func spell_swaps() -> Dictionary:
+	if world == null or source523.bindings.is_empty(): return {}
+	var signature: String = _projection_signature()
+	if signature != _swaps_signature:
+		_swaps_signature = signature
+		var asked: Dictionary = {} # one skill can have many replacements
+		var owns: Callable = func(id: String) -> bool:
+			if not asked.has(id): asked[id] = by_id.has(id) and enabled(by_id[id])
+			return asked[id]
+		_swaps = source523.spell_swaps(owns, _spell_learned, source_weapon_type_id(), possible_owned_records())
+	return _swaps
+
+func _spell_learned(spell_id: int) -> bool:
+	var id: String = source523.record_for_spell(spell_id)
+	return not id.is_empty() and int(learned.get(id, 0)) > 0
+
+## Casts whose own runtime already follows the replacing rows
+## (requiem_genocide_strikes: 62624 -> 92953).
+const OWN_REPLACEMENT: Array[int] = [62624]
+
+## The cast this character makes now: the record's own spell, or the one an
+## owned SpellTransformID puts in its place, a replaced spell inside its chain
+## included (타이탄 스턴 52591 -> 114792), then the weapon's range and the
+## caster's level rows. Toggles, stacks and local designs run their own rows.
+func _replace_spell(result: Dictionary, job: String) -> void:
+	if str(result.get("activation", "")) != "active" or bool(result.get("runtime_blocked", false)) or not str(result.get("source523_block_reason", "")).is_empty(): return
+	if str(result.get("mode", "")) in ["toggle_proc", "source_toggle"] or result.has("progression523") or bool(result.get("local_design", false)) and str(result.get("local_kind", "")) != "generic": return
+	var own: int = int(source523.profiles.get(str(result.get("id", "")), {}).get("row", {}).get("ID", 0))
+	if own <= 0 or own in OWN_REPLACEMENT: return
+	# A search row that only casts its effect spell (파이널 데스 62794 -> 62804).
+	var base: int = int(source523.cast_spell_of(own))
+	var swap: Dictionary = source523.active_swap
+	var to: int = int(swap.get(own, own))
+	if to != own: base = int(source523.cast_spell_of(to))
+	base = int(swap.get(base, base))
+	if base != own:
+		source523.replace_cast(result, base, swap, job)
+		if to != own: result["approx_transform"] = {"from_spell":own,"to_spell":base}
+	elif result.has("source_approx523_active") and source523.swap_touches(own, swap):
+		source523.replace_cast(result, own, swap, job)
+	var bonus: Dictionary = result.get("range_by_weapon523", {})
+	if not bonus.is_empty():
+		result["range"] = float(result.get("range", 0)) + 32.0 * float(int(bonus.get(source_weapon_type_id(), 0)) + int(bonus.get(0, 0)))
+	if result.has("source_approx523_active"): source523.project_self_buff(result, job, int(world.level), source_weapon_type_id())
 
 static func _can_add_static_stats(fields: Dictionary) -> bool:
 	return fields.get("mode", "") == "stats" or fields.has("stats") or fields.has("source_approx523") or fields.has("id")
@@ -688,9 +765,12 @@ func _ensure_stat_index() -> void:
 	_passive_detail_entries.clear()
 	static_speed=1.0
 	approx_invokes.clear()
-	approx_transforms.clear()
 	two_handed_shield_types.clear()
 	_speed_priorities.clear()
+	superseded.clear()
+	_passive_group_stats.clear()
+	_passive_group_ranks.clear()
+	peace_speed.clear()
 	stat_rebuild_count+=1
 	# TWILIGHT 근사 passives (data/skills/source_approx523.json): a non-overlap
 	# original BuffGroup keeps only its highest-priority learned passive.
@@ -698,7 +778,18 @@ func _ensure_stat_index() -> void:
 	var approx_weapon: int = source_weapon_type_id()
 	var job: String = str(world.job_class)
 	var upgrade_ancestors := _static_stat_upgrade_ancestors()
+	var amplifiers: Array = []
+	# Prerequisites of single parts: a spirit or awakening skill of another
+	# group is kept but not in use.
+	var in_use: Dictionary = learned.duplicate()
+	for id: String in learned:
+		if by_id.has(id) and school_locked(by_id[id]): in_use.erase(id)
 	for record: Dictionary in possible_owned_records():
+		# The passive an active skill brings (ActiveSpellPassiveSpellClassID)
+		# is on while the skill is learned, whatever weapon its cast needs.
+		if record.has("source_active_passive523") and owned(record) and not level_locked(record) and not school_locked(record) \
+				and record.source_active_passive523.get("requires",[]).all(func(id: String) -> bool: return int(in_use.get(id,0))>0):
+			_group_parts(approx_groups, str(record.id), record.source_active_passive523, approx_weapon, in_use)
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
@@ -716,14 +807,9 @@ func _ensure_stat_index() -> void:
 		if resolved.has("source_approx523"):
 			var spec: Dictionary=resolved.source_approx523
 			if not spec.get("requires",[]).all(func(required: String) -> bool: return int(learned.get(required,0))>0):continue
-			for transform: Dictionary in spec.get("transforms",[]):
-				if int(transform.get("level",0))>int(world.level):continue
-				var current: Dictionary=approx_transforms.get(str(transform.record),{})
-				if current.is_empty() or int(transform.level)>int(current.level):approx_transforms[str(transform.record)]=transform
-			var projected: Dictionary = SOURCE523.approx_values(_owned_part(spec),int(world.level),approx_weapon)
+			var projected: Dictionary = {}
 			for row: Dictionary in spec.get("rows",[]):
 				if row.stat == "canEquipWithTwoHanded": two_handed_shield_types.append_array(row.weapons if not row.weapons.is_empty() else spec.weapons)
-			projected.merge(resolved.get("reference_upgrade_stats", {}), true)
 			# A basic passive's own `stats` hold only the relic / skill card
 			# increments over the base rows (relic_spell_effects.project).
 			if record.has("basic_original523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
@@ -731,13 +817,9 @@ func _ensure_stat_index() -> void:
 					# `speed` is a multiplier (1.0 + increment), the rows are percents.
 					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0
 					else: projected[key] = float(projected.get(key,0.0)) + float(resolved.stats[key])
-			var entry: Dictionary={"id":str(record.id),"stats":projected,
-				"invokes":SOURCE523.approx_level_rows(spec.get("invokes",[]),int(world.level),approx_weapon,spec.get("weapons",[]))}
-			var group: Dictionary=spec.get("group",{})
-			var key: String=str(record.id) if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
-			var rank: Array=[int(group.get("priority",0)),int(group.get("buff_id",0))]
-			if not approx_groups.has(key) or rank>approx_groups[key].rank:approx_groups[key]={"rank":rank,"entry":entry}
+			_group_parts(approx_groups, str(record.id), spec, approx_weapon, in_use, projected, resolved.get("reference_upgrade_stats", {}))
 			continue
+		if str(resolved.mode)=="amplify": amplifiers.append(str(record.id))
 		if str(resolved.mode)!="stats" and not reference_stats:continue
 		static_speed=maxf(static_speed,float(resolved.get("stats",{}).get("speed",1)))
 		var stats: Dictionary=resolved.get("stats",{})
@@ -762,29 +844,83 @@ func _ensure_stat_index() -> void:
 		var chosen: Dictionary=approx_groups[group_key].entry
 		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
 			_speed_priorities[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
-		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
+		if group_key.begins_with("group:"):
+			_passive_group_stats[int(group_key.trim_prefix("group:"))] = chosen.stats
+			_passive_group_ranks[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
+		if not chosen.stats.is_empty():
+			var shown: Dictionary = _passive_detail_entries.get(str(chosen.id),{}).get("stats",{}).duplicate()
+			for key: String in chosen.stats:
+				if not key.begins_with("counterIgnore"): shown[key] = float(shown.get(key,0.0)) + float(chosen.stats[key])
+			_passive_detail_entries[str(chosen.id)]={"stats":shown,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
-			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+float(chosen.stats[key])
+			else:static_stat_totals[key]=joined(key,float(static_stat_totals.get(key,0.0)),float(chosen.stats[key]))
 		for invoke: Dictionary in chosen.invokes:
 			var copy: Dictionary=invoke.duplicate(true)
 			copy["skill_id"]=str(chosen.id)
-			approx_invokes.append(copy)
+			# A worn buff of the same non-overlap BuffGroup competes with it (source_invokes523).
+			if group_key.begins_with("group:"):copy["group"]={"id":int(group_key.trim_prefix("group:")),"overlap":false,"priority":int(approx_groups[group_key].rank[0])}
+			else:copy.erase("group")
+			if str(copy.kind)=="peace_speed":peace_speed=[float(copy.percent),float(copy.seconds)]
+			else:approx_invokes.append(copy)
+	for id: String in amplifiers:
+		var group: Dictionary=source523.buff_group_of(id)
+		if not group.is_empty() and approx_groups.has("group:%d" % int(group.id)) and int(approx_groups["group:%d" % int(group.id)].rank[0])>int(group.priority):superseded[id]=true
 
-## A passive whose rows have their own prerequisites or an upgrade
-## (basic_passives.direct), narrowed to what the character has learned.
-func _owned_part(spec: Dictionary) -> Dictionary:
-	var rows: Array = SOURCE523.approx_owned_rows(spec, learned)
-	if is_same(rows, spec.rows): return spec
-	var part: Dictionary = spec.duplicate(false)
-	part["rows"] = rows
-	return part
+## An estimated number whose original row counts instead
+## (basic_passives.beside, drop) leaves the record and its upgrade patch.
+## So does a made-up cast value of a stat that is always on (세인트 이뮨 홀드
+## 내성 93644, 헤라클레스 STR 89372).
+func drop_replaced_stats(record: Dictionary) -> void:
+	var spec: Dictionary = record.get("source_active_passive523",{})
+	var names: Array = spec.get("drop",[]).duplicate()
+	if str(record.get("activation","")) == "active" and not spec.is_empty() and spec.weapons.is_empty() and spec.requires.is_empty():
+		for entry: Dictionary in spec.rows:
+			if int(entry.level) == 0 and entry.weapons.is_empty() and not entry.has("requires"): names.append(str(entry.stat))
+	for stat_name: String in names:
+		record.get("stats",{}).erase(stat_name)
+		relations.get(str(record.id),{}).get("patch",{}).get("stats",{}).erase(stat_name)
+
+## Two sources of one stat add up; ChangeWeaponAttackRange states the range
+## itself, so the longest counts (체인소드 마스터리 3 under (임팩트) 4).
+static func joined(key: String, held: float, more: float) -> float:
+	return maxf(held, more) if key.begins_with("weaponRange") and not key.begins_with("weaponRangeAdd") else held + more
+
+## Each separate buff of a learned passive as one candidate: its own
+## non-overlap BuffGroup keeps only the highest priority across all skills. A
+## buff whose weapon or level is not met is not worn and takes no group.
+## `added`: increments over the passive's own rows; `patch`: values instead.
+func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int, in_use: Dictionary, added: Dictionary = {}, patch: Dictionary = {}) -> void:
+	var index: int = 0
+	for part: Dictionary in SOURCE523.approx_parts(spec, in_use):
+		var stats: Dictionary = SOURCE523.approx_values({"rows":part.rows,"weapons":spec.get("weapons",[])}, int(world.level), weapon)
+		if index == 0:
+			stats.merge(patch, true)
+			for key: String in added: stats[key] = float(stats.get(key,0.0)) + float(added[key])
+		index += 1
+		var invokes: Array = SOURCE523.approx_level_rows(part.invokes, int(world.level), weapon, spec.get("weapons",[]))
+		if stats.is_empty() and invokes.is_empty(): continue
+		var group: Dictionary = part.group
+		var key: String = "%s#%d" % [id, index] if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
+		var rank: Array = [int(group.get("priority",0)), int(group.get("buff_id",0))]
+		if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":{"id":id,"stats":stats,"invokes":invokes}}
 
 ## BuffGroupPriority of the learned passive that gives speed now in this
 ## original BuffGroup, 0 when none does.
 func speed_passive_priority(group_id: int) -> int:
 	_ensure_stat_index()
 	return int(_speed_priorities.get(group_id, 0))
+
+## What the learned passives of one non-overlap BuffGroup add to the stats now.
+var _passive_group_stats: Dictionary = {}
+var _passive_group_ranks: Dictionary = {}
+func passive_group_priority(group_id: int) -> int:
+	_ensure_stat_index()
+	return int(_passive_group_ranks.get(group_id, -1))
+
+func passive_group_stats(group_id: int) -> Dictionary:
+	_ensure_stat_index()
+	return _passive_group_stats.get(group_id, {})
 
 ## Original WeaponType IDs a learned passive lets a shield be worn with
 ## (어스 실드: the bow).
@@ -810,9 +946,13 @@ func source_weapon_type_id() -> int:
 	if not native.is_empty():return int(native.get("ID",-1))
 	return preload("res://scripts/animation/source_weapon_banks.gd").local_type(world._current_weapon_type())
 
+## {from_spell, to_spell, child} when an owned passive replaces this skill's cast.
 func approx_transform_for(id: String) -> Dictionary:
-	_ensure_stat_index()
-	return approx_transforms.get(id, {})
+	if not by_id.has(id): return {}
+	var resolved: Dictionary = _resolved_reference(by_id[id])
+	var transform: Dictionary = resolved.get("approx_transform", {})
+	if transform.is_empty(): return {}
+	return transform.merged({"record":id, "child":source523.follow_chain(int(transform.to_spell), source523.ACTIVE_CHAIN_DEPTH, spell_swaps())})
 
 ## Active TWILIGHT 근사 invoke options of learned passives at this level/weapon.
 func approx_invoke_list() -> Array:
@@ -959,6 +1099,7 @@ func import_state(data: Dictionary) -> void:
 	var state: Dictionary = data.get("original_skill_state", {})
 	source_quest_knowledge=SOURCE_LEARNING.restore(state,data)
 	learned = state.get("learned", {}).duplicate(true)
+	GUNNER523.adopt(self)
 	archived = state.get("archived", {}).duplicate(true)
 	class_slots = state.get("class_slots", {}).duplicate(true)
 	schools = state.get("schools", {"요정":"water"}).duplicate(true)
@@ -987,7 +1128,18 @@ func import_state(data: Dictionary) -> void:
 	migrate_slots()
 	revision += 1
 
+## Active skills that ran nothing until their original rows were bound: an
+## earlier version took them off their quick slot when it loaded the save.
+const REOPENED_SLOTS: Array[String] = ["lm_ec6fd92ac55c73e9"]
+
 func migrate_slots() -> void:
+	for index: int in range(world.quickslots.size()):
+		var kept: Variant = archived.get("slot_%d" % index)
+		if not kept is Dictionary or not world.quickslots[index].is_empty(): continue
+		var record: Dictionary = record_for(str(kept.get("skill_id", kept.get("id", ""))))
+		if not REOPENED_SLOTS.has(str(record.get("id", ""))) or not owned(record): continue
+		world.quickslots[index] = kept.duplicate(true)
+		archived.erase("slot_%d" % index)
 	for index: int in range(world.quickslots.size()):
 		var entry: Dictionary = world.quickslots[index]
 		if str(entry.get("kind", "")) != "skill": continue

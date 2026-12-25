@@ -189,7 +189,7 @@ func audit_runtime_chains() -> void:
 	for record: Dictionary in catalog.records:
 		var resolved: Dictionary = catalog.resolve(record)
 		var found: Array = []
-		for key: String in ["approx_child", "approx_self_child", "approx_extra_child"]:
+		for key: String in ["approx_child", "approx_self_child", "approx_tail523"]:
 			chain_nodes(resolved.get(key, {}), found)
 		var spec: Variant = resolved.get("source_approx523", {})
 		if spec is Dictionary:
@@ -455,7 +455,9 @@ func audit_target_counts() -> void:
 ## SpellPlateInterval 1000 / Duration 2500), 데스 스턴(레퀴엠) 처형 63164.
 func audit_followup_rows() -> void:
 	var service = world.original_skills
-	check(service.local_runtime.dignity_hits(false) == 2 and service.local_runtime.dignity_hits(true) == 2, "디그니티 single/area land 2 hits per target (%d/%d)" % [service.local_runtime.dignity_hits(false), service.local_runtime.dignity_hits(true)])
+	# Strikes on actual Main: tests/toggle_skills_original_main_test.gd.
+	var stabs: Array = service.original_procs.data()["lmref_fb788df51db28781"].options
+	check(int(stabs[0].waves[0].multiple) == 2 and service.catalog.source523.source_attack_multiple(int(stabs[0].waves[0].spell)) == 2 and stabs[1].waves.map(func(wave: Dictionary) -> int: return int(wave.spell)) == [87368, 87758], "디그니티 single/area land 2 hits per target")
 	var dark_soul: Dictionary = service.catalog.record_for("lm_82baa209008667a5")
 	if check(not dark_soul.is_empty(), "다크 소울 bound"):
 		var spec: Dictionary = service.stackable.spec_for(dark_soul)
@@ -506,11 +508,11 @@ func audit_execution() -> void:
 
 ## Original PC-only areas applied to monsters (user decision B, 2026-12-10,
 ## the 2026-11-16 pvp_only_to_npc policy): [expected monsters, row evidence].
-const PC_AREA := {"lmref_e4a1c71950a0e431":[2, "99741 TargetLimitCount 2 → 55314 TK 244"],
+const PC_AREA := {"lmref_e4a1c71950a0e431":[3, "99741 TargetLimitCount 2 → 55314 TK 244, IncludeTargettingTarget=false: the target and 2 others"],
 	"lmref_8a3b534218ff7cbf":[3, "95742 TargetLimitCount 3, TK 244"],
 	"lmref_7960b239328179c9":[4, "107843 TargetLimitCount 4, TK 352"],
 	"lmref_13a1f761c20f0db1":[3, "99011 TargetLimitCount 3, TK 352"],
-	"lmref_118e8fcbce796ace":[3, "87478 TargetLimitCount 3, TK 352"],
+	"lmref_118e8fcbce796ace":[4, "87478 TargetLimitCount 3, TK 352, IncludeTargettingTarget=false: the target and 3 others"],
 	"lmref_3165fd34e9bcac3a":[4, "73102 SampleTargetMaxCount 4 (TargetLimitCount 5), TK 352"],
 	"lmref_b864ab63b5fc91ed":[-1, "87228 TK 244 radius 6, no TargetLimitCount/damage row (SpellNode 미해석)"]}
 var pc_area_strict: bool = true
@@ -553,6 +555,9 @@ func audit_pc_area() -> void:
 			service.impact(resolved, primary, primary.life_id, world.player.global_position.direction_to(primary.global_position), str(resolved.get("shape","single")) != "single", false, primary)
 		elif resolved.has("approx_pc_area_after_buff"):
 			service.approx_pc_area_after_buff(resolved)
+		# 룬 스트라이크 95752: its area follows after NextSpellDelay 1200 ms.
+		world.hp = maxi(1, world.hp)
+		service._tick_waiting_chains(2.0)
 		await process_frame
 		var affected: int = 0
 		var hits: Array = []
@@ -568,8 +573,8 @@ func audit_pc_area() -> void:
 		if pc_area_strict and int(PC_AREA[id][0]) > 0:
 			check(affected == int(PC_AREA[id][0]), "%s affects %d of 8 monsters, got %d (%s)" % [id, int(PC_AREA[id][0]), affected, str(table[id])])
 			# No SpellAttackMultiple in these rows: one hit per damage row. The
-			# struck target also takes the root row's hit (블레이드 스턴, 룬
-			# 스트라이크, 카이저: root + area = 2), the others one.
+			# struck target also takes the root row's hit (룬 스트라이크 95742
+			# includes it: root + area = 2), the others one.
 			check(hits.max() <= 2 and hits.slice(1).max() <= 1, "%s: hits per monster %s" % [id, str(hits)])
 		for t: Variant in spawned: if is_instance_valid(t): t.queue_free()
 		service.status.clear()

@@ -20,14 +20,29 @@ extends RefCounted
 ##    horn's PVPDamageReductionPercent (baked pvp_damage_reduction_pct: Value / 10000).
 ##    It joins the existing PvP-only pvp_damage_reduction_pct (world._pvp_stat,
 ##    user decision 2026-12-07: read only against player combatants / AI users).
+##  - KarmaLife (생명, Value), HPPlusPercent (최대 HP), PierceMagicShieldPercent
+##    (마법 관통), EinasadBlessAbsolutePercent (아인하사드의 축복 충전 보너스) and
+##    IncreaseNpcItemDropAmount (아데나 드롭량): Unit 211 "ValuePercent", UIUnit
+##    Denominator 1 -> 20 = 20%. MPRegenOverWeightProbability (MP회복 페널티
+##    무시): Percentage, 200000 = 20%. Summed by world._worn_totals when the
+##    equipped records are rebuilt; read through world.worn_bonus or as the
+##    record fields their owners already sum.
 ## Only direct rows (IsPossession false, BonusApplicationType 0 "Character",
-## target 0) with a positive whole value are read; anything else reads 0.
+## target 0) with a positive whole value are read; anything else reads 0. The
+## Adena row may also name its item (type 5 "ItemClass", target 26 아데나).
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## BonusType name -> [stat key, Unit name]
 const TYPES := {
 	"RangeDamageReduction":["ranged_damage_reduction","Value"],
 	"PVPDamageReductionPercent":["pvp_damage_reduction_pct","Percentage"],
+	"IgnorePVPDamageReductionPercent":["pvp_reduction_ignore_pct","Percentage"],
+	"KarmaLife":["worn_life","Value"],
+	"HPPlusPercent":["max_hp_pct","ValuePercent"],
+	"PierceMagicShieldPercent":["magic_penetration_pct","ValuePercent"],
+	"EinasadBlessAbsolutePercent":["blessing_charge_pct","ValuePercent"],
+	"IncreaseNpcItemDropAmount":["worn_adena_drop_pct","ValuePercent"],
+	"MPRegenOverWeightProbability":["mp_regen_over_weight_pct","Percentage"],
 }
 ## SpecialResistance rows (Unit 3 "Percentage", UIUnit Denominator 10000;
 ## application type 2 "SpecialResistanceType", the status as target) for the
@@ -82,7 +97,12 @@ static func _row_value(link: Dictionary, type_name: String, unit_name: String) -
 	var row: Dictionary = SOURCE.row("ItemBonus", int(link.item_bonus_id))
 	var bonus: Dictionary = SOURCE.row("Bonus", int(link.bonus_id))
 	if row.is_empty() or bonus.is_empty() or row.get("IsPossession")!=false or int(row.get("BonusID",-1))!=int(bonus.get("ID",-2)): return 0.0
-	if not _integer(bonus.get("Value")) or int(bonus.Value)<=0 or bonus.get("BonusApplicationTypeID")!=0 or bonus.get("BonusApplicationTargetID")!=0 or not _integer(bonus.get("BonusTypeID")): return 0.0
+	return _bonus_value(bonus, type_name, unit_name)
+
+static func _bonus_value(bonus: Dictionary, type_name: String, unit_name: String) -> float:
+	var direct: bool = bonus.get("BonusApplicationTypeID")==0 and bonus.get("BonusApplicationTargetID")==0
+	if type_name=="IncreaseNpcItemDropAmount" and bonus.get("BonusApplicationTypeID")==5 and bonus.get("BonusApplicationTargetID")==26: direct = true
+	if not direct or not _integer(bonus.get("Value")) or int(bonus.Value)<=0 or not _integer(bonus.get("BonusTypeID")): return 0.0
 	var kind: Dictionary = SOURCE.row("BonusType", int(bonus.BonusTypeID))
 	if kind.get("Name")!=type_name or not _integer(kind.get("UnitID")): return 0.0
 	var unit: Dictionary = SOURCE.row("Unit", int(kind.UnitID))
@@ -112,3 +132,52 @@ static func _special_resistance(link: Dictionary) -> Array:
 	var display: Array[Dictionary] = SOURCE.related("UIUnit", "UnitID", int(kind.UnitID))
 	if display.size()!=1 or not _integer(display[0].get("Denominator")) or int(display[0].Denominator)<=0 or int(bonus.Value)%int(display[0].Denominator)!=0: return []
 	return [SPECIAL_RESISTANCE[status], int(bonus.Value)/int(display[0].Denominator)]
+
+const PIERCE := "PierceMagicShieldPercent"
+static var _pierce_memo: Dictionary = {}
+static var _pierce_generation: int = -1
+
+static func _pierce(key: Array, read: Callable) -> float:
+	if SOURCE.not_installed(): return 0.0
+	if _pierce_generation != SOURCE.cache_generation() or _pierce_memo.size() >= MEMO_LIMIT:
+		_pierce_memo.clear()
+		_pierce_generation = SOURCE.cache_generation()
+	if not _pierce_memo.has(key): _pierce_memo[key] = read.call()
+	return _pierce_memo[key]
+
+## 마법 관통 of one item's ItemAdditionalWeaponTypeBonus rows for the worn
+## weapon type (말하는 섬의 마력 with a staff: 5).
+static func weapon_type_pierce(item_id: int, weapon_type_id: int) -> float:
+	return _pierce(["type", item_id, weapon_type_id], func() -> float:
+		var total: float = 0.0
+		for link: Dictionary in SOURCE.related("ItemAdditionalWeaponTypeBonus", "ItemClassID", item_id):
+			if int(link.get("WeaponTypeID", 0)) == weapon_type_id: total += _bonus_value(SOURCE.row("Bonus", int(link.get("BonusID", 0))), PIERCE, "ValuePercent")
+		return total)
+
+## 마법 관통 of a worn item's ItemEnchantBonus rows at its rank (영웅의 빛나는
+## 지식 견갑 / 티셔츠); BlessCode 0 is every blessing, as in enchant_stats().
+static func enchant_pierce(record: Dictionary, rank: int) -> float:
+	if record.get("source_m_native_item") != true or rank <= 0: return 0.0
+	var bless: int = int(record.get("source_bless_raw", 1))
+	if record.get("bless_state") in ["blessed", "축복"]: bless = 2
+	elif record.get("bless_state") in ["cursed", "저주"]: bless = 3
+	var groups: Array = record.get("source_enchant_group_ids", [])
+	return _pierce(["rank", int(record.get("source_item_class_id", 0)), rank, bless, groups], func() -> float:
+		var total: float = 0.0
+		for group: Variant in groups:
+			for row: Dictionary in SOURCE.related("ItemEnchantBonus", "ItemEnchantBonusGroupID", int(group)):
+				if int(row.get("EnchantLevel", -1)) == rank and int(row.get("BlessCode", -1)) in [0, bless]: total += _bonus_value(SOURCE.row("Bonus", int(row.get("BonusID", 0))), PIERCE, "ValuePercent")
+		return total)
+
+## ConstantData 52701 MaxLifeAttribute: the most 생명 a character has.
+static func max_life() -> int:
+	var row: Dictionary = {} if SOURCE.not_installed() else SOURCE.row("ConstantData", 52701)
+	return int(row.Value) if row.get("Name") == "MaxLifeAttribute" and _integer(row.get("Value")) else 50
+
+## The BuffClass a SpellClass casts, {} when it casts none.
+static func spell_buff_class(spell_id: int) -> Dictionary:
+	if spell_id <= 0 or SOURCE.not_installed(): return {}
+	for link: Dictionary in SOURCE.related("SpellBonus", "SpellClassID", spell_id):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID", 0)))
+		if SOURCE.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name") == "BuffClassID": return SOURCE.row("BuffClass", int(bonus.get("Value", 0)))
+	return {}

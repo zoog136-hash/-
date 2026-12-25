@@ -51,7 +51,7 @@ func run():
    view.select(selected);check(not view.use_button.disabled and view.detail.text.contains(str(fact["class"])) and view.detail.text.contains("Lv."+str(fact.level_display)),"UI displays reviewed class level and permits real use")
   world.hud._close_workspace()
   check(world._cast_job_skill(row.name),"production world cast route "+str(row.name))
-  check(world.mp==1000-int(fact.mp_display),"exact class-specific MP spent once")
+  check(world.mp==1000-world.STAT_EFFECTS523.skill_mp(world, resolved),"exact class-specific MP spent once")
   if row.mode in ["attack","turn_undead"]:
    check(targets[0].hp==1000000,"no damage before the production marker")
    CLOCK.settle(world)

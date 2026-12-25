@@ -137,7 +137,7 @@ static func apply_loaded(world: Node) -> int:
 	var locks: Dictionary = world.ui_preferences.get("item_locks",{}).duplicate()
 	var moved: Dictionary = {}
 	var converted: int = _move_stacks(world,bag,balances,instances,ledger,locks,moved,MAX_COUNT)
-	converted += _move_stacks(world,vault,warehouse.stacks,warehouse.instances,ledger,locks,{},1000000)
+	converted += _move_stacks(world,vault,warehouse.stacks,warehouse.instances,ledger,locks,{},preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED)
 	if converted==0:return 0
 	state[STACK.USES]=ledger
 	var problem: String = STACK.state_error(balances,instances,state,warehouse,world._ground_drops_snapshot(),world.dormant_character_items())

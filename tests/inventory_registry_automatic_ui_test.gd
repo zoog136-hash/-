@@ -1,5 +1,9 @@
 extends SceneTree
+## The registered automatic deposit / sale targets on actual Main with the pack:
+## registration coverage, the normal, blessed and cursed #137 stacks as three
+## different items, touch registration, and the original schedule return loop.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var world: Node
 var hud: Node
 var checks: int = 0
@@ -9,6 +13,7 @@ var evidence: Dictionary = {}
 var finished: bool = false
 const DEADLINE_SECONDS: float = 900.0
 func _initialize() -> void:
+	if PRESENCE.absent(self,"REGISTRY_AUTO_UI_RESULT","original registry rows on actual Main"): return
 	call_deferred("run")
 	# Hard deadline: a stuck await must end as a reported failure, not a hang.
 	create_timer(DEADLINE_SECONDS).timeout.connect(func() -> void:
@@ -101,19 +106,35 @@ func run() -> void:
 	var blessed: String = normal+" · 축복"
 	var cursed: String = normal+" · 저주"
 	var sale_name: String = "다크엘프 병사의 배지 · 원본#118692"
-	# Blessed/cursed stacks are not catalog rows (patch523_monster_drops
-	# bless_stack_record): their record is the original variant of the
-	# registered base row. The retired drop-ZIP store that used to add them as
-	# rows was removed 2026-12-10 (#1531).
-	for name_: String in [normal,sale_name]: check(not world._find_catalog_item_record(name_).is_empty(),"actual registered key "+name_)
-	for name_: String in [blessed,cursed]: check(world._find_catalog_item_record(name_).is_empty() and auto.item_record(name_).get("name","") == name_,"blessing stack resolves as the base row's original variant "+name_)
-	check(world._catalog_item_from_source_id("m523:item:137:bless:2").is_empty() and str(auto.item_record(blessed).get("sourceId","")) == "m523:item:137:bless:2" and int(auto.item_record(blessed).get("source_bless_raw",0)) == 2,"blessing variant keeps the exact native blessing identity without a catalog row")
+	# Since 1f55f6d49 (#1957) the blessed #137 stack is a catalog row
+	# (BLESSED_STACK_CRAFT_ITEMS: original crafts name it). The cursed one still
+	# has none: its record is the original variant of the registered base row
+	# (patch523_monster_drops bless_stack_record).
+	for name_: String in [normal,blessed,sale_name]: check(not world._find_catalog_item_record(name_).is_empty(),"actual registered key "+name_)
+	var blessed_row: Dictionary = world._catalog_item_from_source_id("m523:item:137:bless:2")
+	check(str(blessed_row.get("name","")) == blessed and world._find_catalog_item_record(blessed) == blessed_row and int(blessed_row.get("source_item_class_id",0)) == 137 and int(blessed_row.get("source_bless_raw",0)) == 2,"the blessed stack is its own catalog row")
+	check(str(auto.item_record(blessed).get("name","")) == blessed and str(auto.item_record(blessed).get("sourceId","")) == "m523:item:137:bless:2" and int(auto.item_record(blessed).get("source_bless_raw",0)) == 2,"blessed keeps the exact native blessing identity")
+	check(world._find_catalog_item_record(cursed).is_empty() and world._catalog_item_from_source_id("m523:item:137:bless:3").is_empty() and auto.item_record(cursed).get("name","") == cursed,"cursed is no catalog row and resolves as the base row's original variant")
+	check(str(auto.item_record(cursed).get("sourceId","")) == "m523:item:137:bless:3" and int(auto.item_record(cursed).get("source_bless_raw",0)) == 3,"cursed keeps the exact native blessing identity without a catalog row")
+	check(str(world._find_catalog_item_record(normal).get("sourceId","")) == "m523:item:137" and int(world._find_catalog_item_record(normal).get("source_bless_raw",1)) == 1,"the normal row stays the normal scroll")
 	# Explicit isolated ownership fixtures only; production registration grants nothing.
 	world.inventory[normal] = 3;world.inventory[blessed] = 5;world.inventory[cursed] = 7;world.inventory[sale_name] = 4
 	world._update_hud()
 	var saved_inventory: Dictionary = world.inventory.duplicate(true)
-	world._on_inventory_item_activated(blessed)
-	check(world.inventory == saved_inventory and not world._quickslot_item_supported(blessed),"unlinked use effects cannot fall through into name-based enhancement/quickslot consumption")
+	var saved_instances: Dictionary = world.item_instances.duplicate(true)
+	# The registered blessed scroll has a use: a tap opens its enchant window.
+	world._on_inventory_item_activated(blessed);await frames(12)
+	check(hud.active_section == "enhance" and str(hud.enhancement_scroll_name) == blessed,"a tap on the blessed scroll opens its enchant window: %s / %s" % [hud.active_section,hud.enhancement_scroll_name])
+	check(world.inventory == saved_inventory and world.item_instances == saved_instances and world._quickslot_item_supported(blessed),"opening it spends nothing, and it may go on a quick slot")
+	var enchant: Variant = hud.original_main_ui_controller.enchant_window() if is_instance_valid(hud.original_main_ui_controller) else null
+	if enchant != null and enchant.is_open(): enchant._close_requested()
+	hud._close_workspace();await frames(6)
+	check(hud.active_section != "enhance" and not (enchant != null and enchant.is_open()),"the enchant window is closed again")
+	# The cursed balance has no linked use: it is refused, never enchanted by name.
+	hud.message_label.text = ""
+	world._on_inventory_item_activated(cursed);await frames(6)
+	check(message_text() == world.UNLINKED_BLESS_STACK_REASON and hud.active_section != "enhance","a cursed name balance is refused with its reason: "+message_text())
+	check(world.inventory == saved_inventory and world.item_instances == saved_instances and not world._quickslot_item_supported(cursed),"unlinked use effects cannot fall through into name-based enhancement/quickslot consumption")
 	check(auto.set_source_only(true).ok,"native-only selection enabled")
 	hud.open_inventory_automation_settings("deposit");await frames()
 	var screen: Control = hud.transaction_view
@@ -229,12 +250,13 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	var screen: Control = hud.transaction_view
 	var enable: Button = screen.find_child("ScheduleReturnEnable",true,false)
 	check(enable != null,"settings screen has the schedule return control")
+	var level_before: int = world.level
+	world.level = mini(world.level,limit-1)
 	if world.level < limit:
 		screen._refresh_maintenance();await frames()
-		check(enable.disabled and str(limit) in enable.tooltip_text,"below ServerAutoScheduleLimitLevel the schedule route is unavailable with a message")
+		check(enable.disabled and str(limit) in enable.tooltip_text,"below ScheduleLevelLimit the schedule route is unavailable with a message")
 		check(not m.enable_schedule(true,true).get("ok",true) and not m.schedule_enabled(),"enabling below the limit level is refused")
-	var level_before: int = world.level
-	world.level = maxi(world.level,limit)
+	world.level = maxi(level_before,limit)
 	screen._refresh_maintenance();await frames()
 	check(not enable.disabled,"schedule return can be enabled at the limit level")
 	await click(enable)

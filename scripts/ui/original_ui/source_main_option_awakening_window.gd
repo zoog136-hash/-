@@ -15,6 +15,7 @@ const OUTSIDE=P+"Nd_List_Card/"
 const RIGHT=OUTSIDE+"ListView_Swipe"
 const PICKED=LEVEL+"ListView_Material"
 const BONUS=LEVEL+"Nd_ChangeAwakenOption/ListView"
+const Locks=preload("res://scripts/cards/card_lock523.gd")
 const BONUS_LIST_OFFSET: int=40112
 const BONUS_TEXT_OFFSET: int=40164
 const BONUS_MARKER_OFFSET: int=40212
@@ -88,6 +89,7 @@ func _publish(snapshot: Dictionary) -> void:
 	_snapshot=snapshot
 	_materials.clear()
 	for row: Dictionary in snapshot.get("materials",[]):
+		if Locks.locked(world(),category,str(row.get("id",""))):continue
 		if GRADE_MEMBERS.has(str(row.get("record",{}).get("grade",""))) and int(row.get("spare",0))>0 and int(row.get("experience_per_card",0))>0:
 			_materials[str(row.id)]=row
 	for id: String in _selected.keys():
@@ -136,6 +138,10 @@ func _gained() -> int:
 func _remaining() -> int:
 	return maxi(0,int(_snapshot.required_experience)-int(_snapshot.experience))
 
+## The label's place fits "00.0000%" and "Exp" hangs on its left edge.
+static func _percent_text(value: float) -> String:
+	return "100%" if value>=100.0 else "%.4f%%" % value
+
 func _experience_percent(units: int) -> float:
 	return 100.0*float(units)/float(maxi(1,int(_snapshot.required_experience)))
 
@@ -158,11 +164,12 @@ func _progress_spec() -> Dictionary:
 	if tip.is_empty():
 		if was_awakened:tip="이미 옵션 각성한 카드입니다."
 		elif not _snapshot.get("owned",false):tip="먼저 대상 카드를 획득하세요."
-		else:tip="등록한 중복 카드만 소모됩니다. 최초 획득 카드는 보존됩니다."
+		# UITextData_Korean 47452 / 47462 / 52658: one sentence per category.
+		else:tip="※ 사용한 %s 카드는 복구 되지 않습니다. 반드시 확인 후 등록 바랍니다." % category
 	return {P+"Label_Tip":_text(tip),
 		LEVEL+"ProgressBar_Exp":{"role":"source_percent","percent":_experience_percent(current)},
-		LEVEL+"Panel_Exp_Before/Label_Exp_0":_text("%.4f%%" % _experience_percent(current)),
-		LEVEL+"Panel_Exp_After/Label_Exp_0":_text("%.4f%%" % _experience_percent(after)),
+		LEVEL+"Panel_Exp_Before/Label_Exp_0":_text(_percent_text(_experience_percent(current))),
+		LEVEL+"Panel_Exp_After/Label_Exp_0":_text(_percent_text(_experience_percent(after))),
 		LEVEL+"Label_Skill_Percent":_text("성공 확률 %.2f%%" % float(_snapshot.success_chance_pct)),
 		LEVEL+"Nd_Exp_Retrieval":{"visible":attempted and not was_awakened},
 		LEVEL+"Nd_Exp_Retrieval/Label_Exp_Retrieval_Percent":_text("실패 시 %.4f%% 유지" % _experience_percent(int(_snapshot.failure_refund_experience))),
@@ -180,7 +187,7 @@ func _spec() -> Dictionary:
 	var spec: Dictionary={"Change_Awaken_Skill":{"exclude":true},"Change_Awaken_SkillExp":{"exclude":true},
 		"Nd_Awaken_Tab_2":{"exclude":true},"Nd_Awaken_Tab_1/Btn_Option_On":{"activate":Callable(self,"_ignore")},
 		"Nd_Awaken_Tab_1/Btn_Skill_Off":({"exclude":true} if category=="성물" else {"visible":true, "activate":Callable(self, "_open_skill")}),"Nd_Awaken_Tab_1/Btn_Skill_On":{"exclude":true},
-		"Nd_Awaken_Tab_1/Btn_Exp_Off":{"exclude":true},"Nd_Awaken_Tab_1/Btn_Exp_On":{"exclude":true},
+		"Nd_Awaken_Tab_1/Btn_Exp_Off":({"exclude":true} if category=="성물" else {"visible":true,"activate":Callable(self,"_open_skill").bind("exp")}),"Nd_Awaken_Tab_1/Btn_Exp_On":{"exclude":true},
 		"Btn_Close":{"activate":Callable(self,"_close_requested")},
 		"Nd_Awaken_Clear":{"exclude":true},"CardChange_Popup_CollectionView":{"exclude":true},
 		"Nd_Bg/Fx_Img_BG_Particle":{"exclude":true},"Fx_Start":{"exclude":true},"Fx_Soul":{"exclude":true},
@@ -199,8 +206,10 @@ func _spec() -> Dictionary:
 		LEVEL+"Fx_Btn_Production":{"exclude":true},
 		LEVEL+"Btn_Probability":{"activate":Callable(self,"_explain")},
 		BONUS:{"row_offsets":[],"input":Callable(self,"_list_input").bind(BONUS)},BONUS+"/Label_Option":{"exclude":true},
-		OUTSIDE+"Btn_Prev":{"activate":Callable(self,"_paginate").bind(-1),"displaystate":_page_index>0},
-		OUTSIDE+"Btn_Next":{"activate":Callable(self,"_paginate").bind(1),"displaystate":_page_index+1<pages},
+		# No displaystate: their Disabled picture is the editor's grey default
+		# (Default/Button_Disable.png). A press at an end stays on the page.
+		OUTSIDE+"Btn_Prev":{"activate":Callable(self,"_paginate").bind(-1)},
+		OUTSIDE+"Btn_Next":{"activate":Callable(self,"_paginate").bind(1)},
 		OUTSIDE+"Label_PageInfo":_text("%d / %d" % [_page_index+1,pages]),
 		OUTSIDE+"Label_Title":_text(category+" 카드"),
 		OUTSIDE+"Nd_Notice":{"visible":_shown.is_empty()},
@@ -341,6 +350,7 @@ func _decorate_material(scene: Node2D, out: Dictionary, row: Dictionary) -> Dict
 	var count_out: Dictionary={}
 	var count: Dictionary=_scene_of(AMOUNT,_quantity_spec(int(row.amount)),count_out)
 	if not count.get("ok",false):return count
+	count.scene.position=AwakenMark.AMOUNT_ALIGN
 	scene.add_child(count.scene)
 	return {"ok":true,"scene":scene,"check":_locate(scene,out,"Panel_Root/CB_Check"),
 		"count":_locate(count.scene,count_out,"Panel/Text_2"),"picture":picture}
@@ -398,7 +408,7 @@ func _update_selection() -> Dictionary:
 	var saved_offset: float=float(_scrolls.get(key,{}).get("value",0.0))
 	_scrolls[key]={"content":list.content,"min":minf(0.0,size.x-covered),"value":0.0,"axis":"x"}
 	_scroll_to(key,saved_offset)
-	_set_bound(_locate(_scene,_out,LEVEL+"Panel_Exp_After/Label_Exp_0"),"set_bound_text","%.4f%%" % _experience_percent(int(_snapshot.experience)+mini(_remaining(),gained)))
+	_set_bound(_locate(_scene,_out,LEVEL+"Panel_Exp_After/Label_Exp_0"),"set_bound_text",_percent_text(_experience_percent(int(_snapshot.experience)+mini(_remaining(),gained))))
 	_set_bound(_locate(_scene,_out,PRIMARY+"/Text_Price"),"set_bound_text",_number(_fee()))
 	_set_bound(_locate(_scene,_out,PRIMARY),"set_bound_displaystate",_can_submit())
 	_set_bound(_locate(_scene,_out,OUTSIDE+"Btn_Cancel_All"),"set_bound_displaystate",not _selected.is_empty())
@@ -454,7 +464,9 @@ func _select_filter(grade: String) -> Dictionary:
 
 func _paginate(delta: int) -> Dictionary:
 	if review_open():return _fail("source_option_awakening_review_open")
-	_page_index+=delta
+	var target: int=_page_index+delta
+	if target<0 or target*PAGE_SIZE>=_shown.size():return {"ok":true,"same_page":true}
+	_page_index=target
 	return _stage()
 
 func _select_material(_checked: bool, id: String, remove: bool) -> Dictionary:
@@ -491,11 +503,11 @@ func _auto_register() -> Dictionary:
 		available_gold-=count*cost
 	return _update_selection()
 
-func _open_skill() -> Dictionary:
+func _open_skill(tab: String="skill") -> Dictionary:
 	if review_open(): return _fail("source_option_awakening_review_open")
 	var owner: Object = hud()
 	if not is_instance_valid(owner): return _fail("source_skill_awakening_host_missing")
-	owner.open_card_skill_awakening(category, str(_snapshot.target_id))
+	owner.open_card_skill_awakening(category, str(_snapshot.target_id), tab)
 	return {"ok":true}
 
 func _back() -> Dictionary:

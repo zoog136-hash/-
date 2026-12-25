@@ -10,9 +10,9 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ##   Change_Card_A_<grade> with their own pictures; a tap toggles the card in
 ##   the dispatch party. Cards of a running job carry the original
 ##   Change_Card_A_Dispatch state (파견 중 / 파견 완료 / 사망).
-## - Map: by decision (2026-11-14) no map picture; the original
-##   Change_Dispatch_Btn spot buttons are laid out as a list grid inside the
-##   empty Panel_Map (the spot CoordinateX/Y have no map to place them on).
+## - Map: the original Change_Dispatch_Btn spot buttons at their SpotAsset
+##   coordinates on Sp_WorldMap (the 2026-11-14 list grid was for a page
+##   without its map picture; it stays only for a pack without that map).
 ## - A spot without a job opens the original Change_Popup_Dispatch_Set
 ##   (party slots, time, buffs, synergy, cost, 불러오기, 파견 시작 -> existing
 ##   confirmation -> runtime.start); a spot with a job opens
@@ -50,11 +50,23 @@ const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const DECK: int=1
 ## The MagicDollExpedition deck this window shows (2 in the 인형 탐험 subclass).
 var deck: int=DECK
-const POPUP_Z: int=100
+## Over the page's own lists (z 0..3) and under the help box, the item
+## information and the message line (160 / 165 / 180; the window is at 150).
+const POPUP_Z: int=4
+## The 준비 / 진행 popups cover the page's map panel, so the card list beside
+## them stays in reach (original pictures: HelpBox_Change_Dispatch page 3,
+## HelpBox_Change_Pray pages 3 and 5).
+const POPUP_CENTER=Vector2(251.0,21.5)
 ## Change_Card_A_Dispatch's root panel centre (its 124x142 panel matches the
 ## card prefab's, whose centre is the card origin).
 const CARD_STATE_CENTER=Vector2(64.0,76.0)
 const SPOT_COLUMNS: int=3
+const WORLD_MAP="UI/MapImg/WorldMap.png"
+const MAP_SHA="91d674323b9fa8ff911f6167ee1f2ed2f9bbe343ee8f624a7d89cfbd32a451bb"
+const REWARD_SLOT="UI/Change/Change_List_Explore_Slot.csb"
+const SYNERGY_POPUP="UI/Change/Change_Popup_Synergy.csb"
+const SYNERGY_ROW="UI/Change/Change_List_Synergy.csb"
+const BUFF_ROW="UI/Change/Change_List_Explore_Buff.csb"
 const SET_SLOTS: Array[String]=["Panel_","Panel__0","Panel__1","Panel__1_0"]
 const BUFF_PANELS: Array[String]=["Panel","Panel_0","Panel_1"]
 const INFO_SLOTS: Array[String]=["Nd_Card01","Nd_Card02","Nd_Card03","Nd_Card04"]
@@ -62,7 +74,15 @@ const GRADE_NAMES={1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"�
 var _log_tree: RefCounted
 var party: Array[String]=[]
 var buffs: Array[int]=[]
-## "" (no popup), "set" or "info"; spot of the open popup.
+## prepare() of the popup being built, and the last party's spot conditions.
+var _prepared: Dictionary={}
+var _inspected: Array=[]
+## The 시너지 효과 리스트 over the 준비 popup, and its marked row.
+var _synergy_open: bool=false
+var _synergy_id: int=0
+## The settled run the 보상 popup shows.
+var _settled: Dictionary={}
+## "" (no popup), "set", "info", "result" or "storage"; spot of the popup.
 var popup: String=""
 var popup_spot: int=0
 
@@ -89,8 +109,18 @@ func open(parent: Node) -> Dictionary:
 	category="변신"
 	var catalogue: Object=_catalogue()
 	if _runtime()==null or catalogue==null or not catalogue.ready():return _fail("source_card_dispatch_catalogue_unavailable")
-	popup=""
+	_reset_popup()
 	return open_window(parent)
+
+func close() -> void:
+	_complete={}
+	super.close()
+
+func _reset_popup() -> void:
+	popup=""
+	_synergy_open=false
+	_settled={}
+	_inspected=[]
 
 func _runtime() -> Object:
 	var owner: Object=world()
@@ -182,8 +212,8 @@ func _title() -> String:
 	return {1:"변신 파견",2:"마법인형 탐험",98:"성물 수집"}.get(deck,"")
 
 func _first_notice() -> String:
-	if deck==DECK:return "◈ 스팟 당 하나의 파견단만 파견 가능하며, 최대 %d개의 스팟을 동시에 파견할 수 있습니다."
-	if deck==98:return "◈ 제단 당 하나의 성물만 수집 가능하며, 최대 %d개의 제단을 동시에 수집할 수 있습니다."
+	if deck==DECK:return "◈ 성마다 네 개의 변신으로 용병단을 구성하여, 최대 %d개의 성에 동시 파견이 가능합니다."
+	if deck==98:return "◈ 제단 당 하나의 성물만 수집이 가능하며, 최대 %d개의 제단에서 동시에 수집을 할 수 있습니다."
 	return "◈ 스팟 당 하나의 마법인형만 탐험 가능하며, 최대 %d개의 스팟을 동시에 탐험할 수 있습니다."
 
 ## The page's card list node (Nd_CardList) and Nd_Option paths.
@@ -193,6 +223,9 @@ func _cards_path() -> String:
 ## The node holding Text_Notice* and Btn_Help.
 func _notice_path() -> String:
 	return _p()
+
+func _map_path() -> String:
+	return _p()+"Nd_Map/Panel_Map"
 
 func _option_path() -> String:
 	return _p()+"Nd_Map/Nd_Option/"
@@ -232,7 +265,7 @@ func _batch_retry() -> Dictionary:
 	for job: Dictionary in jobs:cost+=int(_spot(int(job.spot_id)).get("ExpeditionCost",0))
 	var runtime: Object=_runtime()
 	var verb: String=_verb()
-	var body: String="사망·완료 상태 %d곳을 정산한 뒤 같은 카드로 다시 %s합니다.\n입장 아데나 %s (선택 버프 별도) · 오늘 남은 %s 횟수 %d회\n사망한 %s은 중단 정산(추정 회수율)으로 수령합니다." % [jobs.size(),verb,_number(cost),verb,maxi(0,left),who]
+	var body: String="사망·완료 상태 %d곳을 정산한 뒤 같은 카드로 다시 %s합니다.\n입장 아데나 %s (선택 버프 별도) · 오늘 남은 %s 횟수 %d회\n사망한 %s의 아이템·경험치는 일부만 수령합니다." % [jobs.size(),verb,_number(cost),verb,maxi(0,left),who]
 	FeatureReview.request(hud(),"일괄 재"+verb,body,"일괄 재"+verb,func(_count: int=1) -> void:
 		var report: Dictionary=_run_batch(runtime,jobs)
 		_message(str(report.message))
@@ -276,33 +309,31 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var busy: Dictionary=_busy_cards()
 	var owned: Array=_owned_cards()
 	var cards: Array=[]
-	var shown: Array=[]
 	for entry: Dictionary in owned:
 		if entry.record.is_empty():continue
 		var identity: String=str(entry.card.identity)
 		var row: Dictionary=_card_row(entry.record,party.has(identity),Callable(self,"_card_pressed").bind(identity))
 		if row.is_empty():continue
+		row["job"]=busy.get(identity,{})
 		cards.append(row)
-		shown.append(entry)
-	var grid: Dictionary=_optional(_fill_card_grid(root,out,_cards_path()+"ListView",cards))
+	var grid: Dictionary=_optional(_fill_card_grid(root,out,_cards_path()+"ListView",cards,Callable(self,"_decorate_card")))
 	if not grid.get("ok",false):return grid
-	var pictures: int=0
-	var states: int=0
-	for index: int in range((grid.scenes as Array).size()):
-		if _card_picture(grid.scenes[index],grid.outs[index],shown[index].record):pictures+=1
-		var job: Dictionary=busy.get(str(shown[index].card.identity),{})
-		if not job.is_empty():
-			var placed: Dictionary=_card_state(grid.scenes[index],job)
-			if not placed.get("ok",false):return placed
-			states+=1
+	var pictures: int=int(grid.get("pictures",0))
+	var states: int=cards.filter(func(card: Dictionary) -> bool:return not card.job.is_empty()).size()
 	var spots: Dictionary=_place_spots(root,out)
 	if not spots.get("ok",false):return spots
 	var shown_popup: Dictionary={}
 	if popup=="set":shown_popup=_open_set(root)
 	elif popup=="info":shown_popup=_open_info(root)
 	elif popup=="storage":shown_popup=_open_storage(root)
+	elif popup=="result":shown_popup=_open_result(root)
 	if not shown_popup.is_empty() and not shown_popup.get("ok",false):return shown_popup
 	return {"ok":true,"cards":cards.size(),"pictures":pictures,"card_states":states,"spots":int(spots.spots),"party":party.size(),"popup":popup,"popup_spot":popup_spot,"popup_fill":shown_popup}
+
+## The picture and the job state of a list card (the rows a scroll builds too).
+func _decorate_card(scene: Node2D, out: Dictionary, card: Dictionary) -> bool:
+	if not card.job.is_empty():_card_state(scene,card.job)
+	return _card_picture(scene,out,card.record)
 
 ## Change_Card_A_Dispatch over a card of a job (its root panel on the card's).
 func _card_state(card: Node2D, job: Dictionary) -> Dictionary:
@@ -320,14 +351,58 @@ func _card_state(card: Node2D, job: Dictionary) -> Dictionary:
 	card.add_child(built.scene)
 	return {"ok":true}
 
-## The deck's Change_Dispatch_Btn spots as a list grid in the empty Panel_Map.
+## The deck's spot buttons at their SpotAsset coordinates on the world map.
 func _place_spots(root: Node2D, out: Dictionary) -> Dictionary:
-	var located: Dictionary=_locate(root,out,_p()+"Nd_Map/Panel_Map")
+	if _pack.manifest.get("files",{}).get(WORLD_MAP,{}).get("sha256")!=MAP_SHA:
+		return _grid_spots(root,out)
+	var path: String=_map_path()
+	var panel: Dictionary=_locate(root,out,path)
+	var image: Dictionary=_locate(root,out,path+"/Sp_WorldMap")
+	if not panel.get("ok",false) or not image.get("ok",false):return _grid_spots(root,out)
+	var panel_node: Node2D=panel.player.source_nodes.get(panel.offset)
+	var map_node: Node2D=image.player.source_nodes.get(image.offset)
+	if panel_node==null or map_node==null:return _grid_spots(root,out)
+	var host: Node2D=panel_node.get_node_or_null("SourceContentOrigin/SourceClipRect/SourceClippedOrigin")
+	var sprite: Sprite2D=map_node.get_meta("source_sprite") if map_node.has_meta("source_sprite") else null
+	if host==null or sprite==null or sprite.texture==null or sprite.flip_h or sprite.flip_v:
+		return _grid_spots(root,out)
+	var extent: Vector2=sprite.texture.get_size()
+	var window: Vector2=_node_size(out,path)
+	var bounds:=Rect2(Vector2(0,-window.y),window)
+	var assets: Dictionary={}
+	for asset: Dictionary in _catalogue().rows("MagicDollExpeditionSpotAsset"):
+		assets[int(asset.SpotID)]=asset
+	var spots: Array=_spots()
+	var positions: Dictionary={}
+	for spot: Dictionary in spots:
+		var id: int=int(spot.ID)
+		var asset: Dictionary=assets.get(id,{})
+		if not asset.has_all(["CoordinateX","CoordinateY","ZOrder"]):return _grid_spots(root,out)
+		# SpotAsset is in WorldMap.png image pixels, from its top left. The
+		# Sprite2D already carries the authored anchor, position and scale.
+		var pixel:=Vector2(float(asset.CoordinateX),float(asset.CoordinateY))
+		var position: Vector2=host.to_local(sprite.to_global(pixel))
+		if not Rect2(Vector2.ZERO,extent).has_point(pixel) or not bounds.has_point(position):
+			return _grid_spots(root,out)
+		positions[id]=position
+	var jobs: Dictionary=_jobs()
+	for spot: Dictionary in spots:
+		var id: int=int(spot.ID)
+		var built: Dictionary=_scene_of(_spot_member(),_spot_spec(spot,jobs.get(id,{})),{})
+		if not built.get("ok",false):return built
+		built.scene.position=positions[id]
+		built.scene.z_index=int(assets[id].ZOrder)
+		host.add_child(built.scene)
+	return {"ok":true,"spots":spots.size()}
+
+## The spots as a list grid in Panel_Map: a pack without the page's map.
+func _grid_spots(root: Node2D, out: Dictionary) -> Dictionary:
+	var located: Dictionary=_locate(root,out,_map_path())
 	if not located.get("ok",false):return {"ok":true,"spots":0,"missing":"Panel_Map"}
 	var panel: Node=located.player.source_nodes.get(located.offset)
 	var host: Node=panel.find_child("SourceClippedOrigin",true,false) if is_instance_valid(panel) else null
 	if host==null:return {"ok":true,"spots":0,"missing":"Panel_Map/SourceClippedOrigin"}
-	var size: Vector2=_node_size(out,_p()+"Nd_Map/Panel_Map")
+	var size: Vector2=_node_size(out,_map_path())
 	var geometry: Dictionary=_row_geometry(_spot_member())
 	var cell: Vector2=geometry.size
 	var spots: Array=_spots()
@@ -362,6 +437,7 @@ func _spot_spec(spot: Dictionary, job: Dictionary) -> Dictionary:
 func _set_spec() -> Dictionary:
 	var spot: Dictionary=_spot(popup_spot)
 	var prepared: Dictionary=_prepare()
+	_prepared=prepared
 	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},"Fx_Btn_Dispatch":{"visible":false}}
 	spec["Bg/Text_Title"]={"role":"source_text","text":str(spot.get("Name",""))}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_popup")}
@@ -369,7 +445,9 @@ func _set_spec() -> Dictionary:
 	spec["Nd_Info/Btn_Probability"]={"activate":Callable(self,"_rules")}
 	spec["Btn_SynergyList"]={"activate":Callable(self,"_synergies")}
 	spec["Nd_Info/Nd_Time/Label_Time"]={"role":"source_text","text":"%d시간" % (int(spot.get("TimeLimitSecond",0))/3600)}
-	spec["Nd_Card/Label_Notice"]={"visible":party.is_empty()}
+	spec["Nd_Card/Label_Notice"]={"visible":false}
+	spec["Nd_Card/Label_0"]={"role":"source_text","text":"용병단 정보"}
+	spec["Nd_Info/Nd_Buff/Label"]={"role":"source_text","text":"용병단 버프 구매"}
 	var lookup: Dictionary={}
 	for entry: Dictionary in _owned_cards():lookup[str(entry.card.identity)]=entry
 	for index: int in range(SET_SLOTS.size()):
@@ -379,13 +457,15 @@ func _set_spec() -> Dictionary:
 		if filled:
 			var source: Dictionary=lookup[party[index]].source
 			spec[slot+"Nd_Text/Text_Class_Value"]={"role":"source_text","text":str(GRADE_NAMES.get(int(source.get("GradeID",0)),""))}
-			spec[slot+"Nd_Text/Text_HP"]={"visible":false}
-			spec[slot+"Nd_Text/Text_HP_Value"]={"visible":false}
-	var representative: Dictionary=prepared.get("inspection",{}).get("party",{}).get("representative",{}) if prepared.get("ok",false) else {}
+			spec[slot+"Nd_Text/Text_HP_Value"]={"role":"source_text","text":_card_hp(lookup[party[index]].card)}
+	# A full party keeps its own facts while something else (아데나, 다이아,
+	# the daily count) still holds the start back.
+	var troop: Dictionary=_inspection().get("party",{})
+	var representative: Dictionary=troop.get("representative",{})
 	var rep_source: Dictionary=_catalogue().record("BuffCard",int(representative.get("source_id",0))) if not representative.is_empty() else {}
-	spec["Nd_Card/Nd_Info"]={"visible":prepared.get("ok",false)}
+	spec["Nd_Card/Nd_Info"]={"visible":not troop.is_empty()}
 	spec["Nd_Card/Nd_Info/Text_Class_Value"]={"role":"source_text","text":str(GRADE_NAMES.get(int(rep_source.get("GradeID",0)),""))}
-	spec["Nd_Card/Nd_Info/Text_HP_Value"]={"role":"source_text","text":str(int(prepared.get("profile",{}).get("hp",0)))}
+	spec["Nd_Card/Nd_Info/Text_HP_Value"]={"role":"source_text","text":str(int(prepared.get("profile",{}).get("hp",0))) if prepared.get("ok",false) else "-"}
 	var options: Array=_runtime().buff_options(deck)
 	for index: int in range(BUFF_PANELS.size()):
 		var panel: String="Nd_Buff/ListView/"+BUFF_PANELS[index]
@@ -397,13 +477,14 @@ func _set_spec() -> Dictionary:
 		var on: bool=buffs.has(id)
 		var supported: bool=bool(option.get("supported",false))
 		spec[panel+"/Text_Price"]={"role":"source_text","text":_number(int(option.buff.Cost))}
+		for picture: String in ["Sp_IconSample","Sp_Icon_Money"]:spec[panel+"/"+picture]={"role":"source_asset_slot","visible":false}
 		# A disabled-look button still takes a tap: an unsupported buff says so.
 		spec[panel+"/Btn_Normal"]={"visible":not on,"activate":Callable(self,"_buff_pressed").bind(id) if supported else Callable(self,"_buff_unsupported"),"displaystate":supported}
 		spec[panel+"/Btn_Pressed"]={"visible":on,"activate":Callable(self,"_buff_pressed").bind(id)}
-	var synergies: Array=prepared.get("inspection",{}).get("party",{}).get("synergy_ids",[]) if prepared.get("ok",false) else []
+	var synergies: Array=troop.get("synergy_ids",[])
 	spec["Nd_SynergyInfo/Nd_On"]={"visible":not synergies.is_empty()}
 	spec["Nd_SynergyInfo/Nd_Off"]={"visible":synergies.is_empty()}
-	if not synergies.is_empty():spec["Nd_SynergyInfo/Nd_On/Text_Dsc"]={"role":"source_text","text":_synergy_names(synergies)}
+	if not synergies.is_empty():spec["Nd_SynergyInfo/Nd_On/Text_Dsc"]={"role":"source_text","text":_synergy_effects(synergies)}
 	var cost: int=int(prepared.get("cost",int(spot.get("ExpeditionCost",0))))
 	var ready: bool=prepared.get("ok",false)
 	spec["Btn_Dispatch"]={"activate":Callable(self,"_start"),"displaystate":ready}
@@ -422,9 +503,91 @@ func _open_set(root: Node2D) -> Dictionary:
 	for index: int in range(mini(party.size(),SET_SLOTS.size())):
 		if not lookup.has(party[index]):continue
 		if _slot_card(built.scene,out,"ListView_1/"+SET_SLOTS[index]+"/Nd_Card_Set/Card",lookup[party[index]].record):pictures+=1
-	built.scene.z_index=POPUP_Z
-	root.add_child(built.scene)
-	return {"ok":true,"popup":"set","slots":mini(party.size(),SET_SLOTS.size()),"pictures":pictures,"ready":_prepare().get("ok",false)}
+	var options: Array=_runtime().buff_options(deck)
+	for index: int in range(mini(options.size(),BUFF_PANELS.size())):
+		_buff_pictures(built.scene,out,"Nd_Buff/ListView/"+BUFF_PANELS[index]+"/",options[index].buff)
+	var rewards: int=_fill_rewards(built.scene,out)
+	_mount_popup(root,built.scene,POPUP_CENTER)
+	var synergy: Dictionary=_open_synergy(root) if _synergy_open else {"ok":true}
+	if not synergy.get("ok",false):return synergy
+	return {"ok":true,"popup":"set","slots":mini(party.size(),SET_SLOTS.size()),"pictures":pictures,"rewards":rewards,"synergies":int(synergy.get("rows",0)),"ready":_prepared.get("ok",false)}
+
+## What the 준비 / 진행 popup lies over takes no presses through it.
+func _cover_map(root: Node2D) -> void:
+	for suffix: String in [_map_path(),_notice_path()+"Btn_Help",_option_path()+"Nd_Reset/Btn_reset"]:
+		var located: Dictionary=_locate(root,_out,suffix)
+		if located.get("ok",false):_cover(located.player.source_nodes[located.offset])
+
+func _mount_popup(root: Node2D, scene: Node2D, center: Vector2=Vector2.ZERO) -> void:
+	if center==POPUP_CENTER:_cover_map(root)
+	scene.position=center
+	scene.z_index=POPUP_Z
+	root.add_child(scene)
+
+## The controls under `root` take no presses (the page is rebuilt when the
+## popup over them closes).
+func _cover(root: Node2D) -> void:
+	for area: Control in root.find_children("*","Control",true,false):area.mouse_filter=Control.MOUSE_FILTER_IGNORE
+
+## A card's own expedition HP at its awakening level ("-": not awakened).
+func _card_hp(card: Dictionary) -> String:
+	var profile: Dictionary=world().skill_awakening.core.profile(str(card.identity),int(card.skill_awaken_level))
+	return "-" if profile.is_empty() else str(int(profile.hp))
+
+## The chosen party's reward group, representative and synergies at the open
+## spot ({} until the party meets the spot's conditions).
+func _inspection() -> Dictionary:
+	if popup_spot==0 or party.size()!=int(_spot(popup_spot).get("CardCount",0)):return {}
+	var key: Array=[popup_spot,party.duplicate()]
+	if _inspected.is_empty() or _inspected[0]!=key:
+		var found: Dictionary=_prepared.inspection if _prepared.get("ok",false) else _runtime().inspect_for_start(popup_spot,party.duplicate())
+		_inspected=[key,found if found.get("static_conditions_met",false) else {}]
+	return _inspected[1]
+
+## 획득 가능 아이템 (the event rewards the run can draw, the special ones with
+## their star first) and 완료 보상 of the chosen party's group.
+func reward_rows() -> Dictionary:
+	var found: Dictionary=_inspection()
+	var special: Array=[]
+	var common: Array=[]
+	var seen: Dictionary={}
+	for row: Dictionary in found.get("event_rewards",[]):
+		var view: Dictionary=_reward_view(int(row.RewardID))
+		if view.is_empty() or int(row.Probability)<=0 or seen.has(view.class_id):continue
+		seen[view.class_id]=true
+		view["special"]=bool(row.IsSpecial)
+		(special if view.special else common).append(view)
+	var done: Array=[]
+	for entry: Dictionary in found.get("completion",[]):
+		var view: Dictionary=_reward_view(int(entry.view.RewardID))
+		if not view.is_empty():done.append(view)
+	return {"items":special+common,"completion":done}
+
+func _reward_view(reward_id: int) -> Dictionary:
+	var reward: Dictionary=_catalogue().record("Reward",reward_id)
+	if int(reward.get("RewardTypeID",0))!=2:return {}
+	# The withdrawal gives the kept item of a substitute: show that one.
+	var id: int=preload("res://scripts/loot/patch523_item_inventory.gd").kept_id(int(reward.RewardClassID))
+	var title: String=ItemIdentity.original_name(id)
+	# A 523 TestItem has neither a name nor a picture for the player.
+	return {} if title.is_empty() else {"class_id":id,"amount":int(reward.get("Amount",1)),"title":title}
+
+func _fill_rewards(scene: Node2D, out: Dictionary) -> int:
+	# 불러오기's mirrored light lies inside the button in the original pictures
+	# (HelpBox_Change_Dispatch 3, HelpBox_Change_Pray 3), not over the rewards.
+	var light: Dictionary=_locate(scene,out,"Btn_Back/Img_Light")
+	if light.get("ok",false):light.player.source_nodes[light.offset].position.y+=24.0
+	var rewards: Dictionary=reward_rows()
+	return _fill_cells(scene,out,"Nd_Info/Nd_Item/ListView",rewards.items,true)+_fill_cells(scene,out,"Nd_Info/Nd_Reward/ListView",rewards.completion,true)
+
+## The buff's own icon and the picture of the currency it costs.
+func _buff_pictures(scene: Node2D, out: Dictionary, path: String, buff: Dictionary) -> void:
+	_asset_picture(scene,out,path+"Sp_IconSample",int(SOURCE_ROWS.row("Icon",int(buff.IconID)).get("AssetID",0)))
+	_asset_picture(scene,out,path+"Sp_Icon_Money",int(SOURCE_ROWS.row("Currency",int(buff.CostCurrencyID)).get("AssetID",0)))
+
+func _asset_picture(scene: Node2D, out: Dictionary, suffix: String, asset: int) -> bool:
+	var located: Dictionary=_locate(scene,out,suffix)
+	return asset>0 and located.get("ok",false) and _show_picture(located.player,located.offset,ItemImages.resolve_asset(asset))
 
 ## A party card's own Change_Card_A_<grade> over an original empty card slot.
 func _slot_card(scene: Node2D, out: Dictionary, slot_suffix: String, record: Dictionary) -> bool:
@@ -476,6 +639,7 @@ func _info_spec(job: Dictionary) -> Dictionary:
 	var remaining: int=clampi(int(job.get("remaining",0)),0,duration)
 	spec["Nd_Info/Nd_Time/Bar_Time"]={"role":"source_percent","percent":100.0*float(duration-remaining)/float(duration)}
 	spec["Nd_Info/Nd_Time/Label_Time"]={"role":"source_text","text":_clock(remaining)}
+	spec["Nd_Info/Nd_Log/Label"]={"role":"source_text","text":"파견 로그"}
 	var rows: Array=exp_rows(job)
 	for index: int in range(4):
 		var panel: String="Nd_Info/Nd_Exp/ListView/"+("Panel" if index<2 else "Panel_0")+"/"
@@ -537,20 +701,46 @@ func _loot_pressed(class_id: int) -> Dictionary:
 
 ## 발견 아이템: Common_Slot cells in the popup's item ListView.
 func _fill_loot(scene: Node2D, out: Dictionary, job: Dictionary) -> int:
-	var views: Array=loot_rows(job)
+	return _fill_cells(scene,out,"Nd_Info/Nd_Item/ListView",loot_rows(job))
+
+## Item cells in the horizontal list at `suffix`; `reward` cells are the
+## original Change_List_Explore_Slot (a star on the special rewards).
+func _fill_cells(scene: Node2D, out: Dictionary, suffix: String, views: Array, reward: bool=false) -> int:
+	var member: String=REWARD_SLOT if reward and _use(REWARD_SLOT) else SLOT
 	var rows: Array=[]
 	for view: Dictionary in views:
 		var spec: Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 			"Text_Amount":{"role":"source_text","text":_number(int(view.amount)),"visible":int(view.amount)>1},
 			"Btn":{"activate":Callable(self,"_loot_pressed").bind(int(view.class_id))}}
 		for name: String in SLOT_EXCLUDED:spec[name]={"exclude":true}
-		rows.append({"member":SLOT,"spec":spec})
-	var placed: Dictionary=_fill_list(scene,out,"Nd_Info/Nd_Item/ListView",rows,NAN,true)
+		if member==REWARD_SLOT:
+			spec["Nd_Get_Lately"]={"exclude":true}
+			spec["Nd_Special"]={"visible":view.get("special",false)}
+		rows.append({"member":member,"spec":spec})
+	var placed: Dictionary=_fill_list(scene,out,suffix,rows,NAN,true)
 	if not placed.get("ok",false):return 0
 	for index: int in range(rows.size()):
 		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_IconSample")
 		if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(views[index].class_id),str(views[index].title)))
 	return rows.size()
+
+## The buffs bought for the run (Img_Disabled over one that was not).
+func _fill_bought(scene: Node2D, out: Dictionary, job: Dictionary) -> void:
+	var rows: Array=[]
+	var options: Array=_runtime().buff_options(deck)
+	var bought: Array=job.get("buff_ids",[]).map(func(id: Variant) -> int:return int(id))
+	for option: Dictionary in options:
+		rows.append({"member":BUFF_ROW,"spec":{"Panel/Sp_IconSample":{"role":"source_asset_slot","visible":false},
+			"Panel/Img_Disabled":{"visible":not bought.has(int(option.buff.ID))},"Panel/Button":{"activate":Callable(self,"_buff_note").bind(int(option.buff.DescID))}}})
+	var placed: Dictionary=_fill_list(scene,out,"Nd_Card/Nd_Buff/ListView",rows,NAN,true)
+	if not placed.get("ok",false):return
+	for index: int in range(rows.size()):
+		_asset_picture(placed.scenes[index],placed.outs[index],"Panel/Sp_IconSample",int(SOURCE_ROWS.row("Icon",int(options[index].buff.IconID)).get("AssetID",0)))
+
+## What the buff does, in its original words.
+func _buff_note(desc_id: int) -> Dictionary:
+	_message(str(SOURCE_ROWS.row("DescData_Korean",desc_id).get("Description","")))
+	return {"ok":true}
 
 ## 탐험 / 파견 로그: Change_List_Explore_Log rows, newest first.
 func _fill_explore_log(scene: Node2D, out: Dictionary, sim: Dictionary) -> int:
@@ -626,8 +816,8 @@ func _open_info(root: Node2D) -> Dictionary:
 		if not entry.is_empty() and _slot_card(built.scene,out,"Nd_Card/"+INFO_SLOTS[index]+"/Card",entry.record):pictures+=1
 	var items: int=_fill_loot(built.scene,out,job)
 	var log_count: int=_fill_explore_log(built.scene,out,job.get("sim",{}))
-	built.scene.z_index=POPUP_Z
-	root.add_child(built.scene)
+	_fill_bought(built.scene,out,job)
+	_mount_popup(root,built.scene,POPUP_CENTER)
 	return {"ok":true,"popup":"info","status":str(job.get("status","")),"members":members.size(),"pictures":pictures,"items":items,"log_rows":log_count}
 
 ## --- Actions --------------------------------------------------------------------
@@ -645,12 +835,12 @@ func _card_pressed(_checked: bool, identity: String) -> Dictionary:
 func _spot_pressed(spot_id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	popup_spot=spot_id
+	_reset_popup()
 	popup="info" if _jobs().has(spot_id) else "set"
 	return _stage()
 
 func _close_popup() -> Dictionary:
-	_storage_records={}
-	popup=""
+	_reset_popup()
 	return _stage()
 
 func _buff_unsupported() -> Dictionary:
@@ -659,7 +849,9 @@ func _buff_unsupported() -> Dictionary:
 
 func _buff_pressed(id: int) -> Dictionary:
 	if buffs.has(id):buffs.erase(id)
-	else:buffs.append(id)
+	else:
+		buffs.append(id)
+		_buff_note(int(_catalogue().record("MagicDollExpeditionBuff",id).get("DescID",0)))
 	return _stage()
 
 ## 불러오기: the strongest free cards up to the spot's card count.
@@ -698,13 +890,13 @@ func _start() -> Dictionary:
 	var chosen: Array=buffs.duplicate()
 	var runtime: Object=_runtime()
 	var spot: Dictionary=_spot(spot_id)
-	FeatureReview.request(hud(),"변신 파견","%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s\n원본 수치를 우선하며, 부족한 전투·이벤트 규칙은 TWILIGHT 추정 설정으로 진행합니다." % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],"파견 시작",func(_count: int=1) -> void:
+	FeatureReview.request(hud(),"변신 파견","%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 파견 다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],"파견 시작",func(_count: int=1) -> void:
 		var result: Dictionary=runtime.start(spot_id,members,chosen)
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false):
 			party.clear()
 			buffs.clear()
-			popup=""
+			_reset_popup()
 		if is_open():_stage())
 	return {"ok":true,"existing_confirmation":true,"spot":spot_id,"party":members.size()}
 
@@ -722,51 +914,140 @@ func _job_action(action: String) -> Dictionary:
 		if not offer.get("ok",false):
 			_message(str(offer.get("error","부활 조건을 충족하지 않습니다")))
 			return offer
-		var charge: String="로컬다이아 %d" % int(offer.diamonds) if offer.dispatch else "아데나 %s (TWILIGHT 추정 비용)" % _number(int(offer.adena))
+		var charge: String="파견 다이아 %d" % int(offer.diamonds) if offer.dispatch else "아데나 %s" % _number(int(offer.adena))
 		body="%s 소모 · HP %s / %s로 부활합니다." % [charge,_number(int(offer.hp)),_number(int(offer.max_hp))]
 	elif action=="abort":
 		var view: Dictionary=runtime.settlement_view(id)
 		if not view.get("ok",false):
 			_message(str(view.get("error","정산을 확인할 수 없습니다")))
 			return view
-		body="%s 후 발견한 아이템·경험치의 %.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % [stop,float(view.job.sim.policy.abort_recovery_permyriad)/100.0]
+		body=str(SOURCE_ROWS.row("UITextData_Korean",int(STOP_TEXTS.get(deck,0))).get("Description","")).replace("\r","").replace("{0}",str(_spot(popup_spot).get("Name","")))
+		body+="\n(%s%% 수령 · 완료 보상 없음)" % _plain(float(view.job.sim.policy.abort_recovery_permyriad)/100.0)
 	FeatureReview.request(hud(),subject,body,{"claim":"확 인","revive":"부활","abort":stop}.get(action,action),func(_count: int=1) -> void:
+		var settled: Dictionary={} if action=="revive" else settlement_rows(runtime.settlement_view(id),action=="abort")
 		var result: Dictionary=runtime.resurrect(id) if action=="revive" else runtime.claim(id,action=="abort")
-		_message(str(result.get("message",result.get("error",""))))
-		if result.get("ok",false) and action!="revive":popup=""
+		if result.get("ok",false) and action!="revive":
+			_reset_popup()
+			if is_open() and not settled.is_empty() and _use(RESULT_POPUPS.get(deck,"")):
+				popup="result"
+				_settled=settled
+		if popup!="result":_message(str(result.get("message",result.get("error",""))))
 		if is_open():_stage())
 	return {"ok":true,"existing_confirmation":true,"action":action,"job":id}
 
-## Both original collection tabs share the same local rewards. Only load
-## the two verified 523 members when this button is actually used.
+## What claim() of this settlement hands over: the run with its recovered
+## experience and items, and its completion reward ([] for a stopped run).
+func settlement_rows(view: Dictionary, stopped: bool) -> Dictionary:
+	if not view.get("ok",false):return {}
+	var job: Dictionary=view.job.duplicate(true)
+	var factor: int=int(job.sim.policy.abort_recovery_permyriad) if stopped else 10000
+	@warning_ignore("integer_division")
+	job.sim.exp=str(int(job.sim.exp)*factor/10000)
+	for key: String in job.sim.loot.keys():
+		@warning_ignore("integer_division")
+		job.sim.loot[key]=int(job.sim.loot[key])*factor/10000
+	return {"job":job,"stopped":stopped,"exp":exp_rows(job),"items":loot_rows(job),"completion":[_reward_view(int(view.reward.ID))].filter(func(row: Dictionary) -> bool:return not stopped and not row.is_empty())}
+
+## --- 보상 popup -----------------------------------------------------------------
+
+func _open_result(root: Node2D) -> Dictionary:
+	var member: String=RESULT_POPUPS[deck]
+	if not _use(member):return {"ok":true,"popup":"","missing":member}
+	var name: String=str(_spot(int(_settled.job.spot_id)).get("Name",""))
+	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Bg/Text_Title":{"role":"source_text","text":("%s %s 보상" if deck==DECK or _settled.stopped else "%s %s 완료!") % [name,_verb()]},
+		"Nd_Reward/Label":{"role":"source_text","text":"%s 완료 보상" % _verb()},
+		"Nd_Explore_Item/Button":{"activate":Callable(self,"_close_popup")},
+		"Nd_Explore_Item/Btn_Again":{"activate":Callable(self,"_again")},
+		"Btn_Again/Normal/Label":{"role":"source_text","text":"재"+_verb()},
+		"Notice/Label_Message":{"role":"source_text","text":"※ 재%s 시, 직전 %s에서 아데나 및 다이아 버프를 구매한 경우 자동 차감됩니다." % [_verb(),_verb()]}}
+	var gained: Array=_settled.exp
+	if deck==DECK:
+		for index: int in range(4):
+			var panel: String="Nd_Exp/ListView/"+("Panel" if index<2 else "Panel_1")+"/"
+			var suffix: String="" if index%2==0 else "_0"
+			var shown: bool=index<gained.size()
+			spec[panel+"Img_Dot"+suffix]={"visible":shown}
+			spec[panel+"Label_Name01"+suffix]=GradeFx.name_spec(gained[index].record if shown else {},str(gained[index].name) if shown else "",shown)
+			spec[panel+"Label_Value01"+suffix]={"role":"source_text","text":"%.4f%%" % float(gained[index].percent) if shown else "","visible":shown}
+	else:
+		spec["Nd_Exp/Label_Value"]={"role":"source_text","text":"%.2f%%" % (float(gained[0].percent) if not gained.is_empty() else 0.0)}
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(member,spec,out)
+	if not built.get("ok",false):return built
+	var items: int=_fill_cells(built.scene,out,"Nd_Item/ListView",_settled.items)
+	var done: int=_fill_cells(built.scene,out,"Nd_Reward/ListView",_settled.completion)
+	_cover(root)
+	_mount_popup(root,built.scene)
+	return {"ok":true,"popup":"result","items":items,"completion":done}
+
+## 재파견: the same cards and buffs at the same spot, through the start
+## confirmation and its own cost and conditions.
+func _again() -> Dictionary:
+	var chosen: Array=[party.duplicate(),buffs.duplicate()]
+	var job: Dictionary=_settled.job
+	popup_spot=int(job.spot_id)
+	party.assign(job.get("member_ids",[job.identity]))
+	buffs.assign(job.get("buff_ids",[]))
+	var started: Dictionary=_start()
+	party.assign(chosen[0])
+	buffs.assign(chosen[1])
+	return started
+
+## Both original collection tabs share the same local rewards.
 const STORAGE_POPUP="UI/Change/Change_Popup_Storage.csb"
 const STORAGE_ROW="UI/Change/Change_List_Storage_Set.csb"
-# Installed A2 has the decoded CSBs but not the two loose files. As for
+const RESULT_POPUPS={1:"UI/Change/Change_Popup_Dispatch_Item.csb",2:"UI/Change/Change_Popup_Explore_Item.csb",98:"UI/Change/Change_Popup_Pray_Item.csb"}
+## "{0}에서의 파견을 중단 하시겠습니까? …" per deck (UITextData_Korean).
+const STOP_TEXTS={1:58594,2:42832,98:53692}
+# Installed A2 has the decoded CSBs but not the loose files. As for
 # Store_Cart, pin the entire decoded records including their source SHA.
-const STORAGE_SPANS={
+# Each is read when the control that shows it is first used.
+const COMPLETE_SPANS={
 	STORAGE_POPUP:[15357271,39382,"07badaec2cb643ee6b85f1255ff1700e270b504255de0e4f273f98ce82ba62e3"],
-	STORAGE_ROW:[12604662,2742,"c867b662b623acf412ca123bfd9a6b33340e9d7525b1a4f44150f8345021fe49"]}
-var _storage_records:Dictionary={}
+	STORAGE_ROW:[12604662,2742,"c867b662b623acf412ca123bfd9a6b33340e9d7525b1a4f44150f8345021fe49"],
+	"UI/Change/Change_Popup_Dispatch_Item.csb":[13449233,75125,"75f2ce1969bfb81bd858e4232fbc9bbd098d25e4d50a65fb6a24ae7fb28d08a3"],
+	"UI/Change/Change_Popup_Explore_Item.csb":[13856743,55669,"6b833ec0c3337e5ad8f27a8c0ba4d1e5c09d3eb32dda3531244b71097bb0e5f0"],
+	"UI/Change/Change_Popup_Pray_Item.csb":[15176667,55662,"648a26c874176565611c46988039b80e5f9a6b6edb7a5218c17c9c0cde6d4ee6"],
+	"UI/Change/Change_Popup_Pray_Set.csb":[15232368,124865,"2fd6394ed206ccc77b8e13f6590b67dfe08c46c2d142d3a13f2ed402d8aa5cf2"],
+	"UI/Change/Change_Popup_Pray_Info.csb":[14101696,97257,"e418de7811fcf7c5aa07957760f60a84a724761cf11c2b131e2378dba8070add"],
+	"UI/Change/Fx_Change_Popup_Pray_Set.csb":[14790115,386512,"91f018d125f462f1013aeea52232e67661134887afece22f3d059a9d5917697c"],
+	"UI/Change/Change_Pray_Btn.csb":[15629692,128324,"f192545ebf1bc7d1d568f4de7491ac6d056a207d042494f626eae208794ca147"],
+	"UI/Change/Change_Card_A_Pray.csb":[10483765,60502,"b37a7642738e4c0a4994411ff8e642842964403551ff51504b57afe03ea4ad9c"],
+	SYNERGY_POPUP:[15396691,32893,"5ff15edf9f82be6cee925be85db56e3c62e2c401a9c96f2fb197a9cb349a56aa"],
+	SYNERGY_ROW:[12607441,47926,"6aecbbf813e7f30b4725c44c43d9cd5aecb5a6cd69c743126ea7ae25b04b5388"],
+	REWARD_SLOT:[12545157,42281,"3bfc703c263fbf41b7315cf4d41ee7159b1d5b146e07fa09387735908324aa87"],
+	"UI/Change/Change_List_Explore_SlotBtn.csb":[12587483,17138,"1e4bf3d0149c2a5166d371b7c5787b296949cbcb232ca5e92ef6100e855eddf1"]}
+## Their Sprites that take an original picture (source_pack CODE_EXTERNAL_TEXTURE_NODES).
+const COMPLETE_SLOTS={"UI/Change/Change_List_Explore_SlotBtn.csb":[4104,3296]}
+## member -> its decoded record ({}: this installation has none), until the
+## window closes.
+var _complete:Dictionary={}
 var _storage_snapshot:Dictionary
 var _storage_order:Array
 
-static func storage_records(path:String)->Dictionary:
+static func complete_record(path:String,member:String)->Dictionary:
+	var span:Array=COMPLETE_SPANS.get(member,[])
 	var file:=FileAccess.open(path,FileAccess.READ)
-	if file==null:return {}
-	var result:Dictionary={}
-	for member:String in STORAGE_SPANS:
-		var span:Array=STORAGE_SPANS[member]
-		if file.get_length()<span[0]+span[1]:return {}
-		file.seek(span[0])
-		var payload:=file.get_buffer(span[1])
-		if COMPLETE.Pack._sha256(payload)!=span[2]:return {}
-		var record:Variant=JSON.parse_string(payload.get_string_from_utf8())
-		if not record is Dictionary or not record.get("nodeTree") is Dictionary:return {}
-		result[member]=record
-	return result
+	if file==null or span.is_empty() or file.get_length()<span[0]+span[1]:return {}
+	file.seek(span[0])
+	var payload:=file.get_buffer(span[1])
+	if COMPLETE.Pack._sha256(payload)!=span[2]:return {}
+	var record:Variant=JSON.parse_string(payload.get_string_from_utf8())
+	return record if record is Dictionary and record.get("nodeTree") is Dictionary else {}
+
+## Makes `member` of the installed complete UI readable in this build.
+func _use(member:String)->bool:
+	if not _complete.has(member):
+		var selection:String=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+		_complete[member]={} if selection.is_empty() else complete_record(selection.get_base_dir().path_join("complete_pack/original_ui.json"),member)
+	if _complete[member].is_empty():return false
+	if _stage_trees is Dictionary:_stage_trees["scene|"+str(_pack.get_instance_id())+"|"+member]=_complete[member]
+	if COMPLETE_SLOTS.has(member):_pack.manifest.get_or_add("externally_bound_texture_nodes",{})[member]=COMPLETE_SLOTS[member]
+	return true
 
 func _scene_of(member:String,spec:Dictionary,out:Dictionary,list_key:String="")->Dictionary:
-	if not STORAGE_SPANS.has(member):return super._scene_of(member,spec,out,list_key)
+	if not COMPLETE_SPANS.has(member):return super._scene_of(member,spec,out,list_key)
 	var bound:=_bind(member,"",[],spec,out,list_key)
 	var scene:=Scene.new()
 	var result:Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,"",_stage_trees)
@@ -778,11 +1059,7 @@ func _scene_of(member:String,spec:Dictionary,out:Dictionary,list_key:String="")-
 func _storage()->Dictionary:
 	if deck not in [DECK,2,98]:return _route("open_expedition")
 	if popup!="":return {"ok":true}
-	var selection:String=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
-	_storage_records={}
-	if not selection.is_empty():
-		_storage_records=storage_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"))
-	if not _storage_records.is_empty():
+	if _use(STORAGE_POPUP) and _use(STORAGE_ROW):
 		popup="storage"
 		var shown:=_stage()
 		if shown.get("ok",false):return shown
@@ -826,8 +1103,7 @@ func _take_storage()->Dictionary:
 	return _stage()
 
 func _open_storage(root:Node2D)->Dictionary:
-	for member:String in _storage_records:
-		_stage_trees["scene|"+str(_pack.get_instance_id())+"|"+member]=_storage_records[member]
+	for member:String in [STORAGE_POPUP,STORAGE_ROW]:_use(member)
 	var rt:Object=_runtime()
 	_storage_snapshot=rt.state.storage.duplicate()
 	_storage_order=rt.state.get("storage_order",[]).duplicate()
@@ -843,12 +1119,8 @@ func _open_storage(root:Node2D)->Dictionary:
 	var built:=_scene_of(STORAGE_POPUP,spec,out)
 	if not built.get("ok",false):return built
 	var scene:Node2D=built.scene
-	# The page is rebuilt on close. Do not dispatch presses through the
-	# modal to the underlying retry, deployment or navigation buttons.
-	for area:Control in root.find_children("*","Control",true,false):
-		area.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	root.add_child(scene)
-	scene.z_index=POPUP_Z
+	_cover(root)
+	_mount_popup(root,scene)
 	var list:=_list(scene,out,"Nd_Info/ListView")
 	if not list.ok:return list
 	var slot:Dictionary=_row_geometry(SLOT)
@@ -880,26 +1152,133 @@ func _open_storage(root:Node2D)->Dictionary:
 	return {"ok":true,"popup":"storage","items":rows.size(),"pictures":pictures}
 
 func _help() -> Dictionary:
-	var shown: Dictionary=_open_help(HelpBox.DISPATCH)
-	# TWILIGHT's own rules beside the original help text.
-	_message("변신 파견: 변신 카드 최대 4장을 스팟에 8시간 파견합니다 · 원본 비용·시간·HP·보상, 전투·이벤트는 TWILIGHT 추정 규칙")
-	return {"ok":true,"original_help":shown.get("handled",false)}
+	return {"ok":true,"original_help":_open_help(HelpBox.DISPATCH).get("handled",false)}
 
 func _rules() -> Dictionary:
 	var rules: Dictionary=_runtime().rules_view()
-	_message("원본: 장소·카드 조건·입장비·시간·HP·보상 후보와 가중치·부활 3회 · TWILIGHT 추정: 이벤트 %d초 주기, 중단 회수율 %.1f%%" % [int(rules.get("event_interval_seconds",0)),float(rules.get("abort_recovery_permyriad",0))/100.0])
+	_message("이벤트 간격 %s분 · 중단 시 아이템·경험치 %s%% 수령" % [_plain(float(rules.get("event_interval_seconds",0))/60.0),_plain(float(rules.get("abort_recovery_permyriad",0))/100.0)])
 	return {"ok":true}
+
+## --- 시너지 효과 리스트 ---------------------------------------------------------
+
+## The synergies of the open server conditions: [{id, name, effect, cards}].
+func synergy_rows() -> Array:
+	var rows: Array=[]
+	for entry: Dictionary in _catalogue().synergy_evidence():
+		if int(entry.synergy.ServerLimitsetID)!=0:continue
+		var cards: Array=[]
+		for member: Dictionary in entry.members:
+			if int(member.ServerLimitsetID)==0:cards.append(int(member.BuffCardID))
+		var effects: PackedStringArray=[]
+		for link: Dictionary in entry.effects:effects.append(_effect_text(link))
+		rows.append({"id":int(entry.synergy.ID),"name":str(SOURCE_ROWS.row("DescData_Korean",int(entry.synergy.DescID)).get("Description","")),"effect":", ".join(effects),"cards":cards})
+	return rows
+
+## The buff's own sentence with its value (UIUnit 3 counts in 1/10000).
+func _effect_text(link: Dictionary) -> String:
+	var value: float=float(link.effect.get("Value",0))
+	if int(_catalogue().record("MagicDollExpeditionBonusType",int(link.effect.get("MagicDollExpeditionBonusTypeID",0))).get("UnitID",0))==3:value/=10000.0
+	return str(SOURCE_ROWS.row("DescData_Korean",int(link.buff.get("DescID",0))).get("Description","")).replace("{0}",_plain(value))
+
+func _synergy_effects(ids: Array) -> String:
+	var texts: PackedStringArray=[]
+	for row: Dictionary in synergy_rows():
+		if ids.has(row.id):texts.append(str(row.effect))
+	return ", ".join(texts)
 
 func _synergies() -> Dictionary:
-	var names: PackedStringArray=[]
-	for entry: Dictionary in _catalogue().synergy_evidence():names.append(str(entry.synergy.get("Name","")))
-	_message("시너지: "+(", ".join(names) if not names.is_empty() else "없음"))
-	return {"ok":true}
+	if not _use(SYNERGY_POPUP) or not _use(SYNERGY_ROW):
+		_message(", ".join(synergy_rows().map(func(row: Dictionary) -> String:return "%s (%s)" % [row.name,row.effect])))
+		return {"ok":true}
+	_synergy_open=true
+	var active: Array=_inspection().get("party",{}).get("synergy_ids",[])
+	_synergy_id=int(active[0]) if not active.is_empty() else 0
+	return _stage()
 
-func _synergy_names(ids: Array) -> String:
-	var names: PackedStringArray=[]
-	for id: Variant in ids:names.append(str(_catalogue().record("BuffCardExpeditionSynergy",int(id)).get("Name",id)))
-	return ", ".join(names)
+## The free cards of a synergy, for the open spot's party.
+func _synergy_party(id: int) -> Array[String]:
+	var chosen: Array[String]=[]
+	var count: int=int(_spot(popup_spot).get("CardCount",4))
+	var level: int=int(_runtime()._constant(_catalogue(),"PolymorphDispatchLevel"))
+	for row: Dictionary in synergy_rows():
+		if row.id!=id:continue
+		for entry: Dictionary in _owned_cards():
+			var identity: String=str(entry.card.identity)
+			if chosen.size()<count and row.cards.has(int(entry.card.source_id)) and int(entry.card.skill_awaken_level)>=level and _runtime().assignment_problem([identity]).is_empty():chosen.append(identity)
+	return chosen if chosen.size()==count else ([] as Array[String])
+
+func _open_synergy(root: Node2D) -> Dictionary:
+	if not _use(SYNERGY_POPUP) or not _use(SYNERGY_ROW):return {"ok":true,"rows":0}
+	var active: Array=_inspection().get("party",{}).get("synergy_ids",[])
+	var rows: Array=synergy_rows()
+	var first: Array=rows.filter(func(row: Dictionary) -> bool:return active.has(row.id))
+	rows=first+rows.filter(func(row: Dictionary) -> bool:return not active.has(row.id))
+	var ready: bool=not _synergy_party(_synergy_id).is_empty()
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(SYNERGY_POPUP,{"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Btn_Close":{"activate":Callable(self,"_close_synergy")},
+		"Btn_Apply":{"activate":Callable(self,"_apply_synergy"),"displaystate":ready},
+		"Btn_Apply/Normal":{"visible":ready},"Btn_Apply/Disabled":{"visible":not ready}},out)
+	if not built.get("ok",false):return built
+	var geometry: Dictionary=_row_geometry(SYNERGY_ROW)
+	var listed: Dictionary=_virtual_list(built.scene,out,"ListView_Collection",rows,geometry.size,Callable(self,"_synergy_row").bind(active,_owned_cards()))
+	if not listed.get("ok",false):
+		built.scene.free()
+		return listed
+	_cover(root)
+	_mount_popup(root,built.scene)
+	# Over the 준비 popup and its card slots (z 0..3).
+	built.scene.z_index=POPUP_Z*2
+	return {"ok":true,"rows":rows.size()}
+
+func _synergy_row(row: Dictionary, key: String, active: Array, owned: Array) -> Dictionary:
+	var on: bool=active.has(row.id)
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(SYNERGY_ROW,{"Fx_Apply":{"exclude":true},
+		"Panel_Synergy_Collection/Bg_Apply":{"visible":on},
+		"ListView_Title/Label_Title":{"role":"source_text","text":str(row.name)},
+		"ListView_Title/Image_Apply":{"visible":on},
+		"ListView_Option/Label_Option":{"role":"source_text","text":str(row.effect)},
+		"Panel_Synergy_Collection/Btn_On":{"visible":row.id==_synergy_id,"activate":Callable(self,"_mark_synergy").bind(0)},
+		"Panel_Synergy_Collection/Btn_Off":{"visible":row.id!=_synergy_id,"activate":Callable(self,"_mark_synergy").bind(row.id)}},out,key)
+	if not built.get("ok",false):return built
+	var have: Dictionary={}
+	for entry: Dictionary in owned:have[int(entry.card.source_id)]=true
+	# The higher grade first (HelpBox_Change_Dispatch page 4).
+	var records: Array=hud().get("catalog_data").get(category,[]).filter(func(record: Variant) -> bool:
+		return record is Dictionary and int(record.get("source_deck_id",0))==deck and row.cards.has(int(record.get("source_card_id",0))) and GRADE_MEMBERS.has(str(record.get("grade",""))))
+	records.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return SIDEBAR.find(str(a.grade))<SIDEBAR.find(str(b.grade)))
+	var cards: Array=records.map(func(record: Dictionary) -> Dictionary:return _card_row(record,false,Callable(self,"_ignore_card")))
+	var pictures: int=0
+	# A vertical drag that starts on a card scrolls the synergy list.
+	built.scene.set_meta(ROW_LIST_META,key)
+	var placed: Dictionary=_fill_list(built.scene,out,"CardListView",cards,NAN,true)
+	for index: int in range((placed.get("scenes",[]) as Array).size()):
+		if _card_picture(placed.scenes[index],placed.outs[index],records[index]):pictures+=1
+		# As in the collection window: a card the player does not have.
+		if not have.has(int(records[index].source_card_id)):placed.scenes[index].modulate=preload("res://scripts/ui/catalog_card_ownership.gd").UNOWNED_ICON_TINT
+	return {"ok":true,"scene":built.scene,"origin":_row_geometry(SYNERGY_ROW).origin,"pictures":pictures}
+
+func _mark_synergy(id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	_synergy_id=id
+	return _stage()
+
+func _apply_synergy() -> Dictionary:
+	var chosen: Array[String]=_synergy_party(_synergy_id)
+	if chosen.is_empty():
+		_message("시너지를 고르세요" if _synergy_id==0 else "파견할 수 있는 시너지 카드가 부족합니다")
+		return {"ok":false}
+	party=chosen
+	return _close_synergy()
+
+func _close_synergy() -> Dictionary:
+	_synergy_open=false
+	return _stage()
+
+## 30.0 -> "30", 0.5 -> "0.5".
+static func _plain(value: float) -> String:
+	return str(int(value)) if value==floorf(value) else String.num(value,2)
 
 static func _clock(seconds: int) -> String:
 	seconds=maxi(0,seconds)

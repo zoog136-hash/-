@@ -4,11 +4,14 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## One existing World save owns costs, rewards, event progress and durable RNG.
 const Source = preload("res://scripts/unconfirmed523/source523.gd")
+const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 const JadeGrail = preload("res://scripts/unconfirmed523/jade_grail_domain.gd")
 const StatAdapter = preload("res://scripts/collections/equipment_collection_stats.gd")
 const QuestOwnership = preload("res://scripts/quests/quest_reward_ownership.gd")
 const QuestConsumption = preload("res://scripts/quests/quest_reward_consumption.gd")
 const SourceUICaller = preload("res://scripts/unconfirmed523/source_ui_service.gd")
+const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
+const LevelStatPoints = preload("res://scripts/growth/level_stat_points523.gd")
 const SAVE_KEY = "unconfirmed523"
 const DOMAIN_PATHS = {"events":"events_domain", "jade_grail":"jade_grail_domain", "challenge":"challenge_domain", "mailbox":"mailbox_domain"}
 ## Domains added after saves already existed: a save without one loads with
@@ -413,6 +416,7 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 	var claimed_challenge: int = int(state.domains.challenge.get("active",{}).get("challenge_id",request.get("challenge_id",0))) if key == "challenge" and str(request.get("op","")) == "challenge_claim" else 0
 	var published: Dictionary = _publish(staged,proposal.get("rewards",[]),proposal.get("assumptions",[]))
 	# The 523 루틴 ChallengeCompleteCount goal counts each saved challenge claim.
+	if key == "challenge" and str(request.get("op","")) == "challenge_start" and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("dungeon_enter",{"amount":1})
 	if claimed_challenge > 0 and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("challenge_complete",{"challenge_id":claimed_challenge,"amount":1})
 	return published
 
@@ -715,7 +719,7 @@ func _cost(cost: Dictionary, staged: Dictionary, ctx: Dictionary) -> String:
 	return _debit_item(id,amount,staged,ctx)
 
 func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, instance_id: String = "", expected_quantity: int = -1) -> String:
-	var eligibility: Dictionary = source.item_eligibility(id,ctx)
+	var eligibility: Dictionary = source.item_eligibility(id,ctx if id != DragonJade.ITEM else ctx.merged({"allow_test_items":true},true))
 	if not bool(eligibility.get("ok",false)): return str(eligibility.get("error","비용 아이템 사용 제한"))
 	var pending: int = amount
 	for uid: String in staged.item_instances.keys():
@@ -806,8 +810,8 @@ func _reward(reward: Dictionary, staged: Dictionary, next: Dictionary, ctx: Dict
 		"experience":
 			staged.experience = int(staged.experience)+amount
 			var loop_count: int = 0
-			while staged.experience >= staged.exp_need and loop_count < 150:
-				staged.experience -= int(staged.exp_need); staged.level += 1; staged.stat_points += 1
+			while staged.experience >= staged.exp_need and loop_count < 150 and LEVEL_CAP.open(int(staged.level)):
+				staged.experience -= int(staged.exp_need); staged.level += 1; staged.stat_points += LevelStatPoints.points(int(staged.level))
 				staged.exp_need = world.EXP_PROGRESSION.required_for_level(int(staged.level),int(staged.exp_need)); loop_count += 1
 			return "" if loop_count < 150 else "경험치 보상 상한 오류"
 		"pass_exp":
@@ -1041,6 +1045,13 @@ func jade_status() -> Dictionary:
 func bonus(key: String) -> float:
 	return float(totals.get(key,0))
 
+## True when the current totals hold the possession rows of this 성배.
+func counts_grail(item_id: int) -> bool:
+	if not domains.has("jade_grail") or not domains.jade_grail.has_method("is_grail_item") or not domains.jade_grail.is_grail_item(item_id): return false
+	for effect: Variant in effect_details.get("effects",[]):
+		if effect is Dictionary and effect.get("origin")=="possession" and _carried_id(str(effect.get("instance_id","")),world.item_instances.get(str(effect.get("instance_id","")),{}).get("record",{}))==item_id: return true
+	return false
+
 func combat_context(kind: String, target_context: Dictionary = {}) -> Dictionary:
 	# These APIs consume explicit engine flags, never names or inferred PvP status.
 	var result: Dictionary = {"percent_ignore":0.0,"pvp_reduction_percent":0.0,"undead_max_damage":0,"policy":policy.get("conditional_percent_mode","disabled"),"undead_policy":policy.get("undead_damage_mode","disabled")}
@@ -1119,6 +1130,9 @@ func try_use(item_name: String) -> bool:
 		# A 성배 opens the original Enchant_All 은총 부여 page when the main
 		# original UI is up; that page rolls through this same jade_grail domain.
 		if category == 10622 and world != null and bool(load("res://scripts/ui/original_ui/source_main_enchant_window.gd").open_grace_from(world).get("ok",false)): return true
+		if id == DragonJade.ITEM:
+			DragonJade.use(self)
+			return true
 		var opened: Dictionary = request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
 		# The item belongs to this consumer even while the original UI is absent.
 		# Falling through could consume it through an unrelated item handler.

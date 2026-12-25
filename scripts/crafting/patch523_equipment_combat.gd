@@ -1,5 +1,6 @@
 extends RefCounted
 ## Source numeric invokes on equipped physical IDs. No spell/recursive attacks.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const ENHANCE=preload("res://scripts/crafting/patch523_enhancement.gd")
 static var fired: Array[Dictionary]=[]
 static var weapon_fired: Array[Dictionary]=[]
@@ -48,6 +49,24 @@ static func item_invokes(world: Node,worn: Dictionary,record: Dictionary,level: 
 	if kept:row["invokes"]=result
 	return result
 
+## One hit asks for three kinds of invoke and looked through every worn item
+## for each. Inside one hit (world.gd _worn_hold_begin) an item is passed over
+## for the kinds it does not have, as long as it is the same item at the same
+## rank. {} (nothing kept) anywhere else.
+const HELD_WITHOUT: String="invokes_without:"
+static func _items_without(world: Node,kind: String) -> Dictionary:
+	var depth: Variant=world.get("_worn_hold_depth")
+	if not depth is int or int(depth)<=0:return {}
+	return world._worn_held.get_or_add(HELD_WITHOUT+kind,{})
+
+static func _note_items_without(world: Node,id: String,worn: Dictionary,physical: Dictionary,effects: Array[Dictionary]) -> void:
+	var depth: Variant=world.get("_worn_hold_depth")
+	if not depth is int or int(depth)<=0:return
+	var has: Dictionary={}
+	for effect: Dictionary in effects:has[effect.get("kind")]=true
+	for kind: String in ["attack_fixed_damage","attack_source_spell","attack_weapon_scale","defence_fixed_counter","defence_flat_reduction"]:
+		if not has.has(kind):world._worn_held.get_or_add(HELD_WITHOUT+kind,{})[id]=[worn,physical,physical.get("record"),physical.get("level",0)]
+
 static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var strongest: Dictionary={}
@@ -56,12 +75,19 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var duplicate_mode: String=str(settings.get("duplicate_invoke_policy","strongest_probability_per_option"))
 	if duplicate_mode not in ["strongest_probability_per_option","independent_physical_items"]:return result
 	if kind!="attack_weapon_scale" and settings.get("invoke_order")!="after_existing_damage_resolution":return result
+	var lists: Dictionary=world.worn_lists() if world.has_method("worn_lists") else {}
+	var list_key: String=kind+"|"+duplicate_mode
+	if lists.has(list_key):return lists[list_key]
+	var others: Dictionary=_items_without(world,kind)
 	for slot: String in world.EQUIPMENT_SLOT_ORDER:
 		var worn: Dictionary=world.equipped_items.get(slot,{})
 		var id: String=str(worn.get("instance_id",""))
 		if id.is_empty() or visited.has(id):continue
 		visited[id]=true
 		var physical: Dictionary=world.item_instances.get(id,{})
+		# This very item, at this rank, was just found to have no such effect.
+		var other: Variant=others.get(id)
+		if other is Array and is_same(other[0],worn) and is_same(other[1],physical) and is_same(other[2],physical.get("record")) and other[3]==physical.get("level",0):continue
 		if physical.is_empty() or physical.get("name")!=worn.get("name") or world.patch523_equipment.bless_code(physical) not in [1,2]:continue
 		var record: Dictionary=world._physical_enhancement_record(worn)
 		var level: int=int(physical.get("level",0))
@@ -72,6 +98,7 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 		var effects: Array[Dictionary]=invokes.effects.duplicate()
 		# TWILIGHT 근사: the item's drawn 신화 무기 발동 교체 slots (item_invoke_replacement523).
 		if world.get("item_invoke523")!=null:effects.append_array(world.item_invoke523.effects(id,level))
+		_note_items_without(world,id,worn,physical,effects)
 		for effect: Dictionary in effects:
 			if effect.get("kind")!=kind or not valid(effect):continue
 			var selected: Dictionary=effect.duplicate(true)
@@ -81,7 +108,19 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 				if not strongest.has(key) or int(selected.probability)>int(strongest[key].probability):strongest[key]=selected
 			else:result.append(selected)
 	for selected: Dictionary in strongest.values():result.append(selected)
+	if not lists.is_empty():
+		lock(result)
+		lists[list_key]=result
 	return result
+
+## A kept list is shared by later hits: nobody may write into it.
+static func lock(value: Variant) -> void:
+	if value is Dictionary:
+		for child: Variant in value.values():lock(child)
+		value.make_read_only()
+	elif value is Array:
+		for child: Variant in value:lock(child)
+		value.make_read_only()
 
 static func roll(world: Node,weight: int) -> bool:
 	if weight<=0:return false
@@ -93,9 +132,13 @@ static func attack_matches(option: Dictionary,kind: String) -> bool:
 	return required==0 or required==int({"melee":1,"ranged":2,"magic":3}.get(kind,-2))
 
 static func emit(world: Node,effect: Dictionary,target: Node2D) -> void:
-	# Reuse the existing private source compositor; no fallback is called original.
+	# The option row itself names the picture: a bare sprite number is refused.
 	var sprite: int=int(effect.option.get("TargetEffectSpriteID",0))
-	if sprite>0 and world.option_awakening!=null:world.option_awakening.combat.emit_sprite(sprite,target)
+	if sprite>0 and world.option_awakening!=null and OPTION_PREFS.invoke_effects():world.option_awakening.combat.emit_option_effect(effect.option,"TargetEffectSpriteID",target)
+
+## The activation rate behind a log line: developer builds only.
+static func _rate(effect: Dictionary) -> String:
+	return " · %.4f%%" % (float(effect.probability)/10000.0) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""
 
 static func on_hit(world: Node,target: Node,attack_kind: String,main_target: bool,by_spell: bool) -> void:
 	fired.clear();spell_fired.clear()
@@ -108,7 +151,7 @@ static func on_hit(world: Node,target: Node,attack_kind: String,main_target: boo
 		var amount: int=int(option.Param1)
 		target.take_damage(amount,false,attack_kind)
 		fired.append(effect)
-		world.hud.append_log("원본 장비 발동 · %s · 추가 피해 %d · %.4f%%" % [str(effect.item_name),amount,float(effect.probability)/10000.0])
+		world.hud.append_log("장비 발동 · %s · 추가 피해 %d" % [str(effect.item_name),amount] + _rate(effect))
 		emit(world,effect,target)
 		if bool(target.get("dead")):break
 	if world.original_skills==null or world.original_skills.equipment_source_depth>0:return
@@ -241,7 +284,8 @@ static func status_caster_level(world: Node,base_level: int,target: Node=null) -
 	if not pvp_only("source_pvp_status_level_consumer"):return base_level
 	if target==null or not is_instance_valid(target) or not bool(target.get_meta("is_player_combatant",false)):return base_level
 	# Only the existing legacy status-chance input, never player.level or XP.
-	return base_level+source_integer(world,"source_pvp_status_success_level")
+	# The permanent 선각자의 깨달음 buff adds its own levels.
+	return base_level+source_integer(world,"source_pvp_status_success_level")+preload("res://scripts/loot/original_item_uses523.gd").pvp_status_levels(world)
 
 ## The fear-conditional Pierce*DamageReduction (Fear8): a flat reduction
 ## ignore against the feared subject, applied at the reduction step
@@ -306,7 +350,7 @@ static func fixed_counter(world: Node,attacker: Node,attack_kind: String,amount:
 		# Direct reflection cannot emit another normal-hit/proc/counter chain.
 		attacker.take_damage(counter,false,"equipment_counter")
 		emit(world,effect,world.player)
-		world.hud.append_log("원본 장비 반격 · %s · 피해 %d · 피격 감소 %.2f%% · TWILIGHT 처리 순서" % [str(effect.item_name),counter,float(option.Param2)/10000.0])
+		world.hud.append_log("장비 반격 · %s · 피해 %d" % [str(effect.item_name),counter] + (" · 피격 감소 %.2f%%" % (float(option.Param2)/10000.0) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 		if bool(attacker.get("dead")):break
 	return result
 
@@ -321,7 +365,7 @@ static func incoming(world: Node,attacker: Node,attack_kind: String,amount: int)
 		if not roll(world,int(effect.probability)):continue
 		result=maxi(0,result-int(option.Param1))
 		fired.append(effect)
-		world.hud.append_log("원본 장비 발동 · %s · 피격 리덕션 %d · %.4f%%" % [str(effect.item_name),int(option.Param1),float(effect.probability)/10000.0])
+		world.hud.append_log("장비 발동 · %s · 받는 피해 -%d" % [str(effect.item_name),int(option.Param1)] + _rate(effect))
 		emit(world,effect,world.player)
 	return fixed_counter(world,attacker,attack_kind,result)
 

@@ -26,22 +26,23 @@ const TEXT_WRAP=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const DETAIL_LIST="ItemInfo/ListView_SetBuff"
 const EquipmentCombat=preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
-## player.gd status timers -> the name the debuff list shows.
-const PLAYER_STATUS: Array=[["stun_remaining","스턴"],["silence_remaining","사일런스"],["hold_remaining","홀드"],["fear_remaining","공포"],["poison_remaining","중독"],["bleed_remaining","출혈"]]
+## The one list of the debuffs on the player, shared with the HUD strip.
+const Debuffs=preload("res://scripts/ui/player_debuffs523.gd")
 ## patch523_equipment_combat kinds, in list order -> the content text.
 const INVOKE_KINDS: Array=["attack_source_spell","attack_fixed_damage","attack_weapon_scale","defence_flat_reduction","defence_fixed_counter"]
 ## The empty notices (the authored text is the 버프 one for all three tabs).
 const NOTICES={"buff":"","debuff":"적용 중인 디버프가 없습니다.","spell":"발동하는 마법이 없습니다."}
 
+const TARGET_SCOPE = preload("res://scripts/combat/original_target_scope523.gd")
 ## These are the values already consumed by the running character. Timers,
 ## icons, and source links are not ability modifiers.
 const ITEM_VALUES := {
 	"hp_flat":["최대 HP",""], "mp_flat":["최대 MP",""], "def":["AC","",-1.0], "mr":["MR",""],
-	"melee_damage":["근거리 대미지",""], "ranged_damage":["원거리 대미지",""],
+	"melee_damage":["근거리 대미지",""], "ranged_damage":["원거리 대미지",""], "magic_damage":["마법 대미지",""],
 	"melee_accuracy":["근거리 명중",""], "ranged_accuracy":["원거리 명중",""], "magic_accuracy":["마법 명중",""], "sp":["SP",""],
 	"damage_reduction":["대미지 리덕션",""], "pve_damage_reduction":["PVE 대미지 리덕션",""],
 	"pvp_damage_reduction":["PVP 대미지 리덕션",""], "pve_damage_reduction_pct":["PVE 대미지 감소","%"],
-	"pvp_damage_reduction_pct":["PVP 대미지 감소","%"], "stun_resistance":["스턴 내성","%"],
+	"pvp_damage_reduction_pct":["PVP 대미지 감소","%"], "pvp_damage_pct":["PVP 대미지 증가","%"], "stun_resistance":["스턴 내성","%"],
 	"melee_evasion_ignore":["근거리 회피력 무시",""], "ranged_evasion":["원거리 회피력",""],
 	"ranged_evasion_ignore":["원거리 회피력 무시",""], "move_speed":["이동 속도","%"], "attack_speed":["공격 속도","%"],
 	"cast_speed":["시전 속도","%"], "hp_regen_tick":["HP 회복 (1회)",""], "mp_regen_tick":["MP 회복 (1회)",""],
@@ -50,10 +51,10 @@ const ITEM_VALUES := {
 }
 const SKILL_VALUES := {
 	"hp":["최대 HP",""], "mp":["최대 MP",""], "hpPct":["최대 HP","%",100.0], "mpPct":["최대 MP","%",100.0],
-	"referenceArmor":["AC",""], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
+	"referenceArmor":["AC",""], "def":["AC","",-1.0], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
 	"meleeDamage":["근거리 대미지",""], "rangedDamage":["원거리 대미지",""],
 	"meleeHit":["근거리 명중",""], "rangedHit":["원거리 명중",""], "magicHit":["마법 명중",""],
-	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"],
+	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"], "meleeCritDamage":["근거리 치명타 대미지",""],
 	"attackSpeed":["공격 속도","%"], "castSpeed":["시전 속도","%"],
 	"potionPct":["물약 회복량","%"], "potionFlat":["물약 회복량",""], "xpBonus":["경험치 보너스","%"],
 	"magicDamage":["마법 대미지",""], "damageReduction":["대미지 리덕션",""], "pveDamageReduction":["PVE 대미지 리덕션",""], "weight":["무게 보너스",""],
@@ -62,6 +63,13 @@ const SKILL_VALUES := {
 	"dualPotionPct":["물약 2개 사용 확률","%"], "potionCooldownPct":["물약 쿨타임 감소","%"], "mpRegenOverWeightPct":["과무게 MP 회복","%"],
 	"pvpDamageReduction":["PVP 대미지 리덕션",""], "pvpDamageReductionPct":["PVP 대미지 감소","%"],
 	"pvpDg":["PVP 근거리 회피력",""], "pvpEr":["PVP 원거리 회피력",""],
+	"receivedReductionPct":["대미지 감소","%"], "receivedPveReductionPct":["PVE 대미지 감소","%"],
+	"holdResistance":["홀드 내성","%"], "fearResistance":["공포 내성","%"], "silenceResistance":["침묵 내성","%"], "poisonResistance":["독 내성","%"],
+	"stunAccuracy":["스턴 적중","%"], "reductionIgnore":["대미지 리덕션 무시",""], "rangedReductionIgnore":["원거리 대미지 리덕션 무시",""],
+	"reductionIgnorePct":["대미지 감소 무시","%"], "meleeReductionIgnorePct":["근거리 대미지 감소 무시","%"],
+	"rangedCritDamage":["원거리 치명타 대미지",""],
+	"finalBlowChance":["결정타 확률","%"], "finalBlowScale":["결정타 증폭","%"], "undeadDamageMax":["언데드 추가 대미지",""],
+	"regenHp":["HP 회복 (1회)",""], "regenHpAbsolute":["HP 절대 회복 (1회)",""], "regenMp":["MP 회복 (1회)",""], "attackDrainHp":["공격 시 HP 흡수",""],
 }
 const NPC_VALUES := {
 	"ArmorClassBonus":["AC","",-1.0], "MagicResist":["MR",""], "MeleeHit":["근거리 명중",""],
@@ -89,9 +97,9 @@ func _root_member() -> String:
 func _root_position() -> Vector2:
 	return Vector2(191.3,-345.0)
 
-func open(parent: Node, selected: String="") -> Dictionary:
+func open(parent: Node, selected: String="", first_tab: String="buff") -> Dictionary:
 	if not world() is Object or not world().has_method("_combined_active_buffs"):return _fail("source_buff_window_runtime_unavailable")
-	tab="buff"
+	tab=first_tab if TABS.has(first_tab) else "buff"
 	_selected=selected
 	_detail_open=false
 	return open_window(parent)
@@ -100,7 +108,7 @@ func _buffs() -> Dictionary:
 	var owner: Object=world()
 	var buffs: Variant=owner.call("_combined_active_buffs") if owner!=null and owner.has_method("_combined_active_buffs") else {}
 	var result: Dictionary=(buffs as Dictionary).duplicate() if buffs is Dictionary else {}
-	for row: Dictionary in _source_effects(true):result[row.key]=row.effect
+	for row: Dictionary in Debuffs.monster_effects(world(),true):result[row.key]=row.effect
 	var receiver: Object=hud()
 	if receiver!=null and receiver.has_method("passive_buff_rows"):result.merge(receiver.call("passive_buff_rows"))
 	return result
@@ -112,34 +120,10 @@ func rows_of(kind: String) -> Dictionary:
 	if kind=="buff":return _buffs()
 	var result: Dictionary={}
 	if kind=="debuff":
-		var player: Object=world().get("player") if world()!=null else null
-		if is_instance_valid(player):
-			for status: Array in PLAYER_STATUS:
-				var left: float=float(player.get(str(status[0])) if player.get(str(status[0]))!=null else 0.0)
-				if left>0.0:result[str(status[1])]={"remaining":left,"desc":"","player_status":str(status[0])}
-		for row: Dictionary in _source_effects(false):result[row.key]=row.effect
+		for row: Dictionary in Debuffs.rows(world()):result[row.key]=row.effect
 	elif kind=="spell":
 		for row: Dictionary in _invokes():result[row.key]=row.effect
 	return result
-
-## Original BuffClass effects monsters put on the player (good or not).
-func _source_effects(good: bool) -> Array:
-	var owner: Object=world()
-	var service: Variant=owner.get("patch523_npc_spells") if owner!=null else null
-	if not service is Object or not (service as Object).get("player_buffs") is Dictionary:return []
-	var found: Array=[]
-	var buffs: Dictionary=(service as Object).get("player_buffs")
-	for id: Variant in buffs:
-		var buff: Variant=buffs[id]
-		if not buff is Dictionary:continue
-		var source: Dictionary=(service as Object).catalog.row("BuffClass",int(id))
-		if source.is_empty() or bool(source.get("IsGood",false))!=good or source.get("IsShownBuffIcon",true)==false or source.get("IsHide",false)==true:continue
-		var title: String=desc(int(source.get("DescID",0)))
-		if title.is_empty():title=str(source.get("Name",id))
-		var key: String=title
-		if found.any(func(r: Dictionary) -> bool: return r.key==key):key="%s #%d" % [title,int(id)]
-		found.append({"key":key,"effect":{"remaining":float((buff as Dictionary).get("remaining",0.0)),"desc":desc(int(source.get("EffectDescID",0))),"source_buff_class":source,"source_snapshot":"patch523","buff_id":int(id),"npc_values":buff.get("values",{})}})
-	return found
 
 ## The worn equipment's invokes the combat runtime rolls.
 func _invokes() -> Array:
@@ -174,9 +158,7 @@ func _invokes() -> Array:
 	return found
 
 static func desc(id: int) -> String:
-	if id<=0:return ""
-	var rows: Array[Dictionary]=Rows.related("DescData_Korean","ID",id)
-	return str(rows[-1].get("Description","")).replace("\r\n","\n") if not rows.is_empty() else ""
+	return Debuffs.desc(id)
 
 static func remaining_text(seconds: float) -> String:
 	var total: int=maxi(0,int(ceil(seconds)))
@@ -198,6 +180,8 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 	var source: Dictionary=effect.get("source_buff_class",{})
 	var body: String=desc(int(source.get("EffectDescID",0))) if effect.get("passive",false) else ""
 	if body.is_empty(): body = str(effect.get("desc",""))
+	if body.is_empty(): body = desc(int(source.get("EffectDescID",0)))
+	body = body.strip_edges()
 	var lines := PackedStringArray()
 	if not weapon_matches:
 		lines.append("무기 장착 조건을 충족해야 적용됩니다.")
@@ -209,9 +193,28 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 		if is_finite(multiplier) and multiplier > 1.0:
 			lines.append("이동 속도 +%s%%" % _value_text((multiplier - 1.0) * 100.0))
 	else:
-		_append_values(lines, effect, ITEM_VALUES)
+		var pvp_damage: float = TARGET_SCOPE.buff_pvp_damage(effect)
+		_append_values(lines, effect if pvp_damage == 0.0 else effect.merged({"pvp_damage_pct":pvp_damage}), ITEM_VALUES)
+	# The original bonus lines of a rank buff (ai_users/exp_ranking.gd).
+	lines.append_array(effect.get("value_lines", PackedStringArray()))
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
+
+## A skill's running effect carries no words of its own: the original
+## BuffClass row its icon comes from (EffectDescID) gives them.
+func _worded(effect: Dictionary) -> Dictionary:
+	if not effect.has("skill_id") or effect.has("source_buff_class") or not str(effect.get("desc","")).is_empty():return effect
+	var from: Array=_skill_source(effect)
+	var identity: Dictionary=SkillImages._skill_buff_identity(effect,from[0],from[1])
+	if not identity.has("id"):return effect
+	var worded: Dictionary=effect.duplicate()
+	worded["desc"]=desc(int(Rows.row("BuffClass",int(identity.id)).get("EffectDescID",0)))
+	return worded
+
+## The one line of a list row: the first value, or the first `row_values`
+## values of an effect that must show more than one.
+static func _row_text(effect: Dictionary) -> String:
+	return ", ".join(_effect_description(effect).split("\n").slice(0,maxi(1,int(effect.get("row_values",1)))))
 
 func _tooltip_path() -> String:
 	return str(TABS[tab][2])+"/ToolTip_HudType_Buff"
@@ -263,7 +266,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var remaining: float=float(effect.get("remaining",-1.0))
 		var spec: Dictionary={"Panel/Btn_Normal":{"activate":select},"Panel/Btn_Pressed":{"exclude":true},"Panel/Btn_Disabled":{"exclude":true},
 			"Btn_Normal/Label_Exp":{"role":"source_text","text":str(effect.get("display_name",key))},
-			"Btn_Normal/Label_Content":{"role":"source_text","text":_effect_description(effect).split("\n")[0]},
+			"Btn_Normal/Label_Content":{"role":"source_text","text":_row_text(_worded(effect))},
 			"Btn_Normal/Lable_Info":{"role":"source_text","text":remaining_text(remaining)} if remaining>=0.0 else {"visible":false},
 			"Btn_Normal/Lable_Id":{"visible":false},
 			"Slot/Btn":{"activate":select},
@@ -286,16 +289,17 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_watch(root)
 	return {"ok":true,"tab":tab,"rows":rows.size(),"icons":icons}
 
-## The effect's original BuffClass ON icon, as the HUD buff row resolves it.
-func _icon(scene: Node2D, out: Dictionary, effect: Dictionary) -> bool:
+## [the 523 skill source, the skill's record] the effect's BuffClass is read by.
+func _skill_source(effect: Dictionary) -> Array:
 	var owner: Object=world()
 	var service: Variant=owner.get("original_skills") if owner!=null else null
-	var source: RefCounted=null
-	var record: Dictionary={}
-	if service is Object and (service as Object).get("catalog")!=null:
-		source=(service as Object).get("catalog").get("source523")
-		if owner.has_method("_skill_record"):record=owner.call("_skill_record",str(effect.get("skill_id","")))
-	var info: Dictionary=SkillImages.describe_spell_class_row(effect.source_spell_class) if effect.get("source_spell_class") is Dictionary else SkillImages.describe_buff(effect,"OnIconID",source,record)
+	if not service is Object or (service as Object).get("catalog")==null:return [null,{}]
+	return [(service as Object).get("catalog").get("source523"),owner.call("_skill_record",str(effect.get("skill_id",""))) if owner.has_method("_skill_record") else {}]
+
+## The effect's original BuffClass ON icon, as the HUD buff row resolves it.
+func _icon(scene: Node2D, out: Dictionary, effect: Dictionary) -> bool:
+	var from: Array=_skill_source(effect)
+	var info: Dictionary=SkillImages.describe_spell_class_row(effect.source_spell_class) if effect.get("source_spell_class") is Dictionary else SkillImages.describe_buff(effect,"OnIconID",from[0],from[1])
 	if not info.get("texture") is Texture2D:return false
 	var located: Dictionary=_locate(scene,out,"Slot/Sp_IconSample")
 	if not located.get("ok",false):return false
@@ -357,10 +361,10 @@ func _show_details() -> Dictionary:
 	if effect.get("passive",false) and receiver!=null and receiver.has_method("passive_buff_detail_values"):
 		effect=effect.duplicate()
 		effect.merge(receiver.passive_buff_detail_values(str(effect.get("skill_id",""))),true)
-	var description: String=_effect_description(effect, weapon_matches)
+	var description: String=_effect_description(_worded(effect), weapon_matches)
 	var wrapped: Dictionary=TEXT_WRAP.lines(text.original_font,description,int(text.original_options.fontSize),text.original_size.x)
 	var lines: PackedStringArray=wrapped.lines if wrapped.get("ok",false) else description.split("\n")
-	if not body.player.set_bound_text(body.offset,"\n".join(lines)).get("ok",false):return _hide_details()
+	if not _grow_text(text,lines):return _hide_details()
 	var list: Dictionary=_list(_scene,_out,path+"/"+DETAIL_LIST)
 	if list.get("ok",false):
 		var height: float=lines.size()*text.source_line_height()
@@ -369,6 +373,18 @@ func _show_details() -> Dictionary:
 	_detail_open=true
 	_detail_time(effect)
 	return {"ok":true,"opened":true}
+
+## The authored Text_Desc box is one line tall and a source text draws only the
+## lines that fit its box: the box grows with the text and keeps its top.
+func _grow_text(label: Node2D, lines: PackedStringArray) -> bool:
+	if not label.has_meta("authored_box"):label.set_meta("authored_box",[label.original_size,label.position.y])
+	var authored: Array=label.get_meta("authored_box")
+	var height: float=maxf(authored[0].y,label.source_line_height()*lines.size())
+	var options: Dictionary=label.original_options.duplicate(true)
+	options.text="\n".join(lines)
+	if not label.configure(label.original_font,options,Vector2(authored[0].x,height)).get("ok",false):return false
+	label.position.y=float(authored[1])+height-authored[0].y
+	return true
 
 func _detail_time(effect: Dictionary) -> void:
 	var time: Dictionary=_locate(_scene,_out,_tooltip_path()+"/ItemInfo/Text_Time")

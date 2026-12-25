@@ -201,6 +201,8 @@ func run() -> void:
 
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const OVERLAY_LOOPS := {"spell":false,"invoke":false,"item":false,"global":false,"death":false,"ammo_flight":true,"ammo_explosion":false}
+const TABLE_EFFECTS = preload("res://scripts/resources/table_effect_sprites523.gd")
+const ORIM_EFFECTS = preload("res://scripts/orim523/orim523_effects.gd")
 
 func _job_counts(jobs: Array) -> Dictionary:
 	var out: Dictionary = {}
@@ -240,14 +242,25 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		jobs.append(job)
 	_bank_manifest(options)
 	if "npc" in kinds:
+		var requested: Dictionary = {}
+		for id: String in argument("--actors=", "").split(",", false): requested[int(id)] = true
 		var npc_ids: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcSpawnPackNpcClassView") if not DEF.table_metadata("NpcSpawnPackNpcClassView").is_empty() else []:
 			if int(row.get("IsSpawn", 0)) == 1 and SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0)): npc_ids[int(row.get("NpcClassID", -1))] = true
+		# The classes those change into when beaten have no spawn row of their own.
+		var forms: Script = preload("res://scripts/monsters/npc_second_form523.gd")
+		for first: int in npc_ids.keys():
+			var form: int = forms.next_form(first)
+			while form > 0 and not npc_ids.has(form):
+				npc_ids[form] = true
+				form = forms.next_form(form)
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
 			if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
-			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)):
+			# An add-on cook names its sprites itself (--actors): a body with no
+			# spawn row of its own, such as the form a boss changes into, too.
+			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)) and not requested.has(int(row.Sprite)):
 				_filtered("npc_class_not_in_admitted_spawn_rows", int(row.Sprite))
 				continue
 			sprites[int(row.Sprite)] = true
@@ -578,6 +591,23 @@ func effect_sprites(context: Dictionary) -> Array:
 		var row: Dictionary = SOURCE.table_row("SpecialSprite", int(entry[0]))
 		if row.get("Name") == entry[1]:
 			push.call("combat_feedback", EFFECT._source_integer(row.get("SpriteID")), -1)
+	# Lasting status pictures, special sprites, teleport and the other effect
+	# fields. A one-action sprite plays that action; a body aura is cooked for
+	# both its walking and its standing action.
+	for pair: Array in TABLE_EFFECTS.pairs():
+		var sprite: int = int(pair[1])
+		var actions: Variant = _effect_index.get("domains", {}).get("sprite:%d" % sprite)
+		if actions is PackedInt32Array and actions.size() > 1:
+			for action: int in TABLE_EFFECTS.BODY_ACTIONS:
+				if actions.has(action): push.call("table", sprite, action)
+		else: push.call("table", sprite, -1)
+	# 오림의 흔적 skills: also the TestSpell rows its chains own (파이어 월,
+	# 라이트닝, 아마겟돈) and the walls' pictures of two actions, with the action
+	# the run asks for.
+	var orim: RefCounted = ORIM_EFFECTS.new()
+	orim._options = context.current523_source_bank
+	for rule: Dictionary in preload("res://scripts/orim523/orim523_skill_rules.gd").installed().get("rules",{}).values():
+		for key: Vector2i in orim.needs(rule): push.call("orim", key.x, key.y)
 	# Player death pose: the unique canonical death action on each class body.
 	var death: Array = []
 	for row: Dictionary in SOURCE.table_rows("ListSprAction"):

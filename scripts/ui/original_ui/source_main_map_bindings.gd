@@ -20,6 +20,8 @@ const ROW_SHA="a3d55dcab8f9385870916e6df5d1cd30b47f1da5417d60a764cbcffbe1e0f3f4"
 const AREA_IMAGE=44440
 const AREA_AUTHORED_ROW=37316
 signal world_selection_changed(result: Dictionary)
+## Another continent's picture is shown: the pixel to look at.
+signal browsed(pixel: Vector2)
 signal world_image_clicked(payload: Dictionary)
 const OwnerPixels=preload("res://scripts/ui/original_ui/source_asset_pixels.gd")
 ## The area list / filters / 텔레포트 / 지역 정보 of Map_Tab_Area (UI pack ui43+).
@@ -28,11 +30,16 @@ const AreaTab=preload("res://scripts/ui/original_ui/source_main_map_area_tab.gd"
 const AREA_INFO_SCOPE: Array[int]=[2032,3856,4612,4280,3916,2084,3300,2864,2528,2148]
 const HADIN_TAB_BUTTON: int=15584
 const HADIN_TAB_SCOPE: Array[int]=[9052,HADIN_TAB_BUTTON,15980,15636]
-## Map_All's other tabs: [On button, its Label, Off button, its Label].
+## Map_All's other tabs: [On button, its Label, Off button, its Label, then the
+## On Icon, the Off Icon and the On underline (Img_On)].
 const MAP_TABS: Dictionary={
-	"World":[26684,27144,25276,25328],"Island":[23460,23920,22048,22100],"Aden":[20240,20700,18832,18884],
-	"Dungeon":[13776,14236,12372,12424],"Siege":[10560,11020,9152,9204],
+	"World":[26684,27144,25276,25328,27512,25660,26740],"Island":[23460,23920,22048,22100,24256,22436,23516],"Aden":[20240,20700,18832,18884,21036,19220,20296],
+	"Dungeon":[13776,14236,12372,12424,14564,12752,13832],"Siege":[10560,11020,9152,9204,11352,9536,10616],
 }
+## Nd_TabMenu's line under the tabs.
+const TAB_LINE: int=28576
+## The continent tabs: the World whose area list and picture they show.
+const CONTINENTS: Dictionary={"Island":1,"Aden":5}
 ## UIMapWorld IDs of the two continents (말하는 섬, 아덴 대륙; 클라우디아 and
 ## the VIP field sit on Aden's tab); any other offered World of a Land is a
 ## dungeon floor's own map (BackgroundTypeId 4).
@@ -40,6 +47,7 @@ const ISLAND_WORLD: int=1
 const ADEN_WORLDS: Array[int]=[5,3,6]
 ## The tab the map opened on: the shown World's own tab.
 var map_tab: String=""
+var tab_world: int=0
 ## The notice the last other-tab touch gave (tests and diagnostics).
 var last_tab_message: String=""
 ## The presenter's 월드맵 / 던전 view (Map_Tab_World / Map_Tab_Dungeon): name
@@ -94,8 +102,9 @@ func _change_card_pressed() -> Dictionary:
 	hud.call("_navigate","card_swap523")
 	return {"ok":true,"routed":"card_swap523"}
 
-## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1. It opens the
-## same remembered-locations screen as the existing full-menu entry.
+## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1: the client's own
+## words (MEMORY_ALL ND_NOTICE) say it remembers the current place. The list
+## is the menu's 기억장소; without the original input box it opens here too.
 func build_memory_button() -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
 	var node: Dictionary=_node_at(_pack.scene(MINIMAP_MEMBER).get("nodeTree",{}),MEMORY_BUTTON)
@@ -109,6 +118,10 @@ func build_memory_button() -> Dictionary:
 func _memory_button_pressed() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_main_map_hud_unavailable")
+	var world: Object=hud.get_parent() if hud is Node else null
+	var growth: Variant=world.get("growth") if world!=null else null
+	var travel: Variant=growth.get("travel") if growth is Object else null
+	if travel is Object and load("res://scripts/ui/original_ui/source_main_memory_window.gd").ask_remember(hud,travel):return {"ok":true,"asked":"remember"}
 	hud.call("_navigate","memory_places")
 	return {"ok":true,"routed":"memory_places"}
 
@@ -275,8 +288,11 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 	# TWILIGHT (the map shows the current Land's World only; no siege): each
 	# says why in the client's notice line.
 	map_tab=tab_for_world(offered_world_id)
+	tab_world=offered_world_id
+	browsed_world=0
 	shown_tab=map_tab
 	if not all_scope.has(9052):all_scope.append(9052)
+	if not supplied_scope is Array or supplied_scope.has(TAB_LINE):all_scope.append(TAB_LINE)
 	for name: String in MAP_TABS:
 		var tab_nodes: Array=MAP_TABS[name]
 		# An older pack's supplied Map_All scope without the tab bar keeps it out.
@@ -293,6 +309,7 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 		var self_position: Dictionary=area_tab.self_position_bindings()
 		if not self_position.is_empty():
 			all_scope.append_array(AreaTab.SELF_POSITION)
+			self_position[5852].activate=Callable(self,"self_position")
 			all_bindings.merge(self_position)
 	var bindings: Dictionary={132:{"role":"project","source_node_offsets":all_scope,"bindings":all_bindings}}
 	return {"ok":true,"member":MAP_SCENE,"sha256":MAP_SCENE_SHA,"source_node_offsets":[132],"bindings":bindings,"child_member":MAP_ALL,"child_sha256":MAP_ALL_SHA,"child_source_node_offsets":all_scope,"child_bindings":all_bindings,"area_contract":area,"native_parent":map_scene_contract(),"partial_source_scene":true,"complete_screen_contract":false}
@@ -302,30 +319,103 @@ static func tab_for_world(world_id: int) -> String:
 	if world_id in ADEN_WORLDS:return "Aden"
 	return "Dungeon"
 
-## A Map_All tab: the open World's tab keeps the view; the others say why
-## they hold no other view here.
+## A Map_All tab: the open World's tab keeps the view; 월드맵 / 던전 and the
+## other continent show theirs; the rest says why it holds no view here.
 func map_tab_pressed(name: String) -> Dictionary:
 	if name==map_tab:
 		if shown_tab!=map_tab and overview_handler.is_valid():
 			overview_handler.call("")
 			_show_tab(map_tab)
+		if browsed_world>0:_browse_home()
 		return {"ok":true,"handled":true,"tab":name,"current":true}
-	if name in ["World","Dungeon"] and overview_handler.is_valid():
+	if CONTINENTS.has(name):
+		if browsed_world==CONTINENTS[name] and shown_tab==name:return {"ok":true,"handled":true,"tab":name,"current":false}
+		var browsed: Dictionary=_browse(CONTINENTS[name])
+		if browsed.get("ok",false):
+			if overview_handler.is_valid():overview_handler.call("")
+			_show_tab(name)
+			return {"ok":true,"handled":true,"tab":name,"current":false,"browsed":browsed}
+	if name in ["World","Dungeon","Siege"] and overview_handler.is_valid():
 		var shown: Variant=overview_handler.call(name)
 		if shown is Dictionary and shown.get("ok",false):
 			_show_tab(name)
 			return {"ok":true,"handled":true,"tab":name,"current":false,"overview":shown}
 	var text: String=""
+	var hud: Object=_hud.get_ref() if _hud!=null else null
 	match name:
 		"World":text="월드맵은 현재 지역 지도로 표시됩니다. 다른 대륙 지도는 그 지역에서 열 수 있습니다."
 		"Island":text="말하는 섬 지도는 말하는 섬 지역에서 열 수 있습니다."
 		"Aden":text="아덴 대륙 지도는 아덴 대륙 지역에서 열 수 있습니다."
 		"Dungeon":text="던전 지도는 던전 안에서 열 수 있습니다."
-		"Siege":text="진행 중인 공성전이 없습니다."
+		"Siege":text=_siege_words(hud)
 	last_tab_message=text
-	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 	return {"ok":true,"handled":true,"tab":name,"current":false,"message":text}
+
+## Another continent's own list and picture (UIMapWorld 1 / 5): areas, prices
+## and 이동하기 as on its own map. The picture is only looked at: a walk needs
+## the current Land. 0 while the open World is shown.
+var browsed_world: int=0
+var _browsed_home_label: String=""
+
+func _browse(world_id: int) -> Dictionary:
+	var scene: Object=_area_scene.get_ref() if _area_scene!=null else null
+	if scene==null or area_tab==null:return _fail("source_main_map_original_area_not_presented")
+	var world: Dictionary=AreaTab.MAP_IMAGES.DEF.row("UIMapWorld",world_id)
+	var info: Dictionary=AreaTab.MAP_IMAGES.DEF.row("UIMapImageInfo",int(world.get("MapImageInfoID",0)))
+	var assets: Array=AreaTab.MAP_IMAGES.DEF.related("AssetView","AssetId",int(info.get("ImageID",0)))
+	var type: Dictionary=AreaTab.MAP_IMAGES.DEF.row("AssetType",int(assets[0].AssetTypeId)) if assets.size()==1 else {}
+	if type.is_empty() or AreaTab.AREAS.areas(world_id).is_empty():return _fail("source_main_map_continent_rows_missing")
+	# Never the other continent's pixels under this one's list.
+	scene.set_bound_visible(AREA_IMAGE,false)
+	# No click registration for this picture: its World is not the field's.
+	_displayed_world_id=0
+	_displayed_texture=null
+	if browsed_world==0:_browsed_home_label=area_tab.world_label()
+	browsed_world=world_id
+	area_tab.show_world(world_id,AreaTab.MAP_IMAGES.korean_name(int(world.get("LandID",0))))
+	_with_picture(world_id,_show_browsed.bind(info,int(type.ID),str(type.Path)+str(assets[0].FilePath)))
+	return {"ok":true,"world_id":world_id}
+
+## `show` now, or when a worker has the World's picture ready and the map
+## still shows that World: the list and the tab answer the press at once.
+func _with_picture(world_id: int, show: Callable) -> void:
+	var held: WeakRef=_area_scene
+	var shown: int=browsed_world
+	var ready:=func() -> void:
+		if held!=null and is_same(held,_area_scene) and held.get_ref()!=null and browsed_world==shown:show.call()
+	if not AreaTab.MAP_IMAGES.prepare_window(world_id,ready):show.call()
+
+func _show_browsed(info: Dictionary, type_id: int, path: String) -> void:
+	var scene: Object=_area_scene.get_ref()
+	var picture: Dictionary=AreaTab.MAP_IMAGES.window_texture(int(info.ImageID),type_id,path)
+	if not picture.get("ok",false) or not scene.set_bound_source_asset_result(AREA_IMAGE,picture).get("texture_assigned",false):
+		push_warning("source_main_map_continent_picture_not_shown")
+		return
+	scene.set_bound_visible(AREA_IMAGE,true)
+	# The picture's own base point: the continent's main town.
+	browsed.emit(Vector2(float(info.get("BasePixelX",0)),float(info.get("BasePixelY",0))))
+
+func _browse_home() -> void:
+	browsed_world=0
+	area_tab.show_world(tab_world,_browsed_home_label)
+	var scene: Object=_area_scene.get_ref() if _area_scene!=null else null
+	if scene!=null:scene.set_bound_visible(AREA_IMAGE,false)
+	_with_picture(tab_world,func() -> void:
+		select_world(tab_world)
+		area_tab.self_position())
+
+## 내 위치 보기 from any tab: the open World's map, then the player's spot.
+func self_position() -> Dictionary:
+	if shown_tab!=map_tab:map_tab_pressed(map_tab)
+	return area_tab.self_position() if area_tab!=null else _fail("source_main_map_area_tab_unavailable")
+
+## 공성전 without its own map view (an older UI pack): the state in words.
+static func _siege_words(hud: Object) -> String:
+	var owner: Variant=hud.get_parent() if hud is Node else null
+	var users: Variant=owner.get("ai_users") if owner is Object else null
+	var war: Variant=users.siege_war() if users is Object else null
+	return war.map_words() if war is Object else "진행 중인 공성전이 없습니다."
 
 ## The tab bar's On / Off faces for the shown view.
 func _show_tab(name: String) -> void:

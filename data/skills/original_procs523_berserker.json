@@ -12,6 +12,14 @@
     {"chance": 0.1, "weapons": [2, 4], "attack_type": "melee", "multiplier": 3.0, "after_reduction": true, "link": 116351, "option": 5811}
    ]
   },
+  "lmref_0c3194d7420a7cb5": {
+   "name": "리프 어택",
+   "rows": "74042 ON / 113622 OFF (AttackChangeSpellToggleOff). ON 113632 -> 113642 -> 113672 (TargetKind 3, monsters) -> 113562 (SpellMoveMultiple 8, CasterEffectSpriteID 28200, SkipCloseRangeDashEffects 2). Both: 113662 (16 s) BuffClass 71882, AmmoAttackBuffOnDie 71882 -> 74052 (SpellCastGroupClear 742, SpellSuccessCooltime 2000)",
+   "summary": "대상을 공격하고 16초 동안 표시를 남깁니다. 표시가 있는 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터에게 도약합니다.",
+   "drop": ["reference_debuff"],
+   "set": {"kill_mark523": {"buff": 71882, "seconds": 16, "spell": 74052, "throttle": 2}},
+   "forms": {"on": 74042, "off": 113622, "move": 113562, "monsters_only": true, "picture": 113562, "quiet_cells": 2}
+  },
   "lmref_651c26de0f8e3f68": {
    "name": "샤우팅",
    "rows": "74342 -> 74432 (CastDelay 15000) -> 74352 (6 s) BuffClass 71992: 223032, 223042, 227012",
@@ -19,6 +27,22 @@
    "set": {"proc_cooldown": 15, "duration": 6, "reference_self_buff": {"duration": 6, "stats": {"attackSpeed": 10, "speed": 1.1, "castSpeed": 10}}},
    "keeps_proc": true,
    "kill_player": {"buff": true}
+  },
+  "m523:spell:48691": {
+   "name": "크리티컬 크래쉬",
+   "rows": "48691 -> BuffClass 61481: 202154 MeleeCritical 50, 346342 CriticalMeleeDamage 5, 346744~ IgnoreCounterBarrierProbability (record); 221882 -> InvokeOption 12342 -> 74202 (WeaponGroup 241, SpellBuffGroup 2552 buff_보호막). keeps_proc: its other effects work with any weapon",
+   "keeps_proc": true,
+   "options": [
+    {"chance": 0.4, "weapons": [2, 4], "reuse": 0.01, "strip": 2552, "spell": 74202, "link": 221882, "option": 12342}
+   ]
+  },
+  "m523:spell:113702": {
+   "name": "익스플로전",
+   "rows": "113702 OFF / 113772 ON -> BuffClass 89352: 345342 -> InvokeOption 19752 (MaterialType 141 x7) -> 113722 (CastDelay 2000); 342652 SpellTransformID 113642 -> 113792 -> 113802 -> 113302 -> 113312, run by 리프 어택 74042. TargetKind 3 is every enemy, the skill text says NPC: monsters only",
+   "options": [
+    {"toggle": true, "chance": 0.05, "reuse": 2.0, "items": {"인장석": 7}, "spell": 113722, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113722}], "link": 345342, "option": 19752},
+    {"toggle": true, "chance": 1.0, "leap": [74042], "reuse_key": "landing", "spell": 113312, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113312}], "link": 342652}
+   ]
   }
  }
 }

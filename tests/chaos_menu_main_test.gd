@@ -73,7 +73,7 @@ func exercise() -> void:
 	c=window.chaos
 	if not await press("_choose_chaos"):return
 	if not check(c.member==CHAOS.ROOT,"chaos page"):return
-	check(not c.scene.source_nodes.has(4708) and c.scene.source_nodes[4136].is_visible_in_tree(),"no quote or sample amount")
+	check(not c.scene.source_nodes[4708].is_visible_in_tree() and c.scene.source_nodes[4136].is_visible_in_tree(),"no quote or sample amount")
 	check(c.scene.source_nodes[2312].is_visible_in_tree() and CHAOS.NOTICE in "".join(c.scene.source_nodes[2312].get_meta("source_text").source_lines),"notice before inspecting material")
 	await touch_at(c.scene,c.scene.to_local(c.scene.source_nodes[4136].global_position))
 	check(is_instance_valid(c.scene) and c.member==CHAOS.ROOT and save_hash==FileAccess.get_sha256(world.save_path()) and world.gold==coins and physical==world.item_instances,"disabled button cannot spend")
@@ -81,6 +81,16 @@ func exercise() -> void:
 	check(c._items.size()==2 and c.inventory_pictures==2,"only Base members in physical bag")
 	await press("_inspect",str(c._items[0].uid))
 	check(c._selected==[c._items[0].uid] and c._quote.is_empty(),"one item registered, no quote")
+	# The original 연금 재료 panel: its tabs, its count and its four help pages.
+	check(c._items.size()==2 and await press("_set_tab","etc") and c._tab=="etc" and c.inventory_pictures==0,"기타 lists no equipment")
+	check(await press("_set_tab","equip") and c.inventory_pictures==2,"장비 lists them again")
+	check(await press("_set_tab","all") and c._selected.size()==1,"the registered material stays through the tabs")
+	if await press("_help"):
+		check(c._help_box.is_open() and c._help_box.page_count()==4,"the original four help pages")
+		await press("step","[1]")
+		check(c._help_box.page()==1,"next page")
+		await touch_at(c._help_box._scene,Vector2(0,280)) # outside the page band
+		check(not c._help_box.is_open() and c.member==CHAOS.ROOT,"closed back to the page")
 	if not await press("_catalog"):return
 	if not check(is_instance_valid(c.popup),"original material list"):return
 	check(c._groups[0].size()==390 and not c._groups[0].has(583) and c._rows.size()==28 and c.pictures==28,"Base rows only, visible icons only")

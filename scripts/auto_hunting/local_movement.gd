@@ -34,12 +34,12 @@ func get_settings() -> Dictionary:
 			if file != null and file.get_length() <= 4096 and parser.parse(file.get_as_text()) == OK: parsed = parser.data
 			if parsed is Dictionary and (parsed.get("schema") == 1 or parsed.get("schema") == 2 or parsed.get("schema") == 3) and parsed.get("policy") == POLICY_ID and valid_settings(parsed):
 				for key: String in DEFAULTS: settings[key] = parsed.get(key, DEFAULTS[key])
-			else: problem = "자체 이동 설정을 읽을 수 없어 사용을 껐습니다"
+			else: problem = "이동 설정을 읽을 수 없어 껐습니다"
 	return settings.duplicate(true)
 
 func update_settings(value: Dictionary) -> Dictionary:
 	get_settings()
-	if not valid_settings(value): return fail("INVALID_SETTINGS", "자체 이동 설정이 유효하지 않습니다")
+	if not valid_settings(value): return fail("INVALID_SETTINGS", "이동 설정을 바꿀 수 없습니다")
 	var next: Dictionary = {"schema": 3, "policy": POLICY_ID}
 	for key: String in DEFAULTS: next[key] = value.get(key, settings[key])
 	var error: Error = WRITER.write(settings_path, next)
@@ -48,14 +48,16 @@ func update_settings(value: Dictionary) -> Dictionary:
 	problem = ""
 	return {"ok": true, "settings": get_settings()}
 
-func gem_wallet(world: Node) -> Dictionary:
-	if not bool(get_settings().gem_wallet_enabled): return fail("GEM_WALLET_DISABLED", "자체 다이아 잔액 연결을 켜 주세요 · 원본 Gem ID4")
+## `consent`: the 다이아 the player accepted for this one move in the 스케줄
+## start review (-1 = none asked). Never written to the saved setting.
+func gem_wallet(world: Node, consent: int = -1) -> Dictionary:
+	if consent < 0 and not bool(get_settings().gem_wallet_enabled): return fail("GEM_WALLET_DISABLED", "이동 비용으로 다이아 사용을 켜 주세요")
 	var value: Variant = world.get("inventory").get(GEM_KEY, 0)
 	if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0 or float(value) > 9007199254740991.0 or float(value) != floorf(float(value)):
 		return fail("INVALID_GEM_WALLET", "다이아 보유량을 확인할 수 없어 소모를 차단했습니다")
 	if bool(world.call("_item_locked", GEM_KEY)): return fail("GEM_LOCKED", "인벤토리에서 잠근 다이아는 소모하지 않습니다")
 	for item: Dictionary in world.get("item_instances").values():
-		if str(item.get("name", "")) == GEM_KEY: return fail("GEM_INSTANCE_GUARD", "물리 아이템으로 저장된 다이아는 잔액으로 소모하지 않습니다")
+		if str(item.get("name", "")) == GEM_KEY: return fail("GEM_INSTANCE_GUARD", "이 다이아는 이동 비용으로 쓸 수 없습니다")
 	return {"ok": true, "balance": int(value), "key": GEM_KEY}
 
 static func cost_override(world: Node, quote: Dictionary) -> Dictionary:
@@ -102,7 +104,7 @@ static func _clear_actors(field: RefCounted, point: Vector2) -> bool:
 static func find_cell(field: RefCounted, bounds: Rect2i, order: String, predicate: Callable) -> Dictionary:
 	var supplied := Rect2i(field.coordinates.origin, field.coordinates.dimensions)
 	var clipped: Rect2i = bounds.intersection(supplied)
-	if clipped.size.x <= 0 or clipped.size.y <= 0: return fail("OUTSIDE_FIELD", "착지 범위가 현재 지형 밖에 있습니다")
+	if clipped.size.x <= 0 or clipped.size.y <= 0: return fail("OUTSIDE_FIELD", "현재 지역에서는 갈 수 없는 사냥터입니다")
 	var tested: int = 0
 	if order == "coordinate_order":
 		for y: int in range(clipped.position.y, clipped.end.y):
@@ -111,7 +113,7 @@ static func find_cell(field: RefCounted, bounds: Rect2i, order: String, predicat
 				var point: Vector2 = field.coordinates.to_world(Vector2(cell))
 				tested += 1
 				if predicate.call(point): return {"ok": true, "source_cell": cell, "destination": point, "tested": tested}
-				if tested >= MAX_CANDIDATES: return fail("SEARCH_LIMIT", "착지 탐색 상한 안에서 안전한 셀을 찾지 못했습니다")
+				if tested >= MAX_CANDIDATES: return fail("SEARCH_LIMIT", "지금은 도착할 수 있는 빈자리가 없습니다")
 	else:
 		# Bounded candidate ordering only, not a walking path or a passability edit.
 		var center := clipped.position + Vector2i((clipped.size.x - 1) / 2, (clipped.size.y - 1) / 2)
@@ -128,8 +130,8 @@ static func find_cell(field: RefCounted, bounds: Rect2i, order: String, predicat
 					seen[next] = true
 					queue.append(next)
 		if tested >= MAX_CANDIDATES and tested < clipped.size.x * clipped.size.y:
-			return fail("SEARCH_LIMIT", "착지 탐색 상한 안에서 안전한 셀을 찾지 못했습니다")
-	return fail("NO_SAFE_CELL", "착지 범위 안에 통행·몸체·점유 검사를 통과한 셀이 없습니다")
+			return fail("SEARCH_LIMIT", "지금은 도착할 수 있는 빈자리가 없습니다")
+	return fail("NO_SAFE_CELL", "지금은 도착할 수 있는 빈자리가 없습니다")
 
 # Native Aden is owned by the 523 travel controller, not the host grid.
 # Only use an exact, visible map destination. The wider hunting territory
@@ -172,7 +174,7 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 	if not bool(definition.get("ok", false)): return definition
 	var options: Dictionary = get_settings()
 	if not problem.is_empty(): return fail("SETTINGS_CORRUPT", problem)
-	if not options.enabled: return fail("LOCAL_POLICY_DISABLED", "TWILIGHT 자체 이동 사용을 켜 주세요")
+	if not options.enabled: return fail("LOCAL_POLICY_DISABLED", "사냥터 이동 사용을 켜 주세요")
 	if int(world.get("hp")) <= 0: return fail("DEAD", "쓰러진 상태에서는 이동할 수 없습니다")
 	var player: Node = world.get("player")
 	if player.is_stunned() or player.is_feared() or player.is_held() or not world.get("charge_skill").is_empty():
@@ -192,15 +194,15 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 	if int(field.runtime_record.source_map_id) != land_id or int(field.data.layout_revision) <= 0:
 		return fail("FIELD_IDENTITY", "현재 원본 지형의 신원을 확인할 수 없습니다")
 	var bounds: Rect2i = territory_bounds(landing.territory, bool(options.end_inclusive))
-	if bounds.size.x <= 0 or bounds.size.y <= 0: return fail("EMPTY_REGION", "선택한 끝 좌표 규칙에서는 착지 범위가 비어 있습니다")
+	if bounds.size.x <= 0 or bounds.size.y <= 0: return fail("EMPTY_REGION", "지금은 도착할 수 있는 빈자리가 없습니다")
 	if bounds.has_point(source_cell(field, player.global_position)):
-		return fail("ALREADY_THERE", "이미 이 착지 범위 안에 있습니다 · 비용을 소모하지 않습니다")
+		return fail("ALREADY_THERE", "이미 이 사냥터에 있습니다")
 	var result: Dictionary = find_cell(field, bounds, str(options.search_order), func(point: Vector2) -> bool: return safe_point(world, point, bool(options.allow_entry_area)))
 	if not bool(result.ok): return result
 	# One chosen candidate per configured order. Use the production save route
 	# guard (and its cache/search bound) rather than inventing a new pathfinder.
 	if not bool(world.call("auto_hunting_destination_saveable", result.destination)):
-		return fail("DESTINATION_SAVE_GUARD", "선택한 착지 셀의 기존 저장·재진입 경로 검사를 통과하지 못했습니다 · 다른 셀 선택 순서를 확인해 주세요")
+		return fail("DESTINATION_SAVE_GUARD", "도착할 자리에서 나올 길이 없습니다. 도착 자리 찾는 순서를 바꿔 주세요")
 	result["code"] = "READY"
 	result["policy"] = POLICY_ID
 	result["policy_options"] = options
@@ -210,7 +212,7 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 	for key: String in ["currency_id", "currency_name", "currency_asset_id", "currency_label"]: result[key] = definition[key]
 	result["map_id"] = str(binding.map_id)
 	result["layout_revision"] = int(field.data.layout_revision)
-	result["reason"] = "TWILIGHT 자체 정책 · 안전한 착지 셀 확인 · 원본 비용 %d %s" % [int(definition.price), str(definition.currency_label)]
+	result["reason"] = "이동할 수 있습니다 · 비용 %d %s" % [int(definition.price), str(definition.currency_label) if preload("res://scripts/boot/build_flags.gd").developer_ui() else str(definition.currency_label).replace(" (Gem ID4)", "")]
 	return result
 
 static func save_fields(world: Node, quote: Dictionary) -> Dictionary:

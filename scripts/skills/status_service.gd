@@ -3,6 +3,8 @@ class_name TwilightSkillStatusService
 
 var rules: Dictionary = {}
 var debuffs: Dictionary = {}
+## Called with (target, source) for each on_kill source of a target that died.
+var on_target_died: Callable = Callable()
 
 func _init() -> void:
 	rules = preload("res://scripts/skills/skill_catalog.gd").read_json("status_rules.json")
@@ -19,6 +21,9 @@ func tick(delta: float) -> void:
 		var target: Node = entry.target.get_ref()
 		if not same_life(entry, target) or target.dead:
 			debuffs.erase(key)
+			if same_life(entry, target) and on_target_died.is_valid():
+				for effect: Dictionary in entry.sources.values():
+					if effect.has("on_kill"): on_target_died.call(target, effect)
 			continue
 		for effect: Dictionary in entry.sources.values():
 			effect.remaining -= delta
@@ -59,6 +64,12 @@ func set_modifiers(target: Node, source: String, duration: float, values: Dictio
 		sources[source] = {"remaining":remaining,"values":values.duplicate(true)}
 	debuffs[key] = entry
 	refresh_entry(key)
+
+## A mark without a value of its own: `on_kill` runs when the target dies in time.
+func mark_on_kill(target: Node, source: String, duration: float, on_kill: Dictionary) -> void:
+	set_modifiers(target, source, duration, {"on_kill_mark":1.0})
+	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
+	if same_life(entry, target) and entry.sources.has(source): entry.sources[source]["on_kill"] = on_kill
 
 func set_reference_modifiers(target: Node, source: String, duration: float, values: Dictionary, limit: int, one_magic: bool) -> void:
 	var id := target.get_instance_id()
@@ -128,7 +139,10 @@ func modifier(target: Node, key: String) -> float:
 	if not is_instance_valid(target): return 0.0
 	var id := target.get_instance_id()
 	var entry: Dictionary = debuffs.get(id, {})
-	if not same_life(entry, target) or target.dead or float(entry.get("remaining", 0)) <= 0:
+	if entry.is_empty(): return 0.0
+	# A dead target keeps its entry until tick: its death may start an on_kill row.
+	if same_life(entry, target) and target.dead: return 0.0
+	if not same_life(entry, target) or float(entry.get("remaining", 0)) <= 0:
 		debuffs.erase(id)
 		return 0.0
 	return float(entry.get("values", {}).get(key, 0))
@@ -143,7 +157,12 @@ func effective_reduction(target: Node, pierce_fraction: float = 0.0, flat_ignore
 	# modifier after scaling, not an asserted original NPC defense formula.
 	var reduction := int(modifier(target,"reduction"))
 	if reduction <= 0: return float(reduction)
-	return maxf(0.0, float(reduction)*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+	return maxf(0.0, cut_reduction(target, float(reduction))*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+
+## A reduction of `target` under 아머 피어싱 (DamageReductionDecreasePercent):
+## that share less, before anything ignores the rest.
+func cut_reduction(target: Node, reduction: float) -> float:
+	return reduction * (1.0 - clampf(modifier(target, "reduction_cut"), 0.0, 100.0) / 100.0) if reduction > 0.0 else reduction
 
 func effective_resistance(target: TwilightMonster, kind: String) -> float:
 	if not is_instance_valid(target) or target.dead: return 100.0
@@ -161,11 +180,13 @@ func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.get("status", ""))
 	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind): return false
-	if kind != "slow" and effective_resistance(target,kind) >= 100: return false
+	if kind != "slow" and effective_resistance(target,str(skill.get("resistance",kind))) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
 
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
-	var kind: String=str(skill.get("status",""))
+	# "resistance": the original SpecialResistanceType of the spell, when the
+	# host control that stands for it is another one.
+	var kind: String=str(skill.get("resistance",skill.get("status","")))
 	var resistance: float=effective_resistance(target,kind)
 	var accuracy_bonus: float=0.0
 	var halphas: Variant=world.get("halphas_star")
@@ -211,16 +232,23 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 		"bleed": target.apply_bleed(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		_: return false
 	set_modifiers(target, "status:" + str(skill.get("id", kind)), duration, skill.get("debuff", {}))
+	var owner: Variant = world.get("original_skills")
+	if owner is TwilightOriginalSkillService: owner.status_pictures.on_target(skill, target, kind)
 	return true
 
-## Read the same player timers that cleanse can clear. Separate NPC spell
-## restrictions must not repeatedly consume an AUTO slot's MP.
+## A cleanse ends the player's own timers and the debuffs of monster spells
+## (patch523_npc_combat.gd player_buffs, each kept with its kind).
 const CLEANSE_TIMERS := ["stun", "hold", "fear", "silence", "poison", "bleed"]
+
+static func _monster_debuffs(player: TwilightPlayer) -> RefCounted:
+	var host: Node = player.get_parent()
+	return host.get("patch523_npc_spells") if host != null else null
 
 static func needs_cleanse(player: TwilightPlayer, kinds: Array) -> bool:
 	for kind: String in kinds:
 		if kind in CLEANSE_TIMERS and float(player.get(kind + "_remaining")) > 0.0: return true
-	return false
+	var debuffs: RefCounted = _monster_debuffs(player)
+	return debuffs != null and debuffs.has_kind(kinds)
 
 static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 	for kind: String in kinds:
@@ -228,4 +256,5 @@ static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 		if kind == "poison": player.clear_poison()
 		elif kind == "bleed": player.clear_bleed()
 		elif kind in CLEANSE_TIMERS: player.set(kind + "_remaining", 0.0)
-
+	var debuffs: RefCounted = _monster_debuffs(player)
+	if debuffs != null: debuffs.cleanse(kinds)

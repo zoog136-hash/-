@@ -6,7 +6,8 @@ extends VBoxContainer
 # Presentation only. The owning shop/skill view retains every transaction,
 # selected ID, quantity limit, readiness decision and effect implementation.
 const FLAGS=preload("res://scripts/boot/build_flags.gd")
-const RELEASE_TEXT=preload("res://scripts/ui/release_text.gd")
+const SCRUB=preload("res://scripts/ui/release_screen_scrub.gd")
+const STAT_EFFECTS=preload("res://scripts/progression/stat_effects523.gd")
 const UI=preload("res://scripts/ui/renewal_theme.gd")
 const Surfaces=preload("res://scripts/ui/reference_surfaces.gd")
 const SOURCE523=preload("res://scripts/skills/player_skills523.gd")
@@ -205,11 +206,14 @@ func show_skill() -> void:
 		category.text+=" · "+("습득 완료" if learned else "미습득")
 		var rows: Array=[]
 		if not owner_view.RULES.is_passive(skill):
-			rows=[["소모 MP / HP","%d / %d" % [int(SOURCE523._number(skill.get("mp"))),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
+			rows=[["소모 MP / HP","%d / %d" % [STAT_EFFECTS.reduced_mp(int(SOURCE523._number(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
+			if skill.has("attack_change523"):
+				var shots: Dictionary=skill.attack_change523
+				rows=[["단일 발사 MP","%d" % STAT_EFFECTS.skill_mp(world,shots.off)],["단일 발사 재사용","%.1f초" % (float(shots.off.cooldown)*world._skill_cooldown_factor())],["연속 발사 MP","%d" % STAT_EFFECTS.skill_mp(world,shots.on)],["사거리","%d칸" % int(shots.off.range_cells)]]
 			if str(skill.get("progression523",{}).get("kind",""))=="repeat":
 				var firing: Dictionary=world.original_skills.progression.repeat_skill(selected)
 				if not firing.is_empty():
-					rows=[["반복 발사 MP / HP","%d / %d" % [int(firing.mp),int(firing.hp)]],["발사 재료",SOURCE523.material_text(firing)],["발사 수 / 간격","%d회 / %.2f초(%s)" % [int(firing.hits),float(firing.cooldown),"원본 CastDelay" if bool(firing.source523_repeat_cadence.apply_cast_delay) else str(firing.source523_repeat_cadence.basis)]],["ON/OFF 전환 소모","0 / 0"]]
+					rows=[["반복 발사 MP / HP","%d / %d" % [STAT_EFFECTS.skill_mp(world,firing),int(firing.hp)]],["발사 재료",SOURCE523.material_text(firing)],["발사 수 / 간격","%d회 / %.2f초(%s)" % [int(firing.hits),float(firing.cooldown),"원본 CastDelay" if bool(firing.source523_repeat_cadence.apply_cast_delay) else str(firing.source523_repeat_cadence.basis)]],["ON/OFF 전환 소모","0 / 0"]]
 			if not str(skill.get("source523_block_reason", "")).is_empty():
 				rows[0] = ["523 원문 MP / HP","%d / %d" % [int(skill.source523.mp_cost_raw),int(skill.source523.hp_cost_raw)]]
 		if skill.get("reference_approx523", false):
@@ -239,7 +243,7 @@ func show_skill() -> void:
 		if owner_view.RULES.is_passive(runtime): owner_view.use_button.text = "패시브 · 자동 적용"
 		elif runtime.get("mode") in ["source_toggle","toggle_proc"]:
 			var enabled: bool = service.progression.is_on(selected) if runtime.mode == "source_toggle" else bool(service.toggles.get(str(runtime.id),false))
-			owner_view.use_button.text = "OFF · 비활성화" if enabled else "ON · 활성화"
+			owner_view.use_button.text = "OFF · 비활성화" if enabled else "스킬 사용" if runtime.has("attack_change523") else "ON · 활성화"
 		else: owner_view.use_button.text = "스킬 사용"
 	owner_view.learn_button.visible=original and not learned and not blocked
 	owner_view.book_button.visible=original and not learned and not blocked
@@ -266,8 +270,8 @@ func _show_skill_tab() -> void:
 	# Release and playtest builds: how a value was decided (TWILIGHT 추정 / 근사 /
 	# 설정, 523 원본) is verification text, not the player's (2026-11-29).
 	if not FLAGS.developer_ui():
-		category.text=RELEASE_TEXT.line(category.text)
-		source.text=RELEASE_TEXT.body(source.text)
+		category.text=SCRUB.line(category.text)
+		source.text=SCRUB.body(source.text)
 		# The owner's detail text and button tooltips (스킬북 가격, 재료 가격).
 		preload("res://scripts/ui/release_screen_scrub.gd").scrub(owner_view,false)
 	scroll.scroll_vertical=0

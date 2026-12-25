@@ -166,9 +166,16 @@ func duration(role: String) -> float:
 	if track.is_empty() or bool(track.get("static_pending_timing",true)): return 0.0
 	var directions: Array = track.get("directions",[])
 	if directions.is_empty(): return 0.0
+	# A cooked track has the same sum, added in the same order.
+	var totals: Variant = track.get("direction_totals")
+	if totals is PackedFloat64Array and totals.size() == directions.size(): return totals[0]
 	var total: float = 0.0
 	for frame: Dictionary in directions[0]: total += PRESENTATION.duration(frame)
 	return total
+
+## Set by a boss (monster.gd): its pages are read before they are shown, whatever
+## their size.
+var boss: bool = false
 
 func advance(delta: float, state: String, facing: int, sequence: int, attacking: bool, dead: bool) -> void:
 	if not is_instance_valid(_preview) or not _preview.installed(): return
@@ -202,6 +209,7 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 		selection_status["reason"] = _preview.reference_bank_status.get("error","current523_npc_source_frame_unavailable")
 		hide()
 		return
+	_preview.look_ahead_cooked(stored_direction(facing), boss)
 	last_source_frame = _preview.last_source_frame
 	if _role == "attack":
 		var total: float = duration(_role)

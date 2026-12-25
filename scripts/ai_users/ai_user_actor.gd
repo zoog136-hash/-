@@ -24,6 +24,10 @@ var potions: int = 30
 var potion_cooldown: float = 0.0
 var pvp_damage: int = 0
 var pvp_reduction: int = 0
+## 랭커 버프 'PVP 무기 크리티컬 확률': its weapon attacks on the player only.
+var pvp_weapon_critical: int = 0
+## 죽음 (KarmaDeath): raises the experience a player loses to this killer.
+var death_stat: int = 0
 var damage_reduction: int = 0
 var gear: float = 1.0
 ## Current enemy: a TwilightMonster, another TwilightAiUser or the player.
@@ -60,6 +64,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	life_id += 1
 	dead = false
 	retreating = false
+	siege_clan = ""
 	foe = null; foe_kind = ""
 	corpse_clock = 0.0
 	max_hp = int(stats.get("max_hp",100))
@@ -73,7 +78,9 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	melee_critical_rate = 8; ranged_critical_rate = 8; magic_critical_rate = 8
 	damage_reduction = int(stats.get("damage_reduction",0))
 	pvp_damage = int(stats.get("pvp_damage",0))
+	death_stat = int(stats.get("death_stat",0))
 	pvp_reduction = int(stats.get("pvp_reduction",0))
+	pvp_weapon_critical = int(stats.get("pvp_weapon_critical",0))
 	attack_type = str(class_record.get("attack_type","melee"))
 	committed_attack_type = attack_type
 	configured_attack_range = float(class_record.get("range",70.0))
@@ -156,10 +163,12 @@ func _on_screen() -> bool:
 ## above it (UIOverhead ClanName, Order 11, above Name 8). Only changed text
 ## and the name state's colour are written here.
 var clan_card: Label = null
+## The side this user fights for in the 켄트 성 공성전 ("" = own clan).
+var siege_clan: String = ""
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
 	# Joining or leaving the player's clan changes the roster entry.
-	clan_id = str(service.state.member(user_id).get("clan", clan_id))
+	clan_id = str(service.state.member(user_id).get("clan", clan_id)) if siege_clan.is_empty() else siege_clan
 	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
 	var clan_name: String = str(clan.get("name",""))
 	var text: String = "%s Lv.%d" % [monster_name, monster_level]
@@ -206,20 +215,31 @@ func overhead_body() -> Object:
 ## 설정 > 출력 > 플레이어 캐릭터 이름 출력. The label's own visibility follows
 ## distance (Monster._refresh_overhead_ui); the option fades it out instead.
 func set_name_card_shown(shown: bool) -> void:
-	if is_instance_valid(name_label): name_label.modulate.a = 1.0 if shown else 0.0
+	if is_instance_valid(name_label): name_label.modulate.a = 1.0 if shown or name_held else 0.0
+
+## An AI user's name follows its own option, not the distance.
+func set_name_held(held: bool) -> void:
+	name_held = held and not dead
+	set_name_card_shown(OPTION_PREFS.character_names())
 
 ## Never picked by automatic hunting/targeting (원본: 자동 사냥은 유저를 공격하지 않음).
 func permits_auto_selection() -> bool:
 	return false
 
+## One cell is the range of the close-combat classes (ai_user_rules.json).
+const MELEE_CELL := 70.0
 func current_attack_range() -> float:
-	return configured_attack_range
+	return minf(configured_attack_range, MELEE_CELL * taunt_reach) if taunt_remaining > 0.0 and taunt_reach > 0 else configured_attack_range
 
 func combat_hit_position() -> Vector2:
 	return global_position + Vector2(0, -32)
 
 func combat_caption_position() -> Vector2:
 	return global_position + Vector2(0, -70)
+
+## Read by world._on_player_hit for a hit on the player.
+func critical_rate_for_type(kind: String) -> int:
+	return super(kind) + (pvp_weapon_critical if kind in ["melee", "ranged"] else 0)
 
 func hp_ratio() -> float:
 	return float(hp) / maxf(1.0, float(max_hp))
@@ -235,8 +255,10 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	# card, collection rows) pierces only this PvP reduction, never below zero.
 	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage)
-	# lowers this AI user's own damage reduction, never below 0.
-	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(damage_reduction, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
+	# lowers this AI user's own damage reduction, never below 0. 아머 피어싱 cuts it first.
+	var held: int = damage_reduction
+	if service != null and is_instance_valid(service.world) and service.world.original_skills != null: held = roundi(service.world.original_skills.status.cut_reduction(self, float(held)))
+	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(held, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
 	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - own)
 	# The original critical picture belongs to the attacker's weapon or spell
 	# (WeaponType / SpellClass CriticalEffectSpriteID); spells that only target
@@ -256,6 +278,7 @@ func receive_monster_hit(attacker: TwilightMonster) -> void:
 
 func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
 	damage_hit_count += 1
+	if service != null and attacker_id != "monster" and service.battle() == null: service.state.add_damage(user_id, attacker_id, mini(amount, hp))
 	hp = maxi(0, hp - amount)
 	hp_bar.value = hp
 	_show_damage_number(amount, critical, final_blow)
@@ -302,6 +325,7 @@ func _physics_process(delta: float) -> void:
 	if service == null or not is_instance_valid(world_controller): return
 	_tick_stun(delta); _tick_silence(delta); _tick_hold(delta); _tick_fear(delta)
 	_tick_poison(delta); _tick_bleed(delta); _tick_slow(delta)
+	if taunt_remaining > 0.0: taunt_remaining = maxf(0.0, taunt_remaining - delta)
 	if dead: return
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	repath_cooldown = maxf(0.0, repath_cooldown - delta)
@@ -334,6 +358,13 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	if retreating: return
+	# Forced on the caster: no other foe, no potion (CannotUseItem) and no way
+	# home (CannotTeleport) until it ends.
+	if taunt_remaining > 0.0 and service.foe_valid(self, target_player, "player"):
+		if foe != target_player:
+			foe = target_player; foe_kind = "player"
+			path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
+		return
 	var ratio: float = 1.0 if has_meta("kent_siege") else hp_ratio()
 	if ratio < float(STATE.rule("combat","potion_threshold",0.45)) and drink_potion(): return
 	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0:
@@ -366,7 +397,7 @@ func _act(delta: float) -> void:
 	if motion.active:
 		velocity = Vector2.ZERO
 		return
-	if distance <= configured_attack_range and world_controller._has_line_of_sight_world(global_position, target_position):
+	if distance <= current_attack_range() and world_controller._has_line_of_sight_world(global_position, target_position):
 		velocity = Vector2.ZERO
 		if attack_cooldown <= 0.0:
 			attack_cooldown = attack_interval
@@ -374,7 +405,7 @@ func _act(delta: float) -> void:
 			var style: String = "slash" if attack_type == "melee" else ("magic" if attack_type == "magic" else "bow")
 			motion.begin_attack(minf(0.6, attack_interval * 0.7), target_position - global_position, style)
 		return
-	_move_toward(target_position, delta)
+	_move_toward(service.siege_war().way(self, target_position), delta)
 
 func _wander(delta: float) -> void:
 	wander_clock -= delta
@@ -385,12 +416,12 @@ func _wander(delta: float) -> void:
 	if wander_goal == Vector2.INF:
 		velocity = Vector2.ZERO
 		return
-	_move_toward(wander_goal, delta, 0.6)
+	_move_toward(service.siege_war().way(self, wander_goal), delta, 0.6)
 
 func _on_strike(id: int) -> void:
 	if dead or id != motion.sequence or service == null: return
 	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind): return
 	var target_position: Vector2 = _foe_position()
-	if global_position.distance_to(target_position) > configured_attack_range * 1.35: return
+	if global_position.distance_to(target_position) > current_attack_range() * 1.35: return
 	if not world_controller._has_line_of_sight_world(global_position, target_position): return
 	service.resolve_strike(self, foe, foe_kind, _strike_kind)

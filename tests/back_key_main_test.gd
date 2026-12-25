@@ -14,7 +14,7 @@ const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const TOP = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const POTION := 380
 ## Every section the menu and the NPCs open.
-const SECTIONS: Array[String] = ["settings","titles","emblems","guardians","half_elixir","monsterbook523","totems","weapon_mastery","attendance","post","pass","pvp_book","auto","memory_places","forge523","quick_change523","quick_summon523","card_fusion","card_collections","skill_card523","card_swap523","doll_explore","shop","exchange","warehouse","crafting","clan523","domination_stone","skills","character","quests","map","source_dungeons","enhance","refine523","log","menu","변신","아이템","death523"]
+const SECTIONS: Array[String] = ["settings","titles","emblems","guardians","half_elixir","monsterbook523","totems","weapon_mastery","attendance","post","pass","pvp_book","ranking","auto","memory_places","forge523","quick_change523","quick_summon523","card_fusion","card_collections","skill_card523","card_swap523","doll_explore","shop","exchange","warehouse","crafting","clan523","domination_stone","skills","character","quests","map","source_dungeons","enhance","refine523","log","menu","변신","아이템","death523"]
 
 class Store extends RefCounted:
 	var characters: Array[Dictionary] = []
@@ -304,9 +304,23 @@ func _inner_layers() -> void:
 	var change: RefCounted = ui._change_window
 	await _inner("변신 유형",change,func() -> void: change._toggle_type_popup(),func() -> bool: return change.popup_is_open())
 	await clear_all()
+	hud._navigate("forge523"); await frames(10)
+	var forge: RefCounted = ui.feature_window("forge")
+	await _inner("연마 결과",forge,func() -> void: forge._show_result("","무기",true,"옵션"),func() -> bool: return forge.probability_scene() != null)
+	await clear_all()
+	hud._navigate("half_elixir"); await frames(10)
+	var elixir: RefCounted = ui.feature_window("half_elixir")
+	await _inner("엘릭서 복용",elixir,func() -> void: elixir._toggle_take(),func() -> bool: return not elixir._take.is_empty())
+	await _inner("엘릭서 제조",elixir,func() -> void: elixir._open_recipe(""),func() -> bool: return elixir.crafts_in_place())
+	await clear_all()
 	hud._navigate("domination_stone"); await frames(10)
 	var stone: RefCounted = ui._domination_window
 	await _inner("지배석 도움말",stone,func() -> void: stone._open_help(),func() -> bool: return is_instance_valid(stone._help))
+	await _inner("지배석 합성 확률",stone,func() -> void: stone._select_tab("fusion"); stone._open_chances([[323853,0.5]]),func() -> bool: return is_instance_valid(stone._popup))
+	var own_level: int = world.level
+	world.level = 90 # The stone slots open by level.
+	await _inner("지배석 선택 목록",stone,func() -> void: stone._select_tab("power"); stone._stone_tapped(0),func() -> bool: return stone._choosing >= 0)
+	world.level = own_level
 	await clear_all()
 	hud._navigate("card_collections"); await frames(10)
 	var cards: RefCounted = ui.feature_window("card_collection")

@@ -1,19 +1,20 @@
 extends SceneTree
 ## Real Main + original pack: worn 523 gear with the original death stat
-## (ItemBonus BonusType 3103, KarmaDeath) reduces the experience lost on a
-## real death. 523 items are projected as "m523:item:<ItemClass ID>" with the
+## (ItemBonus BonusType 3103, KarmaDeath) is read and lowers nothing of the
+## wearer's own loss on a real death. 523 items are projected as "m523:item:<ItemClass ID>" with the
 ## name "<original> · 원본#<ID>"; the death rules matched only plain numeric IDs,
-## so every 523 item gave 0 and the player lost the full amount.
+## so every 523 item gave 0.
 ## - three real items give the sum of their original values;
 ## - each worn item counts once (two slots, same physical item), carried gear
 ##   gives nothing, the existing cap (ConstantData 52691) still applies;
 ## - an old plain-number item still counts;
 ## - every catalogued death-stat item resolves in each bless state the game
 ##   creates (1/2/3) and after a save round trip;
-## - the same death (level, experience, place) loses less with the gear on;
-## - the original popup shows 손실 방어 and the reduced loss;
+## - the same death (level, experience, place) loses the same with the gear on;
+## - the original popup shows neither 손실 방어 nor 추가 손실;
 ## - item loss stays off: with the roll forced, nothing is selected or lost.
-## The 1% per point and the caps are the existing local policy, unchanged.
+## Until 2026-12-24 the worn 죽음 wrongly lowered the loss by 1% per point; the
+## original raises the loss of whoever the wearer kills.
 ## Without the pack it reports a skip.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -108,8 +109,8 @@ func run() -> void:
 		serial += 1
 	var stats: Dictionary = service.death_stats()
 	evidence["stats"] = stats
-	check(int(stats.value) == expected and is_equal_approx(float(stats.exp_reduction), float(expected) * float(service.policy.death_stat_exp_reduction_percent_per_point)),
-		"the three worn items give their original death stats %d: %s" % [expected, JSON.stringify(stats)])
+	check(int(stats.value) == expected and not stats.has("exp_reduction") and not stats.has("item_reduction"),
+		"the three worn items give their original death stats %d and no relief of the wearer's own loss: %s" % [expected, JSON.stringify(stats)])
 	# The same physical item in a second slot counts once.
 	world.equipped_items["death_stat_second_slot"] = {"name":worn[0].name, "instance_id":worn[0].instance}
 	check(int(service.death_stats().value) == expected, "a worn item referenced by two slots counts once")
@@ -166,7 +167,7 @@ func run() -> void:
 		serial += 1
 	world.next_item_instance_id = serial
 	service.item_loss_override = 100.0
-	check(service._select_loss(0.0).is_empty(), "item loss stays off: a forced roll selects nothing")
+	check(service._select_loss().is_empty(), "item loss stays off: a forced roll selects nothing")
 	# A real death with the gear, and the same death without it.
 	var danger: Vector2 = await _danger(world, service)
 	if not check(danger.is_finite(), "an unsafe walkable spot"): finish(world); return
@@ -176,8 +177,8 @@ func run() -> void:
 	if is_instance_valid(controller) and service._original_popup_available():
 		if check(controller.death_popup_is_open(), "the original death popup opens"):
 			var popup: RefCounted = controller.death_popup()
-			check(shown(popup, "Desc/Txt_Defrnse") and text_of(popup, "Desc/Txt_Defrnse") == DeathPopup.TEXT_DEFENSE % float(expected), "the popup shows 손실 방어 %s" % text_of(popup, "Desc/Txt_Defrnse"))
-			check(shown(popup, "Desc/Text_After") and text_of(popup, "Desc/Text_After/Text_Result") == DeathPopup._loss_text(int(with_gear.exp), world.exp_need), "the popup shows the reduced loss: %s" % text_of(popup, "Desc/Text_After/Text_Result"))
+			check(not shown(popup, "Desc/Txt_Defrnse") and not shown(popup, "Desc/Txt_Loss") and not shown(popup, "Desc/Text_After"), "the popup shows neither 손실 방어 nor 추가 손실 for a monster's kill")
+			check(text_of(popup, "Desc/Text_Before/Text_Result") == DeathPopup._loss_text(int(with_gear.exp), world.exp_need), "the popup shows the plain loss: %s" % text_of(popup, "Desc/Text_Before/Text_Result"))
 	else: check(false, "the original death popup is available with the pack")
 	check(service.resurrect().get("ok", false), "revival after the first death")
 	await frames()
@@ -185,9 +186,9 @@ func run() -> void:
 	check(int(service.death_stats().value) == 0, "gear taken off: no death stat")
 	var without_gear: Dictionary = await _die(world, service, danger)
 	evidence["deaths"] = {"with":with_gear, "without":without_gear}
-	check(int(without_gear.exp) > 0 and int(with_gear.get("exp_base", -1)) == int(without_gear.exp) and int(with_gear.exp) < int(without_gear.exp),
-		"the same death loses less with the gear on: %d instead of %d" % [int(with_gear.exp), int(without_gear.exp)])
-	check(is_equal_approx(float(with_gear.get("death_stat_policy", {}).get("exp_reduction", 0.0)), float(expected)), "the death record keeps the %d%% reduction" % expected)
+	check(int(without_gear.exp) > 0 and not with_gear.has("exp_base") and int(with_gear.exp) == int(without_gear.exp),
+		"the same death loses the same with the gear on: %d and %d" % [int(with_gear.exp), int(without_gear.exp)])
+	check(int(with_gear.get("death_stat_policy", {}).get("value", -1)) == expected and not with_gear.death_stat_policy.has("exp_reduction"), "the death record keeps the worn 죽음 %d and no reduction" % expected)
 	check(with_gear.get("item", {}).is_empty() and without_gear.get("item", {}).is_empty() and int(world.inventory.get(str(droppable.get("name", "")), 0)) == 1, "no item is lost at either death")
 	finish(world)
 

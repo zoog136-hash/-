@@ -4,6 +4,7 @@ extends RefCounted
 ## player evades, is hit or would die, auras, extra attack terms, their sprites,
 ## and what those spells leave behind (delayed hits, plates, regeneration).
 ## The list is rebuilt only when learning, level, weapon or the buffs change.
+## A cast's own spells run in skill_service.run_chain; an invoked spell only here.
 const ROWS = preload("res://scripts/skills/source_invoke_rows523.gd")
 ## AttackType rows of a received attack; 72 MeleeMagic has no attack here.
 const RECEIVED := {"melee":[0, 1, 52], "ranged":[0, 2, 62], "magic":[0, 3], "dark":[0, 3, 42]}
@@ -21,7 +22,7 @@ var reader: RefCounted:
 
 var _by_kind: Dictionary = {}
 var _kinds_of: Dictionary = {}
-var _signature: String = ""
+var _version: int = -1
 var _upkeep: Dictionary = {}
 ## Options whose effect the running hit shows, and the hit's target.
 var fired: Array[int] = []
@@ -34,7 +35,7 @@ var evade_left: int = 0
 var evade_seconds: float = 0.0
 var last_received: int = 0
 var last_kind: String = "melee"
-var _group_order: Dictionary = {}
+var _amplify_options: Dictionary = {}
 var _step: String = ""
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
@@ -73,14 +74,13 @@ func peek(kind: String) -> Array: return _by_kind.get(kind, [])
 func buff_has(id: String, kind: String) -> bool: return _kinds_of.get(id, {}).has(kind)
 
 func _refresh() -> void:
+	# hit_stats has the same inputs (learning, level, weapon, worn buffs) and is
+	# read by the hit anyway: its rebuild is what makes this list again.
+	service.hit_stats()
+	if _version == service.hit_stats_version: return
+	_version = service.hit_stats_version
 	var catalog = service.catalog
-	var passive: Array = catalog.approx_invoke_list() # checks its own signature
-	var signature: String = str(catalog.stat_signature)
-	for name: String in world.active_skill_buffs:
-		var buff: Dictionary = world.active_skill_buffs[name]
-		if buff.has("skill_id"): signature += "|" + name + ":" + str(int(buff.get("invoke_buff", 0)))
-	if signature == _signature: return
-	_signature = signature
+	var passive: Array = catalog.approx_invoke_list()
 	_kinds_of = {}
 	var entries: Array = passive.duplicate()
 	for name: String in world.active_skill_buffs:
@@ -137,25 +137,17 @@ func current_spell(id: String) -> int:
 		spell = int((further if not further.is_empty() else owned)[0].to)
 	return spell
 
-## The group of a skill's own passive rows: a higher tier's options replace it
-## (브레이브 멘탈 10632 under 64371).
-func outranked(id: String) -> bool:
-	if not _group_order.has(id):
-		_group_order[id] = {}
+## The option of a skill's own Attack_DamageScale* passive rows, for its
+## sprites (브레이브 멘탈 10632); 0 for none.
+func amplify_option(id: String) -> int:
+	if not _amplify_options.has(id):
+		_amplify_options[id] = 0
 		var spell: int = int(service.catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))
 		if spell > 0 and not service.Catalog.SOURCE523.SOURCE_ROWS.not_installed():
 			for buff: int in reader.caster_buffs(spell):
 				for invoke: Dictionary in reader.buff_invokes(buff):
-					if str(invoke.kind) == "amplify": _group_order[id] = {"group":invoke.group, "option_id":int(invoke.option_id)}
-	var own: Dictionary = _group_order[id].get("group", {})
-	if own.is_empty() or bool(own.overlap): return false
-	for invoke: Dictionary in peek("amplify"):
-		if int(invoke.get("group", {}).get("id", -1)) == int(own.id) and int(invoke.group.priority) > int(own.priority): return true
-	return false
-
-func amplify_option(id: String) -> int:
-	outranked(id)
-	return int(_group_order[id].get("option_id", 0))
+					if str(invoke.kind) == "amplify": _amplify_options[id] = int(invoke.option_id)
+	return _amplify_options[id]
 
 ## What this skill's own buff costs per second, and the spell it ends with.
 func upkeep(id: String, name: String) -> Dictionary:
@@ -169,16 +161,6 @@ func upkeep(id: String, name: String) -> Dictionary:
 			var last: int = reader.expire_spell(buff)
 			if last > 0: _upkeep[spell]["expire_spell"] = last
 	return _upkeep[spell]
-
-## One second of a buff's upkeep; false when it cannot be paid (the buff ends).
-func pay_upkeep(buff: Dictionary) -> bool:
-	var cost: Dictionary = buff.upkeep
-	var mana: int = maxi(int(cost.get("mp", 0)), int(world._effective_max_mp() * float(cost.get("mp_percent", 0))))
-	if mana > 0 and world.mp < mana: return false
-	var items: Dictionary = cost.get("items", {})
-	if not items.is_empty() and not service.original_procs._pay(str(buff.skill_id), items): return false
-	world.mp -= mana
-	return true
 
 ## A buff's time ran out (world._tick_skill_buffs), not when it was removed.
 func buff_ran_out(buff: Dictionary) -> void:
@@ -221,14 +203,17 @@ func pierces_counter_magic(id: String) -> bool:
 ## self spells it bundles (클리어 66431, 66692; 드래곤 포스 69163).
 func recovery_rows(id: String) -> Array:
 	var spell: int = current_spell(id)
-	return reader.self_rows(spell).filter(service._row_has_original_effect) if spell > 0 else []
+	# 엘리멘탈 큐어 and 워터 라이프 (44942) show theirs when they come (elf_original523).
+	if spell <= 0 or id == service.elf523.CURE: return []
+	var life: int = int(service.ELF523.data()[service.ELF523.NATURE].water_life.spell)
+	return reader.self_rows(spell).filter(func(row: Dictionary) -> bool: return int(row.ID) != life and service._row_has_original_effect(row))
 
 # --- sprites ---------------------------------------------------------------
 
 ## The option's own sprites: Attacker… on the attacker, Target… on the one hit.
 func show(option_id: int, attacker: Node2D, target: Node2D) -> void:
 	var row: Dictionary = ROWS.option_row(option_id)
-	if row.is_empty() or world.get("option_awakening") == null: return
+	if row.is_empty() or world.get("option_awakening") == null or service._triggered_fx_hidden(true): return
 	for field: String in ["AttackerEffectSpriteID", "TargetEffectSpriteID"]:
 		var at: Node2D = attacker if field.begins_with("Attacker") else target
 		if int(row.get(field, 0)) <= 0 or not is_instance_valid(at): continue
@@ -299,23 +284,9 @@ func heal_scale() -> float:
 	for invoke: Dictionary in of("heal_scale"):
 		if not _rolls(invoke): continue
 		var row: Dictionary = service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(invoke.success_spell))
-		if not row.is_empty(): service.show_row_effect(str(invoke.skill_id), row, world.player.global_position)
+		if not row.is_empty(): service.show_row_effect(row, world.player.global_position)
 		return float(invoke.multiplier)
 	return 1.0
-
-## Whether this hit passes the enemy counter `option_id` (IgnoreCounterBarrierProbability).
-func ignores_counter(option_id: int) -> bool:
-	for invoke: Dictionary in of("counter_ignore"):
-		if int(invoke.option_id) == option_id and _rolls(invoke): return true
-	return false
-
-## The enemy counter's damage after the player's own rows.
-func counter_taken(amount: int) -> int:
-	if service.catalog.stat("ignoreCounterDamage") > 0.0 or world.rng.randf() * 100.0 < service.catalog.stat("counterEvadePct"): return 0
-	for invoke: Dictionary in of("counter_taken"):
-		amount = maxi(0, int(amount * (1.0 - float(invoke.percent))) - int(invoke.flat))
-		show(int(invoke.option_id), world.player, null)
-	return amount
 
 # --- received attacks ------------------------------------------------------
 
@@ -395,8 +366,6 @@ func _cast_all(kind: String, target: TwilightMonster, allows: Callable) -> void:
 func ready(invoke: Dictionary) -> bool: return float(world.skill_cooldowns.get("invoke_spell:%d" % int(invoke.cast_spell), 0)) <= 0.0
 
 func cast(invoke: Dictionary, target: TwilightMonster) -> bool:
-	# The OFF form of a toggle waits while the ON one can be paid.
-	if invoke.has("without_items") and str(service.material_plan({"id":str(invoke.skill_id), "items":invoke.without_items}).get("reason", "")).is_empty(): return false
 	if invoke.has("items") and not service.original_procs._pay(str(invoke.skill_id), invoke.items): return false
 	if float(invoke.reuse) > 0.0: world.skill_cooldowns["invoke_spell:%d" % int(invoke.cast_spell)] = float(invoke.reuse)
 	_count(invoke)
@@ -416,23 +385,27 @@ func survives() -> int:
 # --- the spells ------------------------------------------------------------
 
 func run(owner: String, nodes: Array, target: TwilightMonster) -> void:
+	# As run_chain: the sprites wait until the last buff is on.
+	var outer: bool = service._approx_effects_deferred
+	service._approx_effects_deferred = true
 	for node: Dictionary in nodes:
-		if node.has("requires") and int(service.catalog.learned.get(node.requires, 0)) <= 0: continue
+		if not service._child_allowed(node): continue
 		if float(node.delay) > 0.0:
 			if _queue.size() < MAX_QUEUED: _queue.append({"owner":owner, "node":node, "due":float(node.delay), "target":weakref(target), "life_id":target.life_id if is_instance_valid(target) else -1, "map":world.field_map})
 		else: _execute(owner, node, target)
+	if not outer: service._flush_approx_target_effects()
 
 func _execute(owner: String, node: Dictionary, target: TwilightMonster) -> void:
 	match str(node.effect):
 		"heal":
 			service.heal({"id":owner, "mode":"proc", "_late_effect":true}, int(node.amount))
-			_show_row(owner, node)
+			_show_row(node)
 		"regen":
-			_regens[int(node.row_id)] = {"node":node, "left":float(node.seconds), "clock":0.0}
-			_show_row(owner, node)
+			_regens[int(node.spell_id)] = {"node":node, "left":float(node.seconds), "clock":0.0}
+			_show_row(node)
 		"immortal":
 			service.apply_buff({"id":owner, "name":str(service.catalog.record_for(owner).get("name", owner)) + " (불사)", "duration":float(node.seconds), "stats":{"invulnerable":1}, "mode":"approx_proc"})
-			_show_row(owner, node)
+			_show_row(node)
 		"evade_next":
 			evade_left = int(node.count)
 			evade_seconds = float(node.seconds)
@@ -472,8 +445,8 @@ func victims(owner: String, node: Dictionary, target: TwilightMonster) -> Array[
 	elif alive: result.append(target)
 	return result
 
-func _show_row(owner: String, node: Dictionary) -> void:
-	service.show_row_effect(owner, service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.row_id)), world.player.global_position)
+func _show_row(node: Dictionary) -> void:
+	if node.has("effect_spell"): service.show_row_effect(service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.effect_spell)), world.player.global_position)
 
 # --- what stays ------------------------------------------------------------
 
@@ -481,9 +454,9 @@ func _show_row(owner: String, node: Dictionary) -> void:
 ## the caster (FollowCaster) or where it was cast. 근사: the first at 0 s.
 func start_plate(owner: String, node: Dictionary, at: Vector2) -> void:
 	if _plates.size() >= MAX_QUEUED: return
-	_plates = _plates.filter(func(plate: Dictionary) -> bool: return int(plate.node.row_id) != int(node.row_id))
+	_plates = _plates.filter(func(plate: Dictionary) -> bool: return int(plate.node.spell_id) != int(node.spell_id))
 	var plate: Dictionary = {"owner":owner, "node":node, "at":at, "age":0.0, "done":0, "map":world.field_map}
-	_show_row(owner, node)
+	_show_row(node)
 	_plates.append(plate)
 	_pulse(plate)
 
@@ -495,7 +468,7 @@ func repeat_cast(skill: Dictionary, direction: Vector2) -> void:
 	var timed: Dictionary = reader.plate(int(dice.get("damage_spell_id", 0)))
 	if timed.is_empty(): return
 	_plates = _plates.filter(func(plate: Dictionary) -> bool: return str(plate.get("skill", {}).get("id", "")) != str(skill.id))
-	_plates.append({"skill":skill, "direction":direction, "node":{"row_id":int(dice.damage_spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
+	_plates.append({"skill":skill, "direction":direction, "node":{"spell_id":int(dice.damage_spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
 
 ## The plates among a self buff's area children (우라칸 107203); their first hit
 ## is the cast's own. They end with the buff.
@@ -503,8 +476,8 @@ func repeat_area(owner: String, name: String, area: Dictionary) -> void:
 	_plates = _plates.filter(func(plate: Dictionary) -> bool: return str(plate.get("buff", "")) != name)
 	for node: Dictionary in area.nodes:
 		if str(node.effect) != "damage": continue # 107823, 107843: urakan523
-		var timed: Dictionary = reader.plate(int(node.get("row_id", 0)))
-		if not timed.is_empty(): _plates.append({"owner":owner, "buff":name, "area":area, "effect":node, "node":{"row_id":int(node.row_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
+		var timed: Dictionary = reader.plate(int(node.get("effect_spell", node.spell_id)))
+		if not timed.is_empty(): _plates.append({"owner":owner, "buff":name, "area":area, "effect":node, "node":{"spell_id":int(node.spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
 
 func _pulse(plate: Dictionary) -> void:
 	plate.done = int(plate.done) + 1

@@ -187,7 +187,7 @@ func run() -> void:
 		blocker.blocked = []
 		# A refused payment withdraws only this registration.
 		var refusing := RefusedPayment.new()
-		for property: String in ["world", "catalog", "vfx", "status", "summons", "local_runtime", "estimated_nodes", "progression", "spell_move", "equipment_links", "equipment_balance", "runtime_defaults"]:
+		for property: String in ["world", "catalog", "vfx", "status", "summons", "local_runtime", "estimated_nodes", "progression", "spell_move", "equipment_links", "equipment_balance", "runtime_defaults", "gunner"]:
 			refusing.set(property, service.get(property))
 		world.active_skill_buffs["combat_cost_fixture_buff"] = {"remaining":30.0, "break_on_attack":true, "stats":{}}
 		var generation: int = world.combat_generation
@@ -202,7 +202,7 @@ func run() -> void:
 		idle(world)
 		world.mp = world._effective_max_mp()
 		var mp0: int = world.mp
-		var cost: int = int(service.catalog.resolve(record).get("mp", 0))
+		var cost: int = world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(record))
 		check(service.cast(record), "C02 normal cast succeeds")
 		check(world.mp == mp0 - cost and not world.pending_attack.is_empty() and world.pending_attack.has("original_skill") and float(world.skill_cooldowns.get(skill_name, 0.0)) >= 0.0 and world.skill_global_cooldown > 0.0, "C02 normal cast pays once and registers")
 		var payment := CountedPayment.new()
