@@ -456,21 +456,36 @@ static func confirm_cart(tree: SceneTree, window: Object) -> void:
 ## _sale_review): touches 확인 on every page, or 취소. False when none is open.
 static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> bool:
 	var asked: bool = false
-	for page: int in 4:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var store: Variant = controller.get("_store_window") if is_instance_valid(controller) else null
+	if store != null and store.is_open() and not store.sell_list.lines.is_empty():
+		var sell: Control = store.sell_list.scene.source_nodes[33372].get_meta("source_button")._input_area
+		await _press(tree, sell)
+	for page: int in 8:
 		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
 		# The purchase result window that follows takes the same node name.
 		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree() or not "confirm_button" in dialog: return asked
 		asked = true
-		var button: Control = dialog.confirm_button if accept else dialog.cancel_button
-		var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
-		for down: bool in [true,false]:
-			var event := InputEventScreenTouch.new()
-			event.position = tree.root.get_final_transform() * point
-			event.index = 42
-			event.pressed = down
-			tree.root.push_input(event,false)
-			await tree.process_frame
+		await _press(tree, dialog.confirm_button if accept else dialog.cancel_button)
 	return asked
+
+## The bag of a store just opened fills over a few frames.
+static func bag_ready(tree: SceneTree, store: Variant) -> bool:
+	for turn: int in 600:
+		if store == null or not store.is_open(): return false
+		if not store._loading: return true
+		await tree.process_frame
+	return false
+
+static func _press(tree: SceneTree, button: Control) -> void:
+	var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for down: bool in [true,false]:
+		var event := InputEventScreenTouch.new()
+		event.position = tree.root.get_final_transform() * point
+		event.index = 42
+		event.pressed = down
+		tree.root.push_input(event,false)
+		await tree.process_frame
 
 static func first_button(node: Node, visible_only: bool = false) -> Variant:
 	if visible_only and node is CanvasItem and not (node as CanvasItem).visible: return null
@@ -655,7 +670,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 			window.close()
 			hud.call("_close_workspace")
 			return
-		check(window.bag_rows().is_empty() and window.line_stats.lookups==0,"purchase mode builds no bag rows")
+		check(await bag_ready(self,window) and window._tab=="all","the 전체 tab of the bag fills by itself")
 		for pair: Array in [[5156,"equip"],[1668,"etc"],[8648,"all"]]:
 			var sale: Node2D=window.order.scene.project_player([66288]).player
 			await tap(button_point(sale.source_nodes[pair[0]]))
@@ -1086,7 +1101,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 			if not check(max_count>0 and window.order.pending.count==max_count and window.order.pending.target==829,"MAX 82.9 on a second cart"):return
 			await tap(button_point(window.order.scene.source_nodes[35228]))
 			check(window.last_purchase.get("ok",false) and world.gold==funds-3*int(goods[0].price)-max_count*int(goods[1].price) and world.inventory[second.name]==held+max_count and world.inventory[first.name]==int(stock.get(first.name,0))+6,"combined MAX settles against both displayed products")
-			check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows after both successful checkouts")
+			check(window._tab=="all" and not window.sell_list.shown(),"the bag stays open beside the goods after both checkouts")
 			evidence["max_cart"]=[max_count,world.gold,world.inventory[first.name],world.inventory[second.name]]
 			var record:=FileAccess.open(path,FileAccess.WRITE)
 			record.store_string(JSON.stringify({"key":first.name,"count":world.inventory[first.name],"gold":world.gold,"second":second.name,"other_count":world.inventory[second.name],"revision":runtime.state.revision}))
@@ -1096,7 +1111,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 		refusals[fault]=result.get("reason","")
 		if fault=="stack":check("스택" in str(refusals[fault]),"second stack itself blocks delivery")
 		if fault=="rule":check("판매행" in str(refusals[fault]),"second product eligibility rechecked")
-		check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows "+fault)
+		check(window._tab=="all" and not window.sell_list.shown(),"the bag stays open beside the goods "+fault)
 		check(not result.get("ok",true) and world.inventory==before and world.gold==coins and runtime.export_state()==ledger and FileAccess.get_sha256(world.save_path())==digest,"no partial purchase "+fault+" "+str(result))
 		if fault=="write":
 			# The file is byte for byte the same (checked above): a refusal, not an
