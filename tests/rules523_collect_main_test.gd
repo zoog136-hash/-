@@ -40,6 +40,12 @@ func cases() -> void:
 	item_collections_one_by_one()
 	card_collections()
 	card_stats()
+	# The worn cards are owned meanwhile, which could complete a collection.
+	var owned: Dictionary = world.card_draw_fusion.owned.duplicate(true)
+	card_procs()
+	relic_pickup()
+	world.card_draw_fusion.owned = owned
+	reset()
 	first_attack()
 	pvp_evasion()
 	dark_resistance()
@@ -233,6 +239,78 @@ func card_stats() -> void:
 	reset()
 	if wear("성물", 22172): check(world._ranged_accuracy_stat() - hit == 2, "가드리아의 활 원거리 명중 +2: %d" % (world._ranged_accuracy_stat() - hit))
 	reset()
+
+class ForcedProc extends "res://scripts/cards/native_option_combat.gd":
+	func roll(_weight: int) -> bool: return true
+
+## Procs of single cards, from their own rows; the invoke roll itself is forced.
+func card_procs() -> void:
+	var combat := ForcedProc.new()
+	combat.configure(world.option_awakening)
+	user.hp = 1000000; user.max_hp = 1000000
+	npc.hp = 1000000; npc.max_hp = 1000000
+	var strike: Callable = func(target: TwilightMonster) -> Array:
+		world.skill_cooldowns.clear()
+		var before: int = target.hp
+		combat.on_hit(target)
+		return [combat.fired.duplicate(), before - target.hp]
+	# 할파스: 330 + 1 to the monsters around, by the usual magic hit roll.
+	reset()
+	if wear("변신", 24504):
+		var landed: Array = []
+		for i: int in 20: landed.append(strike.call(npc))
+		var amounts: Array = landed.map(func(row: Array) -> int: return row[1]).filter(func(amount: int) -> bool: return amount > 0)
+		evidence["halphas_crash"] = amounts
+		check(landed.all(func(row: Array) -> bool: return row[0].has(20364)) and amounts.size() > 5 and amounts.all(func(amount: int) -> bool: return amount >= 250), "24504 어비스 크래시 strikes: %s" % [amounts])
+	# 린드비오르: no spells, 30% slower, on a monster too.
+	reset()
+	if wear("마법인형", 19451):
+		var held: int = 0
+		for i: int in 20:
+			npc.silence_remaining = 0.0
+			var row: Array = strike.call(npc)
+			if row[0].has(11811) and npc.silence_remaining >= 4.0 and npc.silence_remaining <= 6.0: held += 1
+		evidence["lindvior_dispel"] = held
+		check(held >= 15, "19451 린드비오르 디스펠 silences for 4 to 6 s: %d of 20" % held)
+		npc.silence_remaining = 0.0
+	# 카이저: only on an AI user, 210 to 300, then fear.
+	reset()
+	if wear("성물", 21908):
+		check(not strike.call(npc)[0].has(15538), "카이저 spares monsters (TargetKind 52)")
+		var feared: int = 0
+		var amounts: Array = []
+		for i: int in 40:
+			user.fear_remaining = 0.0
+			var row: Array = strike.call(user)
+			if row[0].has(15538): amounts.append(row[1])
+			if user.fear_remaining >= 4.0 and user.fear_remaining <= 6.0: feared += 1
+		evidence["kaiser"] = {"damage":[amounts.min(), amounts.max()] if not amounts.is_empty() else [], "feared":feared}
+		check(amounts.size() == 40 and amounts.min() > 0 and amounts.max() <= 300 and feared > 5 and feared < 40, "21908 카이저: %s" % evidence["kaiser"])
+		user.fear_remaining = 0.0
+	# 도펠겡어 그랩: the class's main stat +15 for 5 s.
+	reset()
+	if wear("변신", 12243):
+		var aura: Script = preload("res://scripts/crafting/enchant_aura523.gd")
+		var strength: int = world._effective_attribute("STR")
+		check(not strike.call(npc)[0].has(1584) and world._effective_attribute("STR") == strength, "그랩 spares monsters")
+		check(strike.call(user)[0].has(1584) and world._effective_attribute("STR") - strength == 15, "12243 그랩: STR +15 for a knight: %d" % (world._effective_attribute("STR") - strength))
+		strike.call(user)
+		check(world._effective_attribute("STR") - strength == 15, "renewed, never added twice")
+		aura.tick(world, 5.1)
+		check(world._effective_attribute("STR") == strength, "and gone after 5 s")
+	reset()
+
+## 지배자 기르타스의 뿔: items are picked up from 5 cells farther.
+func relic_pickup() -> void:
+	reset()
+	world._relic_loot = [-1000000, 0]
+	var bare: float = world._ground_pickup_radius()
+	if wear("성물", 23531):
+		world._relic_loot = [-1000000, 0]
+		same(world._ground_pickup_radius() - bare, 5 * world.LOOT_CELL, "LootDistanceAbsolute 5")
+	reset()
+	world._relic_loot = [-1000000, 0]
+	same(world._ground_pickup_radius(), bare, "without the relic")
 
 ## 선공 인식 불가: the group's monsters do not start; others do, and a fight goes on.
 func first_attack() -> void:

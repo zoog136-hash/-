@@ -5442,9 +5442,30 @@ func _collect_ground_drop(drop: Button) -> bool:
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
 
+## Pixels of one LootDistance cell: 마그네틱 핸드's original +2 is 70 here.
+const LOOT_CELL: float = 35.0
+var _relic_loot: Array = [-1000000, 0]
+## LootDistanceAbsolute of the worn relic or the relic in the extra slot, looked
+## up twice a second at most.
+func _relic_loot_cells() -> int:
+	var now: int = Time.get_ticks_msec()
+	if now - int(_relic_loot[0]) >= 500:
+		var cells: int = 0
+		var relic: Variant = equipped_catalog.get("성물", {})
+		if relic is Dictionary and not relic.is_empty(): cells = int(_verified_catalog_record("성물", relic).get("source_card_loot_cells", 0))
+		var extra: String = option_awakening.active_subslot_identity(true) if option_awakening != null else ""
+		if not extra.is_empty():
+			for effect: Dictionary in preload("res://scripts/cards/patch523_slot_data.gd").relic_subslot_buff(preload("res://scripts/cards/native_relic_subslot.gd").identity_key(extra)).get("effects", []):
+				if str(effect.type.Name) == "LootDistanceAbsolute": cells = maxi(cells, int(effect.bonus.Value))
+		_relic_loot = [now, cells]
+	return int(_relic_loot[1])
+
 ## The one pickup distance: every pickup path (AUTO, by hand, original drops,
 ## stacks put down by the player) reads it here.
 func _ground_pickup_radius() -> float:
+	# The relic's row hides 마그네틱 핸드 (HideBuff 70361): it replaces it.
+	var relic_cells: int = _relic_loot_cells()
+	if relic_cells > 0: return GROUND_PICKUP_RADIUS + relic_cells * LOOT_CELL
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
 
