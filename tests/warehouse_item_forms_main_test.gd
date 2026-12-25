@@ -35,7 +35,9 @@ func run() -> void:
 		var controller: Variant=world.hud.get("original_main_ui_controller")
 		pack_mode=is_instance_valid(controller) and controller.get("_pack")!=null and controller._pack.manifest.get("scenes",{}).has(STORAGE.ROOT)
 		metrics["pack_mode"]=pack_mode
-		if pack_mode:await _touch_route()
+		if pack_mode:
+			await _touch_route()
+			await _from_level()
 		else:await _fallback_route()
 	print("WAREHOUSE_ITEM_FORMS_METRICS ",JSON.stringify(metrics))
 	print("WAREHOUSE_ITEM_FORMS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode}, pack_mode, "original 창고 window touch route")))
@@ -355,6 +357,44 @@ func _touch_route() -> void:
 		check(_count("store",str(item.name))==0 and _count("bag",str(item.name))==int(item.bag)+(1 if str(item.name)==legacy else 0),label+" is back in the bag after save -> load")
 	for label: String in moved_ids:
 		check(_same(world.item_instances.get(moved_ids[label][0],{}),moved_ids[label][1],label+":final"),label+" record is unchanged after the round trip")
+
+## BonusType 8712 StorableOnEnchant: gear the warehouse refuses is taken from
+## its original level on (CONTROL, 싸울아비 장검 (각인), has no such row).
+const FROM_LEVEL := {629:7, 44932:8, 140701:4}
+const CONTROL := 123772
+func _from_level() -> void:
+	var grants := preload("res://scripts/loot/patch523_item_inventory.gd")
+	var units: Array=[]
+	for id: int in [629,44932,140701,CONTROL]:
+		for level: int in [int(FROM_LEVEL.get(id,10))-1,int(FROM_LEVEL.get(id,10))]:
+			var known: Array=world.item_instances.keys()
+			var done: bool=grants.commit(world,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":level}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+			var uid: String=""
+			for key: String in world.item_instances:
+				if not known.has(key):uid=key
+			if not check(done and int(world.item_instances.get(uid,{}).get("level",-1))==level,"#%d +%d granted" % [id,level]):return
+			units.append([id,level,uid,FROM_LEVEL.has(id) and level>=int(FROM_LEVEL[id])])
+	if not await _open_by_npc():return
+	var storage: RefCounted=world.hud.original_main_ui_controller._storage_window
+	var gold: int=world.gold
+	for unit: Array in units:
+		var name: String=str(world.item_instances[unit[2]].name)
+		var label: String="#%d +%d" % [unit[0],unit[1]]
+		check(_row(storage,"bag",name,unit[2]).is_empty()!=unit[3],label+" is listed only from its original level")
+		var entry: Dictionary=world.item_instances[unit[2]].duplicate(true)
+		world._warehouse_transfer(name,1,"deposit",unit[2])
+		check(world.warehouse.instances.has(unit[2])==unit[3] and world.item_instances.has(unit[2])!=unit[3],label+(" is stored" if unit[3] else " stays in the bag")+": "+world.hud.message_label.text)
+		if unit[3]:check(_same(world.warehouse.instances[unit[2]],entry,label),label+" keeps its own record")
+		elif FROM_LEVEL.has(unit[0]):check(world.hud.message_label.text=="+%d부터 창고에 보관할 수 있습니다" % FROM_LEVEL[unit[0]],label+" names the level: "+world.hud.message_label.text)
+	check(world.gold==gold,"nothing is paid")
+	check(world._save_game(true)==OK,"save with the enhanced gear stored")
+	world._load_game(true)
+	await frames(4)
+	for unit: Array in units:
+		if not unit[3]:continue
+		check(int(world.warehouse.instances.get(unit[2],{}).get("level",-1))==unit[1],"#%d +%d is in the warehouse after a load" % [unit[0],unit[1]])
+		world._warehouse_transfer(str(world.warehouse.instances.get(unit[2],{}).get("name","")),1,"withdraw",unit[2])
+		check(int(world.item_instances.get(unit[2],{}).get("level",-1))==unit[1],"#%d +%d comes back" % [unit[0],unit[1]])
 
 ## --- No pack (CI): the TWILIGHT warehouse confirmation ------------------------
 
