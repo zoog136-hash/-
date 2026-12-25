@@ -296,6 +296,7 @@ const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
 @export var potion_feedback_enabled: bool = false
 var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const LEVEL_STAT_POINTS = preload("res://scripts/growth/level_stat_points523.gd")
 const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
@@ -5307,7 +5308,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# equipment, skill, collection and inventory surface here stalls the very
 	# frame in which loot appears. Level changes still publish all new stats.
 	if level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
-		# A level-up with stat points already rebuilt every HUD surface this
+		# The level-up already rebuilt every HUD surface this
 		# frame (523.882: kill.level 615 ms + kill.hud 364 ms for one level).
 		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled or alignment_stage_changed: _update_hud()
 		else:
@@ -6266,9 +6267,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	return true
 
 func _stat_points_for_level_up(new_level: int) -> int:
-	# Every level-up grants one allocatable point so the stat-growth screen is
-	# immediately useful and predictable in the offline RPG.
-	return 1 if new_level >= 2 else 0
+	return LEVEL_STAT_POINTS.points(new_level)
 
 func _on_stat_increase_requested(stat_name: String) -> void:
 	if stat_points <= 0:
@@ -6278,7 +6277,7 @@ func _on_stat_increase_requested(stat_name: String) -> void:
 		return
 	var property := stat_name.to_lower() + "_stat"
 	var base: int = get(property)
-	var limit := BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension
+	var limit: int = consumable_service.stat_cap(stat_name)
 	if base >= limit:
 		hud.show_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat_name, limit])
 		return
@@ -6305,7 +6304,6 @@ func prewarm_boss_overhead(npc_class_id: int) -> bool:
 	return is_instance_valid(controller) and controller.has_method("prewarm_boss_overhead") and controller.prewarm_boss_overhead(npc_class_id)
 
 func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
-	var gained_stat_points: bool = false
 	var reached: Array = []
 	while experience >= exp_need and LEVEL_CAP.open(level):
 		experience -= exp_need
@@ -6326,7 +6324,6 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		stat_points += awarded_points
 		if quiet: continue
 		if awarded_points > 0:
-			gained_stat_points = true
 			if not quiet:hud.show_message("레벨 업! Lv.%d · 스탯 포인트 +%d" % [level, awarded_points])
 			if not quiet:hud.append_log("Lv.%d 달성 · 스탯 포인트 +%d" % [level, awarded_points])
 		elif not quiet:
@@ -6334,14 +6331,13 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
-	# The new stat points show on the HUD and in the level-up message; the
-	# character window is no longer opened by itself on every such level-up
+	# The new level and stat points show on the HUD and in the level-up message; the
+	# character window is no longer opened by itself on a level-up
 	# (user decision 2026-12-08: it cost 27-29 ms per level-up, 92 ms the
 	# first time, and interrupted hunting).
-	if gained_stat_points and not quiet:
-		if publish_hud:
-			_update_hud()
-			_level_up_hud_frame = Engine.get_process_frames()
+	if publish_hud and not quiet and not reached.is_empty():
+		_update_hud()
+		_level_up_hud_frame = Engine.get_process_frames()
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
 		var window_started: int = FRAME_HITCH.now()
@@ -6370,6 +6366,7 @@ var _level_up_hud_frame: int = -1
 var last_level_up_prewarm: Dictionary = {}
 
 func prewarm_level_up_presentation() -> void:
+	LEVEL_STAT_POINTS.prewarm()
 	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
 	if not is_instance_valid(controller) or not controller.has_method("prewarm_level_up"): return
 	var started: int = FRAME_HITCH.now()
@@ -16736,7 +16733,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"wis": _effective_attribute("WIS"),
 		"cha": _effective_attribute("CHA"),
 		"stat_points": stat_points,
-		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
+		"base_stat_allocation_cap": consumable_service.stat_cap("STR"),
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
 		"potion_heal_percent": STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")),
 		"mp_cost_reduction": STAT_EFFECTS523.publish_mp_percent(self),
