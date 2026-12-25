@@ -329,8 +329,10 @@ func _read_result(w: Node, success: bool) -> void:
 		check(template.get_child_count()>0, "awarded options are drawn in the original list")
 	check(w.hud.is_option_awakening_busy() and not is_instance_valid(w.hud.option_awakening_reveal), "original result covers the form")
 	var blocker: Control = scene.get_node("AwakeningResultTouch")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await _tap(blocker)
 	check(not page.is_open() and _ledger(w) == before and FileAccess.get_sha256(w.save_path()) == disk, "acknowledgement returns to the form without a second debit or roll")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 
 ## A node's position in the scene root's space (the authored slot space).
 func _root_position(scene: Node2D, node: Node2D) -> Vector2:
