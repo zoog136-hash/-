@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, triple_spirit, one_owner, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -371,7 +371,7 @@ func rune() -> void:
 		return seen("invoke:17342") > 0)
 	t.check(int(t.world.inventory["에테르 결정체"]) == 300 - int(option(17342).MaterialAmount), "샌드 스톰 pays 3")
 	t.check(enemies[1].hp < enemies[1].max_hp and enemies[2].hp == enemies[2].max_hp, "and hits its area")
-	# 슈퍼 소닉: ON or OFF, never both.
+	# 슈퍼 소닉: ON or OFF, never both; ON unless the player switched it.
 	job("마검사", ["소닉 블레이드", "슈퍼 소닉"], "마검")
 	enemies = [t.spawn(Vector2(32, 0)), t.spawn(Vector2(64, 0)), t.spawn(Vector2(96, 0))]
 	t.world.inventory["에테르 결정체"] = 100000
@@ -379,8 +379,13 @@ func rune() -> void:
 	near(seen("invoke:16982") + seen("invoke:16992"), odds(79062, 16982), 400, "슈퍼 소닉 once at 18%")
 	t.check(seen("invoke:16992") == 0 and enemies[1].hp < enemies[1].max_hp, "ON chains to the next enemy")
 	t.world.inventory.erase("에테르 결정체")
+	var chained: int = seen("invoke:16982")
 	for i: int in 200: t.attack(enemies[0])
-	t.check(seen("invoke:16992") > 0, "without the material the OFF hit answers")
+	t.check(seen("invoke:16992") == 0 and seen("invoke:16982") == chained, "ON without the material: neither (79062 removes 79072)")
+	switch("슈퍼 소닉", false)
+	for i: int in 400: t.attack(enemies[0])
+	near(seen("invoke:16992"), odds(79072, 16992), 400, "OFF strikes once, free")
+	t.check(seen("invoke:16982") == chained, "and never chains")
 
 func lunatic_and_double() -> void:
 	job("다크엘프", ["더블 브레이크"], "이도류")
@@ -649,6 +654,7 @@ func triple_spirit() -> void:
 func proc_choices() -> void:
 	# The PC and monster options of one skill stay apart.
 	job("신성검사", ["세라핌"], "한손검")
+	switch("세라핌", true)
 	var enemy = t.spawn(Vector2(32, 0))
 	t.world.inventory["신성석"] = 100000
 	for i: int in 400: t.attack(enemy)
@@ -659,6 +665,7 @@ func proc_choices() -> void:
 func seraphim_without_stones() -> void:
 	for stones: int in [100000, 1]:
 		job("신성검사", ["세라핌", "세인트 카운터", "세인트 그레이스"], "한손검")
+		switch("세라핌", true)
 		var enemy = t.spawn(Vector2(32, 0))
 		t.world.inventory["신성석"] = stones
 		t.world.hud.message_label.text = ""
@@ -666,7 +673,10 @@ func seraphim_without_stones() -> void:
 		var wings: int = seen("invoke:20774")
 		if stones == 1:
 			t.check(wings == 0 and int(t.world.inventory["신성석"]) == 1, "no wings without 2 신성석, and the last one stays")
-			t.check(not t.world.skill_cooldowns.has("invoke_spell:118344") and t.world.hud.message_label.text.is_empty(), "no reuse time starts and nothing is said: " + t.world.hud.message_label.text)
+			t.check(not t.world.skill_cooldowns.has("invoke_spell:118344") and t.world.hud.message_label.text == "세라핌 · 신성석이 부족합니다.", "no reuse time starts, and it says why: " + t.world.hud.message_label.text)
+			t.world.hud.message_label.text = ""
+			for i: int in 300: t.attack(enemy, "melee", true)
+			t.check(t.world.hud.message_label.text.is_empty() and float(t.world.skill_cooldowns.get("invoke:20774:missing", 0)) == 30.0, "once in 30 s, not at each hit")
 			t.world.inventory["신성석"] = 3
 			for i: int in 600: t.attack(enemy, "melee", true)
 			t.check(seen("invoke:20774") == 1 and int(t.world.inventory["신성석"]) == 1, "with 3 it comes once")
@@ -678,6 +688,68 @@ func seraphim_without_stones() -> void:
 		t.world.inventory["신성석"] = 0
 		for i: int in 600: t.attack(pc)
 		near(seen("invoke:20784"), odds(91594, 20784), 600, "its PC option needs no 신성석")
+
+func switch(name: String, on: bool) -> void: t.skills.toggles[str(t.record(name).id)] = on
+
+## 세라핌, 샌드 스톰 and 슈퍼 소닉 are switched as the original does: which
+## options each state has, the first state, and what the player sees of it.
+func switches() -> void:
+	var world: Node = t.world
+	var slots: Array = world.quickslots.duplicate(true)
+	for row: Array in [["신성검사", "세라핌", "한손검", 117624, false, "신성석", 2], ["마검사", "샌드 스톰", "마검", 95162, true, "에테르 결정체", 3], ["마검사", "슈퍼 소닉", "마검", 94982, true, "에테르 결정체", 3]]:
+		var name: String = row[1]
+		var learned: Array = [name, "소닉 블레이드"] if name == "슈퍼 소닉" else [name, "세인트 그레이스"] if name == "세라핌" else [name]
+		job(row[0], learned, row[2])
+		var record: Dictionary = t.record(name)
+		if not t.check(record.has("switch523"), name + " has a switch"): continue
+		var id: String = str(record.id)
+		var on_spell: int = t.read_value(row[3], "ToggleOnSpellClassID")
+		var buffs: Dictionary = {false:t.read_value(row[3], "BuffClassID"), true:t.read_value(on_spell, "BuffClassID")}
+		for spell: int in [row[3], on_spell]:
+			var source: Dictionary = t.SOURCE.row("SpellClass", spell)
+			t.check([int(source.MPCost), int(source.HPCost), int(source.SpellMaterialItemAmount), int(source.CastDelay)] == [0, 0, 0, 0] and source.IsAuto == false, "%d: free, no reuse time, not for AUTO" % spell)
+		# The invokes of a state are the options its BuffClass alone holds.
+		var own: Dictionary = {}
+		for state: bool in buffs:
+			own[state] = t.catalog.source523.buff_data(buffs[state]).bonuses.filter(func(entry: Dictionary) -> bool: return str(entry.type.Name) == "InvokeOption").map(func(entry: Dictionary) -> int: return int(entry.bonus.BonusApplicationTargetID))
+		for state: bool in buffs:
+			var wanted: Array = own[state].filter(func(option_id: int) -> bool: return not own[not state].has(option_id))
+			var read: Array = t.skills.invokes.of("spell").filter(func(invoke: Dictionary) -> bool: return invoke.switch == state).map(func(invoke: Dictionary) -> int: return int(invoke.option_id))
+			wanted.sort(); read.sort()
+			t.check(read == wanted, "%s %s: %s of the rows %s" % [name, "ON" if state else "OFF", read, wanted])
+		t.check(record.proc_items == {row[5]:row[6]}, "%s names %s %d" % [name, row[5], row[6]])
+		t.check(t.procs.is_on(id) == row[4] and world._quickslot_toggle_state(record) == int(row[4]), "%s starts %s" % [name, "ON" if row[4] else "OFF"])
+		# The quick slot: a pull and a tap switch it, AUTO never does.
+		t.check(world._quickslot_registration_error("skill", name).is_empty() and world._quickslot_registration_error("skill_auto", name).is_empty(), name + " can be put on a quick slot")
+		world._on_quickslot_assignment_requested(0, "skill", name)
+		t.check(bool(world.effective_quickslots()[0].get("auto", false)) == row[4], name + ": the slot shows its state")
+		for on: bool in [not row[4], row[4]]:
+			world.skill_global_cooldown = 0
+			world.mp = world._effective_max_mp()
+			var before: Array = [world.mp, world.hp, int(world.inventory.get(row[5], 0))]
+			world._on_quickslot_edit_requested("auto_on" if on else "auto_off", 0, -1)
+			t.check(t.procs.is_on(id) == on and bool(world.effective_quickslots()[0].auto) == on and world.hud.message_label.text.begins_with(name + (" ON" if on else " OFF")), "%s: the pull switches it: %s" % [name, world.hud.message_label.text])
+			t.check([world.mp, world.hp, int(world.inventory.get(row[5], 0))] == before, "%s: free: %s, %s" % [name, before, [world.mp, world.hp]])
+			var shown: Array = DETAIL.proc_rows(record, t.resolved(name), t.skills, "")
+			t.check(shown.has(["상태", "ON" if on else "OFF"]) and shown.has(["재료", "%s %d개" % [row[5], row[6]]]) and shown.any(func(line: Array) -> bool: return line[0] == "전환"), "%s: its detail says so: %s" % [name, shown])
+			var icon: Dictionary = t.catalog.passive_buff_rows().get("passive:" + id, {})
+			t.check(icon.is_empty() if t.SOURCE.row("BuffClass", buffs[on]).IsHide else int(icon.get("source_buff_class", {}).get("ID", 0)) == buffs[on], "%s: the effect icon is BuffClass %d's" % [name, buffs[on]])
+			t.check(not t.skills.auto_wants(record, null), name + ": AUTO leaves it")
+			t.check(t.skills.export_state().toggles.get(id) == on, name + ": the state is saved")
+			reload()
+			t.check(t.procs.is_on(id) == on, name + ": and read back")
+		t.skills.import_state({})
+		t.check(t.procs.is_on(id) == row[4], name + ": a save without a state")
+		world.skill_global_cooldown = 0
+		t.check(t.skills.cast(record, true) and t.procs.is_on(id) != row[4], name + ": a tap too")
+		# OFF starts nothing that takes a material.
+		switch(name, false)
+		world.inventory[row[5]] = 100000
+		var enemy = t.spawn(Vector2(32, 0))
+		for i: int in 600: t.attack(enemy)
+		t.check(int(world.inventory[row[5]]) == 100000, name + " OFF takes nothing")
+		if name == "세라핌": t.check(enemy.hp == enemy.max_hp - 600 and float(t.resolved("세인트 그레이스").cooldown) == 300.0, "세라핌 OFF: no wings on anyone, its 세인트 그레이스 stays")
+	world.quickslots = slots
 
 ## No InvokeOption is run by both original_procs523 and source_invokes523, and
 ## none twice by the latter, for any class with everything learned.

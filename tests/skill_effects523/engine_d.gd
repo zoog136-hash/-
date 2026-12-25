@@ -319,21 +319,24 @@ func groups() -> void:
 	var attack: Dictionary = t.skills.attack_context("melee", false, true)
 	t.success_rate("브레이브 멘탈(마스터) alone", value(64371, "InvokeOption", 7051) / 1000000.0 if value(64371, "InvokeOption", 7051) > 0.0 else 0.35, 3000, func() -> bool: return t.skills.outgoing_damage(100, attack) > 100 or t.skills.after_reduction_multiplier(attack) > 1.0)
 	t.check(t.catalog.superseded.has(str(t.record("브레이브 멘탈").id)), "the base roll is out")
-	# 슈퍼 소닉: ON while it can pay, OFF otherwise; never both.
+	# 슈퍼 소닉: one of its two BuffClasses at a time (RemoveBuffGroup).
 	t.current_job = "마검사"
 	t.arrange(["소닉 블레이드", "슈퍼 소닉"], "마검")
 	var list: Array = t.catalog.approx_invoke_list().filter(func(invoke: Dictionary) -> bool: return str(invoke.kind) == "spell")
-	t.check(list.size() == 2 and list.filter(func(invoke: Dictionary) -> bool: return invoke.has("items")).size() == 1 and list.filter(func(invoke: Dictionary) -> bool: return invoke.has("unless_items")).size() == 1, "슈퍼 소닉 has one ON and one OFF invoke: %s" % str(list.map(func(x: Dictionary) -> int: return int(x.option_id))))
+	t.check(list.size() == 2 and list.filter(func(invoke: Dictionary) -> bool: return invoke.has("items")).size() == 1 and list.filter(func(invoke: Dictionary) -> bool: return invoke.switch == false).size() == 1, "슈퍼 소닉 has one ON and one OFF invoke: %s" % str(list.map(func(x: Dictionary) -> int: return int(x.option_id))))
 	var item: String = str(list.filter(func(invoke: Dictionary) -> bool: return invoke.has("items"))[0].get("items", {}).keys()[0])
-	for held: int in [100000, 0]:
+	for case: Array in [[100000, true], [0, true], [0, false]]:
+		var held: int = case[0]
 		t.world.inventory[item] = held
+		t.skills.toggles[str(t.record("슈퍼 소닉").id)] = case[1]
 		var target: TwilightMonster = t.spawn(Vector2(t.world.tile_size, 0))
 		var before: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0))
 		for i: int in 2000:
 			t.world.skill_cooldowns.clear() # 96602, 96612 CastDelay 10 ms
 			t.skills.approx_attack_spells(target, attack)
 		var seen: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0)) - before
-		t.check(absf(seen - 360.0) < 90.0, "슈퍼 소닉 fires at 18%% with %d crystals: %d" % [held, seen])
+		var strikes: bool = held > 0 or not case[1]
+		t.check(absf(seen - 360.0) < 90.0 if strikes else seen == 0, "슈퍼 소닉 %s with %d crystals: %d" % ["ON" if case[1] else "OFF", held, seen])
 		if held > 0: t.check((held - int(t.world.inventory[item])) == seen * int(t.SOURCE.row("InvokeOption", 16982).MaterialAmount), "each ON hit pays its crystals")
 
 func cast_buffs() -> void:

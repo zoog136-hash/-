@@ -648,7 +648,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	if base.has("gunner523") and gunner.admits(base): return true
 	var shot: Dictionary = progression.off_shot(skill)
 	if not shot.is_empty(): skill = shot
-	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
+	if skill.mode == "toggle_proc" and (bool(skill.get("reference_approx523", false)) or skill.has("switch523")) and original_procs.is_on(str(skill.id)):
 		return (catalog.enabled(skill) or original_procs.switches_anyway(skill)) and world.hp > 0
 	# The disable paths above only turn an existing toggle off.
 	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():
@@ -1134,7 +1134,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			_emit_fx(id, "impact", world.player.global_position)
 			_emit_verified_source_effect(skill, "impact", world.player.global_position)
 		"toggle_proc":
-			toggles[id] = not bool(toggles.get(id, false))
+			toggles[id] = not original_procs.is_on(id)
 			if bool(skill.get("reference_approx523", false)) and not skill.get("stats", {}).is_empty():
 				if bool(toggles[id]): apply_buff(skill)
 				else: world.active_skill_buffs.erase(str(skill.name))
@@ -2904,14 +2904,14 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 		if not landed and not bool(invoke.on_miss): continue
 		var owner: String = str(invoke.get("skill_id",""))
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
+		if invoke.has("switch") and bool(invoke.switch) != original_procs.is_on(owner): continue
 		if invoke.has("against_player") and bool(invoke.against_player) != bool(target.get_meta("is_player_combatant", false)): continue
 		if invoke.has("learned") and int(catalog.learned.get(invoke.learned, 0)) <= 0: continue
 		# Param3: not again on a target that still has it.
 		if bool(invoke.get("no_stack", false)) and _approx_debuffed(owner, target): continue
 		if not invokes.ready(invoke) or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
-		# An #OFF invoke only while the #ON one cannot pay (player_skills523._settle_toggle_off).
-		if invoke.has("unless_items") and cost_reason({"id":owner,"items":invoke.unless_items}).is_empty(): continue
 		if invokes.cast(invoke, target): fired[owner] = true
+		elif invoke.has("switch"): original_procs._tell_missing({"key":"invoke:%d" % int(invoke.option_id), "record":catalog.record_for(owner)}, invoke.items)
 
 func _approx_debuffed(owner: String, target: TwilightMonster) -> bool:
 	var entry: Dictionary = status.debuffs.get(target.get_instance_id(), {})
@@ -3187,7 +3187,8 @@ func _index_proc_records() -> void:
 	var rolled: Array[Dictionary] = []
 	var counters: Array[Dictionary] = []
 	for base: Dictionary in records:
-		if not ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(base)
+		# A switched passive (세라핌) runs in approx_attack_spells.
+		if not ORIGINAL_PROCS.replaces(str(base.id)) and not base.has("switch523"): rolled.append(base)
 		if bool(base.get("reference_passive_counter", false)): counters.append(base)
 	_proc_source = records
 	_trigger_records = rolled
@@ -3304,7 +3305,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
-	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
+	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc") or skill.has("switch523"):return false
 	if is_area_cast(skill) and not _targeted_area(skill): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false
 	if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return local_runtime.auto_wants(skill)
