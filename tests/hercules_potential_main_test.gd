@@ -11,6 +11,7 @@ const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const REGEN = preload("res://scripts/loot/regen_weight523.gd")
 const WEIGHT_RULE = "res://scripts/combat/weight_penalty523.gd"
+const LIGHT_BAG = "res://tests/weightless_bag.gd"
 const KEY = WAVE + ":0"
 const THUNDER_SWORD := 436
 const KURTZ_SWORD := 438
@@ -99,20 +100,23 @@ func passive() -> void:
 		var wanted: Array = [float(buff_bonuses(89372, "Strength")[0].Value), 0.0, 0.0, buff_bonuses(89372, "HPRegenOverWeightProbability")[0].Value / 10000.0, buff_bonuses(89372, "MPRegenOverWeightProbability")[0].Value / 10000.0]
 		check(gained == wanted and not world.active_skill_buffs.has("헤라클레스"), "%s: %s, rows %s" % [type, gained, wanted])
 		if world.has_method("_melee_critical_chance"): check(is_equal_approx(world._melee_critical_chance(), crit), "no critical chance of its own")
-	# HP and MP recover above half the weight.
+	# HP and MP recover above half the weight. A suite whose bag weighs nothing
+	# gets the game's weights back for this case.
+	var bag: Script = load(LIGHT_BAG) if FileAccess.file_exists(LIGHT_BAG) else null
+	# The 82 % rule of its own change reads this skill itself.
+	var limit: Script = load(WEIGHT_RULE) if FileAccess.file_exists(WEIGHT_RULE) else null
+	if bag != null: bag.weigh(world)
 	arrange("광전사", "도끼", [])
 	world.inventory["인장석"] = 1000000
-	var heavy: bool = REGEN.stopped(world)
-	evidence["overweight with a million stones"] = heavy
-	if heavy:
-		check(REGEN.paid(world, 10, 0, false) == 0 and REGEN.paid(world, 10, 0, true) == 0, "half the weight stops the recovery")
-		catalog.learned[WAVE] = 1
-		catalog.revision += 1
-		world._invalidate_equipment_static()
-		check(REGEN.stopped(world) and REGEN.paid(world, 10, 0, false) == 10 and REGEN.paid(world, 10, 0, true) == 10, "헤라클레스 keeps all of it, HP too: %s" % [[REGEN.paid(world, 10, 0, false), REGEN.paid(world, 10, 0, true)]])
-	check(int(buff_bonuses(89372, "AttackAbleOverWeight")[0].Value) == 1, "attacks at any weight")
-	# The 82 % rule comes with another change; it reads this skill itself.
-	if FileAccess.file_exists(WEIGHT_RULE): check(load(WEIGHT_RULE).attacks_freely(world), "the weight rule knows 헤라클레스")
+	check(REGEN.stopped(world) and REGEN.paid(world, 10, 0, false) == 0 and REGEN.paid(world, 10, 0, true) == 0, "half the weight stops the recovery")
+	check(limit == null or not limit.attacks_freely(world), "and 82 % the attacks")
+	catalog.learned[WAVE] = 1
+	catalog.revision += 1
+	world._invalidate_equipment_static()
+	check(REGEN.stopped(world) and REGEN.paid(world, 10, 0, false) == 10 and REGEN.paid(world, 10, 0, true) == 10, "헤라클레스 keeps all of it, HP too: %s" % [[REGEN.paid(world, 10, 0, false), REGEN.paid(world, 10, 0, true)]])
+	check(int(buff_bonuses(89372, "AttackAbleOverWeight")[0].Value) == 1 and (limit == null or limit.attacks_freely(world)), "attacks at any weight")
+	evidence["82 % rule present"] = limit != null
+	if bag != null: bag.apply(world)
 
 func switching() -> void:
 	arrange("광전사", "도끼", [WAVE])
