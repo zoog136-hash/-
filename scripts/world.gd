@@ -116,6 +116,7 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const MAGIC_RESISTANCE = preload("res://scripts/combat/magic_resistance523.gd")
 const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
 const HUNT_EXPERIENCE = preload("res://scripts/combat/hunt_experience523.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
@@ -6137,6 +6138,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var critical: bool = rng.randf() < critical_chance
 	var contextual_damage: int=maxi(1,damage_value+int(original_skills.status.modifier(attacker,"source_"+normalized_type+"_damage") if original_skills!=null else 0)+growth.guardian_combat.npc_damage_delta(attacker,normalized_type))
 	var incoming_damage: int = _critical_damage(contextual_damage) if critical else contextual_damage
+	# Before every other reduction and shield. guard_attack: a
+	# spell whose original SpellAttackType is Melee or Range is not magic here.
+	if normalized_type == "magic" and guard_attack == "magic" and not attacker_is_pc and not patch523_npc_spells.ignores_mr(original_spell):
+		incoming_damage = MAGIC_RESISTANCE.taken(incoming_damage, _effective_mr())
 	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
 	var reduced: int = maxi(1, incoming_damage - _protection_title_reduction()) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
 	# Original equipment RangeDamageReduction (Value, shown as is): flat, ranged
