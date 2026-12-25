@@ -30,6 +30,8 @@ var _list: Dictionary
 var _rows: Array[Dictionary]
 var _done: Callable
 var _gap: int=0
+var _left: int=0
+var _lighting: bool=false
 var _playing: Array[Node2D]=[]
 
 func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dictionary], done: Callable) -> bool:
@@ -37,8 +39,14 @@ func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dicti
 	_list=list
 	_rows=rows
 	_done=done
-	for row: Dictionary in rows:
-		if not _spin(row):return false
+	_left=rows.size()
+	# The first row spins in the press's own frame, each other one a frame after
+	# the one above it: all of them at once held the press 0.2 s longer. Until
+	# its reels are there a row keeps what it showed before.
+	for row: Dictionary in rows.slice(1):
+		row.waiting=true
+		if not (row.before as Dictionary).is_empty():_window._keep_row(row.held,row.before)
+	if not _with_trees(_spin.bind(rows[0])):return false
 	var built: Dictionary=window._scene_of(window.SKIP,{"Bt_Touch":{"activate":_skip}},{})
 	if not built.get("ok",false):return false
 	touch=built.scene
@@ -49,9 +57,33 @@ func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dicti
 		# A scene freed this frame may still finish its clip.
 		if clip=="Start" and is_instance_valid(touch):touch.play("Loop",true))
 	touch.play("Start")
-	var first: Node2D=rows[0].spin
-	first.clip_finished.connect(_clip_finished)
+	_next_frame(_spin_next)
 	return true
+
+func _next_frame(step: Callable) -> void:
+	Engine.get_main_loop().process_frame.connect(step,CONNECT_ONE_SHOT)
+
+func _spin_next() -> void:
+	if touch==null:return
+	for row: Dictionary in _rows:
+		if not row.get("waiting",false):continue
+		_reveal(row)
+		if not _with_trees(_spin.bind(row)):_row_done()
+		_next_frame(_spin_next)
+		return
+
+## The saved result goes onto a waiting row, under its reels.
+func _reveal(row: Dictionary) -> void:
+	row.waiting=false
+	_window._keep_row(row.held,row.after)
+
+## Builds with the records the open window already read.
+func _with_trees(build: Callable) -> Variant:
+	var trees: Variant=_window._stage_trees
+	if trees==null:_window._stage_trees=_window._window_trees()
+	var built: Variant=build.call()
+	_window._stage_trees=trees
+	return built
 
 ## The row's reels in place of its unlocked fields, still in the old colours.
 func _spin(row: Dictionary) -> bool:
@@ -85,16 +117,18 @@ func _spin(row: Dictionary) -> bool:
 	_list.content.add_child(row.spin)
 	row.scene.hide()
 	_playing.append(row.spin)
+	row.spin.clip_finished.connect(_clip_finished.bind(row))
 	return row.spin.play(START).get("ok",false)
 
-func _clip_finished(clip: String) -> void:
+func _clip_finished(clip: String, row: Dictionary) -> void:
 	if touch==null:return
 	match clip:
 		START:
-			for row: Dictionary in _rows:_stop_reels(row)
-			_prepare_lights()
-		SPIN:_land()
-		_:_done.call()
+			_stop_reels(row)
+			if not _lighting:
+				_lighting=true
+				_prepare_lights()
+		SPIN:_land(row)
 
 func _stop_reels(row: Dictionary) -> void:
 	for field: int in row.fields:
@@ -111,37 +145,38 @@ func _prepare_lights() -> void:
 	if touch==null:return
 	for row: Dictionary in _rows:
 		if row.has("end"):continue
-		row.end=_end_light(row)
+		row.end=_with_trees(_end_light.bind(row))
 		_gap=LIGHT_GAP
-		Engine.get_main_loop().process_frame.connect(_wait_light,CONNECT_ONE_SHOT)
+		_next_frame(_wait_light)
 		return
 
 func _wait_light() -> void:
 	_gap-=1
-	if _gap>0:Engine.get_main_loop().process_frame.connect(_wait_light,CONNECT_ONE_SHOT)
+	if _gap>0:_next_frame(_wait_light)
 	else:_prepare_lights()
 
 ## The new row stands, with the light of the stop over its changed fields.
-func _land() -> void:
-	_clear()
-	for row: Dictionary in _rows:
-		row.scene.show()
-		var end: Variant=row.end if row.has("end") else _end_light(row)
-		row.end=null
-		if is_instance_valid(end):_light(end,row,END)
-		if row.matched!=0 and str(row.old.get(_window.BONUS_TEXT,{}).get("text",""))!=str(row.spec[_window.BONUS_TEXT].text):
-			var bonus: Dictionary=_window._scene_of(BONUS_LIGHT,{},{})
-			if bonus.get("ok",false):
-				_light(bonus.scene,row,BONUS_CLIPS[row.matched])
-				bonus.scene.position+=Vector2(BONUS_AT.x,-BONUS_AT.y)
-	if _playing.is_empty():
-		_done.call()
-		return
-	# The longest light ends the show.
-	var last: Node2D=_playing[0]
-	for scene: Node2D in _playing:
-		if scene.source_member==BONUS_LIGHT:last=scene
-	last.clip_finished.connect(_clip_finished)
+func _land(row: Dictionary) -> void:
+	_playing.erase(row.spin)
+	row.spin.hide()
+	row.spin.queue_free()
+	row.scene.show()
+	var last: Node2D=row.end if row.has("end") else _with_trees(_end_light.bind(row))
+	row.end=null
+	if is_instance_valid(last):_light(last,row,END)
+	if row.matched!=0 and str(row.old.get(_window.BONUS_TEXT,{}).get("text",""))!=str(row.spec[_window.BONUS_TEXT].text):
+		var bonus: Dictionary=_window._scene_of(BONUS_LIGHT,{},{})
+		if bonus.get("ok",false):
+			_light(bonus.scene,row,BONUS_CLIPS[row.matched])
+			bonus.scene.position+=Vector2(BONUS_AT.x,-BONUS_AT.y)
+			last=bonus.scene
+	if is_instance_valid(last):last.clip_finished.connect(func(_clip: String) -> void:_row_done(),CONNECT_ONE_SHOT)
+	else:_row_done()
+
+## The longest light of the last row ends the show.
+func _row_done() -> void:
+	_left-=1
+	if _left<=0 and touch!=null:_done.call()
 
 func _light(scene: Node2D, row: Dictionary, clip: String) -> void:
 	scene.position=row.scene.position
@@ -173,6 +208,7 @@ func _clear() -> void:
 func stop() -> void:
 	_clear()
 	for row: Dictionary in _rows:
+		if row.get("waiting",false):_reveal(row)
 		if is_instance_valid(row.scene):row.scene.show()
 		if is_instance_valid(row.get("end")):row.end.free()
 		row.end=null

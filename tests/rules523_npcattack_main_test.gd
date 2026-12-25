@@ -84,10 +84,149 @@ func run() -> void:
 			areas_and_ratio()
 			world.field_map = land
 			death_and_reload()
+			await prison_counter()
 	world.queue_free()
 	for i: int in 4: await process_frame
 	print("RULES523_NPCATTACK_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+## Hits of `times` that the monster's area stops.
+func stopped_hits(target: Node, kind: String, spell: bool, packet: bool = true, times: int = 1000) -> int:
+	var count: int = 0
+	for i: int in times:
+		if packet: service.extensions.begin_incoming(target, 100000, kind, spell)
+		if service.extensions.before_damage(target, 100000, kind) == 0: count += 1
+	return count
+
+## 기란 감옥 1-4층: 20% of the direct hits do nothing (LandAttribute 504 ->
+## BuffClass 62333), with the two general switches off.
+func prison_counter() -> void:
+	# The death and the reload before this left the field to load again.
+	world.set_process(true)
+	await QA.wait_for_aden_source(self, world)
+	world.set_process(false)
+	world.field_population.set_process(false)
+	land = world.field_map
+	var ext: Object = service.extensions
+	var state: int = world.rng.state
+	var outside: TwilightMonster = spawn(WEREWOLF, str(keys.get(WEREWOLF, "")))
+	if check(outside != null, "a monster of 아덴"):
+		check(stopped_hits(outside, "melee", false, true, 50) == 0 and world.rng.state == state, "no roll outside the prison")
+		outside.free()
+	var expected: Dictionary = {53:[32722, 32719, 32818, 32853], 54:[32720, 32719, 32823, 32816], 55:[32721, 32721, 32754, 32882], 56:[32713, 32714, 32819, 32818]}
+	for floor_id: int in expected:
+		var given: Array = DEF.related("LandAttribute", "LandID", floor_id).filter(func(row: Dictionary) -> bool: return int(row.LandAttributeTypeID) == 504)
+		var box: Dictionary = DEF.row("Territories", int(given[0].TerritoryID)) if given.size() == 1 else {}
+		check(given.size() == 1 and int(given[0].Value) == 62333 and [int(box.StartX), int(box.StartY), int(box.EndX), int(box.EndY)] == expected[floor_id], "Land %d has the barrier over the whole floor" % floor_id)
+	world.set_process(false)
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE + world.DUNGEON523_ENTRY_WAIVE + ["MinLevel", "NpcBuff"]
+	var moved: Dictionary = world.content523_enter_land(53, [32732, 32786, 32732, 32786], waive)
+	if not check(moved.get("ok", false), "기란 감옥 1층: %s" % [moved]): return
+	for i: int in 10: await process_frame
+	world.field_population.set_process(true)
+	world.set_process(true)
+	var target: TwilightMonster = null
+	for i: int in 900:
+		world.hp = world._effective_max_hp()
+		await process_frame
+		for slot: Dictionary in world.field_population.slots:
+			var actor: Variant = slot.get("monster")
+			if target == null and is_instance_valid(actor) and not actor.dead: target = actor
+		if target != null and i > 30: break
+	world.set_process(false)
+	world.field_population.set_process(false)
+	if not check(target != null, "the floor has monsters of its own"): return
+	target.set_physics_process(false)
+	var area: Dictionary = ext._counter_area()
+	check(area.get("name", "") == "카운터 배리어" and area.options.size() == 10 and area.options.values().all(func(option: Dictionary) -> bool: return is_equal_approx(option.chance, 0.2)), "ten original options of 20%%: %s" % [area])
+	var ids: Dictionary = {}
+	for key: Vector2i in area.options: ids[key] = int(area.options[key].id)
+	check([ids[Vector2i(1, 0)], ids[Vector2i(2, 0)], ids[Vector2i(3, 0)], ids[Vector2i(1, 1)], ids[Vector2i(2, 1)], ids[Vector2i(3, 1)]] == [6343, 6353, 6363, 6373, 6383, 6393], "one option per attack type: %s" % ids)
+	world.rng.seed = 523
+	world.hp = world._effective_max_hp()
+	var counted: Dictionary = {}
+	for kind: String in ["melee", "ranged", "magic"]:
+		for spell: bool in [false, true]: counted["%s %s" % [kind, "skill" if spell else "normal"]] = stopped_hits(target, kind, spell)
+	for kind: String in ["ai_user", "skill_summon", "local_skill:lmref_c4d92d7699d410cd"]: counted[kind] = stopped_hits(target, kind, false, false)
+	evidence["prison_stopped_of_1000"] = counted
+	for kind: String in counted: check(absi(int(counted[kind]) - 200) <= 64, "%s: %d of 1000 are stopped" % [kind, counted[kind]])
+	check(world.hp == world._effective_max_hp(), "nothing is reflected to the player")
+	state = world.rng.state
+	for kind: String in ["poison", "bleed", "magic", "skill_counter", "skill_pulse"]: check(stopped_hits(target, kind, false, false, 100) == 0, "%s without a direct hit is never stopped" % kind)
+	check(world.rng.state == state, "and rolls nothing")
+	# A ghost's own 62333 (spell 54003) gives no second roll.
+	ext.actor_buffs[target.get_instance_id()] = [{"id":62333, "actor":weakref(target), "life":target.life_id, "generation":world.combat_generation, "remaining":60.0}]
+	var ghost: int = stopped_hits(target, "melee", false)
+	check(absi(ghost - 200) <= 64, "a ghost with the buff of its own: %d" % ghost)
+	ext.actor_buffs.erase(target.get_instance_id())
+	# A real stopped hit: no HP lost, the reason on the screen, the monster stays angry.
+	target.hp = target.max_hp
+	var hits: int = target.damage_hit_count
+	var stopped: bool = false
+	for i: int in 200:
+		target.aggro_remaining = 0.0
+		target.hp = target.max_hp
+		hits = target.damage_hit_count
+		ext.last_event = {}
+		ext.begin_incoming(target, 1, "melee", false)
+		target.take_damage(1, false, "melee")
+		if ext.last_event.get("kind", "") == "area_counter":
+			stopped = true
+			break
+	check(stopped and target.hp == target.max_hp and target.damage_hit_count == hits and target.aggro_remaining == 10.0, "a stopped hit takes no HP and provokes")
+	check(world.combat_vfx.active.any(func(entry: Dictionary) -> bool: return str(entry.get("text", "")) == "카운터 배리어"), "the monster shows 카운터 배리어")
+	# Outside the rectangle of the same floor.
+	var at: Vector2 = target.global_position
+	target.global_position = world.field_map.coordinates.to_world(Vector2(32700, 32700))
+	check(stopped_hits(target, "melee", false, true, 200) == 0, "outside the area nothing is stopped")
+	target.global_position = at
+	check(not ext.environment_enabled and not ext.reaction_enabled, "both general switches stay off")
+	drained_hits(target)
+
+## One real normal hit: [HP the monster lost, HP gained, MP it lost, MP gained].
+func drained(target: TwilightMonster, damage: int, critical: bool = false) -> Array:
+	world.hp = world._effective_max_hp() - 500
+	world.mp = 0
+	target.mp = 100
+	var before: Array = [target.hp, world.hp, target.mp, world.mp]
+	world.rng.seed = 523
+	world._deal_successful_player_hit(target, damage, critical, "melee", true, false, {}, true)
+	return [before[0] - target.hp, world.hp - before[1], before[2] - target.mp, world.mp - before[3]]
+
+## HP is drained only by a hit that took HP; the flat MP drain stays.
+func drained_hits(target: TwilightMonster) -> void:
+	var options: Dictionary = service.extensions._area.options
+	var kept: Dictionary = options.duplicate(true)
+	var effects: Dictionary = world.equipment_effects.duplicate(true)
+	target.max_hp = 1000000
+	target.hp = 1000000
+	world._refresh_equipment_effects()
+	var plain: Array = []
+	var with: Array = []
+	for chance: float in [0.0, 1.0]:
+		for key: Vector2i in options: options[key].chance = chance
+		plain.append(drained(target, 1000))
+		world.equipment_effects["source_item_passives"] = {"AttackDrainHP":7, "AttackDrainMP":3}
+		world.active_skill_buffs["파워 블러드"] = {"skill_id":"qa", "remaining":60.0, "skill_stats":{"referenceLifesteal":0.05}}
+		with.append(drained(target, 1000))
+		world.equipment_effects = effects.duplicate(true)
+		world.active_skill_buffs.erase("파워 블러드")
+	evidence["drain_hit_and_stopped"] = [plain, with]
+	var gained: int = with[0][1] - plain[0][1]
+	check(plain[0][0] > 0 and gained > 7 and with[0][0] - plain[0][0] == gained, "a landed hit takes and gives 7 + 파워 블러드: %s %s" % [plain[0], with[0]])
+	check(with[1][0] == 0 and with[1][1] == 0, "a stopped hit gives no HP: %s" % [with[1]])
+	check(with[0].slice(2) == [3, 3] and with[1].slice(2) == [3, 3], "the flat MP drain is as before: %s" % [with])
+	# The last hit: the drain is capped by what the monster has left.
+	for key: Vector2i in options: options[key].chance = 0.0
+	world.equipment_effects["source_item_passives"] = {"AttackDrainHP":7}
+	target.max_hp = 5
+	target.hp = 5
+	world.hp = 100
+	var last: int = world.hp
+	world._deal_successful_player_hit(target, 1000, false, "melee", true, false, {}, true)
+	check(target.dead and world.hp - last == 5, "the killing hit pays the 5 that were left: %d" % (world.hp - last))
+	world.equipment_effects = effects
+	for key: Vector2i in options: options[key].chance = kept[key].chance
 
 func rows(npc: int) -> Array: return DEF.related("NpcAttack", "NpcClassID", npc)
 

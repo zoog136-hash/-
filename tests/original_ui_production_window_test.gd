@@ -34,7 +34,7 @@ class PreviewHost extends TwilightWorld:
 	var index_reads: int = 0
 
 	func _sync_item_instances() -> void: pass
-	func _inventory_total_weight() -> int: return 30
+	func _inventory_weight_units() -> int: return 30
 	func _carrying_capacity() -> int: return 100
 
 	func _craft_item_index() -> Dictionary:

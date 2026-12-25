@@ -274,8 +274,14 @@
   "source523_card_collection_completion_main_test": {
    "reason": "One original draw pack from the bag completes an original card collection: the notice waits for the reveal, stays unread and survives a reload; without the pack only the shared bag checks run."
   },
+  "urakan523_main_test": {
+   "reason": "우라칸 시전, 장판 표식·감전·감속을 원본 팩의 실제 Main에서 확인한다"
+  },
   "source523_combat_feedback_main_test": {
    "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
+  },
+  "urakan_camouflage_main_test": {
+   "reason": "우라칸의 이동 중 일반 공격과 카므플라주의 위장·해제·줍기 불가를 원본 행과 실제 Main에서 확인"
   },
   "combat_first_hit_after_change_main_test": {
    "timeout": 900,
@@ -369,6 +375,9 @@
   "toggle_skills_original_main_test": {
    "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
   },
+  "craft_bag_weight_main_test": {
+   "reason": "실제 Main의 기본 가방에서 원본 제작식 전체를 대체 재료까지 바꿔 가며 제작해, 무게로 잘못 거절되지 않고 한도를 넘는 결과는 거절되며 견적의 무게가 가방을 다시 센 값과 같은지 본다."
+  },
   "craft_button_reason_main_test": {
    "reason": "Needs the original pack: 제 작 is touched in the original 제작 window on actual Main at 2000x897 without materials, without 아데나 and with everything held. Without the pack it reports skipped."
   },
@@ -410,6 +419,9 @@
   },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
+  },
+  "hercules_potential_main_test": {
+   "reason": "헤라클레스 충격파와 포텐셜 무기 발동 마법을 원본 523 표와 실제 무기로 확인합니다."
   },
   "rules523_growth_main_test": {
    "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
@@ -644,6 +656,10 @@
   "title_result_original_main_test": {
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
+  },
+  "field_status_board_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 현황판의 분류 그림, 등록 표시, 화살표가 여는 창과 원본 글을 확인한다."
   },
   "mastery_window_original_main_test": {
    "timeout": 600,
@@ -1090,6 +1106,9 @@
   },
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
+  },
+  "schedule_every_ground_main_test": {
+   "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
   }
  }
 }

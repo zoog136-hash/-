@@ -60,6 +60,7 @@
    "options": [
     {"chance": 0.05, "weapons": [4], "on_miss": true, "main_target": true, "reuse": 1.0, "waves": [{"base": 50, "own_hits": true}], "link": 313473, "option": 19073}
    ]
-  }
+  },
+  "lmref_8ceb1aac06721013": {"name": "포텐셜", "rows": "69471 -> BuffClass 69931 (SpellBuffDuration 300): SpellTransformID 1122 -> 69501 (211961), 1242 -> 69511 (215451); run by scripts/crafting/weapon_spell_buff523.gd", "summary": "뇌신검과 커츠의 검이 발동하는 마법을 강화합니다. 대상 주변 1칸의 적까지 피해를 주고 마법 저항을 무시합니다.", "set": {"stats": {}, "weapon_spells523": 69931}, "drop": ["reference_pulse"]}
  }
 }

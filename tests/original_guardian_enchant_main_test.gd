@@ -106,6 +106,13 @@ func _test_upgrade(world: TwilightWorld, fixture: Dictionary) -> void:
 	hud._close_workspace()
 	var window: RefCounted = await _open_from_slot(hud,controller,fixture)
 	if window == null: return
+	check(window._row_member()=="UI/SkillTree/SkillTree_Text_EnchantInfo.csb" and window._row_geometry(window._row_member()).size.x==window._node_size(window._out,"Nd_Preview/Nd_Before/ListView").x,"강화 전 / 후 use the original row that is as wide as the list")
+	var pictured: Dictionary = window._locate(window._scene,window._out,"Nd_Preview/Nd_After/Nd_Skill/Common_Slot/Sp_IconSample")
+	check(pictured.get("ok",false) and pictured.player.source_nodes[pictured.offset].visible,"the slot's own icon is in the preview")
+	check(await _hit(window._scene,"_probability") and hud.get_node_or_null("Root/TwilightConfirmation") != null,"강화 확률 opens the original box")
+	hud.get_node("Root/TwilightConfirmation").dismiss()
+	await frames()
+	check(FileAccess.get_sha256(world.save_path()) == before and window.is_open(),"the odds change nothing")
 	check(not window._preview_rows(0).is_empty() and window._preview_rows(0) != window._preview_rows(1),"preview uses both actual guardian effect records")
 	if not await _hit(window._scene,"_begin"): return
 	check(window.phase == WINDOW.Phase.CARD and FileAccess.get_sha256(world.save_path()) == before,"opening the original card does not roll or write")
@@ -135,6 +142,10 @@ func _test_upgrade(world: TwilightWorld, fixture: Dictionary) -> void:
 		var visible_parent: Dictionary = window._locate(window._scene,window._out,"SkillTree_RandomOpen_Enchant_Layout")
 		check(visible_parent.player.source_nodes[visible_parent.offset].get_meta("source_rgba")[3] == 255,"authored result parent has finished its entry fade")
 		check(not window._commit().get("ok",false) and FileAccess.get_sha256(world.save_path()) == saved,"repeating the card action cannot charge or write again")
+		window._result_at = Time.get_ticks_msec()
+		await tap(root.get_visible_rect().size*Vector2(0.25,0.40))
+		check(controller.feature_window_is_open("guardian_enchant") and window.phase == WINDOW.Phase.RESULT,"the second tap of a double tap does not skip the result")
+		window._result_at = Time.get_ticks_msec()-WINDOW.Parts.RESULT_HOLD_MSEC
 		await tap(root.get_visible_rect().size*Vector2(0.25,0.40))
 		check(controller.feature_window_is_open("guardians") and FileAccess.get_sha256(world.save_path()) == saved,"result touch returns without another debit or write")
 	world._load_game(true)
