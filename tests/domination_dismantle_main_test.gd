@@ -4,6 +4,7 @@ const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd"
 const QA=preload("res://tests/qa_class_selection.gd")
 const Supply=preload("res://scripts/loot/patch523_item_inventory.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
+const ORIGIN={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const MARKER="DOMINATION_DISMANTLE_RESULT"
 const EXTENDED=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_domination_stone_window.gd")
@@ -11,13 +12,12 @@ var checks:=0
 var failures: Array[String]=[]
 var window: RefCounted
 var world: Node
+## The Tab_Dismantle record of add-on a9 is installed; the fusion needs none.
+var whole: bool=false
 
 func _initialize() -> void:
 	if PRESENCE.absent(self,MARKER,"dismantling owned stones on actual Main"):return
-	if EXTENDED._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty():
-		print(MARKER," ",JSON.stringify(PRESENCE.skipped({"checks":0,"failures":[]},false,"the Tab_Dismantle record of add-on a9")))
-		quit(0)
-		return
+	whole=not EXTENDED._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty()
 	if OS.get_environment("TWILIGHT_DISPOSABLE_DOMINATION_TEST")!="1":
 		printerr("Disposable profile required")
 		quit(2)
@@ -82,8 +82,9 @@ func _run() -> void:
 		world.field_population.set_process(false)
 		world._clear_monsters()
 		world.level=93
-		await exercise()
-	print(MARKER," ",JSON.stringify({"checks":checks,"failures":failures}))
+		if whole:await exercise()
+		else:await fuse_then_equip(world.domination_stones,world.hud,ORIGIN,9)
+	print(MARKER," ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},whole,"dismantling: the Tab_Dismantle record of add-on a9")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
@@ -112,7 +113,7 @@ func exercise() -> void:
 			if amount==0:events+=1
 		elif amount==int(row.merge_price) and amount>0:eligible+=1
 	check(eligible==45 and events==45,"normal and event rows")
-	var origin: Dictionary={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
+	var origin: Dictionary=ORIGIN
 	check(not Supply.stage(world,[grant(338011,1)],origin).ok,"event variant not issued")
 	if not check(Supply.commit(world,[grant(323353,9),grant(323543,1),grant(323693,1)],origin),"grant stones"):return
 	var owned: Array=r.bag_stones()
@@ -209,8 +210,8 @@ func exercise() -> void:
 
 ## The odds popup belongs to the registered stones, and a result left without
 ## 확인 does not hold the 지배석 tab.
-func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
-	if not check(Supply.commit(world,[grant(323353,7)],origin),"stones to fuse"):return
+func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary, stones: int=7) -> void:
+	if not check(Supply.commit(world,[grant(323353,stones)],origin),"stones to fuse"):return
 	if not await open_stones(h):return
 	if window._tab!="fusion" and not await click("_select_tab",["fusion"]):return
 	var free: Array=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked).slice(0,5)
