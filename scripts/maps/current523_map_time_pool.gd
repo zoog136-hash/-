@@ -1,6 +1,6 @@
 extends RefCounted
 ## Own bounded map accounting. Source reset/recharge/account semantics are not inferred.
-const WRITER=preload("res://scripts/skills/save_writer.gd")
+const WRITER=preload("res://scripts/skills/save_file_writer.gd")
 const SERVER=preload("res://scripts/cards/source_collection_conditions.gd")
 const CONDITIONS=preload("res://scripts/crafting/patch523_craft_conditions.gd")
 const PATH="user://current523_map_time_v1.json"

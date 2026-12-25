@@ -69,6 +69,45 @@ func _tracks() -> void:
 		broken.free()
 	check(SCENE._scoped_trees.values()[0].size() == 2, "and never kept as checked")
 
+## A window's own scope of the installed UI (source_complete_ui_scope.gd): its
+## files are hashed once on this device, not again on every open while they are
+## unchanged (the death popup hashed 16 MB in the frame of the last hit).
+func _installed_files() -> void:
+	var scope: Script = load("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+	var stamps: Script = load("res://scripts/io/verified_stamps.gd")
+	var root: String = ProjectSettings.globalize_path("user://ui-scope-cache-pack")
+	var files: Dictionary = {"UI/Window.csb": "scene bytes".to_utf8_buffer(), "UI/Page.png": "page bytes".to_utf8_buffer()}
+	var entries: Dictionary = {}
+	DirAccess.make_dir_recursive_absolute(root.path_join("originals/UI"))
+	for member: String in files:
+		var file := FileAccess.open(root.path_join("originals").path_join(member), FileAccess.WRITE)
+		file.store_buffer(files[member])
+		file.close()
+		entries[member] = {"bytes": files[member].size(), "sha256": FileAccess.get_sha256(root.path_join("originals").path_join(member))}
+	var record: PackedByteArray = JSON.stringify({"_source_sha256": entries["UI/Window.csb"].sha256, "_decode_blockers": [], "nodeTree": {}}).to_utf8_buffer()
+	var manifest := FileAccess.open(root.path_join("original_ui.json"), FileAccess.WRITE)
+	manifest.store_buffer(record)
+	manifest.close()
+	var index := FileAccess.open("user://ui-scope-cache-index.json", FileAccess.WRITE)
+	index.store_string(JSON.stringify({"source_manifest_sha256": scope.MANIFEST_SHA, "manifest_bytes": record.size(), "atlases": {},
+		"scenes": {"UI/Window.csb": [0, record.size(), scope.Pack._sha256(record)]}, "files": entries}))
+	index.close()
+	OS.delay_msec(1100) # A file written in the current second is always hashed.
+	stamps.clear()
+	var first: RefCounted = scope.read_installed(root, "user://ui-scope-cache-index.json")
+	check(first != null and first.manifest.files.size() == 2 and first.manifest.scenes.has("UI/Window.csb"), "the window's scope opens")
+	var hashed: int = stamps.hashed
+	var second: RefCounted = scope.read_installed(root, "user://ui-scope-cache-index.json")
+	check(second != null and second.manifest == first.manifest and second.manifest_sha256 == first.manifest_sha256, "and opens the same again")
+	check(hashed == 2 and stamps.hashed == hashed and stamps.skipped == 2, "unchanged files are hashed once: %d, then %d more, %d known" % [hashed, stamps.hashed - hashed, stamps.skipped])
+	var damaged := FileAccess.open(root.path_join("originals/UI/Page.png"), FileAccess.WRITE)
+	damaged.store_buffer("page bytez".to_utf8_buffer())
+	damaged.close()
+	check(scope.read_installed(root, "user://ui-scope-cache-index.json") == null, "a changed file is hashed again and refused")
+	DirAccess.remove_absolute(root.path_join("originals/UI/Page.png"))
+	check(scope.read_installed(root, "user://ui-scope-cache-index.json") == null, "a missing file is refused")
+	stamps.clear()
+
 func _scoped(pack: RefCounted, offsets: Array[int]) -> Node2D:
 	var scene = SCENE.new()
 	scene._requested_source_nodes = offsets
@@ -108,5 +147,6 @@ func _initialize() -> void:
 	check(pack.reads == 5, "an unpinned pack is never cached")
 	for node: Node2D in [first, second, other, third, fourth, fifth, sixth]: node.free()
 	_tracks()
+	_installed_files()
 	print("UI_SCOPE_CACHE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

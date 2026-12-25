@@ -301,7 +301,7 @@ static func apply(selected: Dictionary) -> Dictionary:
 		config.set_value("play","source_position",[])
 	# Every start comes here: a file that says the same is not written again.
 	var map_text: String = config.encode_to_text()
-	if FileAccess.get_file_as_string(MAP_SETTINGS) != map_text and preload("res://scripts/skills/save_writer.gd").write_text(MAP_SETTINGS, map_text) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
+	if FileAccess.get_file_as_string(MAP_SETTINGS) != map_text and preload("res://scripts/skills/save_file_writer.gd").write_text(MAP_SETTINGS, map_text) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
 	if selected.has("world_map"):
 		# A world map that cannot be selected leaves the rest of the pack working.
 		var written: Dictionary = write_world_map(selected.world_map)
@@ -649,7 +649,7 @@ func _state() -> Dictionary:
 ## False when it could not be stored: the parts recorded before stay recorded,
 ## and the install stops instead of going on without its record.
 func _save_state(value: Dictionary) -> bool:
-	if preload("res://scripts/skills/save_writer.gd").write_text(root.path_join("installed_parts.json"), JSON.stringify(value)) == OK: return true
+	if preload("res://scripts/skills/save_file_writer.gd").write_text(root.path_join("installed_parts.json"), JSON.stringify(value)) == OK: return true
 	_fail_part("설치 기록을 저장하지 못했습니다.\n저장 공간을 비운 뒤 같은 파일을 다시 선택하세요. 이미 설치된 조각은 그대로입니다.")
 	return false
 

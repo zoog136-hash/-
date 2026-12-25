@@ -2,7 +2,7 @@ extends "res://tests/enchant_screen_rule_main_test.gd"
 ## Two quick taps skip what is left of a result's presentation (user decision
 ## 2026-12-26), scripts/ui/presentation_skip.gd.
 ## Always: the detector on window doubles. With the original pack, actual Main and
-## real touches: 강화 streak, 다중 강화 (one round a skip), 합성 and 뽑기 of 11
+## real touches: 강화 streak, 다중 강화 (fast to its end, 강화 중지 alive), 합성 and 뽑기 of 11
 ## cards, 제작 결과; what lies under the second tap is never pressed and the saved
 ## state does not change.
 const SKIP=preload("res://scripts/ui/presentation_skip.gd")
@@ -40,7 +40,11 @@ func pause() -> void:
 
 func detector() -> void:
 	var window:=Playing.new()
-	var taps: RefCounted=SKIP.new(func() -> Array:return [null,window])
+	var drawn:=Node2D.new()
+	root.add_child(drawn)
+	window._scene=drawn
+	var covered: Array=[]
+	var taps: RefCounted=SKIP.new(func() -> Array:return [null,window],func(_scene: Node, _point: Vector2) -> bool:return covered.is_empty())
 	var both: Callable=func(a: Vector2, b: Vector2) -> bool:
 		taps.tap(event(a,true),root)
 		taps.tap(event(a,false),root)
@@ -57,7 +61,8 @@ func detector() -> void:
 	await pause()
 	check(not both.call(Vector2.ZERO,Vector2(600,0)),"two taps far apart are no double tap")
 	await pause()
-	var next:=Node.new()
+	var next:=Node2D.new()
+	root.add_child(next)
 	# The first tap closed the result, or opened the next pack's.
 	for other: bool in [false,true]:
 		window.steps=0
@@ -70,7 +75,27 @@ func detector() -> void:
 		taps.tap(event(Vector2.ZERO,false),root)
 		await CALM.wait(self)
 		check(window.steps==0,"and skips nothing new")
+	window._scene=drawn
 	next.free()
+	# A keypad or question over the result: its touches are its own.
+	window.left=5
+	window.steps=0
+	covered.append(true)
+	check(not both.call(Vector2.ZERO,Vector2.ZERO),"two taps on a window over the result are that window's")
+	await pause()
+	covered.clear()
+	taps.tap(event(Vector2.ZERO,true),root)
+	covered.append(true)
+	taps.tap(event(Vector2.ZERO,false),root)
+	check(not taps.tap(event(Vector2.ZERO,true),root),"a window the first tap opened over it takes the second one")
+	taps.tap(event(Vector2.ZERO,false),root)
+	covered.clear()
+	await pause()
+	drawn.hide()
+	check(not both.call(Vector2.ZERO,Vector2.ZERO),"a hidden result takes no taps")
+	drawn.show()
+	await CALM.wait(self)
+	check(window.steps==0,"none of them skipped anything")
 	window.left=5
 	taps.tap(event(Vector2.ZERO,true),root)
 	check(not taps.tap(event(Vector2.ZERO,true,1),root),"two fingers at once are no double tap")
@@ -86,6 +111,7 @@ func detector() -> void:
 	both.call(Vector2.ZERO,Vector2.ZERO)
 	await CALM.wait(self)
 	check(window.steps==1,"a window can take a single step: %d" % window.steps)
+	drawn.queue_free()
 
 func original() -> void:
 	root.size=Vector2i(2000,897)
@@ -98,7 +124,7 @@ func original() -> void:
 	quiet()
 	world.player.set_physics_process(false)
 	world.gold=90000000
-	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":4},{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":2},
+	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":4},{"item_class_id":RING,"amount":6,"bless_raw":1,"enchant":2},
 			{"item_class_id":SCROLL,"amount":60,"bless_raw":1,"enchant":0}],{"kind":"qa_double_tap"}),"supply"):return
 	for uid: String in world.item_instances:
 		var proof: Dictionary=STACK.proof(world,uid)
@@ -152,30 +178,104 @@ func streak() -> void:
 	window.end_presentation()
 	await CALM.wait(self)
 
+## A round of two items with this seed raises both by one level at any chance.
+func steady_wins() -> int:
+	var rng:=RandomNumberGenerator.new()
+	for value: int in range(1,2000000):
+		rng.seed=value
+		if rng.randf_range(0.0,100.0)<2.0 and rng.randi_range(0,999999)>800000 and rng.randf_range(0.0,100.0)<2.0 and rng.randi_range(0,999999)>800000:return value
+	return 1
+
 func rounds() -> void:
 	window._set_multi(true)
 	window._reset_multi()
 	for id: String in at(2).slice(0,2):window._toggle_pick(id)
 	window._set_goal(7)
 	await frames(4)
-	lucky=_seed(1.0)
 	var point: Vector2=start_point()
+	# 강화 중지 stands at 강화 시작's place: a press that lasts over fast rounds.
+	var wins: int=steady_wins()
 	await touch_at(point)
 	if not check(window.running(),"다중 강화 runs"):return
 	for i: int in 300:
 		if window._waits_for_round():break
 		await process_frame
-	var level: int=window._series.next_level()
-	var before: int=window._series.rolls
-	world.rng.seed=lucky
-	var middle: Vector2=root.get_visible_rect().size*Vector2(0.3,0.5)
-	await double_tap(middle)
-	await frames(4)
-	var rolled: int=(window._series.rolls if window._series!=null else int(window.last_series.rolls))-before
-	check(rolled>0 and rolled<=2,"다중 강화: one skip rolls one round, not the series (%d rolls at +%d)" % [rolled,level])
-	window._stop_series()
+	var stopped: RefCounted=window._series
+	window._run["fast"]=true
+	world.rng.seed=wins
+	window._roll_round(int(window._run.token))
+	var from: int=stopped.rolls
+	world.rng.seed=wins
+	root.push_input(event(point,true),true)
+	for i: int in 200:
+		if window._series==null or stopped.rolls>from:break
+		await process_frame
+	root.push_input(event(point,false),true)
+	check(stopped.rolls>from and not window.running() and str(window.last_series.stop)=="cancel","강화 중지 works between the fast rounds: %s after %d rolls" % [str(window.last_series.get("stop")),stopped.rolls])
+	var left: int=int(world.inventory[scroll])
+	await double_tap(point)
+	check(not window.running() and int(world.inventory[scroll])==left,"the taps after it start no other series")
 	window.end_presentation()
 	await CALM.wait(self)
+	# Two taps: to the end by itself.
+	window._reset_multi()
+	for id: String in at(2).slice(0,2):window._toggle_pick(id)
+	window._set_goal(7)
+	await frames(4)
+	var saves: Array=[]
+	await touch_at(point)
+	if not check(window.running(),"다중 강화 runs again"):return
+	for i: int in 300:
+		if window._waits_for_round():break
+		await process_frame
+	var series: RefCounted=window._series
+	var middle: Vector2=root.get_visible_rect().size*Vector2(0.3,0.5)
+	world.rng.seed=wins
+	await double_tap(middle)
+	world.rng.seed=wins
+	await process_frame
+	world.rng.seed=wins
+	await process_frame
+	check(window._run.get("fast",false),"two taps make the rounds follow at once")
+	check(root.find_children("TouchGuard*","Node",true,false).is_empty(),"강화 중지 can be touched at once")
+	var most: int=0
+	var seen: int=series.rolls
+	for i: int in 1200:
+		if not window.running():break
+		world.rng.seed=wins
+		await process_frame
+		most=maxi(most,series.rolls-seen)
+		if series.rolls>seen:saves.append(FileAccess.get_sha256(world.save_path()))
+		seen=series.rolls
+	var last: Dictionary=window.last_series
+	check(not window.running() and most<=2 and str(last.stop)=="" and int(last.reached)+int(last.failed)==2,"two taps bring the series to its end, one round a time: %s" % str(last).left(300))
+	var unique: Dictionary={}
+	for sha: String in saves:unique[sha]=true
+	check(saves.size()>0 and unique.size()==saves.size(),"every round is its own save (%d)" % saves.size())
+	evidence["다중"]={"rounds":saves.size(),"steps":last.steps.size()}
+	window.end_presentation()
+	await CALM.wait(self)
+	# One item that fails and stays below the goal, below the screen's level: the
+	# series ends by itself under a tap meant for 강화 중지.
+	window._reset_multi()
+	var item: String=at(2)[0] if not at(2).is_empty() else ""
+	if check(not item.is_empty(),"a +2 item is left"):
+		window._toggle_pick(item)
+		window._set_goal(7)
+		await frames(4)
+		var fails: int=seed_for([item],["held"])
+		await touch_at(point)
+		var one: RefCounted=window._series
+		for i: int in 600:
+			if not window.running():break
+			world.rng.seed=fails
+			await process_frame
+		check(one!=null and one.failed==1 and not window.running(),"the failure ends it")
+		left=int(world.inventory[scroll])
+		await double_tap(point)
+		check(not window.running() and int(world.inventory[scroll])==left,"taps right after the end start no other series")
+		window.end_presentation()
+		await CALM.wait(self)
 	window._set_multi(false)
 
 func cards(fusion: bool) -> void:
@@ -191,6 +291,18 @@ func cards(fusion: bool) -> void:
 	if not check(shown!=null and shown.is_open(),label+": the original result opens"):return
 	var state: int=world.rng.state
 	var file: String=FileAccess.get_sha256(world.save_path())
+	# A question over the closed cards: two quick taps answer it, the cards stay.
+	var answers: Array=[]
+	var dialog: Control=world.hud.confirm_source_action("","확인?","확인",func(_count: int) -> void:answers.append(true),true)
+	await frames(2)
+	if check(is_instance_valid(dialog),label+": a question opens over it"):
+		var yes: Vector2=dialog.confirm_button.get_global_transform_with_canvas()*(dialog.confirm_button.size*0.5)
+		await touch_at(root.get_visible_rect().size*Vector2(0.02,0.02))
+		check(shown.skippable() and world.hud.original_main_ui_controller._double_tap.presenting()==null,label+": it is not on top now")
+		await touch_at(yes)
+		await frames(2)
+		check(answers==[true] and root.find_children("TouchGuard*","Node",true,false).is_empty(),label+": 확인 right after another tap is not swallowed: "+str(answers))
+		await pause()
 	var began: int=Engine.get_process_frames()
 	if not fusion:
 		# While the reels turn: no single tap may close them unseen.

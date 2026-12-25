@@ -318,6 +318,7 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 	var rows: Array=[]
 	if toggle or form:rows.append(["상태","ON" if (service.attack_forms.is_on(id) if form else service.original_procs.is_on(id)) else "OFF"])
 	if form:rows.append(["전환","퀵슬롯을 위로 끌기"])
+	elif skill.has("switch523"):rows.append(["전환","퀵슬롯에 등록해 켜고 끄기"])
 	for item: String in skill.get("proc_items",{}):
 		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
 	var title: String="조건"
@@ -401,7 +402,7 @@ static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_p
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(STAT_EFFECTS.reduced_mp(int(skill.mp),mp_percent) if field[0]=="mp" else int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
-		if is_guardian(record):
+		if is_guardian(record) or Rules.hand_only(record):
 			# "재료" is the original's word (its craft windows); 명예 코인 is
 			# SpellMaterialType 41 of the SpellClass row, with its amount.
 			for material: String in record.get("items",{}):rows.append(["재료","%s %d개" % [material,int(record["items"][material])]])
