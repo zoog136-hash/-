@@ -12,6 +12,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const SYMBOLS = preload("res://scripts/growth/symbol_source523.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const REFS = preload("res://scripts/loot/item_period_stock523.gd")
 const BATCH = preload("res://scripts/warehouse/warehouse_batch.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const MARK = "COUNTED_WATERS_RESULT"
@@ -96,20 +97,20 @@ func rules() -> void:
 	var totals: Array = [world.inventory.duplicate(), world.warehouse.stacks.duplicate()]
 	world.quickslots = [{"kind":"item","id":name,"auto":false,"instance_id":WATERS.entries(world.item_instances, name)[0],"unit_source":"m523:item:117304","unit_bless":0}, null]
 	var file: String = path("all.json")
-	check(WATERS.fold(world, file, bytes) == {"converted":50,"problem":"","surplus":[]}, "50 entries of ten waters become counts")
+	check(WATERS.fold(world, file, bytes, REFS) == {"converted":50,"problem":"","surplus":[]}, "50 entries of ten waters become counts")
 	check(world.item_instances.is_empty() and world.warehouse.instances.is_empty() and [world.inventory, world.warehouse.stacks] == totals, "no entry is left and every count is the same")
 	check(world.quickslots == [{"kind":"item","id":name,"auto":false}, null], "a quick slot of one entry names the stack (%s)" % str(world.quickslots))
 	check(copies(file).size() == 1 and FileAccess.get_file_as_bytes(file.get_base_dir().path_join(copies(file)[0])) == bytes, "the older save is copied")
-	check(WATERS.fold(world, file, "newer".to_utf8_buffer()).converted == 0 and [world.inventory, world.warehouse.stacks] == totals, "a second run changes nothing")
+	check(WATERS.fold(world, file, "newer".to_utf8_buffer(), REFS).converted == 0 and [world.inventory, world.warehouse.stacks] == totals, "a second run changes nothing")
 	# Again entries of an older app: the readable copy is enough.
 	old_entries(LARGE, 1, world.item_instances); world.inventory[name] += 1
-	check(WATERS.fold(world, file, "newer".to_utf8_buffer()).converted == 1 and copies(file).size() == 1 and int(world.inventory[name]) == 4, "entries of an older app join; no second copy")
+	check(WATERS.fold(world, file, "newer".to_utf8_buffer(), REFS).converted == 1 and copies(file).size() == 1 and int(world.inventory[name]) == 4, "entries of an older app join; no second copy")
 	# A damaged copy is no copy; it is kept, and a new one is made.
 	var damaged: FileAccess = FileAccess.open(file.get_base_dir().path_join(copies(file)[0]), FileAccess.WRITE)
 	damaged.store_string("x"); damaged.close()
 	old_entries(LARGE, 1, world.item_instances); world.inventory[name] += 1
-	check(WATERS.fold(world, file, bytes).converted == 0 and held(world.item_instances, LARGE) == 1, "the damaged copy is not written again: nothing changes")
-	check(WATERS.fold(world, file, "newer".to_utf8_buffer()).converted == 1 and copies(file).size() == 2, "another save gets its own copy")
+	check(WATERS.fold(world, file, bytes, REFS).converted == 0 and held(world.item_instances, LARGE) == 1, "the damaged copy is not written again: nothing changes")
+	check(WATERS.fold(world, file, "newer".to_utf8_buffer(), REFS).converted == 1 and copies(file).size() == 2, "another save gets its own copy")
 	# What cannot be a count.
 	for kind: String in ["locked","name locked","missing","dated","field","level","record"]:
 		world = host()
@@ -127,27 +128,27 @@ func rules() -> void:
 			"record": world.item_instances[uids[1]].record.source_original_item.Weight = 1.0
 		var before: Array = [world.inventory.duplicate(), world.item_instances.duplicate(true)]
 		var kept: String = path(kind + ".json")
-		check(WATERS.fold(world, kept, bytes).converted == 0 and [world.inventory, world.item_instances] == before and copies(kept).is_empty(), "%s: the whole name keeps its entries, no copy is made" % kind)
+		check(WATERS.fold(world, kept, bytes, REFS).converted == 0 and [world.inventory, world.item_instances] == before and copies(kept).is_empty(), "%s: the whole name keeps its entries, no copy is made" % kind)
 		check(WATERS.needs_entry(symbols.item_record(LARGE), world.item_instances) and not WATERS.needs_entry(symbols.item_record(163744), world.item_instances), "%s: new pieces of this name get entries, of another name none" % kind)
 	# Storing one piece left its entry behind: the count is what is held.
 	world = host()
 	old_entries(LARGE, 5, world.item_instances); world.inventory[name] = 2; world.warehouse.stacks[name] = 3
-	var left: Dictionary = WATERS.fold(world, path("left.json"), bytes)
+	var left: Dictionary = WATERS.fold(world, path("left.json"), bytes, REFS)
 	check(left.converted == 5 and left.surplus.size() == 1 and str(left.surplus[0]).contains("수량 2 · 기록 5") and int(world.inventory[name]) == 2 and int(world.warehouse.stacks[name]) == 3 and world.item_instances.is_empty(), "entries left behind by a stored piece add nothing to the count")
 	# Bound and unbound stay two names; an entry of one under the other's name stays.
 	world = host()
 	old_entries(LARGE, 2, world.item_instances); old_entries(BOUND, 3, world.item_instances)
 	world.inventory = {name:2, name_of(BOUND):3}
-	check(WATERS.fold(world, path("bound.json"), bytes).converted == 5 and world.inventory == {name:2, name_of(BOUND):3} and name != name_of(BOUND), "bound and unbound waters keep their own counts")
+	check(WATERS.fold(world, path("bound.json"), bytes, REFS).converted == 5 and world.inventory == {name:2, name_of(BOUND):3} and name != name_of(BOUND), "bound and unbound waters keep their own counts")
 	world.item_instances = {"odd":{"name":name,"level":0,"record":symbols.item_record(BOUND)}}
-	check(WATERS.fold(world, path("bound2.json"), bytes).converted == 0 and world.item_instances.size() == 1, "a bound record under the unbound name stays")
+	check(WATERS.fold(world, path("bound2.json"), bytes, REFS).converted == 0 and world.item_instances.size() == 1, "a bound record under the unbound name stays")
 	# The reset scroll is not a counted water.
 	check(not WATERS.counted(symbols.item_record(231772)) and WATERS.needs_entry(symbols.item_record(231772), {}), "문양 초기화 두루마리 keeps its entries")
 	# No copy, no change.
 	for bad: Array in [["user://no-such-folder-%d/x.json" % OS.get_process_id(), bytes], ["", bytes], [path("empty.json"), PackedByteArray()]]:
 		world = host()
 		old_entries(LARGE, 2, world.item_instances); world.inventory[name] = 2
-		var answer: Dictionary = WATERS.fold(world, bad[0], bad[1])
+		var answer: Dictionary = WATERS.fold(world, bad[0], bad[1], REFS)
 		check(answer.converted == 0 and not answer.problem.is_empty() and held(world.item_instances, LARGE) == 2 and int(world.inventory[name]) == 2, "without a copy the entries stay (%s)" % str(bad[0]))
 	# One form in a container that receives a piece.
 	world = host()
@@ -357,9 +358,10 @@ func play() -> void:
 	BATCH.move(w, [{"name":large,"count":9,"instance_id":""}], 0, "withdraw")
 	check(int(w.inventory[large]) == 10 and not w.warehouse.stacks.has(large) and held(w.item_instances, LARGE) == 10 and w.item_instances.has("kept"), "모두 찾기 beside a locked entry gives entries (%s, %d)" % [str(w.inventory.get(large)), held(w.item_instances, LARGE)])
 	var others: Array = WATERS.entries(w.item_instances, large).filter(func(id: String) -> bool: return id != "kept")
+	w.warehouse.stacks[large] = 1
 	w._warehouse_transfer(large, 1, "deposit", others[0])
 	BATCH.move(w, [{"name":large,"count":1,"instance_id":others[1]}], 0, "deposit")
-	check(int(w.warehouse.stacks[large]) == 2 and held(w.warehouse.instances, LARGE) == 0 and int(w.inventory[large]) == 8 and held(w.item_instances, LARGE) == 8, "모두 맡기기 of an entry joins the stored count (%d entries)" % held(w.warehouse.instances, LARGE))
+	check(int(w.warehouse.stacks[large]) == 3 and held(w.warehouse.instances, LARGE) == 0 and int(w.inventory[large]) == 8 and held(w.item_instances, LARGE) == 8, "모두 맡기기 of an entry joins the stored count (%d entries)" % held(w.warehouse.instances, LARGE))
 	w._set_item_locked(large + "@@@kept", false)
 	await left_behind()
 

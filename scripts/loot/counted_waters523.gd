@@ -171,7 +171,9 @@ static func _found(world: Object, counts: Dictionary, instances: Dictionary, sur
 ## Runs on the loaded world, before its entries are synchronised with the
 ## counts. Returns {converted, problem, surplus}: `surplus` names each stack
 ## that had more entries than its count.
-static func fold(world: Object, loaded_path: String, loaded_bytes: PackedByteArray) -> Dictionary:
+## `refs`: item_period_stock523, which rewrites quick slot references (passed
+## in: this script is an input of startup bakes, that one is not).
+static func fold(world: Object, loaded_path: String, loaded_bytes: PackedByteArray, refs: Script) -> Dictionary:
 	var surplus: Array = []
 	var bag: Array[String] = _found(world,world.inventory,world.item_instances,surplus)
 	var vault: Array[String] = _found(world,world.warehouse.stacks,world.warehouse.instances,surplus)
@@ -185,7 +187,6 @@ static func fold(world: Object, loaded_path: String, loaded_bytes: PackedByteArr
 		instances.erase(uid)
 	for uid: String in vault: stored.erase(uid)
 	# A quick slot bound to one piece now names the stack.
-	var refs: Script = load("res://scripts/loot/item_period_stock523.gd")
 	var slots: Variant = refs._slot_refs(world.quickslots,moved,instances)
 	var pages: Variant = refs._slot_refs(world.ui_preferences.get("quickslot_pages",{}),moved,instances)
 	# Everything above worked on copies; only assignments follow.
