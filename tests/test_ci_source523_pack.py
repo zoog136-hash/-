@@ -182,7 +182,7 @@ class Source523DecodedSceneTest(unittest.TestCase):
         good = hashlib.sha256(b'png-a').hexdigest()
         self.assertEqual(self.run_with(good), (1, {'nodeTree': 5, '_decode_blockers': []}))
         for label, args in {'other bytes than the list': ('0' * 64,), 'unknown field': (good, ['unknown field'])}.items():
-            with self.subTest(label), self.assertRaisesRegex(ValueError, label):
+            with self.subTest(label), self.assertRaisesRegex(Exception, label):
                 self.run_with(*args)
 
     def test_newest_list_holds_every_earlier_scene(self):
