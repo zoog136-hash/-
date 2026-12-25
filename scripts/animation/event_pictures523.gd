@@ -93,13 +93,12 @@ static func group(id: int) -> Dictionary:
 	if not own.rows.is_empty(): _groups[id] = own
 	return own
 
-## Kept once found; one the installed pack lacks is asked again (an add-on).
+## Looked up once, also when the installed pack lacks it (an add-on counts only
+## after a restart).
 static func group_picture(world: Node, id: int, at: int) -> Dictionary:
 	var own: Dictionary = group(id)
-	if own.pictures.has(at): return own.pictures[at]
-	var picture: Dictionary = EFFECT.select_table_effect("SpriteGroupData", own.rows[at], "SpriteID", world.player.original_source_preview._reference_request_context, 0)
-	if picture.get("ok", false): own.pictures[at] = picture
-	return picture
+	if not own.pictures.has(at): own.pictures[at] = EFFECT.select_table_effect("SpriteGroupData", own.rows[at], "SpriteID", world.player.original_source_preview._reference_request_context, 0)
+	return own.pictures[at]
 
 static func group_event(world: Node, id: int, point: Vector2, facing: int) -> bool:
 	var own: Dictionary = group(id)
