@@ -19,6 +19,40 @@ static var _waiting: Array = [] # detached pictures whose pages are still to be 
 ## What the last map entry prepared: {name: "prepared" or why not} and its time.
 static var last: Dictionary = {}
 
+## The facing native_option_combat.emit_option_effect draws an option in.
+const OPTION_FACING: int = 5
+## The pictures of the options the learned skills fire in a fight (a counter, an
+## evade, a proc): the first one of a session read its file inside the hit (PC 9
+## to 22 ms). [name, selection, facing] each, for the skills learned now.
+static func option_selections(world: Node) -> Array:
+	var context: Dictionary = world.player.original_source_preview._reference_request_context
+	var result: Array = []
+	var seen: Dictionary = {}
+	var learned: Dictionary = world.original_skills.invokes.learned_pictures()
+	for option: int in learned.options + learned.aimed:
+		var row: Dictionary = ROWS.row("InvokeOption", option)
+		for field: String in ["AttackerEffectSpriteID", "TargetEffectSpriteID", "AttackerEffectSpriteGroupID"]:
+			if row.is_empty() or int(row.get(field, 0)) <= 0: continue
+			var grouped: bool = field.ends_with("GroupID")
+			var turns: int = maxi(1, EFFECT.SOURCE.table_where("SpriteGroupData", "SpriteGroupID", int(row[field])).size()) if grouped else 1
+			for turn: int in turns:
+				# A group's own request names its turn (source_invokes523.show).
+				var picture: Dictionary = EFFECT.kept_invoke_effect(row, field, context.merged({"sprite_group_turn":turn}) if grouped else context)
+				var sprite: int = int(picture.get("sprite_id", 0))
+				if seen.has(sprite): continue
+				seen[sprite] = true
+				result.append(["option_%d_%s%d" % [option, field.left(1), turn], picture, OPTION_FACING if option in learned.options else world.player.motion.facing8])
+	for spell: int in learned.spells:
+		var row: Dictionary = ROWS.row("SpellClass", spell)
+		for stage: String in EFFECT.STAGES:
+			if row.is_empty() or int(row.get(EFFECT.STAGES[stage], 0)) <= 0: continue
+			var picture: Dictionary = EFFECT.kept_spell_row(row, stage, context)
+			var sprite: int = int(picture.get("sprite_id", 0))
+			if seen.has(sprite): continue
+			seen[sprite] = true
+			result.append(["spell_%d_%s" % [spell, stage], picture, world.player.motion.facing8])
+	return result
+
 ## [name, selection] of every picture prepared for this character.
 static func selections(world: Node) -> Array:
 	var context: Dictionary = world.player.original_source_preview._reference_request_context
@@ -59,12 +93,12 @@ static func prepare(world: Node) -> void:
 	var started: int = FRAME_HITCH.now()
 	clear()
 	last = {}
-	for item: Array in selections(world):
+	for item: Array in selections(world) + option_selections(world):
 		if not item[1].get("ok", false) or EFFECT.raw_effects_in_play:
 			last[item[0]] = str(item[1].get("reason", "selected"))
 			continue
 		var preview: Node2D = world.player.original_source_preview
-		var view: Node2D = preview._make_selected_current_source_effect(item[1], 0)
+		var view: Node2D = preview._make_selected_current_source_effect(item[1], item[2] if item.size() > 2 else 0)
 		last[item[0]] = "prepared" if view != null else str(preview.source_effect_status.get("reason", ""))
 		if view != null: _waiting.append(view)
 	last["usec"] = FRAME_HITCH.now() - started

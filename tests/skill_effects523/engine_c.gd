@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, triple_spirit, one_owner, hit_costs, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -698,6 +698,78 @@ func one_owner() -> void:
 		t.check(twice.is_empty(), "%s runs none twice: %s" % [entry[0], twice])
 	t.world.active_skill_buffs.clear()
 	t.skills.clear()
+
+## What a received hit costs, counted and not timed: once the first hits have
+## read what they need, a hit makes no list, reads no table row, selects no
+## picture and checks no learned skill's group anew, whatever answers it.
+func hit_costs() -> void:
+	draw(true)
+	for entry: Array in [["기사", "양손검"], ["광전사", "도끼"], ["뇌신", "창"], ["마검사", "마검"], ["암흑기사", "도끼"], ["신성검사", "한손검"]]:
+		job(entry[0], [], entry[1])
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record): t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record) and str(record.mode) in ["buff", "counter"] and t.catalog.enabled(record): t.skills.apply_buff(t.catalog.resolve(record))
+		for item: String in ["인장석", "신성석", "흑마법 결정체", "번개석"]: t.world.inventory[item] = 1000000
+		var enemy = t.spawn(Vector2(32, 0))
+		var hits: int = 150
+		var strike := func() -> int:
+			var answered: int = 0
+			t.world.rng.seed = 77
+			for i: int in hits:
+				t.world.hp = 1000000
+				t.world.skill_cooldowns.clear()
+				enemy.hp = 2000000000
+				t.world._on_player_hit(enemy, HIT, "melee")
+				answered += int(t.skills.last_evaded)
+				if i % 10 == 9: free_pictures()
+			return answered
+		strike.call()
+		var before: Array = made()
+		var answered: int = strike.call()
+		var after: Array = made()
+		var names: Array = ["lists of options", "option rows", "effect rows", "group checks", "mastery sums", "picture selections"]
+		for index: int in names.size(): t.check(after[index] == before[index], "%s: %d hits make no new %s (%d)" % [entry[0], hits, names[index], after[index] - before[index]])
+		# Once in the hit's scope; what a hit runs outside of it adds a few.
+		t.check(after[-1] - before[-1] <= hits * 3, "%s: the awakening inputs are compared about once a hit (%d)" % [entry[0], after[-1] - before[-1]])
+		var log: RichTextLabel = t.world.hud.log_label
+		t.check(log.get_paragraph_count() == log.get_line_count(), "the combat log counts its lines as before (%d)" % log.get_line_count())
+		t.check(answered > 0 or entry[0] == "신성검사", "%s answers some of them (%d)" % [entry[0], answered])
+	draw(false)
+	# A worn buff is copied only once it answers: the walks over them read references.
+	var code: String = FileAccess.get_file_as_string("res://scripts/skills/skill_service.gd")
+	for name: String in ["func on_evaded(", "func counter("]:
+		var body: String = code.get_slice(name, 1).get_slice("\nfunc ", 0)
+		t.check(body.contains("_resolved_reference(") and not body.contains("catalog.resolve("), name + " copies no buff it only looks at")
+	t.world.active_skill_buffs.clear()
+	t.skills.clear()
+
+func free_pictures() -> void:
+	var shown: Array = t.world.player.original_source_preview._overlay_nodes
+	for node: Variant in shown: if is_instance_valid(node): node.free()
+	shown.clear()
+
+func made() -> Array:
+	return [t.skills.invokes.list_builds, t.skills.invokes._option_rows.size(), t.skills._effect_rows.size(), t.world.spell_group_conversion.bound_checks,
+		t.world.weapon_mastery.flat_builds, EFFECT.kept_selections if rendering else 0, t.world.option_awakening.bonus_checks]
+
+## The map entry reads the pictures of the learned counters and procs, worn or
+## not, and of nothing that is not learned.
+func prepared_pictures() -> void:
+	job("기사", [], "양손검")
+	var none: Array = t.skills.invokes.learned_pictures().options
+	job("기사", ["카운터 배리어"], "양손검")
+	var own: Array = t.skills.invokes.learned_pictures().options.filter(func(id: int) -> bool: return id not in none)
+	t.check(861 in own and own.all(func(id: int) -> bool: return not option(id).is_empty()), "카운터 배리어's options are prepared before it is cast: %s" % [own])
+	job("기사", [], "양손검")
+	t.check(t.skills.invokes.learned_pictures().options == none, "and not once it is unlearned")
+	draw(true)
+	job("기사", ["카운터 배리어"], "양손검")
+	var pictures: Array = preload("res://scripts/animation/effect_prewarm523.gd").option_selections(t.world)
+	t.check(pictures.size() > 0 and pictures.all(func(item: Array) -> bool: return item.size() == 3 and item[1].has("ok")), "each option names its picture: %d" % pictures.size())
+	if rendering: t.check(pictures.any(func(item: Array) -> bool: return item[1].ok), "and the installed pack has them")
+	draw(false)
 
 ## Death, another map and a load leave no plate, delayed hit or contract.
 func leftovers() -> void:

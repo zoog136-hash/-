@@ -6,8 +6,12 @@ const MapTest = preload("res://tests/original_ui_map_favorites_main_test.gd")
 var field = MapTest.MapField.new()
 
 func run()->void:
-	if FileAccess.file_exists("user://twilight_v20_save.json") or OS.get_environment("XDG_DATA_HOME").is_empty():
-		quit(2)
+	if OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():
+		print("FIELD_UI52_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},false,"original dungeon, map and teleport windows on actual Main")))
+		quit(0)
+		return
+	if not check(not FileAccess.file_exists("user://twilight_v20_save.json"),"a disposable profile"):
+		quit(1)
 		return
 	root.size=Vector2i(2048,919)
 	var w=load("res://Main.tscn").instantiate()
@@ -101,7 +105,7 @@ func run()->void:
 					await tap(center(box.cancel_button))
 					check(not is_instance_valid(h.get_node_or_null("Root/TwilightConfirmation")),"cancel entry")
 				else:
-					var reason: String=w.dungeon_play.special_block(view.rows[0])
+					var reason: String=w.dungeon_play.special_refusal(view.rows[0])
 					check(not reason.is_empty() and h.message_label.text==reason,"show precise admission refusal")
 		# Btn_Close spans the whole background. Its center is obscured by
 		# the dungeon list. Tap the visible upper-right area of the button.
@@ -124,8 +128,14 @@ func run()->void:
 			var win=ui.teleport_window()
 			if check(win!=null and win.is_open() and not sc.visible,"hadin covers map"):
 				check(win.selected().is_empty() and not win._rows.is_empty(),"unselected")
-				await click(win._scene,"_select")
-				check(not win.selected().is_empty(),"selected")
+				# 오만의 탑 comes first and opens its own floor list; the next row is a place.
+				var place: String=""
+				for row: Dictionary in win._rows:
+					if str(row.id)!=win.OMAN_ROW:
+						place=str(row.id)
+						break
+				await click(win._scene,"_select",[place])
+				check(not place.is_empty() and win.selected()==place,"selected")
 				var back=InputEventKey.new()
 				back.keycode=KEY_ESCAPE
 				back.pressed=true

@@ -8,7 +8,24 @@ const Cards=preload("res://scripts/card_draw_fusion.gd")
 const AREA_INVOKES := {
 	9512:{"spell":64022,"target_kind":374,"siege_kind":234,"fixed":false},
 	20894:{"spell":119094,"target_kind":10,"siege_kind":0,"fixed":true},
+	# 할파스 어비스 크래시. Its NextSpell 116434 only takes the clan raids' 마안
+	# buffs away, which nobody in this game has.
+	20364:{"spell":116424,"target_kind":374,"siege_kind":234,"fixed":false,"idle_next":116434},
 }
+## InvokeOption -> SpellClass whose rows equipment_proc_spell523 runs as they are:
+## 린드비오르 디스펠 (4-6 s: no spells, 30% slower to walk and to attack).
+const PLANNED := {11811:70951}
+## 영광의 면류관 카이저: 200 + 10 dice of 10, then fear for 4-6 s. TargetKind 52
+## (players), so AI users only. "서로를 공격" (AttackRandomCompany) has no receiver.
+const KAISER_OPTION := 15538
+const KAISER_SPELL := 87638
+## 도펠겡어 그랩: the main stat of the player's class +15 for 5 s. TargetKind 52,
+## so AI users only; they have no main stat that could lose 15.
+const GRAB_OPTION := 1584
+const GRAB_SPELL := 41534
+const STAT_KEYS := {"Strength":"strFlat","Dexterity":"dexFlat","Intelligence":"intFlat"}
+const PROC=preload("res://scripts/crafting/equipment_proc_spell523.gd")
+const AURA=preload("res://scripts/crafting/enchant_aura523.gd")
 const SOURCE_AREA_POLICY=preload("res://data/skills/current523_distance_input_policy.json")
 const DARKNESS_OPTION := 15138 # InvokeOption -> SpellClass 86588 -> BuffClass 75428
 const DARKNESS_STATUS := {"status":"dark","status_chance":1.0}
@@ -160,6 +177,9 @@ func on_hit(target: Node,attack_kind: String="melee",main_target: bool=true,by_s
 		if float(cooldowns.get(key,0))>0:continue
 		var spell: Dictionary=_invoke_spell(int(option.Param1))
 		if spell.is_empty():continue
+		if int(option.ID) in [KAISER_OPTION,GRAB_OPTION] or PLANNED.has(int(option.ID)):
+			_apply_row_proc(effect,target,key)
+			continue
 		if effect.get("base_card",false) and int(option.ID)==ANTARAS_HOLD_OPTION:
 			_apply_antaras_hold(effect,spell,target,key)
 			continue
@@ -192,6 +212,59 @@ func on_hit(target: Node,attack_kind: String="melee",main_target: bool=true,by_s
 		if target.apply_source_option_debuff(str(effect.origin),low,buffs):
 			_finish_debuff(option,spell.source_spell,target,key)
 	busy=false
+
+## Procs read from their own SpellClass and BuffClass rows.
+func _apply_row_proc(effect: Dictionary,target: Node,cooldown_key: String) -> void:
+	var option: Dictionary=effect.option
+	var world: Node=runtime.world
+	if not target is TwilightMonster or world.get("original_skills")==null or ITEM_ROWS.not_installed():return
+	var id: int=int(option.ID)
+	if not PLANNED.has(id) and not bool(target.get_meta("is_player_combatant",false)):return
+	var spell_id: int=int(option.Param1)
+	var raw: Dictionary=ITEM_ROWS.row("SpellClass",spell_id)
+	var plan: Dictionary=PROC.plan(spell_id) if PLANNED.has(id) else {}
+	if raw.is_empty() or spell_id!=int(PLANNED.get(id,KAISER_SPELL if id==KAISER_OPTION else GRAB_SPELL)) or (PLANNED.has(id) and plan.is_empty()):return
+	var gained: Dictionary=_grab_values() if id==GRAB_OPTION else {}
+	if id==GRAB_OPTION and gained.is_empty():return
+	if not roll(int(effect.weight)):return
+	if float(raw.CastDelay)>0.0:cooldowns[cooldown_key]=float(raw.CastDelay)/1000.0
+	fired.append(id)
+	emit_option_pair(option,world.player,target)
+	if PLANNED.has(id):
+		PROC.run(world,plan,target,{"source":"native_card","spell_id":spell_id},"native_option|")
+		return
+	emit_spell(raw,target)
+	if id==GRAB_OPTION:
+		AURA.grant(world,"card|%d" % spell_id,float(_spell_rows(spell_id).SpellDebuffMinDuration),gained)
+		return
+	var values: Dictionary=_spell_rows(spell_id)
+	var damage: int=int(values.SpellDamageBase)
+	for die: int in range(int(values.SpellDamageDiceNumber)):damage+=world.rng.randi_range(1,int(values.SpellDamageDiceSpotCount))
+	target.take_damage(world.original_skills.target_damage(damage,target,"magic"),false,"magic")
+	if target.dead or not world.original_skills.status.can_affect({"status":"fear","status_chance":1.0},target):return
+	var landing: Dictionary={"chance":{"base":int(values.SpellHitProbabilityBase),"low":0,"high":int(values.SpellHitProbabilityMax),"mr":0,"level":true}}
+	var chance: float=world.original_skills.status.chance({"id":"card523:%d" % spell_id,"status":"fear","status_chance":PROC.row_chance(world,landing,target)},target,world)
+	if world.rng.randf()<chance:target.apply_fear(world.rng.randf_range(float(values.SpellDebuffMinDuration),float(values.SpellDebuffMaxDuration)),world.player.global_position)
+
+## Unconditional SpellBonus values by name.
+static func _spell_rows(spell_id: int) -> Dictionary:
+	var values: Dictionary={}
+	for link: Dictionary in ITEM_ROWS.related("SpellBonus","SpellClassID",spell_id):
+		var bonus: Dictionary=ITEM_ROWS.row("Bonus",int(link.BonusID))
+		values[str(ITEM_ROWS.row("BonusType",int(bonus.BonusTypeID)).get("Name",""))]=int(bonus.Value)
+	return values
+
+## The main stat 도펠겡어 그랩 gives the player's class ({} for a class without a row).
+func _grab_values() -> Dictionary:
+	var class_id: int=preload("res://scripts/lineagem_base508.gd").source_class_id(runtime.world.job_class)
+	var values: Dictionary={}
+	if class_id<=0:return values
+	for link: Dictionary in ITEM_ROWS.related("BuffBonus","BuffClassID",int(_spell_rows(GRAB_SPELL).get("SuccessedBuffClassID",0))):
+		if int(link.CharacterClass)!=class_id:continue
+		var bonus: Dictionary=ITEM_ROWS.row("Bonus",int(link.BonusID))
+		var key: String=str(STAT_KEYS.get(str(ITEM_ROWS.row("BonusType",int(bonus.BonusTypeID)).get("Name","")),""))
+		if not key.is_empty():values[key]=int(values.get(key,0))+int(bonus.Value)
+	return values
 
 func _finish_debuff(option: Dictionary,raw: Dictionary,target: Node,cooldown_key: String) -> void:
 	cooldowns[cooldown_key]=float(raw.CastDelay)/1000.0
@@ -279,7 +352,11 @@ func _apply_base_area_proc(effect: Dictionary,spell: Dictionary,target: Node,coo
 		if int(raw.get(field,0))!=0:return
 	var expected: Array=["SpellDamageBase","SpellDamageDiceNumber","SpellDamageDiceSpotCount"]
 	if profile.fixed:expected.append("FixedMagicDamage")
-	var values: Dictionary=_spell_values(spell,expected)
+	var rows: Dictionary=spell
+	if profile.has("idle_next"):
+		rows=spell.duplicate()
+		rows.effects=spell.effects.filter(func(row: Dictionary) -> bool:return row.type.Name!="NextSpellClassID" or int(row.bonus.Value)!=int(profile.idle_next))
+	var values: Dictionary=_spell_values(rows,expected)
 	if values.size()!=expected.size() or values.SpellDamageBase<0 or values.SpellDamageDiceNumber<0 or values.SpellDamageDiceSpotCount<1:return
 	if profile.fixed and values.FixedMagicDamage!=1:return
 	var element: String=str({0:"physical",1:"fire",2:"water",3:"wind",4:"earth"}.get(int(raw.get("ElementalTypeID",-1)),""))
