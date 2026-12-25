@@ -1,4 +1,5 @@
 extends RefCounted
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 ## Existing skills only: persisted ON/OFF, explicit native execution and host timing.
 const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
@@ -573,7 +574,9 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
 		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
+			FRAME_HITCH.count_untrailed("repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost"))
 			service.world._update_hud()
+		FRAME_HITCH.count_untrailed("repeat." + service.cast_mark(skill))
 		return true
 	return false
 

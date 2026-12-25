@@ -4,6 +4,7 @@ extends "res://tests/bless_refine523_test.gd"
 ## The test supplies fixture inventory and deterministic rolls. Main owns all
 ## source button routing, transactions, animations and save writes.
 
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const REFINE := preload("res://scripts/ui/original_ui/source_main_refine_window.gd")
 const NAMED := preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const IDENTITY := preload("res://scripts/ui/source523_item_identity.gd")
@@ -170,6 +171,18 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 	check(current_outcome(window) == null and window.is_open() and returned != null and returned.is_visible_in_tree() and
 		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng,
 		"original confirmation restores the controls and closes only the presentation")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	# The same saved result once more, skipped by two quick taps where 확인 appears.
+	var item: int = int(window.last_result.get("refine",{}).get("output_item_class_id",0))
+	check(window._show_outcome(clip == "Roulette_Success",false,item,[item],expected) == clip, "the result shows again")
+	effect = current_outcome(window)
+	var area: Control = effect.source_nodes[ROULETTE_CONFIRM].get_meta("source_button")._input_area
+	var skipped: Dictionary = await DOUBLE_TAP.skip(self,world,window,area.get_global_transform_with_canvas()*(area.size*0.5))
+	check(DOUBLE_TAP.good(skipped) and current_outcome(window) == effect and effect.playback_status().clip == clip+"_Loop" and effect.source_nodes[settled_offset].is_visible_in_tree(), "two quick taps bring the settled result and do not press 확인: "+str(skipped))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	tap(area)
+	await process_frame
+	check(current_outcome(window) == null, "확인 then closes it")
 
 func select_target(window: RefCounted) -> void:
 	await preload("res://tests/support/touch_calm.gd").wait(self)

@@ -1,5 +1,6 @@
 extends "res://tests/quickslot_register523_main_test.gd"
 ## Real Main + original definitions and selected UI. Run in a fresh profile.
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd")
 
 func run() -> void:
@@ -142,6 +143,9 @@ func _test_upgrade(world: TwilightWorld, fixture: Dictionary) -> void:
 		var visible_parent: Dictionary = window._locate(window._scene,window._out,"SkillTree_RandomOpen_Enchant_Layout")
 		check(visible_parent.player.source_nodes[visible_parent.offset].get_meta("source_rgba")[3] == 255,"authored result parent has finished its entry fade")
 		check(not window._commit().get("ok",false) and FileAccess.get_sha256(world.save_path()) == saved,"repeating the card action cannot charge or write again")
+		var skipped: Dictionary = await DOUBLE_TAP.skip(self,world,window,root.get_visible_rect().size*Vector2(0.25,0.40))
+		check(DOUBLE_TAP.good(skipped) and window.phase == WINDOW.Phase.RESULT and runtime.guardian_level(id) == int(success),"two quick taps settle the card, change nothing and leave it open: "+str(skipped))
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		window._result_at = Time.get_ticks_msec()
 		await tap(root.get_visible_rect().size*Vector2(0.25,0.40))
 		check(controller.feature_window_is_open("guardian_enchant") and window.phase == WINDOW.Phase.RESULT,"the second tap of a double tap does not skip the result")
