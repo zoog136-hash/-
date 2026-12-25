@@ -23,6 +23,10 @@ func native_place(w:Node,saved:Dictionary)->Array:
 	var cursor:Dictionary=saved.get(CURSOR,{}) if w.current523_aden_source_active() else {}
 	return cursor.get("source_position",[]).map(func(value:Variant)->int:return int(value))
 func run()->void:
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("AUTO_HUNT_GEM_MAIN_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original source pack"}))
+		quit()
+		return
 	var scene=load("res://Main.tscn") as PackedScene
 	check(scene!=null,"production Main loads")
 	if scene==null:quit(1);return

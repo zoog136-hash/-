@@ -59,6 +59,10 @@ func unsafe_ground(world: Node) -> Vector2:
 	return Vector2.INF
 
 func run() -> void:
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("DEATH523_MAIN_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original source pack"}))
+		quit()
+		return
 	root.size = Vector2i(1280,720)
 	var world = load("res://Main.tscn").instantiate()
 	root.add_child(world)

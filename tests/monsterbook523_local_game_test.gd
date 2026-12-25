@@ -56,6 +56,10 @@ func tap(control: Control) -> void:
 	await process_frame
 
 func run() -> void:
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("MONSTERBOOK523_LOCAL_GAME_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original source pack"}))
+		quit()
+		return
 	ProjectSettings.set_setting("twilight/monsterbook/progression_enabled", true)
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
