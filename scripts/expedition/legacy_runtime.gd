@@ -6,6 +6,7 @@ const KEY = "expedition523_local"
 const SOURCE = preload("res://scripts/expedition/source_catalog.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const MAX_INTEGER = 9007199254740000
+const DECK_NAMES: Dictionary = {1:"변신",2:"마법인형",98:"성물"}
 var world: Node
 var state: Dictionary = fresh()
 var namespace_present: bool = false
@@ -102,7 +103,7 @@ func assignment_problem(identities: Array) -> String:
 
 func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictionary:
 	if world == null or busy or save_blocked or not validate(state).is_empty():
-		return _fail("지금은 저장할 수 없습니다. 잠시 후 다시 시도하세요.")
+		return _fail("지금은 이용할 수 없습니다.")
 	if not world.pending_map_save_record.is_empty():
 		return _fail("진행 중인 저장 이전을 먼저 완료한 뒤 출발하세요")
 	var catalog: RefCounted = world.get_expedition_catalog()
@@ -110,7 +111,7 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 		return _fail(catalog.error)
 	var inspection: Dictionary = inspect_for_start(spot_id, identities)
 	if not inspection.get("static_conditions_met", false):
-		return _fail("%s 카드 %d장이 필요합니다 (스킬 각성 5레벨 이상, 장소 등급 조건)" % [{1:"변신",2:"마법인형",98:"성물"}.get(int(inspection.get("spot",{}).get("BuffCardDeckID",0)),""),int(inspection.get("spot",{}).get("CardCount",1))])
+		return _fail("%s 카드 %d장이 필요합니다 (스킬 각성 5레벨 이상, 장소 등급 조건)" % [DECK_NAMES.get(int(inspection.get("spot",{}).get("BuffCardDeckID",0)),""),int(inspection.get("spot",{}).get("CardCount",1))])
 	var spot: Dictionary = inspection.spot
 	if identities.size()!=int(spot.CardCount) or (int(spot.CardCount)==1 and int(spot.BuffCardDeckID) not in [2,98]) or (int(spot.CardCount)==4 and int(spot.BuffCardDeckID)!=1) or int(spot.CardCount) not in [1,4]:
 		return _fail("이 장소에 필요한 카드의 종류와 수를 확인하세요")
@@ -136,9 +137,9 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 			return _fail("이미 사용 중인 카드 또는 장소입니다")
 		if str(int(job.deck_id)) == deck: count += 1
 	if count >= concurrent:
-		return _fail("동시에 5곳까지 보낼 수 있습니다 (보상을 받지 않은 곳 포함)")
+		return _fail("%s 카드는 동시에 5곳까지 보낼 수 있습니다 (보상을 받지 않은 곳 포함)" % DECK_NAMES[int(spot.BuffCardDeckID)])
 	if attempts_used(deck) >= limit:
-		return _fail("오늘은 더 보낼 수 없습니다 (하루 15회)")
+		return _fail("%s 카드는 오늘 더 보낼 수 없습니다 (하루 15회)" % DECK_NAMES[int(spot.BuffCardDeckID)])
 	if int(world.gold) < int(spot.ExpeditionCost):
 		return _fail("아데나가 부족합니다")
 	return {"ok": true, "inspection": inspection, "cost": int(spot.ExpeditionCost), "identity": str(inspection.get("representative_identity",identities[0])), "deck": deck}

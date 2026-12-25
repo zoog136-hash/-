@@ -1078,10 +1078,10 @@ func _dispatch_item(key: String) -> Dictionary:
 	var order:=_storage_order.duplicate()
 	var page:=_scene
 	var box: bool=not _catalogue().completion_box_candidates(id).is_empty()
-	var name_text:=str(_catalogue().record("ItemClass",id).get("Name",""))
+	var name_text:=ExpeditionLocal.reward_name(runtime.kept_id(key))
 	var body:=name_text+"\n"
 	if box:
-		body+="상자 1개를 소모해 원본 가중치로 %d회 추첨합니다. 개봉 횟수는 TWILIGHT 자체 규칙입니다." % int(runtime.rules_view().completion_box_draws)
+		body+="상자 1개를 열어 보상을 %d번 추첨합니다." % int(runtime.rules_view().completion_box_draws)
 	else:
 		body+="선택한 보상 %d개를 인벤토리로 옮깁니다." % amount
 	FeatureReview.request(hud(),"파견 보상",body,"상자 열기" if box else "수령",func(_count: int=1) -> void:

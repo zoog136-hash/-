@@ -162,10 +162,16 @@ func configure(pack: RefCounted) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
+## The original ItemClass row. An expedition reward (its record carries the
+## expedition key) may be a TestItem, which IDENTITY.row() skips.
+static func _item_row(item_class_id: int, record: Dictionary) -> Dictionary:
+	var row: Dictionary=IDENTITY.row(item_class_id)
+	return row if not row.is_empty() or not record.has("expedition_key") or IDENTITY.SOURCE.not_installed() else IDENTITY.SOURCE.row("ItemClass",item_class_id)
+
 ## The original description text of an ItemClass (StoryDescID, then
 ## UseDescID), with the client's CRLF line breaks.
-static func description(item_class_id: int) -> String:
-	var row: Dictionary=IDENTITY.row(item_class_id)
+static func description(item_class_id: int, record: Dictionary={}) -> String:
+	var row: Dictionary=_item_row(item_class_id,record)
 	var lines: PackedStringArray=[]
 	for field: String in ["StoryDescID","UseDescID"]:
 		var id: Variant=row.get(field)
@@ -180,7 +186,7 @@ static func description(item_class_id: int) -> String:
 ## ItemEquipSlot -> EquipSlot.DescID when that names more than the category.
 ## "" when the original rows do not resolve it.
 static func category_text(item_class_id: int, record: Dictionary={}) -> String:
-	var row: Dictionary=IDENTITY.row(item_class_id) if item_class_id>0 else {}
+	var row: Dictionary=_item_row(item_class_id,record) if item_class_id>0 else {}
 	var category: String=_desc(IDENTITY.SOURCE.row("ItemCategory",int(row.get("CategoryID",0))).get("DescID")) if row.get("CategoryID") is float or row.get("CategoryID") is int else ""
 	if category.is_empty():return ""
 	var kind: String=""
@@ -474,7 +480,7 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var values: Array=OPTIONS.rows(item_class_id)
 	if values.is_empty():values=stat_rows(record)
 	if values.is_empty():values=stat_rows(native_record(item_class_id))
-	var story: String=description(item_class_id) if item_class_id>0 else ""
+	var story: String=description(item_class_id,record) if item_class_id>0 else ""
 	var enhancements: Array = []
 	for group: String in ["blessing_bonus","equipment_enhancement"]:
 		var prefix: String="축복 " if group=="blessing_bonus" else "강화 "
@@ -520,7 +526,7 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
-		var info: Dictionary=SourceImages.describe_item_class(item_class_id,title)
+		var info: Dictionary=SourceImages.describe_granted_item(item_class_id,title) if record.has("expedition_key") else SourceImages.describe_item_class(item_class_id,title)
 		if located.get("ok",false):
 			picture=NativeIcons.show_item(located.player,located.offset,info,hud)
 	var closer: bool=_attach_outside_closer()

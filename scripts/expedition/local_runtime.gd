@@ -172,7 +172,7 @@ func diamond_balance()->int:
 
 func exchange_diamonds(amount:int)->Dictionary:
 	if world==null or save_blocked or not validate(state).is_empty() or int(state.version)!=2 or not MODEL.valid_policy(MODEL.policy()):return _fail("지금은 이용할 수 없습니다.")
-	if amount<1 or amount>1000 or diamond_balance()+amount>1000000000:return _fail("교환할 다이아 수량이 올바르지 않습니다")
+	if amount<1 or amount>1000 or diamond_balance()+amount>1000000000:return _fail("교환할 수 없는 수량입니다")
 	var cost:int=amount*int(MODEL.policy().local_diamond_adena_price)
 	if int(world.gold)<cost:return _fail("아데나가 부족합니다")
 	if not _backup_before_first_start():return _fail("저장하지 못해 교환하지 않았습니다")
@@ -203,7 +203,8 @@ func _buff_plan(deck: int, ids: Array) -> Dictionary:
 		for option: Dictionary in buff_options(deck):
 			if int(option.buff.ID) != int(id): continue
 			var type := int(option.bonus.MagicDollExpeditionBonusTypeID)
-			if not option.supported or kinds.has(type): return _fail("선택할 수 없는 버프입니다")
+			if kinds.has(type): return _fail("버프는 종류별로 1개씩 선택하세요.")
+			if not option.supported: return _fail("선택할 수 없는 버프입니다")
 			matched = true; kinds[type] = true; result.ids.append(int(id))
 			if int(option.buff.CostCurrencyID)==1:result.cost += int(option.buff.Cost)
 			else:result.diamonds += int(option.buff.Cost)
@@ -212,7 +213,7 @@ func _buff_plan(deck: int, ids: Array) -> Dictionary:
 			if type == 11:
 				result.heal = int(option.bonus.Value)
 				result.interval = 900 if deck==1 else _constant(world.get_expedition_catalog(),("MagicDoll" if deck == 2 else "HolyStuff")+"ExpeditionPotionInterval")
-		if not matched: return _fail("사용할 수 있는 버프가 없습니다.")
+		if not matched: return _fail("선택할 수 없는 버프입니다")
 	if result.heal > 0 and result.interval != 900: return _fail("지금은 이용할 수 없는 버프입니다")
 	return result
 
@@ -242,7 +243,7 @@ func prepare(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionar
 func _commit(next: Dictionary, overrides: Dictionary = {}) -> bool:
 	if world == null or not world.pending_map_save_record.is_empty(): last_error = "진행 중인 저장 이전을 먼저 완료하세요."; return false
 	if int(next.get("version", 0)) == 2 and str(next.rng_state).is_empty(): next.rng_state = str(random.state)
-	if busy or save_blocked or not validate(next).is_empty(): last_error = "지금은 저장할 수 없습니다. 잠시 후 다시 시도하세요."; return false
+	if busy or save_blocked or not validate(next).is_empty(): last_error = "지금은 이용할 수 없습니다."; return false
 	busy = true
 	overrides[KEY] = next
 	var error: Error = world._save_game(true, overrides)

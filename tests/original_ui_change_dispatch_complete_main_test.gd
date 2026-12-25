@@ -328,6 +328,11 @@ func test_item_rewards(window: RefCounted) -> void:
 		if node.is_visible_in_tree() and node.has_meta("source_sprite") and node.get_meta("source_sprite").texture != null: pictures += 1
 	check(window.popup == "storage" and pictures == ids.size(), "보관함 draws every item: %d of %d %s" % [pictures, ids.size(), str(filled).left(200)])
 	check(cell != null and await tap_node(cell) and hud.original_main_ui_controller.item_tooltip_is_open(), "a tap on the jar opens its information")
+	for id: int in ids:
+		window._loot_pressed(id)
+		var told: Dictionary = hud.original_main_ui_controller.item_tooltip().last_result
+		check(int(told.get("item_class_id", 0)) == id and told.get("picture", false) and not str(told.get("description", "")).is_empty() and not str(told.get("grade_color", "")).is_empty(), "the information of %d has its picture, text and grade: %s" % [id, str(told).left(200)])
+		hud.original_main_ui_controller.close_item_tooltip()
 	if hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
 	var taken: Dictionary = runtime.withdraw("116032:1:0", 1)
 	check(taken.get("ok", false), "the jar enters the bag: " + str(taken))

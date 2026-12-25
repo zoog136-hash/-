@@ -30,7 +30,11 @@ static func toggle(hud: Object, item_class_id: int, known_title: String="") -> D
 		controller.call("close_item_tooltip")
 		return {"ok":true,"handled":true,"closed":true,"item_class_id":item_class_id}
 	var title: String=IDENTITY.display_name(record,reference) if not record.is_empty() else IDENTITY.original_name(item_class_id)
-	if title.is_empty():title=known_title
+	var grade: int=IDENTITY.grade_id(record,reference) if not record.is_empty() else 0
+	if title.is_empty() and not known_title.is_empty():
+		title=known_title
+		record={"expedition_key":"%d:1:0" % item_class_id}
+		grade=int(IDENTITY.SOURCE.row("ItemClass",item_class_id).get("GradeID",0))
 	if title.is_empty():return {"ok":false,"handled":false,"code":"reward_item_name_unknown","item_class_id":item_class_id}
-	var opened: Variant=controller.call("try_open_item_tooltip",reference,title,item_class_id,IDENTITY.grade_id(record,reference) if not record.is_empty() else 0,record)
+	var opened: Variant=controller.call("try_open_item_tooltip",reference,title,item_class_id,grade,record)
 	return opened if opened is Dictionary else {"ok":false,"handled":false,"code":"reward_item_popup_failed"}
