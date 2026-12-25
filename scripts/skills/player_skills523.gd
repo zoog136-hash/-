@@ -3600,7 +3600,7 @@ static func target_text(source: Dictionary) -> String:
 
 static func material_text(skill: Dictionary) -> String:
 	var materials := PackedStringArray()
-	for item: String in skill.get("items", {}): materials.append(item + " " + str(skill.items[item]) + "개")
+	for item: String in skill.get("items", {}): materials.append("%s %d개" % [item, int(skill.items[item])])
 	return " · ".join(materials) if not materials.is_empty() else "없음"
 
 ## Every bag spelling one skill material may be paid from, in spending order.

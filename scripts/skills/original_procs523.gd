@@ -150,8 +150,9 @@ func options() -> Array:
 	return _options
 
 func _usable(option: Dictionary, attack: Dictionary, hit: bool) -> bool:
-	if not service.catalog.enabled(option.record): return false
+	# First: an OFF skill then costs a normal attack next to nothing.
 	if option.has("toggle") and bool(option.toggle) != bool(service.toggles.get(str(option.record.id), false)): return false
+	if not service.catalog.enabled(option.record): return false
 	if bool(option.get("main_target", false)) and not bool(attack.get("main_target", true)): return false
 	if option.has("attack_type") and str(attack.get("attack_type", "")) != option.attack_type: return false
 	return hit or bool(option.get("on_miss", false))
