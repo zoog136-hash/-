@@ -746,6 +746,26 @@ func wait(seconds: float, step: float = 0.05) -> void:
 		t.world._tick_skill_cooldowns(step)
 		t.skills.tick(step)
 
+## With a monster near, 세인트 크로스 comes again `seconds` after the last one, on
+## the next tick: three in a row, measured from one cross to the next. A fixed
+## window that starts anywhere holds one more or one less.
+func _cross_period(seconds: float, label: String) -> void:
+	const STEP := 0.05
+	var gaps: Array = []
+	var last: int = seen("invoke:14142")
+	var clock: float = -1.0 # no cross seen yet
+	for i: int in roundi((seconds * 5.0) / STEP):
+		wait(STEP)
+		if clock >= 0.0: clock += STEP
+		if seen("invoke:14142") == last: continue
+		if clock >= 0.0: gaps.append(snappedf(clock, STEP))
+		t.check(seen("invoke:14142") == last + 1, label + ": one at a time")
+		last = seen("invoke:14142")
+		clock = 0.0
+		if gaps.size() == 3: break
+	t.check(gaps.size() == 3 and gaps.all(func(gap: float) -> bool: return gap > seconds - STEP * 0.5 and gap < seconds + STEP * 1.5), "%s: each %.0f s, not sooner and not later: %s" % [label, seconds, gaps])
+	t.evidence.get_or_add("cross gaps", []).append([label, gaps])
+
 ## The nearest village ground around the test's own.
 func safe_spot() -> Vector2:
 	for ring: int in range(1, 120):
@@ -786,6 +806,8 @@ func saint_cross() -> void:
 		var crosses: int = 15 if divine else 10
 		t.check(seen("invoke:14142") == crosses and int(world.inventory["신성석"]) == 1000 - crosses * 4, "%s: %d in a minute without an attack, %d 신성석 left" % [label, seen("invoke:14142"), world.inventory["신성석"]])
 		t.check(enemy.hp < hp[0] and beside.hp < hp[1] and outside.hp == hp[2], label + ": the target and 2 cells around it, not farther")
+		_cross_period(4.0 if divine else 6.0, label)
+		crosses = int(1000 - int(world.inventory["신성석"])) / 4
 		var before: int = seen("invoke:14142")
 		for i: int in 400: t.attack(enemy, "melee", true)
 		t.check(seen("invoke:14142") == before and int(world.inventory["신성석"]) == 1000 - crosses * 4, label + ": a normal attack starts none")
@@ -844,9 +866,7 @@ func saint_cross() -> void:
 		t.held = type
 		world.equipped_items = {"weapon":t.weapon()}
 		world._invalidate_equipment_static()
-		var before: int = seen("invoke:14142")
-		wait(12.0)
-		t.check(seen("invoke:14142") == before + 2, "with " + type)
+		_cross_period(6.0, "with " + type)
 	var village: Vector2 = safe_spot()
 	if t.check(village.is_finite(), "a safe place on this map"):
 		var guest = t.spawn(Vector2.ZERO)

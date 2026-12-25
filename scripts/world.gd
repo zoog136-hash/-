@@ -13830,7 +13830,7 @@ func _run_auto_combat_quickslots() -> bool:
 			continue
 		var skill_name: String = str(entry.get("skill_id", entry.get("id", "")))
 		var skill: Dictionary = _skill_record(skill_name)
-		if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or _is_buff_skill(skill):
+		if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or (_is_buff_skill(skill) and (original_skills == null or not original_skills.strikes_now(skill))):
 			continue
 		# Reject the same out-of-range quickslot before original readiness can
 		# prepare material checks or probe a whole self-centred area.
