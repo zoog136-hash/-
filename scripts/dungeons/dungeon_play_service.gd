@@ -1163,7 +1163,12 @@ func _tick_special(run: Dictionary, now: int) -> void:
 	var result: Dictionary=account_special(now)
 	if result.get("exhausted",false):
 		var return_started := FRAME_HITCH.now()
+		# A running 스케줄 goes on with its next ground.
+		var automation: Variant=world.get("inventory_automation")
+		var schedule: Object=automation.maintenance if automation is Object else null
+		var hunted: Dictionary=schedule.schedule_land_closing() if schedule!=null and schedule.has_method("schedule_land_closing") else {}
 		_special_return("던전 이용 시간이 모두 소진되어 마을로 귀환합니다.")
+		if not hunted.is_empty():schedule.schedule_land_closed(hunted)
 		FRAME_HITCH.detail("dungeon.special_return", return_started)
 
 ## Seconds left in a special session (the smallest of its pools).

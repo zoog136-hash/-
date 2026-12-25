@@ -4279,18 +4279,18 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	if not bool(schedule_time.get("ok",false)):
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SCHEDULE_TIME_EXPIRED", str(schedule_time.get("reason","")))
-	if quote.has("area_id"):
+	if quote.has("area_id") or quote.has("special_dungeon_id"):
 		# Native positions must be committed by the same controller as map
 		# travel. Never pass them through the legacy movement save override.
-		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true)
+		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true) if quote.has("area_id") else _auto_hunting_enter_dungeon(int(quote.special_dungeon_id))
 		auto_hunting_move_in_progress = false
 		if not moved.ok:
 			moved["code"] = "MAP_REFUSED"
 			return moved
 		inventory_automation.maintenance.schedule_hunt_started(schedule_category)
 		quote["code"] = "MOVED"
-		quote["reason"] = moved.reason
-		quote["saved"] = moved.saved
+		quote["reason"] = str(moved.get("reason", quote.reason))
+		quote["saved"] = moved.get("saved", true)
 		return quote
 	# Persist the validated destination and original fee before changing live
 	# state. Save faults leave position, gold, AUTO, paths and items untouched.
@@ -4344,6 +4344,19 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	hud.append_log(quote.reason)
 	auto_hunting_move_in_progress = false
 	return quote
+
+## A 특수 던전 of the schedule: the entry of the dungeon window with its price
+## and hours, both saved with the arrival. The entry turns AUTO off; that is
+## not the player stopping the schedule.
+func _auto_hunting_enter_dungeon(dungeon_id: int) -> Dictionary:
+	var host: RefCounted = inventory_automation.maintenance
+	var held: bool = host.internal_mode_change
+	var hunting: bool = player.auto_enabled
+	host.internal_mode_change = true
+	var entered: Dictionary = dungeon_play.begin("special", dungeon_id)
+	if hunting and entered.get("ok", false): player.set_auto_enabled(true)
+	host.internal_mode_change = held
+	return entered
 
 # Apply the normal attack's spend-free gates before an automatic damage
 # spell can quote materials. Do not equip anything or consume a projectile.
