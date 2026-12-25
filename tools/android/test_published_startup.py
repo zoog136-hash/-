@@ -49,6 +49,19 @@ class PublishedStartupTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, "important startup model differs"):
             published.selection_proof(indexes, alternate)
 
+    def test_an_archive_older_than_the_commit_is_refused_with_the_names(self):
+        _, indexes = published.published_archives(self.raw, self.root, "startup-523.1187")
+        # Only the producer keys moved: the products are the same.
+        fresh = {name: {**row, "key": "c" * 64} for name, row in self.rows.items()}
+        published.check_archive_is_current(indexes, fresh)
+        with self.assertRaisesRegex(ValueError, r"older than this commit: 1 absent \['definitions_New'\], 0 changed"):
+            published.check_archive_is_current(indexes, {**fresh, "definitions_New": fresh["optional_fixture"]})
+        # selection_proof() lets an optional product differ; this check does not.
+        fresh["optional_fixture"] = {**fresh["optional_fixture"], "sha256": "1" * 64}
+        published.selection_proof(indexes, fresh)
+        with self.assertRaisesRegex(ValueError, r"0 absent \[\], 1 changed \['optional_fixture'\]; .*--allow-older-seed"):
+            published.check_archive_is_current(indexes, fresh)
+
     def test_the_receipt_names_the_addon_that_carries_the_archive(self):
         report = {"startup": [self.index["index_sha256"]], "parts": [{"file": "twilight523-addon-0123abcd-1of1.zip"}]}
         addon = published.named_addon("a8", report, self.raw)
