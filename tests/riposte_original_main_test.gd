@@ -19,7 +19,8 @@ func cases() -> void:
 	world.ai_users.set_enabled(false)
 	ground = POSITIONS.combat(world, [Vector2(150, 0), Vector2(-150, 0)])
 	if not check(ground.is_finite(), "open ground outside the villages"): return
-	guard = skills.local_runtime.riposte
+	guard = skills.local_runtime.get("riposte")
+	if not check(guard != null and catalog.record_for(RIPOSTE).has("riposte523"), "리포스트 runs on its original rows"): return
 	rows()
 	chances()
 	reduction()
