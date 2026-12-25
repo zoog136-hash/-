@@ -12,7 +12,7 @@ const STAMP = preload("res://scripts/io/file_stamp.gd")
 static var _settings_stamp: Array = []
 static var _settings_value: Variant = null
 const TABLES = ["BuffCard", "BuffCardDeck", "BuffClass", "BuffBonus", "Bonus", "BonusType", "Unit", "PolymorphSet", "PolymorphEntityForSet", "PolymorphEntity", "BuffCardSpriteCustomizingOption", "ListSprAction", "NpcClass", "BonusApplicationType", "SpriteRun", "SpriteSeparatedWalk", "SpellClass", "ConstantData", "BuffCardAwakenEffect", "StatusEffectAttr"]
-const OPTIONAL_TABLES = ["ItemClass", "ItemBonus", "ItemCategory", "InvokeOption", "Class", "Gender", "WeaponType", "SkipDamageMotionSprite", "SpecialSprite"]
+const OPTIONAL_TABLES = ["ItemClass", "ItemBonus", "ItemCategory", "InvokeOption", "Class", "Gender", "WeaponType", "SkipDamageMotionSprite", "SpecialSprite", "SpriteGroupData"]
 # Exact current BuffCardDeck rows. Relics use native deck98 (HolyStuffCardDeck).
 const DECKS = {"transform":1, "doll":2, "relic":98}
 const DECK_NAMES = {"transform":"PolymorphCardDeck", "doll":"MagicDollCardDeck", "relic":"HolyStuffCardDeck"}

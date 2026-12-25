@@ -242,7 +242,7 @@ func show_skill() -> void:
 		var runtime: Dictionary = service.catalog.resolve(selected)
 		if owner_view.RULES.is_passive(runtime): owner_view.use_button.text = "패시브 · 자동 적용"
 		elif runtime.get("mode") in ["source_toggle","toggle_proc"]:
-			var enabled: bool = service.progression.is_on(selected) if runtime.mode == "source_toggle" else bool(service.toggles.get(str(runtime.id),false))
+			var enabled: bool = service.progression.is_on(selected) if runtime.mode == "source_toggle" else service.original_procs.is_on(str(runtime.id))
 			owner_view.use_button.text = "OFF · 비활성화" if enabled else "스킬 사용" if runtime.has("attack_change523") else "ON · 활성화"
 		else: owner_view.use_button.text = "스킬 사용"
 	owner_view.learn_button.visible=original and not learned and not blocked

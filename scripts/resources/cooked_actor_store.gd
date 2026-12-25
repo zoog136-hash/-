@@ -53,6 +53,8 @@ class CookedActor:
 	var ahead_again: int = 0
 	## -1 while reading ahead is stopped for it (own reads so far: ahead_own).
 	var ahead_state: int = 0
+	## The last facing plans, [entry, direction, ahead, plan] (kept_facing_plan).
+	var plans: Array = []
 	var ahead_own: int = 0
 
 static var budget_bytes: int = DEFAULT_BUDGET_BYTES
@@ -559,6 +561,16 @@ static func facing_plan(actor: CookedActor, entry: Dictionary, direction: int, a
 	var most: int = 0
 	for step: int in held: most = maxi(most, step)
 	return {"states":states, "opened":opened, "passed":passed, "bytes":bytes, "held":most}
+
+## facing_plan() of an effect shown again and again, read only: it depends on the
+## actor's file alone.
+const PLANS_KEPT: int = 16
+static func kept_facing_plan(actor: CookedActor, entry: Dictionary, direction: int, ahead: int) -> Dictionary:
+	for known: Array in actor.plans:
+		if known[1] == direction and known[2] == ahead and is_same(known[0], entry): return known[3]
+	if actor.plans.size() >= PLANS_KEPT: actor.plans.pop_front()
+	actor.plans.append([entry, direction, ahead, facing_plan(actor, entry, direction, ahead)])
+	return actor.plans[-1][3]
 
 ## The next pages of an effect that is playing. Its own two reads, apart from
 ## prepare_state(): that queue holds the first poses of monsters coming up, and

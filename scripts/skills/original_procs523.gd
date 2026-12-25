@@ -86,10 +86,14 @@ static func install(catalog) -> void:
 	for id: String in data():
 		var record: Dictionary = catalog.by_id.get(id, {})
 		var local: bool = bool(record.get("local_design", false))
-		if record.is_empty() or (id.begins_with("lmref_") and not local and not bool(record.get("reference_approx523", false))): continue
 		var entry: Dictionary = data()[id]
+		var switched: bool = entry.has("switch") and record.has("source_approx523")
+		if record.is_empty() or (entry.has("switch") and not switched): continue
+		if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): continue
+		if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): continue # the local estimate stays
 		for field: String in entry.get("drop", []): record.erase(field)
 		record.merge(entry.get("set", {}).duplicate(true), true)
+		if switched: _install_switch(record, bool(entry.switch.first))
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary) + ("" if local else " · 원본 523 수치, 일부 추정")
 			record["runtime_desc"] = record.desc
@@ -103,6 +107,22 @@ static func install(catalog) -> void:
 				catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
 				catalog.drop_replaced_stats(catalog.by_id.get(upgrade, {}))
 		catalog.drop_replaced_stats(record)
+
+## An original passive with an ON spell (ToggleOnSpellClassID): what only the
+## BuffClass of one state holds starts only in that state (`switch` of the
+## invoke); every other row of the skill counts in both. `first` is the state
+## until the player switches it: the tables name none.
+static func _install_switch(record: Dictionary, first: bool) -> void:
+	var spec: Dictionary = record.source_approx523.duplicate()
+	spec.invokes = spec.invokes.map(func(invoke: Dictionary) -> Dictionary:
+		var on: bool = not bool(invoke.get("toggle_off", false))
+		if on: record["switch_buff523"] = int(invoke.group.buff_id)
+		if on and invoke.has("items"): record["proc_items"] = invoke.items.duplicate()
+		invoke = invoke.merged({"switch":on})
+		invoke.erase("unless_items") # the stand-in rule of player_skills523 without a switch
+		return invoke)
+	record["source_approx523"] = spec
+	record["switch523"] = first
 
 ## Stats of a passive whose original BuffGroup keeps one tier only: the highest
 ## one whose other skill is learned. The caller has just read catalog.stat.
@@ -164,6 +184,7 @@ func _chance(option: Dictionary, attack: Dictionary) -> float:
 
 ## The damage scale of this normal attack (1.0 when none fires); the highest
 ## one counts, as for the other amplifiers.
+var multiplier_option: int = 0
 func multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	var result: float = 1.0
 	if not _normal(attack, {}): return result
@@ -175,6 +196,7 @@ func multiplier(attack: Dictionary, after_reduction: bool) -> float:
 			service.reference_hit_counts[option.key] = count
 			if count != 0: continue
 		if service.world.rng.randf() < _chance(option, attack):
+			if float(option.multiplier) > result: multiplier_option = int(option.get("option", 0))
 			result = maxf(result, float(option.multiplier))
 			_count(option)
 	return result
@@ -310,8 +332,12 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 		var blocked: String = str(service.catalog.by_id.get(service.catalog.source523.record_for_spell(int(spell)), {}).get("name", ""))
 		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
 	if option.has("heal"):
+		var cure: Dictionary = {"id":str(option.record.id), "mode":"proc"}
+		var row: Dictionary = _heal_row(option)
+		if not row.is_empty(): cure["_late_effect"] = true
 		service.triggered_fx += 1
-		service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+		service.heal(cure, int(option.heal))
+		if not row.is_empty(): service.show_row_effect(row, world.player.global_position)
 		service.triggered_fx -= 1
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
 	if bool(option.get("buff", false)): service.PUBLIC_COMBAT.temporary_buff(service, option.skill)
@@ -397,8 +423,11 @@ func _pay(id: String, items: Dictionary) -> bool:
 func _tell_missing(option: Dictionary, items: Dictionary) -> void:
 	var key: String = option.key + ":missing"
 	if float(service.world.skill_cooldowns.get(key, 0)) > 0: return
+	# Refused for another reason (saving is blocked): nothing is missing.
+	var reason: String = service.cost_reason({"id":str(option.record.id), "items":items})
+	if reason.is_empty(): return
 	service.world.skill_cooldowns[key] = 30.0
-	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
+	service.world.hud.show_message("%s · %s" % [option.record.name, reason])
 
 ## Why a learned skill can never fire with the held weapon: "근거리 무기 착용
 ## 필요", the original skill texts' own words; "" when it can. `toggled`
@@ -489,7 +518,7 @@ func _watch_weapon() -> void:
 
 ## Whether an ON/OFF skill of any of the three owners is ON.
 func is_on(id: String) -> bool:
-	return bool(service.toggles.get(id, false)) or bool(service.progression.on.get(id, false))
+	return bool(service.toggles.get(id, service.catalog.by_id.get(id, {}).get("switch523", false))) or bool(service.progression.on.get(id, false))
 
 ## A loaded save starts over: what it was left in is not told.
 func forget_weapon() -> void:
@@ -601,6 +630,13 @@ func _strike(entry: Dictionary) -> void:
 	var own_effect: Dictionary = _effect_row(skill, int(wave.spell)) if wave.has("effect") else {}
 	if not own_effect.is_empty(): skill["source523_effect_row"] = own_effect
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
+	# Else the wave's own SpellClass row shows its sprites: a travelling or area
+	# body once per wave, the explosion on each monster hit. A chain keeps the
+	# skill's row, drawn from one target to the next.
+	var row: Dictionary = _wave_row(entry.option, wave) if own_effect.is_empty() and not bool(wave.get("burst", false)) and not wave.has("jumps") else {}
+	if not row.is_empty():
+		skill["source523_effect_row"] = row
+		_show_body(entry, row)
 	if bool(wave.get("burst", false)):
 		service._emit_verified_source_effect(skill, "impact", service.world.player.global_position)
 		skill["source523_effect_row"] = {}
@@ -654,6 +690,59 @@ func _land(budget: int) -> void:
 		if str(wave.get("effect", "")) == "success": service._emit_verified_source_effect(part.skill, "success", victim.combat_hit_position())
 	service.hit_percent_ignore = 0.0
 	service.proc_depth -= 1
+
+const SPELL_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+## The effect row of a wave after the owned tiers' SpellTransformID; a wave
+## without a spell ID runs its InvokeOption's own spell (썬더 플릭 107273).
+func _wave_row(option: Dictionary, wave: Dictionary) -> Dictionary:
+	if SPELL_ROWS.not_installed(): return {}
+	var spell: int = int(wave.get("spell", 0))
+	if spell <= 0: spell = int(SPELL_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))
+	if spell <= 0: return {}
+	# Kept with the option, which is made again when learning changes.
+	var rows: Dictionary = option.get_or_add("wave_rows", {})
+	if not rows.has(spell): rows[spell] = _shown_row(service.catalog.source523.transformed_effect(spell, service.progression._owns, service.catalog.possible_owned_records()))
+	return rows[spell]
+
+## A SpellClass row when it selects an original effect, else {}.
+func _shown_row(spell: int) -> Dictionary:
+	var row: Dictionary = SPELL_ROWS.row("SpellClass", spell)
+	return row if service._row_has_original_effect(row) else {}
+
+func _show_body(entry: Dictionary, row: Dictionary) -> void:
+	if not service.OPTION_PREFS.invoke_effects(): return
+	var world: Node = service.world
+	var preview: Variant = world.player.original_source_preview
+	if int(row.get("CasterEffectSpriteID", 0)) > 0: preview.notify_current_source_spell_event(row, "cast", world.player.global_position, world.player.motion.facing8)
+	# Without an explosion the hits show EffectSpriteID themselves (hit_effect_stage).
+	if int(row.get("EffectSpriteID", 0)) <= 0 or int(row.get("EffectExplosionSpriteID", 0)) <= 0: return
+	var at: Vector2 = world.player.global_position if str(entry.wave.get("shape", "single")) in ["cone", "self_circle"] else entry.at
+	if preview.notify_current_source_spell_event(row, "effect", at, world.player.motion.facing8):
+		var key: String = "row_effect:%d:effect" % int(row.ID)
+		service.event_counts[key] = int(service.event_counts.get(key, 0)) + 1
+
+## The recovery spell an option casts, for its sprites: the first shown row
+## under its InvokeOption that restores HP (다크 웨이브 116384, 파푸리온 64951).
+func _heal_row(option: Dictionary) -> Dictionary:
+	if SPELL_ROWS.not_installed(): return {}
+	if not option.has("heal_row"):
+		option["heal_row"] = {}
+		var pending: Array[int] = [int(SPELL_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))]
+		var seen: Dictionary = {}
+		while not pending.is_empty() and seen.size() < 12:
+			var spell: int = pending.pop_front()
+			if spell <= 0 or seen.has(spell): continue
+			seen[spell] = true
+			var heals: bool = false
+			for link: Dictionary in service.catalog.source523.spell_rows(spell):
+				var name: String = str(link.type.get("Name", ""))
+				if name in ["HPRestoration", "HPRestorationPercent", "RestorationID"]: heals = true
+				elif name in ["SpellClassID", "NextSpellClassID", "AdditionalSpellClassID"]: pending.append(int(link.bonus.get("Value", 0)))
+			var row: Dictionary = _shown_row(spell) if heals else {}
+			if not row.is_empty():
+				option["heal_row"] = row
+				break
+	return option.heal_row
 
 func _chain(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var wave: Dictionary = entry.wave

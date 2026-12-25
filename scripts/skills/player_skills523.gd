@@ -313,6 +313,12 @@ const PVP_TARGET_TO_NPC := true
 const APPROX_TRANSFORMS := true
 ## TWILIGHT 근사 switch: passives made of child passive SpellClassID rows.
 const APPROX_CHILD_PASSIVES := true
+## InvokeOption rows and the spells they cast.
+var invoke_rows: RefCounted = _new_invoke_rows()
+func _new_invoke_rows() -> RefCounted:
+	var reader: RefCounted = preload("res://scripts/skills/source_invoke_rows523.gd").new()
+	reader.configure(self)
+	return reader
 var approx_policy: Dictionary = {}
 var _spell_records: Dictionary = {}
 
@@ -456,8 +462,7 @@ var _self_buff_generation: int = -1
 
 ## The caster's own buff of a cast spell, read from its original rows: its
 ## BuffClassID rows (no condition), a follow-up spell that buffs the caster
-## (어쏘리티 65628 → 103941), and an Aura_Spell invoke of that buff as the
-## repeated debuff around the caster. {} without rows or original tables.
+## (어쏘리티 65628 → 103941). {} without rows or original tables.
 ## Memoized: the catalog asks for each learned skill when it resolves.
 func self_buff(spell_id: int, job: String) -> Dictionary:
 	if SOURCE_ROWS.not_installed(): return {}
@@ -486,15 +491,14 @@ func _self_buff_uncached(spell_id: int, job: String) -> Dictionary:
 				"BuffClassID":
 					var part: Dictionary = _self_buff_rows(int(bonus.Value), native_class)
 					if part.is_empty(): continue
-					var aura: Dictionary = _aura_debuff(int(bonus.Value))
-					if not aura.is_empty(): part.unread = int(part.unread) - 1; part.ignored.erase("InvokeOption")
+					# Its Aura_Spell runs while it is worn (source_invokes523._tick_auras).
+					if invoke_rows.buff_invokes(int(bonus.Value)).any(func(invoke: Dictionary) -> bool: return str(invoke.kind) == "aura"): part.unread = int(part.unread) - 1; part.ignored.erase("InvokeOption")
 					if result.is_empty(): result = part
 					else:
 						result.rows.append_array(part.rows); result.weapons.append_array(part.weapons); result.ignored.append_array(part.ignored)
 						result.unread = int(result.unread) + int(part.unread)
 						var own: Dictionary = result.flags
 						result.flags = part.flags.merged(own, true)
-					if not aura.is_empty(): result["aura"] = aura
 	if result.is_empty() or (result.rows.is_empty() and result.flags.size() <= 1): return {}
 	result["cast_weapons"] = weapons
 	return result
@@ -506,21 +510,6 @@ func _duration_of(spell_id: int) -> int:
 	for entry: Dictionary in spell_rows(spell_id):
 		if str(entry.type.get("Name","")) == "SpellBuffDuration" and int(entry.link.get("MinSpellLevel",0)) == 0: return int(entry.bonus.Value)
 	return 0
-
-## InvokeOptionType Aura_Spell of a worn buff: every CastDelay the debuff lands
-## on the enemies within TargetAreaRadius ({} when it has no debuff here).
-func _aura_debuff(buff_id: int) -> Dictionary:
-	for entry: Dictionary in buff_data(buff_id).bonuses:
-		if str(entry.type.get("Name","")) != "InvokeOption" or int(entry.link.get("MinSpellLevel",0)) != 0: continue
-		var option: Dictionary = SOURCE_ROWS.row("InvokeOption", int(entry.bonus.get("BonusApplicationTargetID",0)))
-		if str(SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID",-1))).get("Name","")) != "Aura_Spell": continue
-		var row: Dictionary = SOURCE_ROWS.row("SpellClass", int(option.get("Param1",0)))
-		var child: Dictionary = approx_child_spell(int(option.get("Param1",0)))
-		if str(child.get("effect","")) != "debuff" or int(row.get("CastDelay",0)) <= 0 or int(row.get("TargetAreaRadius",0)) <= 0: return {}
-		var pulse: Dictionary = {"interval":float(row.CastDelay) / 1000.0,"radius":float(row.TargetAreaRadius) * 48.0,"duration":float(child.duration[1]),"modifiers":child.modifiers.duplicate(),"source_debuff":child.source_debuff,
-			"targets":int(row.TargetLimitCount) if int(row.get("TargetLimitCount",0)) > 0 else 999,"spell_id":int(row.ID)}
-		return pulse
-	return {}
 
 ## The buff stats at this level and weapon, as a cast buff carries them.
 static func self_buff_stats(spec: Dictionary, level: int, weapon: int) -> Dictionary:
@@ -559,7 +548,6 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 	if not local: return
 	_keep_own_stats(record)
 	for key: String in ["reference_pulse","reference_hit_status","reference_kill_stacks","reference_upgrade_stats"]: record.erase(key)
-	if spec.has("aura"): record["reference_pulse"] = spec.aura.duplicate(true)
 	var spell_id: int = int(bindings.skills[str(record.id)].spell_id)
 	var seconds: int = _duration_of(spell_id)
 	if seconds > 0: record["duration"] = float(seconds)
@@ -590,13 +578,14 @@ func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 		return {"kind":"counter_damage","option_id":option_id,"option_type":type_name,"level":level,"chance":chance / 1000000.0,"percent":float(option.Param1) / 10000.0,"weapons":[]}
 	if rule.is_empty(): return {"reason":"발동 옵션 " + type_name}
 	var kinds: Array = policy.get("attack_types",{}).get(str(int(option.get("AttackTypeID",0))),[])
-	if kinds.is_empty(): return {"reason":"발동 옵션 공격 종류 %d" % int(option.get("AttackTypeID",0))}
+	# The player has no dark attack: only a received one can be of that kind.
+	if kinds.is_empty() or (kinds == ["dark"] and str(rule.kind) not in ["counter","evade_heal"]): return {"reason":"발동 옵션 공격 종류 %d" % int(option.get("AttackTypeID",0))}
 	var result: Dictionary = {"kind":str(rule.kind),"option_id":option_id,"option_type":type_name,"chance":chance * float(policy.get("chance_scale",0.000001)),
 		"level":level,"attack_kinds":kinds.duplicate(),"by_spell":bool(option.get("BySpellAttack",false)),"weapons":[]}
 	if int(option.get("WeaponGroupID",0)) > 0: result.weapons = weapon_group_types(int(option.WeaponGroupID))
 	if int(option.get("MaterialAmount",0)) > 0:
 		var bridge: Dictionary = bindings.get("material_inventory_keys",{}).get(str(int(option.get("MaterialTypeID",0))), {})
-		if bridge.is_empty(): return {"reason":"발동 재료 %d" % int(option.get("MaterialTypeID",0))}
+		if bridge.is_empty() or material_holds.has(str(int(option.get("MaterialTypeID",0)))): return {"reason":"발동 재료 %d" % int(option.get("MaterialTypeID",0))}
 		result["items"] = {str(bridge.inventory_key):int(option.MaterialAmount)}
 	match str(rule.kind):
 		"amplify":
@@ -609,13 +598,15 @@ func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 			result["base"] = float(option.get(str(rule.base_param),0))
 			result["cooldown"] = float(option.get(str(rule.cooldown_param),0))
 		"spell":
+			# The spells it runs, follow-ups, areas and delays included; `spell`
+			# keeps the first one for the readers of a single effect.
 			var child := approx_child_spell(int(option.get(str(rule.spell_param),0)), 2)
-			if child.has("reason"): return {"reason":"발동 하위 주문 " + str(child.reason)}
-			# A proc spell that only passes on to others, or spends a material, is
-			# an original_procs523 rule (toggle, target check, cost), not this one.
-			if child.has("carrier") or (child.has("next") and int(option.get("MaterialAmount",0)) > 0): return {"reason":"발동 하위 주문 %d 연결용" % int(child.spell_id)}
-			result["spell"] = child
-			result["main_target_only"] = bool(option.get("Param4",false))
+			var cast_nodes: Array = invoke_rows.nodes(int(option.get(str(rule.spell_param),0)))
+			if cast_nodes.is_empty(): return {"reason":"발동 하위 주문 " + str(child.get("reason",option.get(str(rule.spell_param),0)))}
+			result["spell"] = child if not child.has("reason") else cast_nodes[0]
+	var extra: Dictionary = invoke_rows.fields(option, rule)
+	if extra.has("reason"): return extra
+	result.merge(extra, true)
 	return result
 
 ## TWILIGHT 근사: the child SpellClass an Attack_Spell invoke casts, reduced to
@@ -1059,7 +1050,9 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 		var part: Dictionary = _self_buff_rows(buff_id)
 		for name: String in part.get("ignored",[]):
 			if name not in ignored: ignored.append(name)
-		if part.get("rows",[]).is_empty(): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
+		# Its own InvokeOption rows fire while it lasts (버서커 광폭화 12472, 룬 스턴 17432).
+		if not invoke_rows.buff_invokes(buff_id).is_empty(): base["invoke_buff"] = buff_id
+		if part.is_empty() or (part.rows.is_empty() and not base.has("invoke_buff")): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
 		# Rows with a CharacterLevel or weapon condition are read at the cast.
 		base.merge({"effect":"self_buff","buff_id":buff_id,"duration":float(values.SpellBuffDuration),"stats":self_buff_stats(part, 0, part.weapons[0] if not part.weapons.is_empty() else -1),"rows":part.rows,"weapons":part.weapons,"buff_flags":part.flags})
 		return base
@@ -1413,7 +1406,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 				else: transforms.append({"from_spell":target,"record":record_for_spell(target),"to_spell":int(value),"level":level})
 				continue
 			if name == "InvokeOption" and at == 10:
-				var invoke := _approx_invoke(target, value, level)
+				# Its options run elsewhere (source_approx523.json invokes.own_path).
+				var invoke := _approx_invoke(target, value, level) if not policy.get("invokes",{}).get("own_path",{}).has(owner_id) else {"reason":"발동을 따로 실행"}
 				if invoke.has("reason"): ignored[str(invoke.reason)] = int(ignored.get(str(invoke.reason),0)) + 1
 				else:
 					if off: invoke["toggle_off"] = true
@@ -1608,7 +1602,8 @@ func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	for index: int in spec.get("steps",{}).get("rows",[]).size():
 		parts.append("%d단계 %s" % [index + 1, ", ".join(PackedStringArray(spec.steps.rows[index].map(func(entry: Dictionary) -> String: return "%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])))])
 	for invoke: Dictionary in spec.invokes:
-		parts.append("%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""])
+		var part: String = "%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""]
+		if part not in parts: parts.append(part)
 	var summary := "패시브 · 원본 523 수치 + TWILIGHT 근사 해석 · " + " · ".join(parts)
 	if not spec.weapons.is_empty(): summary += " · 무기 조건(원본 WeaponType %s)" % str(spec.weapons)
 	for transform: Dictionary in spec.get("transforms",[]):
@@ -2043,9 +2038,10 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	if mode == "status" and not stage:
 		for key: String in STATUS_FIELDS:
 			if record.has(key): kept_status[key] = record[key]
-	# 썬더 아머 70141 -> 70161: its defence is in InvokeOption rows that are not
-	# read, so the host numbers stay beside the rows that are.
-	if mode == "buff" and str(child.effect) == "self_buff" and "InvokeOption" in child.get("ignored",[]): record["own_stats523"] = record.get("stats",{})
+	# A buff whose InvokeOption rows are not run keeps the host numbers beside the
+	# rows that are. 썬더 아머 70161 runs its own counter instead of them.
+	if mode == "buff" and str(child.effect) == "self_buff" and "InvokeOption" in child.get("ignored",[]) \
+			and not invoke_rows.buff_invokes(int(child.get("buff_id",0))).any(func(invoke: Dictionary) -> bool: return str(invoke.kind) in ["counter","illusion"]): record["own_stats523"] = record.get("stats",{})
 	for key: String in EFFECT_FIELDS: record.erase(key)
 	_apply_cast_rules(record, spell_id, swap)
 	var below: int = _spell_value(spell_id, "BloodEyeRemainHP") # 파이널 데스 62804: 25 % HP and below

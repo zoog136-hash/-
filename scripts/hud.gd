@@ -463,7 +463,9 @@ func append_log(text: String) -> void:
 	text = preload("res://scripts/ui/release_text.gd").notice(text)
 	text = preload("res://scripts/ui/source523_item_identity.gd").screen_text(text)
 	log_label.append_text(text + "\n")
-	if log_label.get_line_count() > 8:
+	# Without wrapping a line is a paragraph: that count needs no text layout
+	# (0.1 ms on a PC for each line of a fight).
+	if (log_label.get_paragraph_count() if log_label.autowrap_mode == TextServer.AUTOWRAP_OFF else log_label.get_line_count()) > 8:
 		log_label.clear()
 		log_label.append_text(text + "\n")
 

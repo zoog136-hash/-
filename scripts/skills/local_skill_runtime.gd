@@ -85,7 +85,8 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			if kind == "berserk": buff.stats = berserk_stats(row)
 			service.apply_buff(buff)
 			if str(row.get("source_next523",{}).get("effect","")) == "self_buff": service.approx_cast_child(str(row.id), row.source_next523, null)
-		"aqua_heal": service.heal(row,service.elf523.healing(int(row.heal)))
+		# The heal first (워터 라이프), then 이글 아이(스피릿)'s own scale: each counts once.
+		"aqua_heal": service.heal(row,int(service.elf523.healing(int(row.heal)) * service.invokes.heal_scale()))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
 	service.pose_cast(row)

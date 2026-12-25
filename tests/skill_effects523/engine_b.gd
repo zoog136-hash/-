@@ -674,6 +674,7 @@ func domination_spares_users() -> void:
 	t.check(not state.is_purple("player") and [state.alignment("player"), int(state.state.player.pk)] == before, "no purple name, alignment or PK")
 	user.hp = user.max_hp
 	t.skills.dominated.clear()
+	target.take_damage(1 << 30) # 87478 would reach the monster beside the user
 	t.check(cast_until("카이저", user, func() -> bool: return user.is_feared()), "카이저 fears an AI user")
 	t.check(t.skills.dominated.all(func(entry: Dictionary) -> bool: return entry.target.get_ref() != user), "which strikes nobody in the player's name")
 	leave(user)
@@ -942,6 +943,8 @@ func parrying_slow() -> void:
 ## No counter lends its buff's length to a status, alone or with every tier.
 func counters_keep_their_length_to_themselves() -> void:
 	var seen: Dictionary = {}
+	# The counters of the data file too: source_invokes523 runs some of them as buffs.
+	var profiles: Dictionary = t.catalog.read_json("reference_profiles523.json").skills
 	for job: String in CLASS_WEAPONS:
 		var own: Array = t.catalog.records.filter(func(r: Dictionary) -> bool: return job in r.get("classes", []))
 		var names: Array = own.map(func(r: Dictionary) -> String: return str(r.name))
@@ -949,7 +952,7 @@ func counters_keep_their_length_to_themselves() -> void:
 			as_class(job, learned, CLASS_WEAPONS[job])
 			for r: Dictionary in own:
 				var skill: Dictionary = t.catalog.resolve(r)
-				if str(skill.get("mode", "")) != "counter" and not bool(skill.get("reference_passive_counter", false)): continue
+				if not [skill, profiles.get(str(r.id), {}).get("runtime", {})].any(func(from: Dictionary) -> bool: return str(from.get("mode", "")) == "counter" or bool(from.get("reference_passive_counter", false))): continue
 				seen[str(r.name)] = true
 				t.check(not skill.has("status") and not skill.has("reference_debuff") and not bool(skill.get("reference_taunt", false)), "%s holds no status on the counter itself" % r.name)
 				if skill.has("counter_status"): t.check(float(skill.counter_status.duration) < float(skill.duration), "%s: its own seconds" % r.name)

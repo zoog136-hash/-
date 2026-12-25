@@ -257,7 +257,6 @@ func guardian_once() -> void:
 	evidence["guardian stun pictures"] = results
 	check(results.get("guardian landed") == {1:true} and results.get("guardian resisted", {1:true}) == {1:true}, "%d once for each of its stuns: %s" % [own, results])
 	check(results.get("elf landed") == {0:true}, "and none when the elf's own landed")
-	check(not skills.get("hit_effect_done"), "nothing is left held back")
 	skills.summons.clear()
 
 # --- the pack, ends, saves -------------------------------------------------

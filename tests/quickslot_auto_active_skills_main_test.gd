@@ -5,7 +5,8 @@ extends SceneTree
 ## the AUTO combat passes on a real field monster under the original
 ## readiness (MP, cooldown, area target). An ON/OFF skill (트리플 애로우) is
 ## switched by the pull with the same cast as a tap; its slot shows its real
-## state (no bow: stays OFF). Teleport/detect/stealth stay manual.
+## state (no bow: stays OFF). Teleport/detect/stealth stay manual, and so do
+## 매직 미러 and 도펠겡어 킹 (user 2026-12-25), whose materials AUTO would spend.
 ##   godot --headless --path . --script res://tests/quickslot_auto_active_skills_main_test.gd -- --source523-pack=<root>
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -80,6 +81,8 @@ func _runtime() -> void:
 		evidence["triple_arrow_message"] = w.hud.message_label.text
 		for name: String in ["텔레포트", "디텍션"]:
 			check(not w._quickslot_registration_error("skill", name).is_empty() or not w._quickslot_auto_allowed({"kind":"skill","id":name}), name + " stays manual")
+		for name: String in ["매직 미러", "도펠겡어 킹"]:
+			check(not w._quickslot_auto_allowed({"kind":"skill","id":name}), name + " is cast by hand only")
 	# AUTO local attack skills cast on a real field monster.
 	if not check(QA.enter_game(w, "마법사"), "마법사 entry"): return
 	for i: int in 10: await process_frame
@@ -112,5 +115,77 @@ func _runtime() -> void:
 	evidence["mp_used"] = mp_before - w.mp
 	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
 	check(not w.death_recovery.blocked(), "the 마법사 lived through it")
+	await _older_save(w)
+	await _switches(w)
 	w.queue_free()
 	await process_frame
+
+## A save file that still holds AUTO on the two hand-only skills, one of them on
+## another class's slots: read back, only their mark is gone, also in the next file.
+func _older_save(w: Node) -> void:
+	if not check(QA.enter_game(w, "신성검사"), "신성검사 entry"): return
+	for i: int in 10: await process_frame
+	w.set_process(false)
+	var catalog = w.original_skills.catalog
+	_learn(w)
+	catalog.learned[str(catalog.record_for("도펠겡어 킹").id)] = 1
+	var slot: Callable = func(name: String, auto: bool) -> Dictionary: return {"kind":"skill", "id":name, "skill_id":str(catalog.record_for(name).id), "auto":auto}
+	for job: String in ["신성검사", "암흑기사"]: w.ui_preferences.edited_quickslots[job] = true
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	w.quickslots[2] = slot.call("매직 미러", true)
+	w.quickslots[3] = slot.call("세인트 스턴", true)
+	catalog.class_slots["암흑기사"] = [slot.call("도펠겡어 킹", true)]
+	check(w._save_game(true) == OK, "the older save is written")
+	var file: Dictionary = _saved(w)
+	check(file.quickslots[2].auto == true and file.original_skill_state.class_slots["암흑기사"][0].auto == true, "with both on AUTO")
+	w.quickslots[2] = {}
+	await w._load_game(true)
+	check(w.job_class == "신성검사" and w.quickslots[2] == slot.call("매직 미러", false) and w.quickslots[3] == slot.call("세인트 스턴", true), "read back, 매직 미러 keeps its slot without AUTO, 세인트 스턴 its AUTO: %s" % [w.quickslots.slice(2, 4)])
+	w._on_job_class_selected("암흑기사")
+	check(w.quickslots[0] == slot.call("도펠겡어 킹", false), "and 도펠겡어 킹 on the 암흑기사's: %s" % w.quickslots[0])
+	check(w._save_game(true) == OK and _saved(w).quickslots[0] == slot.call("도펠겡어 킹", false), "the next save too")
+
+## 샌드 스톰 and 슈퍼 소닉 are ON and 세라핌 OFF until the player switches them:
+## in a save older than the switch, after a class change, and once switched it is
+## the player's state that the file keeps.
+func _switches(w: Node) -> void:
+	var service = w.original_skills
+	var catalog = service.catalog
+	var ids: Dictionary = {}
+	for name: String in ["샌드 스톰", "슈퍼 소닉", "세라핌"]: ids[name] = str(catalog.record_for(name).id)
+	var states: Callable = func() -> Array: return ids.values().map(func(id: String) -> bool: return service.original_procs.is_on(id))
+	var enter: Callable = func(job: String) -> void:
+		w._on_job_class_selected(job)
+		_learn(w)
+		w._update_hud()
+	enter.call("마검사")
+	for id: String in ids.values(): service.toggles.erase(id)
+	check(w.job_class == "마검사" and w._save_game(true) == OK, "a save from before the switch")
+	var kept: Dictionary = _saved(w).original_combat_state.toggles
+	check(not ids.values().any(func(id: String) -> bool: return kept.has(id)), "names none of the three")
+	await w._load_game(true)
+	check(states.call() == [true, true, false], "it reads as 샌드 스톰 ON, 슈퍼 소닉 ON, 세라핌 OFF: %s" % [states.call()])
+	enter.call("신성검사")
+	w._on_quickslot_assignment_requested(0, "skill", "세라핌")
+	check(w.effective_quickslots()[0].get("auto") == false, "세라핌 newly learned shows OFF on its slot")
+	var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(w, [Vector2(w.tile_size, 0)])
+	if not check(ground.is_finite(), "outside the town, where no skill is switched on"): return
+	w.player.global_position = ground
+	w.skill_global_cooldown = 0
+	w._on_quickslot_edit_requested("auto_on", 0, -1)
+	check(states.call() == [true, true, true] and w.effective_quickslots()[0].auto == true, "the pull turns it ON: %s" % w.hud.message_label.text)
+	enter.call("마검사")
+	w._on_quickslot_assignment_requested(0, "skill", "샌드 스톰")
+	check(w.effective_quickslots()[0].auto == true, "샌드 스톰 shows ON")
+	w.skill_global_cooldown = 0
+	w._on_quickslot_edit_requested("auto_off", 0, -1)
+	check(states.call() == [false, true, true], "샌드 스톰 pulled OFF, the others stay: %s" % [states.call()])
+	check(w._save_game(true) == OK, "saved")
+	await w._load_game(true)
+	check(states.call() == [false, true, true] and w.effective_quickslots()[0].auto == false, "read back as the player left them: %s" % [states.call()])
+	enter.call("신성검사")
+	check(states.call() == [false, true, true], "and through a class change")
+
+func _saved(w: Node) -> Dictionary:
+	if w.background_save_pending(): w._finish_background_save(true)
+	return JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))

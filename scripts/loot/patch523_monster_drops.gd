@@ -1245,15 +1245,19 @@ static func item_definition(item: Dictionary) -> Dictionary:
 		return definition if matches_variant(item, definition.get("native_record", {})) else {}
 	return definition if matches(item, definition.get("existing_binding", {})) else {}
 
-static func weapon_invoke_roll(item: Dictionary, rolled: int, maximum: int, extra: int, scope: String, rng: RandomNumberGenerator) -> Dictionary:
+static func weapon_invoke_roll(item: Dictionary, rolled: int, maximum: int, extra: int, scope: String, rng: RandomNumberGenerator, reinforced: Dictionary = {}) -> Dictionary:
 	var definition: Dictionary = item_definition(item)
-	var result: Dictionary = {"damage":rolled,"fired":[]}
+	var result: Dictionary = {"damage":rolled,"fired":[],"reinforced":[]}
 	if definition.get("original_item", {}).get("TestItem", true): return result
 	for effect: Dictionary in definition.get("source_invoke_options", []):
 		if effect.get("activation_status") != "unrestricted": continue
 		var kind: String = str(effect.get("kind", ""))
 		if kind not in ["normal_attack_additional_critical", "normal_attack_weapon_scale"] or (kind == "normal_attack_weapon_scale" and scope == "disabled"): continue
-		if rng.randi_range(0,999999) >= int(effect.get("probability_raw", 0)): continue
+		# A learned Attack_Reinforce adds to this option's own chance.
+		var added: Dictionary = reinforced.get(int(effect.get("invoke_option", {}).get("ID", 0)), {})
+		var roll: int = rng.randi_range(0,999999)
+		if roll >= int(effect.get("probability_raw", 0)) + int(added.get("raw", 0)): continue
+		if roll >= int(effect.get("probability_raw", 0)): result.reinforced.append(int(added.option_id))
 		if kind == "normal_attack_additional_critical":
 			# Official weapon guide: claw critical selects maximum weapon base;
 			# the existing player critical damage/chance remains independent.

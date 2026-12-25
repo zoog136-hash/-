@@ -227,7 +227,38 @@ func _resolve_source_id(record:Dictionary,mastery_only:bool)->int:
  # Exact adapter only. Hashed historical IDs and names never become source IDs.
  var explicit:Dictionary=_explicit_source_claim(record)
  if explicit.present:return _source_id_value(explicit.value)
- return _accepted_bound_source_id(record,mastery_only)
+ var known:int=_known_bound_source_id(record,mastery_only)
+ return known if known>=0 else _accepted_bound_source_id(record,mastery_only)
+
+## The last answer for a catalog record while everything it was read from is the
+## same: each owner and row is the same object, and what is not read-only is
+## compared. A hit asks this for every worn buff. An id without mastery is known
+## for allows() only, from the few values that answer reads.
+var _known_bound:Dictionary={} # record id -> what _remember_bound keeps
+var bound_checks:int=0 # complete checks (test counter)
+func _known_bound_source_id(record:Dictionary,mastery_only:bool)->int:
+ var known:Variant=_known_bound.get(record.get('id'))
+ if not known is Dictionary or (known.mastery_only and not mastery_only) or not is_same(record,known.record) or not is_instance_valid(world):return -1
+ var service:Variant=world.get('original_skills')
+ if not service is Object or not is_instance_valid(service):return -1
+ var catalog:Variant=service.get('catalog')
+ if not catalog is Object or not is_instance_valid(catalog) or not is_same(catalog.get('source523'),known.adapter):return -1
+ var id:String=record.id
+ var adapter:Object=known.adapter
+ if not is_same(catalog.by_id.get(id),record) or adapter.revision!=known.revision or not is_same(adapter.profiles.get(id),known.profile) \
+  or adapter.bindings.get('source_zip_sha256')!=SOURCE_SHA or not is_same(adapter.bindings.skills.get(id),known.binding) \
+  or members.has(0) or members.has(known.id)!=known.has_member or not is_same(members.get(known.id),known.member):return -1
+ if known.mastery_only:
+  var row:Variant=known.profile.get('row')
+  return 0 if is_same(known.binding.get('spell_id'),known.spell_id) and is_same(known.binding.get('row_sha256'),known.row_sha) and row is Dictionary and is_same(row.get('ID'),known.row_id) else -1
+ return known.id if source_input_identity.hash()==known.identity and _bound_source_generation()==known.generation else -1
+
+func _remember_bound(record:Dictionary,catalog:Object,adapter:Object,binding:Dictionary,profile:Dictionary,id:int,mastery_only:bool)->void:
+ var member:Variant=members.get(id)
+ if not is_same(catalog.by_id.get(record.get('id')),record) or not (member==null or member is Dictionary and member.is_read_only()) or not (mastery_only or binding.is_read_only() and profile.is_read_only()):return
+ _known_bound[record.id]={'record':record,'adapter':adapter,'revision':adapter.revision,'binding':binding,'profile':profile,'has_member':members.has(id),'member':member,
+  'id':id,'mastery_only':mastery_only,'spell_id':binding.get('spell_id'),'row_sha':binding.get('row_sha256'),'row_id':profile.row.get('ID'),
+  'identity':0 if mastery_only else source_input_identity.hash(),'generation':0 if mastery_only else _bound_source_generation()}
 
 static func _source_id_value(value:Variant)->int:
  return int(value) if (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>0 and float(value)<=1000000000 else 0
@@ -249,6 +280,7 @@ static func _explicit_source_claim(record:Dictionary)->Dictionary:
  return {'present':record.has('source_spell_class_id') or record.has('spell_class_id') or verified,'value':value}
 
 func _accepted_bound_source_id(record:Dictionary,mastery_only:bool)->int:
+ bound_checks+=1
  # This is the already accepted public canonical binding, not name matching,
  # hash decoding, skill registration, ownership or a new group choice.
  if not is_instance_valid(world):return 0
@@ -280,12 +312,16 @@ func _accepted_bound_source_id(record:Dictionary,mastery_only:bool)->int:
  # For allows() the only possible answers from this binding are id or 0.
  # If neither can impose mastery, avoid validating the whole execution
  # graph. Never return a candidate ID without the complete source checks.
- if mastery_only and not members.has(0) and (not members.has(id) or (members[id] is Dictionary and not bool(members[id].get('IsRequireSpellGroupMastery',true)))):return 0
+ if mastery_only and not members.has(0) and (not members.has(id) or (members[id] is Dictionary and not bool(members[id].get('IsRequireSpellGroupMastery',true)))):
+  _remember_bound(record,catalog,adapter,binding,profile,id,true)
+  return 0
  if source_input_identity.get('kind')!='twilight.spell-group.current523.input.v1' or source_input_identity.get('source_snapshot')!='patch523' or source_input_identity.get('archive_sha256')!=SOURCE_SHA or source_input_identity.get('source_sha256')!=SOURCE_SHA:return 0
  var member:Variant=members.get(id)
  var accepted:Variant=_locked_accepts.get(canonical_id)
  if accepted is Array and is_same(accepted[0],profile) and is_same(accepted[1],binding) and is_same(accepted[2],member) \
-  and accepted[3]==adapter.get_instance_id() and accepted[4]==adapter.get('revision') and accepted[5]==_bound_source_generation():return id
+  and accepted[3]==adapter.get_instance_id() and accepted[4]==adapter.get('revision') and accepted[5]==_bound_source_generation():
+  _remember_bound(record,catalog,adapter,binding,profile,id,false)
+  return id
  var original:Dictionary=_memoized_spell_row(canonical_id,adapter,binding,profile.get('row_json'),id)
  if original.is_empty() or original!=profile.row:return 0
  if not adapter._profile_payload_problem(canonical_id,profile,original).is_empty():return 0

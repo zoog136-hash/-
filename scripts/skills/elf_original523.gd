@@ -169,12 +169,7 @@ func after_failed_status(skill: Dictionary, target: TwilightMonster) -> void:
 	waits["guardian:stun"] = float(rule.reuse)
 	service.triggered_fx += 1
 	show(int(rule.spell), "cast", service.summons.actor.global_position)
-	show(int(rule.spell), "effect", target.combat_hit_position())
-	service.hit_effect_done = int(rule.spell) # its damage and its stun are one hit
-	while not child.is_empty() and is_instance_valid(target) and not target.dead:
-		service.approx_cast_child(GUARDIAN, child, target)
-		child = child.get("next", {})
-	service.hit_effect_done = 0
+	service.run_chain(GUARDIAN, child, target) # shows 119862's own row on the target
 	service.triggered_fx -= 1
 
 # --- rows ------------------------------------------------------------------

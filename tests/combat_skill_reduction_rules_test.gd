@@ -27,6 +27,7 @@ func approx(stats: Dictionary, invokes: Array=[]) -> void:
 	catalog.static_stat_totals.merge(stats)
 	catalog.approx_invokes.clear()
 	for invoke: Dictionary in invokes:catalog.approx_invokes.append(invoke)
+	world.original_skills.invokes._version = -1 # the list changed under the same learning state
 func hit(target: TwilightMonster) -> int:
 	var hp: int=target.hp
 	world._deal_successful_player_hit(target,100,false,"melee",true,false,{},true)

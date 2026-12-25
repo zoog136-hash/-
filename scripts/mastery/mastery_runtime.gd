@@ -363,26 +363,42 @@ func credit_confirmed_points(actual_weapon: int, amount: String, receipt_id: Str
 
 func catalog_bonus(key: String, actual_weapon: int) -> int:
 	if not enabled: return 0
-	var base: int = core.normalize_weapon(actual_weapon)
-	if base == 0: return 0
+	return int(_flat_totals(actual_weapon).get(key, 0))
+
+## stat key -> its flat sum over the worn weapon's options and matching colors,
+## added up again only when that weapon's record or the pack changes (a hit adds
+## its points as a new record). "" holds the types no stat key stands for.
+var _flat: Dictionary = {}
+var _flat_inputs: Array = []
+## How often they were added up (test counter).
+var flat_builds: int = 0
+func _flat_totals(actual_weapon: int) -> Dictionary:
+	var known: bool = _flat_inputs.size() == 7 and _flat_inputs[6] == actual_weapon and is_same(_flat_inputs[3], core.tables)
+	var base: int = _flat_inputs[0] if known else core.normalize_weapon(actual_weapon)
+	if base == 0: return {}
+	var entry: Variant = state.get("weapons", {}).get(str(base))
+	if known and is_same(_flat_inputs[1], entry) and _flat_inputs[2] == hash(entry) \
+		and is_same(_flat_inputs[3], core.tables) and is_same(_flat_inputs[4], core.options) and is_same(_flat_inputs[5], core.bonuses): return _flat
+	flat_builds += 1
+	_flat = {}
+	_flat_inputs = [base, entry, hash(entry), core.tables, core.options, core.bonuses, actual_weapon]
 	# PvP rows keep pvp_* keys: world._pvp_stat reads them against AI users
 	# only (original meaning, 2026-12-10). Percentages use a separate typed path.
 	var mapping: Dictionary = {"HPPlus":"hpFlat","MPPlus":"mpFlat","MagicResist":"mr","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeHit":"meleeHit","RangeHit":"rangedHit","AttackSpeedBonus":"attackSpeed","MeleeCritical":"meleeCritical","RangeCritical":"rangedCritical","MagicCritical":"magicCritical"}
 	mapping.merge({"PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage","PierceDamageReduction":"damage_reduction_ignore","PiercePVPDamageReduction":"pvp_reduction_ignore"})
-	var total: int = 0
 	# One flat grant per achieved matched level, as in the official level table.
 	# Sum those grants in the existing consumers; never deduplicate BonusID
 	# across levels or compound a percentage for a flat matching bonus.
 	for bonus: Dictionary in core.active_options(state,base)+core.active_matching_bonuses(state,base):
-		if str(mapping.get(str(bonus.type_name),"")) != key: continue
+		var key: String = str(mapping.get(str(bonus.type_name),""))
 		var value: float = float(bonus.Value)
 		var type: Dictionary = core.types[int(bonus.BonusTypeID)]
 		for unit: Dictionary in core.tables.UIUnit:
 			if int(unit.UnitID) == int(type.UnitID) and int(unit.Denominator) > 0:
 				value /= float(unit.Denominator)
 				break
-		total += int(value)
-	return total
+		_flat[key] = int(_flat.get(key, 0)) + int(value)
+	return _flat
 
 ## Original Ignore{Melee,Range,Magic}DamageReductionPercent of the worn
 ## weapon's mastery: percentage points taken off the hit target's percent

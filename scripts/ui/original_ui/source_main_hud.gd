@@ -82,6 +82,7 @@ const GROWTH_WINDOW_WARM_MEMBERS: Array[String] = [
 	"UI/SkillTree/SkillTree_Card_Result.csb",
 ]
 const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const WINDOW_SCRIPT_WARM=preload("res://scripts/ui/original_ui/source_window_script_warm.gd")
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -723,6 +724,7 @@ func _process_step(_delta: float) -> void:
 	if not is_instance_valid(_coordinates):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
+	_warm_window_scripts(hud,_delta)
 	# Stage times for the phone record (523.699: hud_main 101 ms/s, no split).
 	var stage: int=FRAME_HITCH.now()
 	if _joystick_view!=null:_joystick_view.refresh()
@@ -787,6 +789,16 @@ func _process_step(_delta: float) -> void:
 	if _target_result.get("ok",false):
 		_target_scene=_target_result.scene
 		_target_result.erase("scene")
+
+## Window scripts are read on a worker while the player is in play, so a first
+## open does not compile them inside the tap. A held world (loading, class
+## choice) does not count as play.
+var _window_script_warm:=WINDOW_SCRIPT_WARM.new()
+
+func _warm_window_scripts(hud: Node, delta: float) -> void:
+	if _window_script_warm.done() or hud.get("class_picker_initial")==true:return
+	var world: Node=hud.get_parent()
+	if world!=null and world.is_processing():_window_script_warm.tick(delta)
 
 ## The original HUD buff strip (source_main_buff_strip), mounted on the first
 ## request; null when the pack lacks its records.

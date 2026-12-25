@@ -12,6 +12,20 @@
     {"attacked": true, "chance": 0.3, "reuse": 0.1, "stack": {"seconds": 5, "limits": {"1": 5, "60": 6, "70": 8, "80": 10}, "stats": {"damageReduction": 1, "receivedReductionPct": 1}}, "link": 268272, "option": 17152}
    ]
   },
+  "lmref_b13718b324e4a37d": {
+   "name": "샌드 스톰",
+   "rows": "95162 OFF (BuffClass 80482, no option) / 97132 ON (80492: InvokeOption 17342). Neither spell row has a cost or a reuse time; IsAuto false, IconID 93032 on both. Before the switch it was always on (decided 2026-12-25: starts ON, older saves too)",
+   "switch": {"first": true},
+   "keeps_proc": true,
+   "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "켜면 일반 공격이 맞을 때 9% 확률로 에테르 결정체 3개를 쓰고 주변 3칸의 적을 공격합니다.", "runtime_desc": "켜면 일반 공격이 맞을 때 9% 확률로 에테르 결정체 3개를 쓰고 주변 3칸의 적을 공격합니다."}
+  },
+  "lmref_b1fbb6047416ebd6": {
+   "name": "슈퍼 소닉",
+   "rows": "94982 OFF (BuffClass 79072: InvokeOption 16992, free single strike) / 95002 ON (79062: 16982, 에테르 결정체 3). Each buff takes the other one away (RemoveBuffGroup 3472 / 3462). No cost or reuse time on either row; IsAuto false, IconID 92462. Starts ON, older saves too (decided 2026-12-25)",
+   "switch": {"first": true},
+   "keeps_proc": true,
+   "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "일반 공격이 맞을 때 18% 확률로 한 번 더 타격합니다. 켜면 에테르 결정체 3개를 쓰고 여러 대상을 이어서 타격합니다.", "runtime_desc": "일반 공격이 맞을 때 18% 확률로 한 번 더 타격합니다. 켜면 에테르 결정체 3개를 쓰고 여러 대상을 이어서 타격합니다."}
+  },
   "lmref_d9ef9654aaf2862c": {
    "name": "소닉 블레이드",
    "rows": "95072 ON / 95082 OFF (AttackChangeSpellToggleOff). ON 96462 -> 96472 -> 96842 -> 94882 (CasterMoveLimitMaxRange 2); OFF 96492 -> 96482 without a move. Neither form has a damage or debuff value row: the body damage stays TWILIGHT's own",

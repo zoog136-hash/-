@@ -365,6 +365,7 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 	var chance: float=0.0
 	var weapon_types: Array=[]
 	var attacks: int=0
+	var scale: float=1.0
 	var denominator: float=float(source().recovery_rules.percent_denominator)
 	for link: Dictionary in SOURCE_ROWS.related("BuffBonus","BuffClassID",buff_id):
 		if int(link.get("CharacterLevel",0))!=0 or int(link.get("CharacterClass",0))!=0:continue
@@ -379,19 +380,31 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 			"InvokeOption":
 				if minimum!=0 or int(bonus.BonusApplicationTypeID)!=10 or denominator<=0:continue
 				var option: Dictionary=SOURCE_ROWS.row("InvokeOption",int(bonus.BonusApplicationTargetID))
-				if str(SOURCE_ROWS.row("InvokeOptionType",int(option.get("InvokeOptionTypeID",-1))).get("Name",""))!="Attack_AdditionalDamage" or int(option.get("Param2",0))!=0:continue
+				var option_type: String=str(SOURCE_ROWS.row("InvokeOptionType",int(option.get("InvokeOptionTypeID",-1))).get("Name",""))
+				if option_type=="Attack_DamageScaleAfterReduction" and int(bonus.Value)==int(denominator*100.0):
+					# 트리플 애로우(스피릿) 77761: 13021, ×1.5 on each of its attacks.
+					scale=float(option.Param1)/(denominator*100.0)
+				if option_type!="Attack_AdditionalDamage" or int(option.get("Param2",0))!=0:continue
 				additional=int(option.Param1);chance=clampf(float(bonus.Value)/(denominator*100.0),0.0,1.0)
 				for group: Dictionary in SOURCE_ROWS.related("WeaponTypeForWeaponGroup","WeaponGroupID",int(option.get("WeaponGroupID",0))):weapon_types.append(int(group.WeaponTypeID))
-	if attacks<=0 or (range_damage<=0 and additional<=0):return {"buff_class_id":buff_id,"spell_level":level,"active":false}
-	return {"buff_class_id":buff_id,"spell_level":level,"active":true,"range_damage":range_damage,"additional":additional,"chance":chance,"weapon_types":weapon_types,"attacks":attacks}
+	if attacks<=0 or (range_damage<=0 and additional<=0 and scale<=1.0):return {"buff_class_id":buff_id,"spell_level":level,"active":false}
+	return {"buff_class_id":buff_id,"spell_level":level,"active":true,"range_damage":range_damage,"additional":additional,"chance":chance,"weapon_types":weapon_types,"attacks":attacks,"scale":scale}
 
 ## The cast buff in force (one at a time, BuffGroup 5), with attacks left.
 var attack_buff: Dictionary={}
+
+## The after-reduction scale of the attack just counted; read once by its hit.
+var attack_scale: float=1.0
+func take_attack_scale() -> float:
+	var scale: float=attack_scale
+	attack_scale=1.0
+	return scale
 
 ## Damage the cast buff adds to one landed attack of `kind`, and one attack
 ## counted (BuffRemoveAttackCount). TWILIGHT: a miss is not counted (the rows
 ## do not say); the flat value is added before the target's reductions.
 func consume_attack_buff(kind: String) -> int:
+	attack_scale=1.0
 	if attack_buff.is_empty() or int(attack_buff.get("left",0))<=0:return 0
 	var world: Node=service.world
 	var amount: int=0
@@ -399,6 +412,7 @@ func consume_attack_buff(kind: String) -> int:
 	if int(attack_buff.get("additional",0))>0 and kind=="melee":
 		var allowed: Array=attack_buff.get("weapon_types",[])
 		if (allowed.is_empty() or allowed.has(service.catalog.source_weapon_type_id())) and world.rng.randf()<float(attack_buff.get("chance",0.0)):amount+=int(attack_buff.additional)
+	attack_scale=maxf(1.0,float(attack_buff.get("scale",1.0)))
 	attack_buff.left=int(attack_buff.left)-1
 	attack_buff.used=int(attack_buff.get("used",0))+1
 	if int(attack_buff.left)<=0:attack_buff={}

@@ -316,11 +316,61 @@ static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: 
 		"gameplay_admission":"existing_caller_only; no_spell_or_bonus_activation_by_visual_loader"}
 	return _selected(supplied,sprite,action,"spell_effect","lineagem_%s:spell:%d:%s" % [source_snapshot,int(native.ID),stage],reference,source_snapshot)
 
+## Selections of what a fight shows again and again. One reads the bank's
+## settings, the archive's stamp and the row's table (0.2 ms on a PC); it is
+## made again when the archive was opened anew (cache_generation), the cooked
+## pack or its index changed, or another row or context is given, as
+## event_pictures523.invoke_target does. Read only, so whoever draws it shares
+## its original rows instead of copying them for each picture.
+const KEPT_MOST: int = 128
+static var _kept: Dictionary = {} # key -> [row, context, selection]
+static var _kept_inputs: Array = []
+## Selections made from the tables (test counter).
+static var kept_selections: int = 0
+static func _kept_selection(key: String, row: Dictionary, context: Dictionary, make: Callable) -> Dictionary:
+	SOURCE.DEF.not_installed() # notices a replaced or removed archive
+	var generation: int = SOURCE.DEF.cache_generation()
+	var root: String = COOKED_STORE.root()
+	if _kept_inputs.size() != 4 or _kept_inputs[0] != generation or _kept_inputs[1] != raw_effects_in_play or _kept_inputs[2] != root or not is_same(_kept_inputs[3],cooked_domain_index):
+		_kept_inputs = [generation,raw_effects_in_play,root,cooked_domain_index]
+		_kept.clear()
+	var known: Variant = _kept.get(key)
+	if known is Array and known[0] == row and known[1] == context: return known[2]
+	kept_selections += 1
+	var selected: Dictionary = make.call()
+	# A row without a sprite for this stage stays without; any other refusal is asked again.
+	if not bool(selected.get("ok",false)) and selected.get("reason") != "current523_effect_sprite_field_absent": return selected
+	if _kept.size() >= KEPT_MOST: _kept.clear()
+	_lock(selected)
+	_kept[key] = [row.duplicate(true),context.duplicate(true),selected]
+	return selected
+
+static func _lock(value: Variant) -> void:
+	if not (value is Dictionary or value is Array) or value.is_read_only(): return
+	for child: Variant in (value.values() if value is Dictionary else value): _lock(child)
+	value.make_read_only()
+
+static func kept_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
+	if context.has("sprite_group_turn"):
+		# The turn only counts up: the pictures of a group come round again.
+		var members: int = SOURCE.table_where("SpriteGroupData","SpriteGroupID",_source_integer(original_option.get(field))).size()
+		if members > 0: context = context.merged({"sprite_group_turn":int(context.sprite_group_turn) % members},true)
+	return _kept_selection("invoke:%s:%s:%s" % [original_option.get("ID"),field,context.get("sprite_group_turn",0)],original_option,context,select_invoke_effect.bind(original_option,field,context))
+
+static func kept_spell_row(spell: Dictionary, stage: String, context: Dictionary = {}) -> Dictionary:
+	return _kept_selection("spell:%s:%s" % [spell.get("ID"),stage],spell,context,select_spell_row.bind(spell,stage,"patch523",context))
+
+static func kept_weapon_critical(weapon_type: int, context: Dictionary = {}) -> Dictionary:
+	return _kept_selection("critical:%d" % weapon_type,{},context,select_weapon_critical.bind(weapon_type,context))
+
 static func select_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
 	# The invoke owner has already admitted the event. This selects only its
 	# declared visual and never evaluates chance, damage or invoke conditions.
-	if field not in ["TargetEffectSpriteID","AttackerEffectSpriteID"] or not BANK.integer(original_option.get("ID"),1): return fail("current523_invoke_effect_complete_source_option_and_field_required")
-	var supplied: Dictionary = SOURCE.source_tables(context,["InvokeOption"])
+	var grouped: bool = field == "AttackerEffectSpriteGroupID"
+	if field not in ["TargetEffectSpriteID","AttackerEffectSpriteID","AttackerEffectSpriteGroupID"] or not BANK.integer(original_option.get("ID"),1): return fail("current523_invoke_effect_complete_source_option_and_field_required")
+	var tables: Array[String] = ["InvokeOption"]
+	if grouped: tables.append("SpriteGroupData")
+	var supplied: Dictionary = SOURCE.source_tables(context,tables)
 	if not supplied.ok: return supplied
 	var native: Dictionary = SOURCE.table_row("InvokeOption",int(original_option.ID))
 	if native.is_empty() or native != original_option: return fail("current523_invoke_effect_complete_option_definition_differs")
@@ -333,6 +383,11 @@ static func select_invoke_effect(original_option: Dictionary, field: String, con
 	# an InvokeOption path hold, not a ban on a Sprite shared by other callers.
 	if invoke_type == 34: return fail("current523_invoke_effect_elemental_arrow_consumer_unconfirmed",reference)
 	var sprite: int = _source_integer(native.get(field))
+	if grouped and sprite > 0:
+		# The group's sprites in their Order, one per event.
+		var members: Array[Dictionary] = SOURCE.table_where("SpriteGroupData","SpriteGroupID",sprite)
+		members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+		sprite = _source_integer(members[int(context.get("sprite_group_turn",0)) % members.size()].get("SpriteID")) if not members.is_empty() else 0
 	if sprite <= 0: return fail("current523_invoke_effect_source_sprite_missing",reference)
 	var action: Dictionary = _action(supplied.options,sprite)
 	if not action.ok: return action

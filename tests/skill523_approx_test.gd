@@ -121,18 +121,27 @@ func attack_spells(world, catalog, adapter) -> Dictionary:
 		var key: String = "approx_spell:" + str(pick.id)
 		world.original_skills.event_counts.erase(key)
 		var hp_lost: int = 0
+		var applied: Variant = null
 		for _i: int in 1000:
 			target.hp = 1000000000
+			# The invoked spell's CastDelay is its reuse time, and Param3 (피어)
+			# does not renew a debuff the target still has: each try starts clean.
+			world.skill_cooldowns.clear()
+			world.original_skills.status.clear()
 			var before: int = target.hp
 			world.original_skills.trigger("on_hit", target, {}, context)
 			hp_lost += maxi(0, before - target.hp)
+			if effect == "debuff" and applied == null:
+				var first_mod: String = str(pick.invoke.spell.modifiers.keys()[0])
+				var value: float = world.original_skills.status.modifier(target, first_mod)
+				if value != 0.0: applied = value
 		var fired: int = int(world.original_skills.event_counts.get(key,0))
 		var expected: float = float(pick.invoke.chance) * 1000.0 * (float(pick.invoke.spell.get("hit_chance",1.0)) if effect == "debuff" else 1.0)
 		var row: Dictionary = {"name":pick.name,"chance":pick.invoke.chance,"spell":pick.invoke.spell.get("name",""),"fired_of_1000":fired,"expected":expected,"hp_lost":hp_lost}
 		if effect == "debuff":
 			var mods: Dictionary = pick.invoke.spell.modifiers
 			var first: String = str(mods.keys()[0])
-			row["modifier"] = [first, world.original_skills.status.modifier(target, first), mods[first]]
+			row["modifier"] = [first, applied if applied != null else 0.0, mods[first]]
 			check(fired > 0 and is_equal_approx(float(row.modifier[1]), float(mods[first])), "debuff child applied to the target: "+str(row))
 		else:
 			check(fired > 0 and hp_lost > 0, "damage child hits the target: "+str(row))
@@ -321,6 +330,8 @@ func run() -> void:
 		for _i: int in 500:
 			if world.original_skills.after_reduction_multiplier(world.original_skills.attack_context("melee", true, true)) >= 2.5: spell_hits += 1
 		real["blow_attack"] = {"approx":blow.has("source_approx523"),"invokes":list,"amplified_of_2000":amplified,"pre_reduction_amplified_of_2000":pre_reduction,"spell_amplified_of_500":spell_hits}
+		# IgnoreCounterBarrierProbability rows (one per enemy counter option) are kept beside it.
+		list = list.filter(func(entry: Dictionary) -> bool: return entry.kind == "amplify")
 		check(list.size() == 1 and is_equal_approx(float(list[0].chance),0.15) and is_equal_approx(float(list[0].multiplier),3.0), "블로우 어택 Lv84 발동 15% x3: "+str(list))
 		check(list.size() == 1 and SERVICE.invoke_after_reduction(list[0]), "블로우 어택 invoke is an AfterReduction type: "+str(list))
 		check(amplified > 200 and amplified < 420, "블로우 어택 실제 일반 근접 2000회 중 약 15%% 증폭 (after reduction): %d" % amplified)

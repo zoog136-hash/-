@@ -25,6 +25,8 @@ const OWNERS: Array = [
 	["res://scripts/resources/cooked_actor_store.gd", "finish_ahead_pages"],
 	["res://scripts/ui/original_ui/source_page_cook.gd", "finish"],
 	["res://scripts/resources/current523_seed_adoption.gd", "wait"],
+	# A thread, not a pool task; destroyed while it runs, it aborts the process.
+	["res://scripts/ui/original_ui/source_window_script_warm.gd", "finish"],
 ]
 ## Tasks whose owner awaits them across frames in a coroutine (which never
 ## resumes after quit): track() when started, untrack() before its own wait.
