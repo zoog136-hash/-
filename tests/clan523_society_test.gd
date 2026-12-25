@@ -124,6 +124,8 @@ func membership() -> void:
 	check(society.set_rank("a", 2).ok and int(ai.member("a").rank) == 2, "rank change to 수호")
 	society.add_request("c"); society.accept("c")
 	check(not society.set_rank("c", 2).ok, "수호 MemberCount 1 is full")
+	var day: int = CLAN.day_key(ai.now())
+	check(society.attending(day - 1) == 0 and society.attending(day) == 2 and society.attending(day + 1) == 2, "AI members attend from the day they join")
 	check(not society.set_rank("c", 1).ok, "군주 can not be given")
 	check(society.add_request("d") and society.member_count() == 3, "two members + 군주")
 	society.accept("d")
@@ -301,6 +303,7 @@ func synthetic_world(src: Rows) -> void:
 	var spec: Dictionary=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
 	var panel_name: String="Clan_Tab_Join_Info/"
 	check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="1/%d" % int(service.society().rules().policies.MaxMemberCount),"founder counts once")
+	check(spec[panel_name+"Nd_Attendance/Label_Today"].text=="오늘 0명" and spec[panel_name+"Nd_Attendance/Label_Yesterday"].text=="어제 0명","nobody attended yet")
 	var panel: Dictionary={"options":{"widgetOptions":{"name":"Panel_Request_Join"}},"children":[]}
 	for variant_name: String in ["On","Off"]:
 		panel.children.append({"classname":"Button","options":{"widgetOptions":{"name":"Btn_Request_"+variant_name}}})
@@ -318,6 +321,7 @@ func synthetic_world(src: Rows) -> void:
 		await process_frame
 		spec=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
 		check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="2/%d" % int(service.society().rules().policies.MaxMemberCount),"accepted member appears on the original information page")
+		check(spec[panel_name+"Nd_Attendance/Label_Today"].text=="오늘 1명","and counts as attending today")
 		await _clan_tap(body,"ClanSection_members")
 		await process_frame
 		var rank: Button=body.find_child("ClanRank_a",true,false)
