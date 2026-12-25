@@ -11120,8 +11120,10 @@ func _prepare_patch523_item_save_backup() -> Error:
 	if source_item_backup_checked_path == target: return OK
 	if FileAccess.file_exists(target):
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(target)
-		var existing: Variant = JSON.parse_string(bytes.get_string_from_utf8())
-		if not existing is Dictionary: return ERR_FILE_CORRUPT
+		# JSON.parse_string() emits an engine ERROR on a save cut short even if handled.
+		var parser := JSON.new()
+		if parser.parse(bytes.get_string_from_utf8()) != OK or not parser.data is Dictionary: return ERR_FILE_CORRUPT
+		var existing: Dictionary = parser.data
 		# JSON reads every number back as a float (source_bytes 25031173.0,
 		# registered_count 18638.0), so the saved marker never == the live
 		# identity and every start copied the whole save to a new
