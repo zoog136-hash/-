@@ -102,7 +102,7 @@ func _staging() -> void:
 	hud.stat_increase_requested.connect(world.spend)
 	var window = WINDOW.new()
 	window._hud = weakref(hud)
-	check(window._values().get("points") == 3 and window._values().get("cap") == 50, "the page reads the world's points and the 50 base cap")
+	check(window._values().get("points") == 3 and window._values().get("cap", {}).get("STR") == 50, "the page reads the world's points and the 50 base cap")
 	window._step("STR", 1)
 	window._step("STR", 1)
 	check(window.staged == {"STR":1}, "STR 49 stages one point up to the base cap")
@@ -305,7 +305,8 @@ func _real_touches(base: String) -> void:
 	# one; the points wait for the player (the menu tile above opens the
 	# original window).
 	var points_before: int = int(world.get("stat_points"))
-	world.set("experience", int(world.get("experience")) + 1000000)
+	world.set("level", 49)
+	world.set("experience", int(world.get("exp_need")))
 	world.call("_check_level_up")
 	await frames(10)
 	check(int(world.get("stat_points")) > points_before and not controller.character_is_open() and not side.character_panel.is_visible_in_tree(), "a level-up with points grants them and opens no window by itself")

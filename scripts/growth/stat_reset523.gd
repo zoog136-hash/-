@@ -116,6 +116,8 @@ static func commit(world: Node, uid: String, reviewed: Dictionary) -> Dictionary
 	var paid: Dictionary = STACK.stage_debit(world, [{"physical_id":uid, "quantity":1, "expected_quantity":owned.remaining,
 		"expected_remaining":int(owned.remaining) - 1, "source_native_stack_receipt":owned.receipt}])
 	if not paid.get("ok", false): return {"ok":false, "reason":"회상의 촛불 수량 확인 실패 · 아이템 보존"}
+	# A stat put back may take its elixirs again.
+	world.consumable_service.clear_elixir_stats(paid.overrides.consumable_state)
 	# The save writes the live base stats, points, HP and MP: they are set for
 	# this one write and put back when it is refused.
 	var before: Dictionary = {"stat_points":world.stat_points, "hp":world.hp, "mp":world.mp}

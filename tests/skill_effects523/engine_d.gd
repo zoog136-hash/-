@@ -188,6 +188,13 @@ func stat_limit() -> void:
 	var base: int = world.BONUS_STAT_CAP.BASE_LIMIT + world.bonus_stat_cap_extension
 	var more: int = int(value(61581, "AllowMaxStatAmount", 1))
 	near(world.base_stat_limit("STR") - base, more, "오버 파워 STR limit")
+	var raised: int = world.consumable_service.elixir_extension
+	world.consumable_service.elixir_extension = 0
+	var plain: int = world.base_stat_limit("STR")
+	world.consumable_service.elixir_extension = 10
+	near(world.base_stat_limit("STR") - plain, 3, "the elixir extension comes on top of 오버 파워")
+	world.consumable_service.elixir_extension = raised
+	t.check(world.base_stat_limit("STR") == world.consumable_service.stat_cap("STR") + more, "an 엘릭서 counts without the skill")
 	var before: Array = [world.str_stat, world.dex_stat, world.stat_points]
 	world.str_stat = base
 	world.dex_stat = base

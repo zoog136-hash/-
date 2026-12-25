@@ -68,17 +68,18 @@ func exact(late_fixture:String)->void:
 	ck(w.experience==0 and w.item_instances.has(mark_uid),"world-boss mark separate lv45 gate")
 	w.level=45;w.exp_need=9000000;w.experience=w.exp_need-1
 	var started_points:int=w.stat_points;var started_hp:int=w.max_hp;var started_mp:int=w.max_mp
+	# Level 46 gives no stat point in the original Experience.StatBonus, so the growth here adds none.
 	ck(w._save_game(true)==OK,"baseline persisted before exercising save failure")
 	var before:PackedByteArray=FileAccess.get_file_as_bytes(w.save_path())
 	ck(w._save_game(true,{"experience":9000000,"stat_points":started_points+1})!=OK and FileAccess.get_file_as_bytes(w.save_path())==before,"ordinary save cannot forge unsealed EXP and growth")
 	w.equipment_collections.test_save_writer=reject;w.hud.inventory_item_activated.emit(eye)
 	var amount:int=EFFECTS.twilight_experience(IDS[170184])
-	ck(rejected.get("experience")==amount-1 and rejected.get("level")==46 and rejected.get("stat_points")==started_points+1 and not rejected.get("item_instances",{}).has(eye_id),"pending debit, new level, EXP and point are together at actual writer")
+	ck(rejected.get("experience")==amount-1 and rejected.get("level")==46 and rejected.get("stat_points")==started_points and not rejected.get("item_instances",{}).has(eye_id),"pending debit, new level, EXP and point are together at actual writer")
 	ck(w.experience==8999999 and w.level==45 and w.stat_points==started_points and w.item_instances.has(eye_id) and FileAccess.get_file_as_bytes(w.save_path())==before,"refused writer keeps bytes, growth and physical item")
 	w.equipment_collections.test_save_writer=Callable();w.hud.inventory_item_activated.emit(eye)
-	ck(not w.item_instances.has(eye_id) and w.level==46 and w.experience==amount-1 and w.stat_points==started_points+1 and w.max_hp==started_hp+45 and w.max_mp==started_mp+9,"exact same durable growth on level crossing")
+	ck(not w.item_instances.has(eye_id) and w.level==46 and w.experience==amount-1 and w.stat_points==started_points and w.max_hp==started_hp+45 and w.max_mp==started_mp+9,"exact same durable growth on level crossing")
 	w.hud.inventory_item_activated.emit(eye)
-	ck(w.experience==amount-1 and w.stat_points==started_points+1,"stale repeat cannot consume or grant")
+	ck(w.experience==amount-1 and w.stat_points==started_points,"stale repeat cannot consume or grant")
 	w.exp_need=90000000
 	var before_overflow:int=w.experience
 	w.experience=9007199254740991
@@ -117,5 +118,5 @@ func exact(late_fixture:String)->void:
 	var all_used:bool=true
 	for uid:String in uids.values():
 		if w.item_instances.has(uid):all_used=false
-	ck(w.experience==exp and w.level==70 and w.stat_points==started_points+1 and all_used,"disk reload exact new EXP, level, point, and all eleven consumed receipts")
+	ck(w.experience==exp and w.level==70 and w.stat_points==started_points and all_used,"disk reload exact new EXP, level, point, and all eleven consumed receipts")
 	w.queue_free();await process_frame
