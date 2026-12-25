@@ -2145,7 +2145,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var elemental_criticals: Array = []
 	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
-	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
+	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell,int(context.get("source_spell",0)))
 	target.set_meta("title523_direct_life",target.life_id)
 	deal_stage = FRAME_HITCH.detail_next("deal.damage_math", deal_stage)
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
