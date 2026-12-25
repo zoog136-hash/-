@@ -40,7 +40,11 @@ func pause() -> void:
 
 func detector() -> void:
 	var window:=Playing.new()
-	var taps: RefCounted=SKIP.new(func() -> Array:return [null,window])
+	var drawn:=Node2D.new()
+	root.add_child(drawn)
+	window._scene=drawn
+	var covered: Array=[]
+	var taps: RefCounted=SKIP.new(func() -> Array:return [null,window],func(_scene: Node, _point: Vector2) -> bool:return covered.is_empty())
 	var both: Callable=func(a: Vector2, b: Vector2) -> bool:
 		taps.tap(event(a,true),root)
 		taps.tap(event(a,false),root)
@@ -57,7 +61,8 @@ func detector() -> void:
 	await pause()
 	check(not both.call(Vector2.ZERO,Vector2(600,0)),"two taps far apart are no double tap")
 	await pause()
-	var next:=Node.new()
+	var next:=Node2D.new()
+	root.add_child(next)
 	# The first tap closed the result, or opened the next pack's.
 	for other: bool in [false,true]:
 		window.steps=0
@@ -70,7 +75,27 @@ func detector() -> void:
 		taps.tap(event(Vector2.ZERO,false),root)
 		await CALM.wait(self)
 		check(window.steps==0,"and skips nothing new")
+	window._scene=drawn
 	next.free()
+	# A keypad or question over the result: its touches are its own.
+	window.left=5
+	window.steps=0
+	covered.append(true)
+	check(not both.call(Vector2.ZERO,Vector2.ZERO),"two taps on a window over the result are that window's")
+	await pause()
+	covered.clear()
+	taps.tap(event(Vector2.ZERO,true),root)
+	covered.append(true)
+	taps.tap(event(Vector2.ZERO,false),root)
+	check(not taps.tap(event(Vector2.ZERO,true),root),"a window the first tap opened over it takes the second one")
+	taps.tap(event(Vector2.ZERO,false),root)
+	covered.clear()
+	await pause()
+	drawn.hide()
+	check(not both.call(Vector2.ZERO,Vector2.ZERO),"a hidden result takes no taps")
+	drawn.show()
+	await CALM.wait(self)
+	check(window.steps==0,"none of them skipped anything")
 	window.left=5
 	taps.tap(event(Vector2.ZERO,true),root)
 	check(not taps.tap(event(Vector2.ZERO,true,1),root),"two fingers at once are no double tap")
@@ -86,6 +111,7 @@ func detector() -> void:
 	both.call(Vector2.ZERO,Vector2.ZERO)
 	await CALM.wait(self)
 	check(window.steps==1,"a window can take a single step: %d" % window.steps)
+	drawn.queue_free()
 
 func original() -> void:
 	root.size=Vector2i(2000,897)
@@ -265,6 +291,18 @@ func cards(fusion: bool) -> void:
 	if not check(shown!=null and shown.is_open(),label+": the original result opens"):return
 	var state: int=world.rng.state
 	var file: String=FileAccess.get_sha256(world.save_path())
+	# A question over the closed cards: two quick taps answer it, the cards stay.
+	var answers: Array=[]
+	var dialog: Control=world.hud.confirm_source_action("","확인?","확인",func(_count: int) -> void:answers.append(true),true)
+	await frames(2)
+	if check(is_instance_valid(dialog),label+": a question opens over it"):
+		var yes: Vector2=dialog.confirm_button.get_global_transform_with_canvas()*(dialog.confirm_button.size*0.5)
+		await touch_at(root.get_visible_rect().size*Vector2(0.02,0.02))
+		check(shown.skippable() and world.hud.original_main_ui_controller._double_tap.presenting()==null,label+": it is not on top now")
+		await touch_at(yes)
+		await frames(2)
+		check(answers==[true] and root.find_children("TouchGuard*","Node",true,false).is_empty(),label+": 확인 right after another tap is not swallowed: "+str(answers))
+		await pause()
 	var began: int=Engine.get_process_frames()
 	if not fusion:
 		# While the reels turn: no single tap may close them unseen.

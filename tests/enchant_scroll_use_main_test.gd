@@ -64,6 +64,8 @@ func original() -> void:
 	var picks: Array=window.picked().duplicate()
 	var left: Array=[]
 	for ids: Array in [picks.slice(0,1),picks.slice(1,4)]:
+		# 강화 시작 rests for a moment after a series has ended.
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		window._reset_multi()
 		for id: String in ids:window._toggle_pick(id)
 		window._set_goal(1)
@@ -125,6 +127,7 @@ func locked_stacks() -> void:
 		for row: Dictionary in fresh:window._toggle_pick(str(row.target_id))
 		window._set_goal(1)
 		check(fresh.size()==2 and fresh.all(func(row: Dictionary) -> bool: return row.target_id in window.picked()),label+": two fresh items are picked")
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		var before: int=int(world.inventory.get(engraved,0))
 		window._multi_requested()
 		hold()
@@ -147,6 +150,7 @@ func refused_first(engraved: String) -> void:
 	window._set_multi(true)
 	window._set_tab("equip")
 	for row: Dictionary in window._candidates.filter(func(value: Dictionary) -> bool: return int(value.get("level",0))==0).slice(0,2):window._toggle_pick(str(row.target_id))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	window._set_goal(1)
 	window._multi_requested()
 	if not check(window.running(),"개별 사용 runs on the name-only stack"):return
