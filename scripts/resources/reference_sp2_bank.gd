@@ -496,7 +496,8 @@ func parsed_asset_key(member: String) -> String:
 ## "" when `member` needs no background work (already verified and parsed,
 ## prepared, or invalid so that the synchronous path rejects it); else the
 ## loader key of the task it waits for (started here when not yet running).
-static func _background_member(index: RefCounted, root: String, manifest_sha: String, member: String) -> String:
+## `parse_needed`: its pixels are about to be drawn, known geometry is not enough.
+static func _background_member(index: RefCounted, root: String, manifest_sha: String, member: String, parse_needed: bool = false) -> String:
 	var spec: Variant = index.lookup("members", member) if index != null else null
 	if not spec is Dictionary or spec.get("member") != member or spec.get("path") != "raw/" + member or not INSTALL.safe_relative(str(spec.get("path", ""))): return ""
 	var supplied_sha: bool = valid_sha(spec.get("sha256"))
@@ -510,7 +511,7 @@ static func _background_member(index: RefCounted, root: String, manifest_sha: St
 	var asset_key: String = ASSETS.parsed_key(manifest_sha, member, spec, file_path)
 	var parsed_present: bool = not asset_key.is_empty() and ASSETS.has_entry("parsed", asset_key)
 	if verified and parsed_present: return ""
-	if verified:
+	if verified and not parse_needed:
 		var meta: Variant = _member_meta.get(manifest_sha + "|" + member)
 		if meta is Dictionary and meta.get("stamp") == known: return ""
 	var key: String = LOADER.member_key(file_path, identity_key, int(spec.bytes))
@@ -518,6 +519,14 @@ static func _background_member(index: RefCounted, root: String, manifest_sha: St
 	if state == "ready": return ""
 	if state == "none": LOADER.request_member(member, file_path, spec, identity_key, not parsed_present)
 	return key
+
+## The same for a member of this opened bank whose picture is drawn next.
+func parse_pending(member: String) -> String:
+	return _background_member(_index, _root, _manifest_sha, member, true)
+
+## Verifies and parses `member` as a draw does; what a worker prepared is used.
+func take_member(member: String) -> bool:
+	return _member(member).ok
 
 ## Worker follow-up (main thread): a finished action JSON starts its members.
 static func _background_follow(result: Dictionary, index: RefCounted, root: String, manifest_sha: String) -> void:
