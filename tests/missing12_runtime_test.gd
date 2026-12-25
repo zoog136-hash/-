@@ -174,8 +174,17 @@ func run() -> void:
 	seed_proc(wings);var received:=service.local_runtime.incoming(enemies[0],"melee",20)
 	check(received==15,"Wing shield incoming reduction")
 	reset(["리포스트"],"기사","양손검")
-	var riposte:=row("리포스트");seed_proc(riposte);received=service.local_runtime.incoming(enemies[0],"charge",100)
-	check(received==75 and enemies[0].hp==999925 and enemies[0].stun_remaining>0,"Riposte reduction, guaranteed counter and charge stagger")
+	# Original rows since 2026-12-25: tests/riposte_original_main_test.gd.
+	var riposte: Dictionary=row("리포스트").riposte523;var cut: int=int(float(riposte.reduction_share)*world._melee_damage_stat())
+	for _index: int in 500:
+		received=service.incoming_damage(enemies[0],"melee",cut+100)
+		if received<cut+100: break
+	check(cut>0 and received==100 and enemies[0].hp==1000000,"Riposte reduction by the melee damage, no counter hit of its own")
+	check(service.local_runtime.riposte.sure("melee") and service.local_runtime.riposte.strengthen(enemies[0],"melee")==int(riposte.answer.damage),"Riposte: sure and stronger answer")
+	for _index: int in 500:
+		service.local_runtime.incoming(enemies[0],"charge",100)
+		if enemies[0].stun_remaining>0: break
+	check(enemies[0].stun_remaining==float(riposte.dash.rigid),"Riposte charge stagger")
 	reset(["엘리멘탈 가디언"],"요정","활")
 	var guardian:=row("엘리멘탈 가디언");world.mp=cast_mp(600);world.inventory["정령옥"]=99
 	check(not world._cast_job_skill(str(guardian.id)) and world.mp==cast_mp(600) and not service.summons.active(),"Guardian shortage no cost/no actor")

@@ -2042,6 +2042,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	_note_hit(target)
 	if ordinary_attack and job_class == "기사" and target.is_stunned() and original_skills != null:
 		normal_damage += int(float(normal_damage) * original_skills.stat("referenceVsStunned") / 100.0)
+	if ordinary_attack and original_skills != null: normal_damage += original_skills.local_runtime.riposte.strengthen(target, attack_kind)
 	var hit_stats: Dictionary = original_skills.hit_stats() if original_skills != null else {}
 	if attack_kind == "melee" and not hit_stats.is_empty(): normal_damage += original_skills.target_melee_damage(target, ordinary_attack)
 	var deal_stage: int = FRAME_HITCH.now()
@@ -4173,7 +4174,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	# Stage times inside one hit (523.800/804: one impact ~120-130 ms on the
 	# phone with no inner row in the record).
 	var hit_stage: int = FRAME_HITCH.now()
-	var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)
+	var hit_chance: float = 1.0 if original_skills != null and original_skills.local_runtime.riposte.sure(attack_kind) else _normal_attack_hit_chance(target, attack_kind)
 	if rng.randf() >= hit_chance:
 		target.show_miss()
 		if original_skills != null: original_skills.trigger_relic_miss(target, attack_kind)
@@ -6110,6 +6111,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	# A typed source physical spell affects only the guard selector. Keep the
 	# established hit, damage, resistance and critical channel unchanged.
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
+	if original_skills != null: original_skills.local_runtime.riposte.spell_hit = source_spell
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
 	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
@@ -7424,6 +7426,7 @@ func _combined_active_buffs() -> Dictionary:
 	# 랭커 버프 of last week's PVP 랭킹 (ai_users/pvp_ranking.gd).
 	var ranker: Dictionary = ai_users.state.ranking.player_effect(ai_users.state.now())
 	if not ranker.is_empty(): result[ranker.name] = ranker
+	if original_skills != null and original_skills.local_runtime.riposte.left > 0.0: result["응수"] = original_skills.local_runtime.riposte.shown()
 	return result
 
 func _is_instance_equipped(id: String) -> bool:

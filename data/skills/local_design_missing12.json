@@ -2572,13 +2572,50 @@
         "mp": 0,
         "duration": 0,
         "cooldown": 0,
-        "proc_chance": 0.15,
-        "proc_cooldown": 4,
-        "proc_mp": 1,
-        "counter_multiplier": 0.75,
-        "received_factor": 0.75,
-        "charge_stun": 0.5,
-        "cost_application_phase": "passive_proc_only"
+        "proc_chance": 0.3,
+        "proc_cooldown": 0,
+        "proc_mp": 0,
+        "cost_application_phase": "passive_proc_only",
+        "riposte523": {
+          "spell": 55554,
+          "buff": 81001,
+          "options": {
+            "melee": [
+              17481,
+              0.3
+            ],
+            "ranged": [
+              18151,
+              0.3
+            ],
+            "magic": [
+              18171,
+              0.0
+            ],
+            "dark": [
+              18191,
+              0.3
+            ]
+          },
+          "reduction_flat": 0,
+          "reduction_share": 0.8,
+          "answer": {
+            "spell": 99621,
+            "buff": 81021,
+            "seconds": 3.0,
+            "stacks": 2,
+            "reuse": 1.0,
+            "option": 17591,
+            "damage": 50
+          },
+          "dash": {
+            "option": 17521,
+            "chance": 0.2,
+            "spell": 99091,
+            "rigid": 2.0,
+            "knockback": 99211
+          }
+        }
       },
       "fields": {
         "runtime_blocked": {
@@ -2816,12 +2853,8 @@
         },
         "local_kind": {
           "value": "riposte",
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
+          "status": "original523",
+          "basis": "SpellClass 55554 -> BuffClass 81001"
         },
         "activation": {
           "value": "passive",
@@ -2869,58 +2902,19 @@
           }
         },
         "proc_chance": {
-          "value": 0.15,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
+          "value": 0.3,
+          "status": "original523",
+          "basis": "InvokeOption 17481 = 300000 (BuffClass 81001)"
         },
         "proc_cooldown": {
-          "value": 4,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "81001의 발동에는 재사용 행이 없음"
         },
         "proc_mp": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
-        },
-        "counter_multiplier": {
-          "value": 0.75,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
-        },
-        "received_factor": {
-          "value": 0.75,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
-        },
-        "charge_stun": {
-          "value": 0.5,
-          "status": "local_design",
-          "basis": {
-            "skill": "카운터 배리어",
-            "id": "lm_11ab17290e72e63f",
-            "grade": "일반"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "MPCost·재료 행 없음"
         },
         "cost_application_phase": {
           "value": "passive_proc_only",
@@ -2930,6 +2924,50 @@
             "id": "lm_11ab17290e72e63f",
             "grade": "일반"
           }
+        },
+        "riposte523": {
+          "value": {
+            "spell": 55554,
+            "buff": 81001,
+            "options": {
+              "melee": [
+                17481,
+                0.3
+              ],
+              "ranged": [
+                18151,
+                0.3
+              ],
+              "magic": [
+                18171,
+                0.0
+              ],
+              "dark": [
+                18191,
+                0.3
+              ]
+            },
+            "reduction_flat": 0,
+            "reduction_share": 0.8,
+            "answer": {
+              "spell": 99621,
+              "buff": 81021,
+              "seconds": 3.0,
+              "stacks": 2,
+              "reuse": 1.0,
+              "option": 17591,
+              "damage": 50
+            },
+            "dash": {
+              "option": 17521,
+              "chance": 0.2,
+              "spell": 99091,
+              "rigid": 2.0,
+              "knockback": 99211
+            }
+          },
+          "status": "original523",
+          "basis": "SpellClass 55554 -> BuffClass 81001 InvokeOption 17481·18151·18171·18191(53 Defence_SwordParrying, Param1 0, Param2 FormulaEntity 421 mul1 800000, Param3 99621), 17521(50 -> 99641 -> 99091, 99211). 응수 99621(3초, CastDelay 1000) -> 81021 BuffStack 1·2 -> InvokeOption 17591(52: 대미지 +50, AC·DG 회피 무시, 카운터 무시 100%). 근사: 공식 421의 '근거리 대미지'는 스탯 창의 근거리 대미지"
         }
       },
       "comparison": {
@@ -2937,7 +2975,7 @@
         "id": "lm_11ab17290e72e63f",
         "grade": "일반"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "확률·대상 공격·감소 공식·응수 시간과 강화 수치는 원본 523 행. 입수·가격만 TWILIGHT 설계. 상세: docs/skills/RIPOSTE523.md"
     },
     "lmref_9ec633b16d1f5d21": {
       "name": "프라이드",
