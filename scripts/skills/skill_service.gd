@@ -8,6 +8,7 @@ const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
 const WEAK_ELEMENTAL = preload("res://scripts/skills/weak_elemental523.gd")
+const MATERIAL_PAYMENT = preload("res://scripts/skills/skill_material_payment523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
@@ -602,7 +603,8 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		world._refresh_ammo_counters();return true
 	var materials: Array = plan.get("physical_materials", [])
 	if not materials.is_empty():
-		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill.merged({"mp":final_mp},true),plan)
+		var priced: Dictionary=skill.merged({"mp":final_mp},true)
+		var paid: Dictionary=MATERIAL_PAYMENT.pay(world,priced,plan) if MATERIAL_PAYMENT.handles(plan) else load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,priced,plan)
 		if not paid.get("ok",false) or not paid.get("saved",false):world.hud.show_message(str(paid.get("reason","원문 스킬 재료 저장 연결 대기")));return false
 		if changed is Dictionary and plan.spent.is_empty():
 			changed["native_material_only"] = not materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt"))
