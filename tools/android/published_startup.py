@@ -71,6 +71,24 @@ def named_addon(name, report, raw):
     return check_addon({"name": name, "files": [part.get("file") if isinstance(part, dict) else None for part in report["parts"]]})
 
 
+def merged_archives(indexes):
+    """What the archives hold together. A later archive (the changed products
+    of a base seed that phones already have) replaces the earlier contents of a
+    name. The same contents twice are refused: startup_bake_pack.gd rejects a
+    whole proof that lists a name in two archives, and selection_proof() lists
+    every archive that holds the current contents."""
+    merged = {}
+    held = set()
+    for files in indexes.values():
+        for name, row in files.items():
+            contents = (name, row["bytes"], row["sha256"])
+            if contents in held:
+                raise ValueError(f"overlapping published startup archives: {name} has the same contents twice")
+            held.add(contents)
+            merged[name] = row
+    return merged
+
+
 def published_archives(raw, directory, tag, addon=None):
     if not TAG.fullmatch(tag):
         raise ValueError("expected the existing Twm startup-523.N release tag")
@@ -79,17 +97,14 @@ def published_archives(raw, directory, tag, addon=None):
         raise ValueError("expected the receipt embedded in the prepared APK")
     approved_indexes(raw, pin["source"])
     indexes = {}
-    names = set()
-    total = 0
     for position, archive in enumerate(pin["archives"], 1):
         path = directory / f"twilight523-startup-{position:02d}.zip"
         index, files = read_pinned_archive(path, archive)
-        if names.intersection(files):
-            raise ValueError("overlapping published startup archives")
-        names.update(files)
-        total += sum(row["bytes"] for row in files.values())
         indexes[index] = files
-    if len(names) > ota.MAX_FILES or total > ota.MAX_PAYLOAD or not REQUIRED <= names:
+    # The game counts the rows of the proof: one per name, not the replaced ones.
+    merged = merged_archives(indexes)
+    if (len(merged) > ota.MAX_FILES or sum(row["bytes"] for row in merged.values()) > ota.MAX_PAYLOAD
+            or not REQUIRED <= merged.keys()):
         raise ValueError("incomplete or oversized published startup data")
     named = {"addon": check_addon(addon)} if addon is not None else {}
     encoded = ota.encode({**pin, "release_tag": tag, **named})
@@ -199,8 +214,9 @@ def resolve_selections(values):
 def check_archive_is_current(indexes, fresh):
     """Refuses an archive baked before this commit. selection_proof() leaves out
     what differs and the ticket still verifies, so phones would compute those
-    products themselves at the first start (2026-12-25: 16 of 554)."""
-    old = {name: row for files in indexes.values() for name, row in files.items()}
+    products themselves at the first start (2026-12-25: 16 of 554). A base seed
+    with its changed products counts as what they hold together."""
+    old = merged_archives(indexes)
     absent = sorted(fresh.keys() - old.keys())
     changed = sorted(name for name in fresh.keys() & old.keys()
                      if any(fresh[name][field] != old[name][field] for field in ("bytes", "sha256")))
