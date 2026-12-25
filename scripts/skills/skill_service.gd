@@ -24,6 +24,7 @@ var local_runtime = LOCAL.new()
 var estimated_nodes = preload("res://scripts/skills/estimated_nodes523.gd").new()
 var progression = preload("res://scripts/skills/progression_runtime523.gd").new()
 var spell_move = preload("res://scripts/skills/spell_move523.gd").new()
+var attack_forms = preload("res://scripts/skills/attack_forms523.gd").new()
 var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
@@ -92,6 +93,7 @@ func configure(owner: Node) -> void:
 	progression.configure(self)
 	stackable.configure(self)
 	original_procs.configure(self)
+	attack_forms.configure(self)
 	gunner.configure(self)
 	status.on_target_died = _source_target_died
 
@@ -634,6 +636,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif str(skill.activation) == "passive" and not stackable.handles(skill): reason = "패시브 기술"
 	elif catalog.level_locked(skill): reason = "Lv.%d 필요" % catalog.minimum_level_for(skill)
 	elif not catalog.enabled(skill) and not original_procs.switches_anyway(skill): reason = "속성 계열 제한" if catalog.school_locked(skill) else "속성 계열 또는 사용 무기 제한"
+	elif world.has_method("skill_weight_refusal") and not world.skill_weight_refusal(skill).is_empty(): reason = world.skill_weight_refusal(skill)
 	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
 		reason = "원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다"
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
@@ -781,6 +784,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if manual: world.hud.show_message("대상이 너무 가깝습니다")
 		return false
 	gunner.dress(skill, target)
+	if attack_forms.refuses(skill):
+		if manual: world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
+		return false
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -898,12 +904,14 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	var seconds: float = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
 	if seconds <= 0.0: return
 	var next: Dictionary = catalog.resolve(catalog.by_id[id])
-	# Without an effect of its own it would repeat the base cast (the condition
-	# node 107783 of 플래시(미스틱)). A stage can also be a buff on oneself
+	spell_id = attack_forms.stage_cast(id, spell_id)
+	# Without an effect of its own it would repeat the base cast (a condition
+	# node). A stage can also be a buff on oneself
 	# (팬텀 블레이드(베테랑) 55744).
 	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class)): return
 	var acts: bool = next.has("approx_child") or next.has("source_damage_dice") if next.mode in ["attack", "status"] else next.mode == "buff" and next.has("duration")
 	if not acts: return
+	attack_forms.fill_stage(next, spell_id)
 	next["stage_spell523"] = spell_id
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
@@ -1612,7 +1620,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
 			run_chain(str(skill.id), skill.approx_child, target, cast_shared, area_cast or str(skill.get("shape","single")) != "single")
 			if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
-			if not area_cast: _open_change(skill, bool(cast_shared.get("applied", true)))
+			if not area_cast: _open_change(skill, attack_forms.landed(skill, target) or bool(cast_shared.get("applied", true)))
 			if is_instance_valid(target) and target.dead and bool(skill.get("reference_reset_on_kill", false)): PUBLIC_COMBAT.reset_on_kill(self, skill)
 			if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
 			continue
@@ -2911,6 +2919,10 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			if not is_instance_valid(target) or target.dead or target.is_boss: return
 			PUBLIC_COMBAT._pull(world, target, 1024.0, 32.0 * int(child.get("stop_cells",1)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+		"lost_hp":
+			if not is_instance_valid(target) or target.dead: return
+			attack_forms.lost_hp(owner, child, target)
+			_approx_target_effect(record, "impact", target)
 		"dash":
 			_approx_dash(target, int(child.get("stop_cells",1)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1

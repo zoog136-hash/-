@@ -337,6 +337,7 @@ const PATCH523_EQUIPMENT = preload("res://scripts/crafting/patch523_rules.gd")
 var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
+const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
 ## The equipped form's original attack-range cap (MaxAttackRange).
 var transform_range_limit := preload("res://scripts/cards/transform_range_limit523.gd").new(self)
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
@@ -2422,14 +2423,27 @@ func _carrying_capacity_uncached() -> int:
 	var skill_capacity := int(original_skills.stat("weight")) if original_skills != null else 0
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
-func _inventory_encumbrance_multiplier() -> float:
-	if _stat_memo_depth == 0: return _read_in_stat_scope(_inventory_encumbrance_multiplier_uncached)
-	var memo_key: String = "encumbrance"
-	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _inventory_encumbrance_multiplier_uncached()
-	return _stat_memo[memo_key]
+## The original 82% weight penalty (weight_penalty523): from the published
+## sheet, no bag sum here.
+func over_attack_weight() -> bool:
+	return hud != null and WEIGHT_PENALTY.unable(hud.character_state)
 
-func _inventory_encumbrance_multiplier_uncached() -> float:
-	return ITEM_OPTIONS.encumbrance_multiplier(_inventory_weight_units(), _carrying_capacity()*carried_weight.scale)
+## Why the weight refuses a spell cast ("" = allowed).
+func skill_weight_refusal(skill: Dictionary) -> String:
+	return WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
+
+## AUTO acts on the penalty only after this long, so that an ended 디크리즈
+## 웨이트 on an AUTO slot is cast again first (0.8 s buff pass, cooldowns).
+const AUTO_OVER_WEIGHT_WAIT_MS: int = 2000
+var _auto_over_weight_since_ms: int = -1
+
+func auto_over_weight(now_ms: int = -1) -> bool:
+	if not over_attack_weight():
+		_auto_over_weight_since_ms = -1
+		return false
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	if _auto_over_weight_since_ms < 0: _auto_over_weight_since_ms = now
+	return now - _auto_over_weight_since_ms >= AUTO_OVER_WEIGHT_WAIT_MS
 
 # Blessing is attached to one item_instances ID, not to a shared item name.
 # Only the exact equipped physical item contributes its blessing; never patch
@@ -4032,6 +4046,9 @@ func _cast_bleed_from_hud() -> void:
 func _cast_combat_skill_from_hud(skill_id: String) -> void:
 	if death_recovery.blocked(): return
 	if skill_id != "attack" and (_skill_zone_blocked(true) or patch523_npc_spells.blocks("CannotCastSkill")): return
+	if skill_id != "attack" and over_attack_weight():
+		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL))
+		return
 	match skill_id:
 		"attack":
 			_attack()
@@ -4071,6 +4088,10 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	var weapon: Dictionary = _equipped_weapon_record()
 	var source_weapon: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	var attack_kind: String = _attack_kind_for_weapon(weapon,source_weapon)
+	if over_attack_weight():
+		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
+		auto_attack_timer = 1.0
+		return
 	var target: TwilightMonster = selected_monster
 	var target_usable: bool = is_instance_valid(target) and not target.dead
 	if target_usable and automatic_acquisition: target_usable = target.permits_auto_selection()
@@ -4205,15 +4226,21 @@ func auto_hunting_destinations() -> Dictionary:
 	_ensure_hunting_schedule()
 	return {"entries": auto_hunting_schedule.list_destinations(), "reason": auto_hunting_schedule.problem}
 
-func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int) -> Dictionary:
+## `gem_consent`: the 다이아 accepted for this one move in the start review; a
+## higher price is refused as without it.
+func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	_ensure_hunting_schedule()
 	var entry: Dictionary = auto_hunting_schedule.destination(schedule_id)
 	var gems: int = -1
 	if not entry.is_empty() and int(entry.currency.ID) == 4 and str(entry.currency.Name) == "Gem":
-		var wallet: Dictionary = auto_hunting_local.gem_wallet(self)
+		if gem_consent < int(entry.teleport.TeleportCost): gem_consent = -1
+		var wallet: Dictionary = auto_hunting_local.gem_wallet(self, gem_consent)
 		if not bool(wallet.ok): return wallet
 		gems = int(wallet.balance)
-	return auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	var quote: Dictionary = auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	# The save reads the same quote again (_save_game movement_override).
+	if gems >= 0 and gem_consent >= 0 and bool(quote.get("ok",false)): quote["gem_consent"] = gem_consent
+	return quote
 
 func auto_hunting_gem_wallet() -> Dictionary:
 	return auto_hunting_local.gem_wallet(self)
@@ -4230,10 +4257,10 @@ func auto_hunting_set_local_settings(value: Dictionary) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	return auto_hunting_local.update_settings(value)
 
-func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
+func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	auto_hunting_move_in_progress = true
-	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id)
+	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id, gem_consent)
 	if not bool(quote.ok):
 		auto_hunting_move_in_progress = false
 		return quote
@@ -4382,6 +4409,17 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		_cancel_auto_roam()
 		return
 	auto_stage = FRAME_HITCH.detail_next("auto.maintenance", auto_stage)
+	# Over the 82% weight AUTO can do nothing. A running schedule stores, sells
+	# or ends above; AUTO alone stops with the reason.
+	if over_attack_weight():
+		_cancel_auto_roam()
+		player.clear_click_path()
+		if auto_over_weight(now_ms) and not inventory_automation.maintenance.schedule_handles_weight():
+			player.set_auto_enabled(false)
+			hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.ATTACK))
+			hud.append_log("AUTO 중지 · " + WEIGHT_PENALTY.unable_text())
+		return
+	_auto_over_weight_since_ms = -1
 	var picked: bool = _run_auto_ground_pickup()
 	auto_stage = FRAME_HITCH.detail_next("auto.pickup", auto_stage)
 	if picked:
@@ -5577,10 +5615,6 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var carried_points: float = float(weight_units) / carried_weight.scale
 	var capacity: int = _carrying_capacity()
 	_stat_memo_end()
-	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight_units, capacity*carried_weight.scale)
-	# Carried weight feeds the encumbrance movement multiplier; the bag changes
-	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
-	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
 	# 설정 > 알림 > 무게 알림 설정.
 	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
 	if not weight_warning.is_empty(): hud.show_message(weight_warning)
@@ -5590,7 +5624,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var counted_name: String = ""
 	if state is Dictionary:
 		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
-			"max_weight":capacity, "encumbrance_multiplier":encumbrance,
+			"max_weight":capacity,
 			"item_instances":item_instances}
 		var ammo_key: String=str(state.get("weapon_ammo",""))
 		if not ammo_key.is_empty():updates["weapon_ammo_count"]=int(inventory.get(ammo_key,0))
@@ -10030,6 +10064,7 @@ func _return_to_spawn() -> void:
 
 func _on_auto_toggled(enabled: bool) -> void:
 	inventory_automation.maintenance.mode_changed(enabled)
+	_auto_over_weight_since_ms = -1
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
@@ -10177,7 +10212,6 @@ func _try_publish_skill_material_hud() -> bool:
 	var exact: int = _inventory_weight_units()
 	var weight: int = carried_weight.points(exact)
 	var capacity: int = int(previous.carrying_capacity)
-	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
 	# Grail possession and timed rewards can affect stats independently of a
 	# skill buff. Retain their existing rebuild and fall back if its totals move.
 	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
@@ -10237,7 +10271,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	if debited:
 		var weight: int = _inventory_total_weight()
 		updates.merge({"inventory_weight":weight, "current_weight":weight,"carried_points":float(_inventory_weight_units())/carried_weight.scale,
-			"encumbrance_multiplier":_inventory_encumbrance_multiplier(), "item_instances":item_instances})
+			"item_instances":item_instances})
 		if not bag.publish_counted_debit(state, updates, inventory, change):
 			_stat_memo_end()
 			return false
@@ -10352,7 +10386,6 @@ func _try_publish_bag_change_hud() -> bool:
 	var exact: int = _inventory_weight_units()
 	var weight: int = carried_weight.points(exact)
 	var capacity: int = int(previous.carrying_capacity)
-	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
 	var state: Dictionary = previous.duplicate()
 	state.merge({"hp":hp, "mp":mp, "gold":gold, "inventory_weight":weight, "current_weight":weight, "carried_points":float(exact)/carried_weight.scale,
 		"item_instances":item_instances, "enhancement_levels":enhancement_levels, "item_locks":ui_preferences.get("item_locks",{})}, true)
@@ -11069,7 +11102,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if collection_override.has(HALPHAS_STAR.SAVE_KEY) and not halphas_star.check_load(collection_override).is_empty():return ERR_INVALID_DATA
 	if not movement_override.is_empty():
 		if not auto_hunting_move_in_progress or not pending_map_save_record.is_empty(): return ERR_UNAVAILABLE
-		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)))
+		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)), int(movement_override.get("gem_consent", -1)))
 		if not bool(current.ok) or current != movement_override: return ERR_UNAVAILABLE
 		if collection_override != AUTO_HUNTING_LOCAL.cost_override(self, current): return ERR_INVALID_PARAMETER
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_policy_and_move", save_stage_usec)
@@ -12914,6 +12947,8 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 			"auto_on", "auto_off":
 				if quickslots[source_index].is_empty(): return
 				var entry: Dictionary = quickslots[source_index]
+				# An attack with an ON and an OFF form: pulling up a slot without AUTO switches it.
+				if action == "auto_off" and not bool(entry.get("auto", false)) and entry.get("kind") == "skill" and original_skills != null: original_skills.attack_forms.switch_form(str(_skill_record(str(entry.get("skill_id", entry.get("id", "")))).get("id", "")))
 				if action == "auto_on" and not _quickslot_auto_allowed(entry):
 					var reason: String = "자동사용을 지원하지 않는 항목입니다"
 					if entry.get("kind") == "item":
@@ -13382,6 +13417,10 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 	if required_ammo > 0 and (invalid_source or not _ammo_worn(skill_ammo, true) or int(inventory.get(skill_ammo, 0)) < required_ammo):
 		if announce:
 			hud.show_message("%s · 화살 %d개 필요" % [skill_name, required_ammo] if _is_item_equipped("화살") else "%s · 화살을 착용하세요" % skill_name)
+		return false
+	var weight_refusal: String = skill_weight_refusal(skill)
+	if not weight_refusal.is_empty():
+		if announce: hud.show_message(weight_refusal)
 		return false
 	if not charge_skill.is_empty() or player.is_stunned() or player.is_feared() or ((player.silence_remaining > 0 or (player.source_523_spell_blocked and _skill_attack_kind(skill) == "magic")) and int(skill.get("mp",0)) > 0):
 		if announce:
@@ -16205,12 +16244,11 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	for record: Dictionary in _all_equipped_records():
 		multiplier *= _record_move_speed_multiplier(record)
 		awakening_percent += float(record.get("speedBonusPct", 0.0))
-	# Awakening adds percentage points before the existing buff/encumbrance factors.
+	# Awakening adds percentage points before the existing buff factors.
 	multiplier += awakening_percent / 100.0
 	multiplier *= _passive_skill_speed_multiplier()
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
-	multiplier *= _inventory_encumbrance_multiplier()
 	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
 	return clampf(multiplier, 0.5, 2.5)
 
@@ -16235,10 +16273,6 @@ func _effective_attack_speed_multiplier_uncached() -> float:
 func _normal_attack_interval() -> float:
 	return clampf(0.72 / _effective_attack_speed_multiplier(), 0.12, 1.50)
 
-## The encumbrance multiplier the player's speeds were last set with (NAN:
-## unknown); a bag-only publish with the same multiplier skips the refresh.
-var _speed_encumbrance: float = NAN
-
 func _refresh_speed_modifiers() -> void:
 	if player == null:
 		return
@@ -16250,7 +16284,6 @@ func _refresh_speed_modifiers() -> void:
 	player.set_equipment_speed_multipliers(_effective_move_speed_multiplier(), _effective_attack_speed_multiplier())
 	# A worn haste item changes whether the 헤이스트 spell's speed counts.
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
-	_speed_encumbrance = _inventory_encumbrance_multiplier()
 	_stat_memo_end()
 
 func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
@@ -16803,7 +16836,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"current_weight": _inventory_total_weight(),
 		"carried_points": float(_inventory_weight_units()) / carried_weight.scale,
 		"max_weight": _carrying_capacity(),
-		"encumbrance_multiplier": _inventory_encumbrance_multiplier(),
+		WEIGHT_PENALTY.FREE_KEY: WEIGHT_PENALTY.attacks_freely(self),
 		"melee_damage": _melee_damage_stat(),
 		"melee_accuracy": _melee_accuracy_stat(),
 		"ranged_damage": _ranged_damage_stat(),
@@ -17137,6 +17170,7 @@ func _player_attack_gate_refused(target: TwilightMonster, kind: String, normal: 
 	if _melee_blocked_by_weapon(kind): return true
 	if patch523_npc_spells.blocks("CannotAttack" if normal else "CannotCastSkill") or (kind == "magic" and patch523_npc_spells.blocks("CannotCastSpell")): return true
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return true
+	if normal and over_attack_weight(): return true
 	return not is_instance_valid(target) or target.dead or hp <= 0
 
 ## Cost after registration: the motion is registered first (cancellable),
@@ -18395,10 +18429,14 @@ func effective_quickslots() -> Array:
 		var shown: Dictionary = REGIONAL_RETURN.effective(value, land, get_regional_return_enabled(), inventory, _find_catalog_item_record) if value is Dictionary else {}
 		# An ON/OFF skill's AUTO icon is its real state (a tap switches it too).
 		if shown.get("kind") == "skill":
-			var state: int = _quickslot_toggle_state(_skill_record(str(shown.get("skill_id", shown.get("id", "")))))
+			var slotted: Dictionary = _skill_record(str(shown.get("skill_id", shown.get("id", ""))))
+			var state: int = _quickslot_toggle_state(slotted)
 			if state >= 0 and bool(shown.get("auto", false)) != (state == 1):
 				shown = shown.duplicate()
 				shown["auto"] = state == 1
+			if state < 0 and original_skills != null and original_skills.attack_forms.is_on(str(slotted.get("id", ""))):
+				shown = shown.duplicate()
+				shown["form_on"] = true
 		result.append(shown)
 	return result
 

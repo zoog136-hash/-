@@ -12,6 +12,13 @@
     {"chance": 0.1, "weapons": [2, 4], "attack_type": "melee", "multiplier": 3.0, "after_reduction": true, "link": 116351, "option": 5811}
    ]
   },
+  "lmref_0c3194d7420a7cb5": {
+   "name": "리프 어택",
+   "rows": "74042 ON / 113622 OFF (AttackChangeSpellToggleOff). ON 113632 -> 113642 -> 113672 (TargetKind 3, monsters) -> 113562 (SpellMoveMultiple 8, CasterEffectSpriteID 28200, SkipCloseRangeDashEffects 2). Both: 113662 (16 s) BuffClass 71882, AmmoAttackBuffOnDie 71882 -> 74052 (SpellCastGroupClear 742, SpellSuccessCooltime 2000)",
+   "summary": "대상을 공격하고 16초 동안 표시를 남깁니다. 표시가 있는 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터에게 도약합니다.",
+   "drop": ["reference_debuff"],
+   "forms": {"on": 74042, "off": 113622, "move": 113562, "monsters_only": true, "picture": 113562, "quiet_cells": 2}
+  },
   "lmref_651c26de0f8e3f68": {
    "name": "샤우팅",
    "rows": "74342 -> 74432 (CastDelay 15000) -> 74352 (6 s) BuffClass 71992: 223032, 223042, 227012",

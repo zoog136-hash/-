@@ -51,6 +51,9 @@
   "pvp_revenge_main_test": {
    "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
+  "exp_ranking_main_test": {
+   "reason": "랭킹 창의 혜택 표를 원본 행과 비교하고, 실제 Main의 메뉴에서 열어 매일 갱신·100위까지 스크롤·클래스 선택·혜택 설명을 터치하고 혜택의 적용과 해제, 저장과 재시작, 옛 저장과 손상된 저장을 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
@@ -302,6 +305,9 @@
   },
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
+  },
+  "flash_sonic_leap_main_test": {
+   "reason": "원본 팩이 있는 실제 Main에서 플래시(미스틱) 2단 대시, 소닉 블레이드와 리프 어택의 ON/OFF, 표시와 초기화를 원본 행과 대조한다"
   },
   "elf_phoenix_overheat_main_test": {
    "reason": "요정 피닉스 두 형태와 오버 히트 선 버스트 단계 비교에 원본 표 필요"
@@ -1047,6 +1053,21 @@
   },
   "rules523_statfx_main_test": {
    "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
+  },
+  "monsterbook523_local_game_test": {
+   "reason": "몬스터 도감의 실제 처치 집계, 등록·즉시 완료·보상과 저장 실패·다시 불러오기를 실제 Main에서 확인"
+  },
+  "auto_hunting523_gem_main_test": {
+   "reason": "다이아 사냥터 이동이 원본 금액만 한 번 내고 잠금·부족·저장 실패에서 그대로이며 다시 불러와도 같은지 실제 Main에서 확인"
+  },
+  "death523_main_test": {
+   "reason": "사망·부활·경험치와 옛 저장 장비의 복구, 복구 슬롯, 523 장비를 잃지 않는 규칙을 실제 Main에서 확인"
+  },
+  "rules523_weight_main_test": {
+   "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
+  },
+  "schedule_gem_start_main_test": {
+   "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
   }
  }
 }

@@ -2,6 +2,7 @@ extends RefCounted
 ## Source amounts are exact. Tick interval, drain chance and normal-hit scope
 ## are explicit TWILIGHT policies because the source contains no full formula.
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 const FIELDS: Array[String] = ["RegenHP","RegenMP","AbsoluteRegenHP","AbsoluteRegenMP","AttackDrainHP","AttackDrainMP","HPMPRegenOverWeight"]
 static var cache: Dictionary = {}
 
@@ -29,7 +30,7 @@ static func tick(world: Node, delta: float) -> void:
 	var cycles: int = int(floor(world.source_item_regen_elapsed/interval))
 	world.source_item_regen_elapsed = fmod(world.source_item_regen_elapsed,interval)
 	var effects: Dictionary = world.equipment_effects.get("source_item_passives",{})
-	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
+	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0 or RANK_WEIGHT.keeps_recovery(world)
 	# Original skill rows of the same types share the cycle: 보일링 블러드
 	# (AbsoluteRegenHP 64).
 	var skills: Variant = world.get("original_skills")

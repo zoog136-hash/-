@@ -395,10 +395,40 @@ func overweight() -> void:
 	check(m.enable_schedule(true,true).ok,"enabled")
 	host.player.set_auto_enabled(true);m.mode_changed(true)
 	m.schedule_started=true
-	host.weight = 1000
-	check(hunt(m) and host.consumable_service.calls == 0 and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT and not host.player.auto_enabled,"overweight: CancelByOverWeight, no return")
+	# The original limit is above 82% (ConstantData WeightPenaltyLevel2), not 100%.
+	host.weight = 820
+	check(not hunt(m) and host.consumable_service.calls == 0,"82%: hunting continues")
+	host.weight = 821
+	host.inventory["HP 물약"] = 0
+	check(hunt(m) and host.consumable_service.calls == 0 and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT and not host.player.auto_enabled,"overweight with nothing to store or sell: CancelByOverWeight, no return")
 	host.player.set_auto_enabled(true);m.mode_changed(true)
 	check(not m.schedule_edit_locked(),"internal cancellation cannot lock the next ordinary AUTO session")
+	host.free()
+	# Registered goods in the bag: stored and sold in town first.
+	made = setup();host = made[0];m = made[2]
+	check(m.enable_schedule(true,true).ok,"enabled")
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	host.weight = 900
+	host.inventory["HP 물약"] = 10
+	steps.clear()
+	check(hunt(m) and host.consumable_service.calls == 1 and m.schedule_settings().phase == "returned","overweight with goods to store: the return scroll first")
+	step(m);host.weight = 500;step(m)
+	check(steps.has("deposit") and steps.has("sell") and m.schedule_settings().phase == "idle" and host.reenter_calls.size() == 1 and host.player.auto_enabled,"light again after storing: back to the hunting ground %s" % [steps])
+	# Still too heavy after the town step: it ends there, no second return.
+	host.weight = 900
+	host.inventory["HP 물약"] = 10
+	check(hunt(m) and m.schedule_settings().phase == "returned","second return")
+	step(m);step(m)
+	check(m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT and host.reenter_calls.size() == 1 and not host.player.auto_enabled,"still overweight in town: CancelByOverWeight, no re-entry")
+	host.free()
+	# No return scroll: the same original cancel.
+	made = setup();host = made[0];m = made[2]
+	check(m.enable_schedule(true,true).ok,"enabled")
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	host.weight = 900
+	host.inventory["HP 물약"] = 10
+	host.inventory.erase(SCROLL)
+	check(hunt(m) and host.consumable_service.calls == 0 and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT,"overweight without a return scroll: CancelByOverWeight")
 	host.free()
 
 func user_stop_and_restore() -> void:

@@ -28,8 +28,10 @@ const TICKET := 184652
 const REFUSED_BEFORE: Array[int] = [111424, 111434, 111693, 111444, 111561, 111464, 111474, 111571, 111494, 112032]
 const STONE_OFFERS: Array[int] = [59343, 68081, 105618, 98388, 91974, 110853, 111424]
 ## Offers whose boxes give 상급 수련의 서, 카탈리스트, 염령의 장갑 and the
-## 속성 무기 강화 주문서 (각인).
-const RETURNED_OFFERS: Array[int] = [80633, 92642, 68664, 65142]
+## 속성 무기 강화 주문서 (각인) and 그랑카인의 신탁서.
+const RETURNED_OFFERS: Array[int] = [80633, 92642, 68664, 65142, 98538]
+const ORACLE := 352344
+const ORACLE_BOX := 366174
 const ELEMENT_BOX := 175632
 const ELEMENT_SCROLLS: Dictionary = {175582:"earth", 175592:"water", 175602:"fire", 175612:"wind"}
 const BOOK_BOXES: Array[int] = [168703, 267844, 267854]
@@ -71,6 +73,7 @@ func run() -> void:
 		await _token()
 		_worn()
 		await _elements()
+		await _oracle()
 	world.queue_free()
 	await _frames(2)
 	print(MARKER, " ", JSON.stringify({"checks": checks, "failures": failures, "offers": picked, "boxes": opened.size(), "given": given}))
@@ -101,7 +104,7 @@ func _listed_offers() -> void:
 			if spec.get("kind") == "gotcha": continue
 			for entry: Dictionary in spec.get("entries", []): stack.append(int(entry.item_class_id))
 			for entry: Dictionary in spec.get("removed_entries", []):
-				if int(entry.item_class_id) in [STONE, TICKET, TOKEN] + WORN.values() + ELEMENT_SCROLLS.keys() or not PK.mastery_spec(int(entry.item_class_id)).is_empty(): lacking.append([offer, id])
+				if int(entry.item_class_id) in [STONE, TICKET, TOKEN, ORACLE] + WORN.values() + ELEMENT_SCROLLS.keys() or not PK.mastery_spec(int(entry.item_class_id)).is_empty(): lacking.append([offer, id])
 	ck(offers > 50, "the shop lists its original offers: %d" % offers)
 	ck(blocked.is_empty(), "no listed offer holds a refused item: %s" % [blocked.slice(0, 8)])
 	ck(lacking.is_empty(), "no listed offer lacks a returned row: %s" % [lacking.slice(0, 8)])
@@ -299,6 +302,22 @@ func _worn() -> void:
 		world._equip_reference_in_slot(name + "@@@" + str(made[0]), slot)
 		ck(str(world.equipped_items.get(slot, {}).get("instance_id", "")) == str(made[0]), "%s is worn in %s" % [name, slot])
 		ck(int(world._equipment_attribute_bonus(ability)) == bare + 1, "%s adds 1 %s" % [name, ability])
+
+## 그랑카인의 신탁서 out of its box is the original stack, and its original 30
+## minute buff runs from the bag.
+func _oracle() -> void:
+	var entry: Dictionary = _row(ORACLE_BOX, ORACLE)
+	if not ck(not entry.is_empty() and int(entry.amount) == 1, "the box holds %s ×1" % PK.label(ORACLE)): return
+	var held: int = _amount(ORACLE)
+	var result: Dictionary = _give(ORACLE_BOX, entry)
+	if not ck(result.get("ok", false) and _amount(ORACLE) == held + 1, "it gives the original stack: %s" % result.get("reason", "")): return
+	var proof: Dictionary = _proof(ORACLE)
+	var running: Dictionary = world.active_item_buffs.duplicate()
+	await world._activate_inventory_input(str(proof.name) + "@@@" + str(proof.uid))
+	await _frames(2)
+	var started: Array = world.active_item_buffs.keys().filter(func(key: String) -> bool: return not running.has(key))
+	ck(_amount(ORACLE) == held and started.size() == 1 and is_equal_approx(float(world.active_item_buffs[started[0]].get("duration", 0)), 1800.0),
+		"it runs 30 minutes for one: %s %s" % [started, world.hud.message_label.text])
 
 ## Each scroll of the selection box, used from the bag in the original window.
 func _elements() -> void:

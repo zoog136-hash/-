@@ -473,6 +473,8 @@ func detour() -> void:
 			break
 	if not check(from.is_finite(), "two points with an obstacle between"): return
 	world.player.global_position = from
+	world.player.camera.reset_smoothing() # a weapon reaches only what is on the screen
+	world.player.camera.force_update_scroll()
 	var target: TwilightMonster = spawn(to - from)
 	world.selected_monster = target
 	check(world._skill_target(320.0) == null and not world._sees_target(target), "out of sight")

@@ -543,6 +543,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await frames(8)
 	service = world.original_skills
 	check(PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC, "PvP-only public profiles follow the PvE admission decision")
