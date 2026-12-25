@@ -382,6 +382,8 @@ func domination_spares_users() -> void:
 	if user == null: return
 	var state = t.world.ai_users.state
 	state.purple.clear()
+	# The spawn draws any user of the roster, a chaotic one too.
+	state.set_alignment(user.user_id, 0)
 	var before: Array = [state.alignment("player"), int(state.state.player.pk)]
 	t.check(state.innocent("player", user.user_id), "the user beside it is innocent")
 	user.hp = 1
