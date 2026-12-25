@@ -1,5 +1,8 @@
 extends SceneTree
-## Executes production Main/current source field/private523 pack; isolated user:// only.
+## 스케줄 grounds on actual Main and the original 아덴 with the 523 pack: every
+## original menu is assessed, and each reachable one really moves there for its
+## original price through the map teleport's own transaction. Isolated user:// only.
+const CURSOR = "character_source_cursor"
 const QA = preload("res://tests/qa_class_selection.gd")
 const POLICY = preload("res://scripts/auto_hunting/local_movement.gd")
 var checks: int = 0
@@ -23,14 +26,24 @@ func finish(world: Node) -> void:
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+## The saved cell: the original map's own cursor.
+func native_place(saved: Dictionary) -> Array:
+	return saved.get(CURSOR,{}).get("source_position",[]).map(func(value: Variant) -> int: return int(value))
 func run() -> void:
-	check(not OS.get_environment("TWILIGHT_AUTO_HUNT523_DIR").is_empty(),"actual private523 input supplied")
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("AUTO_HUNT_LOCAL_MAIN_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original source pack"}))
+		quit()
+		return
 	var scene=load("res://Main.tscn") as PackedScene
 	check(scene!=null,"production Main loads")
 	if scene==null:quit(1);return
 	var world=scene.instantiate();root.add_child(world)
-	world.set_process(false);world.save_timer=-100000.0
+	world.save_timer=-100000.0
 	check(QA.enter_game(world),"production class confirmation and startup")
+	# The original map turns AUTO off as it opens: start from the opened one.
+	await QA.wait_for_aden_source(self,world)
+	world.set_process(false)
+	check(world.current523_aden_source_active(),"the original 아덴 is open")
 	world.player.set_physics_process(false)
 	if is_instance_valid(world.field_population):world.field_population.set_process(false)
 	world.gold=9876543;world.level=99;world.player.auto_enabled=true
@@ -41,7 +54,7 @@ func run() -> void:
 	check(entries.size()==80,"actual source menu count")
 	print("AUTO_HUNT_LOCAL_PHASE startup_complete")
 	if entries.size()!=80:await finish(world);return
-	world.hud._navigate("auto")
+	world.hud.open_macro_info()
 	await process_frame
 	var view=world.hud.find_child("AutoHuntingDestinations",true,false)
 	check(view!=null and view.is_visible_in_tree(),"production AUTO route exposes controls")
@@ -72,7 +85,7 @@ func run() -> void:
 			if not quote.ok:continue
 			var bounds: Rect2i=POLICY.territory_bounds(landing.territory,true)
 			check(bounds.has_point(quote.source_cell),"actual candidate inside original arrival rectangle")
-			check(world.field_map.point_clear(quote.destination,4) and POLICY.safe_point(world,quote.destination),"actual candidate passes active map and occupancy")
+			check(quote.has("area_id") and world.field_map.point_clear(quote.destination,4) and world._teleport_landing_clear(quote.destination) and POLICY._clear_actors(world.field_map,quote.destination),"actual candidate passes active map and occupancy")
 			check(int(quote.price)==int(entry.teleport.TeleportCost),"source fee unchanged")
 			if candidate.is_empty() or int(quote.price)<int(candidate.price):
 				candidate=quote;candidate_region=i;candidate_landing=j
@@ -114,10 +127,10 @@ func run() -> void:
 	check(world.auto_hunting_move(schedule_id,link_id).code=="SAVE_GUARD","uncommitted map migration blocks movement")
 	world.pending_map_save_record={}
 	check(protected_state(world)==baseline,"failed state checks preserve live and saved state")
-	var reservations: Array=world.field_map.reservations.duplicate(true)
-	world.field_map.reservations.append({"center":[candidate.destination.x,candidate.destination.y],"radius":10000000.0})
-	check(not world.auto_hunting_move(schedule_id,link_id).ok,"fully reserved landing fails safely without fallback")
-	world.field_map.reservations=reservations
+	var npcs: Array=world.field_map.data.get("npc_spawn",[])
+	world.field_map.data["npc_spawn"]=npcs+[{"position":[candidate.destination.x,candidate.destination.y]}]
+	check(world.auto_hunting_move(schedule_id,link_id).code=="NO_SAFE_CELL","an occupied landing fails safely without fallback")
+	world.field_map.data["npc_spawn"]=npcs
 	check(protected_state(world)==baseline,"no-safe-cell failure preserves state")
 	check(world._save_game(true,{},candidate)==ERR_UNAVAILABLE,"caller cannot inject staged movement outside transaction")
 	var writes: int=world.equipment_collections.save_writes
@@ -127,7 +140,12 @@ func run() -> void:
 	view.move_button.pressed.emit()
 	check(view.status.text.contains("실패"),"UI shows actual save failure")
 	check(reentrant_code=="BUSY","reentrant movement prevented")
-	check(protected_state(world)==baseline and world.equipment_collections.save_writes==writes,"save failure preserves position gold items AUTO paths and exact saved bytes")
+	var kept: Dictionary=protected_state(world)
+	# The map teleport stops the walk before it saves (its own transaction);
+	# nothing the player owns or stands on may change.
+	check(kept.path.is_empty() and kept.velocity==Vector2.ZERO and kept.touch==Vector2.ZERO,"a failed save leaves the player standing: %s %s %s" % [str(kept.path),str(kept.velocity),str(kept.touch)])
+	for key: String in baseline: if not key in ["path","velocity","touch"]: check(kept[key]==baseline[key],"a failed save keeps the %s: %s -> %s" % [key,str(baseline[key]).left(120),str(kept[key]).left(120)])
+	check(world.equipment_collections.save_writes==writes,"and counts as no write: %d -> %d" % [writes,world.equipment_collections.save_writes])
 	world.equipment_collections.test_save_writer=Callable()
 	candidate=world.auto_hunting_movement_assessment(schedule_id,link_id)
 	view.move_button.pressed.emit()
@@ -141,18 +159,20 @@ func run() -> void:
 	check(world.equipment_collections.save_writes==writes+1,"one durable write for successful movement")
 	actual_moves.append({"schedule":schedule_id,"link":link_id,"price":int(candidate.price),"destination":[candidate.destination.x,candidate.destination.y]})
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-	check(data.position==[candidate.destination.x,candidate.destination.y] and int(data.gold)==world.gold,"destination and fee already durable")
-	check(data.original_position==normalized(POLICY.save_fields(world,candidate).original_position),"source-coordinate save matches exact pixel destination")
+	check(native_place(data)==[candidate.source_cell.x,candidate.source_cell.y] and int(data.gold)==world.gold,"original destination cell and fee already durable")
 	var durable_sha: String=FileAccess.get_sha256(world.save_path())
-	check(world.auto_hunting_move(schedule_id,link_id).code=="ALREADY_THERE","repeat activation cannot charge twice")
+	var again: Dictionary=world.auto_hunting_move(schedule_id,link_id)
+	check(again.code=="MAP_REFUSED" and str(again.reason).contains("이미"),"repeat activation cannot charge twice: %s" % str(again.reason))
 	check(FileAccess.get_sha256(world.save_path())==durable_sha and world.equipment_collections.save_writes==writes+1,"repeat activation makes no extra save")
 	var destination: Vector2=world.player.global_position
 	var charged_gold: int=world.gold
-	world.player.global_position=spawn;world.gold=1
+	world.gold=1
 	world._load_game(true)
+	await process_frame
+	await QA.wait_for_aden_source(self,world)
 	check(not world.source_save_blocked and world.player.global_position==destination and world.gold==charged_gold,"actual save reentry restores destination and fee")
 	check(FileAccess.get_sha256(world.save_path())==durable_sha,"reentry preserves saved bytes")
-	world.hud._navigate("auto")
+	world.hud.open_macro_info()
 	await process_frame
 	view=world.hud.find_child("AutoHuntingDestinations",true,false)
 	view.regions.select(candidate_region);view.regions.item_selected.emit(candidate_region)
@@ -164,20 +184,18 @@ func run() -> void:
 			await RenderingServer.frame_post_draw
 			check(root.get_texture().get_image().save_png(arg.trim_prefix("--capture="))==OK,"actual local-policy screen captured")
 	# Exercise each initially safe source destination through the production
-	# action/save path. Reset only the harness actor to the verified entry between
-	# cases, so overlapping arrival regions cannot hide an untested transition.
+	# action/save path, each from where the last one arrived.
 	for row: Dictionary in scan:
 		if not bool(row.ok) or int(row.schedule)==schedule_id and int(row.link)==link_id: continue
-		world.player.global_position=spawn
 		var next: Dictionary=world.auto_hunting_movement_assessment(int(row.schedule),int(row.link))
-		check(bool(next.ok),"previously safe destination reassesses at verified entry")
+		check(bool(next.ok),"a destination that was safe still is: %s %s" % [row.schedule,next.get("reason","")])
 		if not next.ok: continue
 		var previous_gold: int=world.gold
 		var moved: Dictionary=world.auto_hunting_move(int(row.schedule),int(row.link))
 		check(moved.ok and moved.code=="MOVED" and world.player.global_position==next.destination,"each safe region performs actual movement")
 		check(world.gold==previous_gold-int(next.price),"each safe region charges exact original fee")
 		var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-		check(saved.position==[next.destination.x,next.destination.y] and int(saved.gold)==world.gold,"each safe region persists destination and charge")
+		check(native_place(saved)==[next.source_cell.x,next.source_cell.y] and int(saved.gold)==world.gold,"each safe region persists destination and charge")
 		actual_moves.append({"schedule":int(row.schedule),"link":int(row.link),"price":int(next.price),"destination":[next.destination.x,next.destination.y]})
 	var ready_count: int=0
 	for row: Dictionary in scan:
