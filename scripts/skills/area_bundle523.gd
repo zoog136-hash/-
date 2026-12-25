@@ -37,6 +37,7 @@ static func ground(source523: Object, chain: Dictionary) -> Dictionary:
 			var node: Dictionary = nodes[0].duplicate(true)
 			node["follow"] = nodes.slice(1).map(func(part: Dictionary) -> Dictionary: return _left(source523, part))
 			node["late"] = source523._spell_value(id, "SpellPlateIntervalTimer") == 1
+			node["ignore_result"] = source523._spell_value(id, "IgnoreAttackResult") == 1
 			# The spell before it (89162, 89532) is the one with the picture.
 			if shown > 0: node["shown_spell"] = shown
 			plates.append(node)
@@ -191,13 +192,23 @@ static func strike(service: Object, plate: Dictionary) -> void:
 	service.original_procs.line_up(found.filter(func(actor: Variant) -> bool: return (is_same(actor, aimed) and actor.life_id == int(plate.life_id)) or not service.world.ai_users.excluded_from_nearest(actor)), _strike_one.bind(service, str(plate.owner), node))
 
 static func _strike_one(actor: Node2D, service: Object, owner: String, node: Dictionary) -> void:
+	var missed: bool = misses(service, service.catalog.record_for(owner), node, actor)
+	if missed and not bool(node.ignore_result): return
 	var outer: bool = service._approx_effects_deferred
 	service._approx_effects_deferred = true
 	var shared: Dictionary = {}
-	service.approx_cast_child(owner, node, actor, shared)
+	if not missed: service.approx_cast_child(owner, node, actor, shared)
 	for part: Dictionary in node.follow:
 		if is_instance_valid(actor) and not actor.dead: service.approx_cast_child(owner, part, actor, shared)
 	if not outer: service._flush_approx_target_effects()
+
+## The hit roll of one damage node. Without IgnoreAttackResult what follows the
+## damage is lost with it.
+static func misses(service: Object, skill: Dictionary, node: Dictionary, actor: Node2D) -> bool:
+	if service.world.rng.randf() < service.hit_chance(node, actor): return false
+	actor.show_miss()
+	service.log_multi_hit(skill, actor, 0, false, true)
+	return true
 
 ## IgnoreAttackResult: the debuff is decided on its own, whether the hit landed
 ## or missed.
@@ -211,10 +222,8 @@ static func run(service: Object, skill: Dictionary) -> void:
 			for node: Dictionary in part.nodes:
 				if not is_instance_valid(actor) or actor.dead: break
 				if str(node.effect) == "damage":
-					landed = service.world.rng.randf() < service.hit_chance(node, actor)
+					landed = not misses(service, skill, node, actor)
 					if not landed:
-						actor.show_miss()
-						service.log_multi_hit(skill, actor, 0, false, true)
 						if not bool(part.ignore_result): break
 						continue
 				service.approx_cast_child(id, node, actor)

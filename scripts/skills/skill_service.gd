@@ -998,7 +998,9 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
 	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
-	if not opened_by.is_empty(): stages[id]["buff"] = opened_by
+	if not opened_by.is_empty():
+		stages[id]["buff"] = opened_by
+		next["rolls_hit"] = true
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
@@ -1712,6 +1714,11 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			continue
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
+			# 88902 rolls its hit; it has no IgnoreAttackResult, so a miss leaves neither stun nor slow.
+			if bool(skill.get("rolls_hit", false)) and AREA_BUNDLE.misses(self, skill, skill.approx_child, target):
+				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				_open_change(skill, false)
+				continue
 			run_chain(str(skill.id), skill.approx_child, target, cast_shared, area_cast or str(skill.get("shape","single")) != "single")
 			if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
 			if not area_cast: _open_change(skill, attack_forms.landed(skill, target) or bool(cast_shared.get("applied", true)))
