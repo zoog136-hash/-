@@ -46,6 +46,7 @@ const POPUP_Z: int=100
 var _popup: bool=false
 var _quest: int=-1
 var _popup_scene: Node2D
+var _press_at: Vector2=Vector2.INF
 var _popup_out: Dictionary={}
 var _popup_shown: Dictionary={}
 var _quest_rows: Array[Dictionary]=[]
@@ -109,7 +110,7 @@ func _popup_spec(runtime: Object) -> Dictionary:
 	var spec: Dictionary={}
 	var stage: Dictionary=runtime.next_stage()
 	var active: bool=not runtime.state.active.is_empty() and runtime.now()<int(runtime.state.active.expires)
-	spec["Btn_Close"]={"activate":Callable(self,"_close_popup")}
+	spec["Btn_Close"]={"activate":Callable(self,"_popup_pressed")}
 	spec["Nd_Bg/Label_Title"]={"role":"source_text","text":"%s 승급 심사" % str(stage.get("name",""))}
 	spec["Nd_Common/Btn_Quest"]={"visible":not active,"activate":Callable(self,"_start_trial")}
 	spec["Nd_Common/Btn_Challenge"]={"visible":active,"activate":Callable(self,"_review").bind("quest")}
@@ -123,6 +124,8 @@ static func _used_today(runtime: Object) -> int:
 
 func _stage() -> Dictionary:
 	_drop_popup()
+	# After the last stage there is nothing left to be promoted to.
+	if _popup and _runtime().next_stage().is_empty():_popup=false
 	var result: Dictionary=super._stage()
 	if result.get("ok",false) and _popup:
 		var opened: Dictionary=_open_popup()
@@ -217,7 +220,41 @@ func _open_popup() -> Dictionary:
 	# Over every stage row (each row's z follows its index).
 	_popup_scene.z_index=POPUP_Z
 	_scene.add_child(_popup_scene)
+	_watch_popup_press()
 	return filled
+
+## The popup's Btn_Close fills the screen behind its two boxes: it keeps where
+## the finger went down, and a finger that drags scrolls the list under it.
+func _watch_popup_press() -> void:
+	_press_at=Vector2.INF
+	var close: Dictionary=_locate(_popup_scene,_popup_out,"Btn_Close")
+	if not close.get("ok",false):return
+	var button: Node=close.player.source_nodes[close.offset].get_meta("source_button")
+	Router.close_behind_lists(button,_popup_scene)
+	var lists: Callable=button.get_meta(Router.DRAG_META)
+	button.set_meta(Router.DRAG_META,func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed:_press_at=event.position
+		lists.call(event))
+
+## A press on a quest's row chooses it, one elsewhere in the two boxes does
+## nothing, one beside them closes the popup.
+func _popup_pressed() -> Dictionary:
+	var at: Vector2=_press_at
+	_press_at=Vector2.INF
+	if at.is_finite() and is_instance_valid(_popup_scene):
+		for index: int in _quest_rows.size():
+			if _under(_quest_rows[index].scene,_quest_rows[index].out,"Panel",at):return _select_quest(int(_quest_rows[index].id))
+		for box: String in ["Nd_Common/Bg_2","Nd_Donation/Bg_2"]:
+			if _under(_popup_scene,_popup_out,box,at):return {"ok":true,"handled":true,"inside":box}
+	return _close_popup()
+
+func _under(root: Node2D, out: Dictionary, suffix: String, at: Vector2) -> bool:
+	var located: Dictionary=_locate(root,out,suffix)
+	var node: Node2D=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	if not is_instance_valid(node) or not node.is_visible_in_tree():return false
+	var content: Node2D=node.get_node("SourceContentOrigin")
+	var size: Vector2=_node_size(out,suffix)
+	return Rect2(0.0,-size.y,size.x,size.y).has_point(content.get_global_transform_with_canvas().affine_inverse()*at)
 
 func _drop_popup() -> void:
 	if is_instance_valid(_popup_scene) and not _popup_scene.is_queued_for_deletion():
@@ -254,7 +291,7 @@ func _quest_specs(runtime: Object) -> Array[Dictionary]:
 			spec[state+"/Label"]={"role":"source_text","text":str(quest.get("name",""))}
 			spec[state+"/Label_Amount"]={"role":"source_text","text":"(%d/%d)%s" % [count,int(quest.get("amount",0))," · "+access if not access.is_empty() else ""]}
 			spec[state+"/Label_Time"]={"role":"source_text","text":"%d시간" % hours}
-		rows.append({"member":COMMON,"spec":spec})
+		rows.append({"member":COMMON,"spec":spec,"id":id})
 	return rows
 
 static func _percent(value: float) -> String:
@@ -316,6 +353,10 @@ func _main_lines(runtime: Object) -> Array[String]:
 	if not runtime.state.active.is_empty():
 		var quest: Dictionary=runtime.source.quests.get(int(runtime.state.active.quest),{})
 		lines.append("%s %d/%d" % [str(quest.get("name","")),int(runtime.state.active.count),int(quest.get("amount",0))])
+	elif not runtime.next_stage().is_empty():
+		# TWILIGHT's own line: 승급 심사 도전 (n/10) shows the day's tries only
+		# once a quest is accepted, which is too late to plan by.
+		lines.append("오늘 일반 심사 %d / %d" % [_used_today(runtime),int(runtime.source.daily_limit)])
 	return lines
 
 func _stage_pressed(index: int) -> Dictionary:

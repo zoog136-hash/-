@@ -99,6 +99,9 @@ func window_pictures(titles: RefCounted) -> void:
 		seen_grades[int(main.GradeID)]=built.scene.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("original_ui_source") and int(n.get_meta("original_ui_source").node_offset) in [8760,8320,7924,7528,7136,6744]).map(func(n: Node) -> int:return int(n.get_meta("original_ui_source").node_offset))
 		built.scene.free()
 	check(seen_grades=={1:[8760],2:[8320],3:[7924],4:[7528],5:[7136]},"each grade has its own row background: "+str(seen_grades))
+	window._popup=true
+	window.refresh()
+	check(not window._popup and window._popup_scene==null,"after the last title no empty 승급 심사 opens")
 	titles.state.achieved.assign(held)
 	window.refresh()
 	await frames(3)
@@ -113,6 +116,13 @@ func window_pictures(titles: RefCounted) -> void:
 	var other: Dictionary=window._quest_rows[1]
 	await touch(button_at(other.scene,other.out,"Nd_CheckBox/Btn_Normal"))
 	check(window._popup and window._quest==int(titles.next_stage().quests[1]) and other==window._quest_rows[1] and other.spec["Nd_CheckBox/Btn_Pressed"].visible,"a checkbox chooses its quest in place")
+	await touch(at(window._quest_rows[0],"Nd_Normal/Label"))
+	check(window._popup and window._quest==int(titles.next_stage().quests[0]),"a press on a quest's name chooses it too")
+	var box: Dictionary=WINDOW._locate(window._popup_scene,window._popup_out,"Nd_Donation/Label_Notice")
+	await touch(box.player.source_nodes[box.offset].get_global_transform_with_canvas().origin)
+	check(window._popup,"a press inside the box keeps the popup")
+	var tried: String="오늘 일반 심사 %d / %d" % [WINDOW._used_today(titles),int(titles.source.daily_limit)]
+	check(tried in window._main_lines(titles),"the day's tries can be read before a quest is accepted")
 	var labels: Array=window._popup_scene.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("source_text") and n.is_visible_in_tree()).map(func(n: Node) -> String:return str(n.get_meta("source_text").original_options.text))
 	check("상급 축복의 가루" in labels and not labels.any(func(t: String) -> bool:return "#" in t or "원본" in t),"the donated item by its original name")
 	# ? and X lie under the popup: a touch there closes only the popup.
@@ -130,6 +140,10 @@ func window_pictures(titles: RefCounted) -> void:
 	window._help_box.close()
 	await touch(rows[held.size()+1].get_global_transform_with_canvas().origin)
 	check(not window._popup and str(world.hud.message_label.text)==WINDOW.LOCKED_TEXT[2],"a later stage says why it is closed")
+
+func at(row: Dictionary, suffix: String) -> Vector2:
+	var located: Dictionary=WINDOW._locate(row.scene,row.out,suffix)
+	return located.player.source_nodes[located.offset].get_global_transform_with_canvas().origin+Vector2(12,0)
 
 func exercise() -> void:
 	var titles: RefCounted=world.titles
