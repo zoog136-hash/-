@@ -490,7 +490,7 @@ func tick_environment(delta: float = .25) -> void:
 	if environment_clock > 0: return
 	environment_clock = .25
 	active.clear()
-	if service.host_enabled: _counter_area() # Read on entering the floor, not at the first hit.
+	if service != null and service.host_enabled: _counter_area() # Read on entering the floor, not at the first hit.
 	if not environment_enabled or not service.host_enabled: return
 	var root: Variant = service.world.get("monsters_root")
 	if not is_instance_valid(root): return
