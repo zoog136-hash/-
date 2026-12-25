@@ -16,6 +16,70 @@ const USER_ROWS: Dictionary = {"CannotUseItem":"source_cannot_use_item", "Cannot
 
 # ---------------------------------------------------------------- the rows
 
+## 칼립소 89152: plates laid where the target stood (SpellPlateTargetPoint). Each
+## strike hits everyone inside and leaves its NextSpellClassID debuff on them.
+## `chain` is the spell's ordinary chain; it is returned as it is when its damage
+## spells are no such plates. 추정: SpellPlateIntervalTimer (89322) waits one
+## interval before the first strike, a plate without it (89312) strikes at once.
+static func ground(source523: Object, chain: Dictionary) -> Dictionary:
+	var spell_id: int = int(chain.get("spell_id", 0))
+	var cursor: Dictionary = chain
+	while not cursor.is_empty():
+		if str(cursor.get("effect", "")) == "damage" and not (cursor.get("ignored", []) as Array).has("SpellPlateTargetPoint"): return chain
+		if str(cursor.get("effect", "")) not in ["damage", "debuff"]: return chain
+		cursor = cursor.get("next", {})
+	var plates: Array = []
+	var shown: int = 0
+	for id: int in source523._chain_spells(spell_id):
+		var row: Dictionary = source523.SOURCE_ROWS.row("SpellClass", id)
+		var nodes: Array = source523.invoke_rows.nodes(id)
+		if source523._spell_value(id, "SpellPlateTargetPoint") == 1 and not nodes.is_empty() and int(nodes[0].spell_id) == id and nodes[0].has("plate"):
+			var node: Dictionary = nodes[0].duplicate(true)
+			node["follow"] = nodes.slice(1).map(func(part: Dictionary) -> Dictionary: return _left(source523, part))
+			node["late"] = source523._spell_value(id, "SpellPlateIntervalTimer") == 1
+			# The spell before it (89162, 89532) is the one with the picture.
+			if shown > 0: node["shown_spell"] = shown
+			plates.append(node)
+			shown = 0
+		elif source523.has_effect_sprite(row): shown = id
+	if plates.is_empty(): return chain
+	return {"effect":"ground", "spell_id":spell_id, "plates":plates, "ignored":chain.get("ignored", []), "text":" · ".join(plates.map(func(plate: Dictionary) -> String: return _plate_text(plate)))}
+
+## A plate's debuff with the rows only this path meets: 77262 states its slow as
+## MoveSpeedPercentDecrease, 77372 goes on as ChainBuffClassID for ChainBuffDuration.
+static func _left(source523: Object, part: Dictionary) -> Dictionary:
+	var node: Dictionary = part.duplicate(true)
+	if str(node.effect) != "debuff": return node
+	var flags: Dictionary = source523.buff_flags(int(node.buff_id))
+	if flags.has("MoveSpeedPercentDecrease"): node.modifiers["source_move_decrease_pct"] = float(flags.MoveSpeedPercentDecrease) * 0.0001
+	node.modifiers.merge(user_rows(source523, int(node.buff_id)))
+	var seconds: int = int(flags.get("ChainBuffDuration", 0))
+	if int(flags.get("ChainBuffClassID", 0)) > 0 and seconds > 0:
+		var unread: Array[String] = []
+		var after: Dictionary = source523._approx_buff_child(int(node.spell_id), int(flags.ChainBuffClassID), {"SpellDebuffMinDuration":seconds, "SpellDebuffMaxDuration":seconds}, {"spell_id":int(node.spell_id)}, unread)
+		if not after.has("reason"): node["on_expire"] = {"spell_id":int(node.spell_id), "child":after}
+	return node
+
+static func _plate_text(plate: Dictionary) -> String:
+	var low: int = int(plate.base) + int(plate.number)
+	var high: int = int(plate.base) + int(plate.number) * int(plate.sides)
+	var text: String = "%s 대상이 있던 자리 %d칸 안의 적에게 무기 피해 +%s" % ["%d초 뒤" % roundi(float(plate.plate.interval)) if bool(plate.late) else "%.1f초 동안 %d초마다" % [float(plate.plate.duration), roundi(float(plate.plate.interval))],
+		int(plate.area.cells), str(low) if low == high else "%d~%d" % [low, high]]
+	for node: Dictionary in plate.follow:
+		if str(node.effect) != "debuff": continue
+		text += ", %d초간 이동 속도 %d%% 감소" % [int(node.duration[1]), roundi(float(node.modifiers.get("source_move_decrease_pct", 0.0)))]
+		if node.has("status"): text += "·기술 사용 불가"
+		if node.has("on_expire"): text += "(이어서 %d초)" % int(node.on_expire.child.duration[1])
+	return text
+
+## {field: 1.0} of the USER_ROWS in one BuffClass.
+static func user_rows(source523: Object, buff_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	var flags: Dictionary = source523.buff_flags(buff_id)
+	for name: String in USER_ROWS:
+		if int(flags.get(name, 0)) == 1: result[USER_ROWS[name]] = 1.0
+	return result
+
 ## The caster's buff child with "own_areas523" beside it; {} when the bundle is
 ## anything else than enemy areas around the caster and buffs on oneself.
 static func read(source523: Object, spell_id: int) -> Dictionary:
@@ -56,10 +120,7 @@ static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dict
 		if str(cursor.get("effect", "")) not in ["damage", "debuff"]: return {}
 		var node: Dictionary = cursor.duplicate(true)
 		for key: String in ["next", "pc_area"]: node.erase(key)
-		if str(node.effect) == "debuff":
-			for entry: Dictionary in source523.buff_data(int(node.buff_id)).get("bonuses", []):
-				var field: String = str(USER_ROWS.get(str(entry.type.get("Name", "")), ""))
-				if not field.is_empty() and int(entry.bonus.get("Value", 0)) == 1: node.modifiers[field] = 1.0
+		if str(node.effect) == "debuff": node.modifiers.merge(user_rows(source523, int(node.buff_id)))
 		nodes.append(node)
 		cursor = cursor.get("next", {})
 	if nodes.is_empty(): return {}
@@ -112,6 +173,23 @@ static func victims(service: Object, part: Dictionary) -> Array:
 		found.push_front(chosen)
 	if found.size() > int(part.limit): found.resize(int(part.limit))
 	return found
+
+## One strike of a ground() plate at `at`. No TargetLimitCount row: everyone
+## inside, a few a frame (original_procs523.line_up). An AI user who is no enemy
+## is left alone (TargetKind 681: enemy PCs).
+static func strike(service: Object, plate: Dictionary) -> void:
+	var node: Dictionary = plate.node
+	var found: Array = service.original_procs._victims({"wave":node.area.merged({"targets":EVERYONE}), "at":plate.at, "direction":Vector2.RIGHT, "option":{"skill":service.catalog.record_for(str(plate.owner))}}, null)
+	service.original_procs.line_up(found.filter(func(actor: Variant) -> bool: return not service.world.ai_users.excluded_from_nearest(actor)), _strike_one.bind(service, str(plate.owner), node))
+
+static func _strike_one(actor: Node2D, service: Object, owner: String, node: Dictionary) -> void:
+	var outer: bool = service._approx_effects_deferred
+	service._approx_effects_deferred = true
+	var shared: Dictionary = {}
+	service.approx_cast_child(owner, node, actor, shared)
+	for part: Dictionary in node.follow:
+		if is_instance_valid(actor) and not actor.dead: service.approx_cast_child(owner, part, actor, shared)
+	if not outer: service._flush_approx_target_effects()
 
 ## IgnoreAttackResult: the debuff is decided on its own, whether the hit landed
 ## or missed.

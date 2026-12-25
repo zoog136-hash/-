@@ -1,4 +1,211 @@
 extends RefCounted
+## 칼립소 and the 리벤지 스턴 of 카운터 리벤지(다크로드), against their own rows.
 const JOB := "암흑기사"
+const CALYPSO := "칼립소"
+const REVENGE := "카운터 리벤지"
+const TIERS: Array = ["카운터 리벤지", "카운터 리벤지(어벤져)", "카운터 리벤지(다크로드)"]
+var t
 
-func run(_t) -> void: pass
+func run(suite) -> void:
+	t = suite
+	ground()
+	level_and_boss()
+	users()
+	revenge()
+	revenge_auto()
+
+func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
+## The slowest of the slows on the target, in percent of its speed.
+func modifier(target, name: String) -> float: return t.skills.status.modifier(target, name)
+func buff_value(buff: int, name: String) -> float: return float(t.catalog.source523.buff_flags(buff).get(name, 0)) * 0.0001
+
+func at(offset: Vector2, level: int = 90):
+	var enemy = t.spawn(offset)
+	enemy.monster_level = level
+	return enemy
+
+func ground() -> void:
+	t.arrange([CALYPSO], "한손검")
+	var row: Dictionary = t.SOURCE.row("SpellClass", 89152)
+	var skill: Dictionary = t.resolved(CALYPSO)
+	t.check([float(skill.cooldown), int(skill.mp), float(skill.range), skill["items"]] == [float(row.CastDelay) / 1000.0, int(row.MPCost), float(row.CastRange) * 32.0, {"명예 코인":int(row.SpellMaterialItemAmount)}], "89152: cost, material, reuse and range of its row")
+	t.check(str(skill.desc).contains("3칸"), "the text names the area")
+	var cells: float = float(t.SOURCE.row("SpellClass", 89312).TargetAreaRadius) * 48.0
+	var enemy = at(Vector2(64, 0))
+	var near = at(Vector2(64, 0) + Vector2(cells - 4.0, 0).rotated(0.4))
+	var far = at(Vector2(64, 0) + Vector2(-cells - 6.0, 0))
+	var strikes: Array = []
+	var before: int = enemy.hp
+	t.check(t.cast(CALYPSO, enemy), "칼립소 starts")
+	strikes.append(before - enemy.hp)
+	var low: int = int(value(89312, "SpellDamageBase") + value(89312, "SpellDamageDiceNumber"))
+	t.check(strikes[0] >= low, "89312 strikes at once: %d, row %d and the weapon" % [strikes[0], low])
+	t.check(near.hp < near.max_hp and far.hp == far.max_hp, "3 cells around the target, no farther")
+	t.check(is_equal_approx(modifier(enemy, "source_move_decrease_pct"), buff_value(77262, "MoveSpeedPercentDecrease")) and is_equal_approx(modifier(enemy, "source_attack_speed_pct"), buff_value(77262, "AttackSpeedBonus")), "77262: movement and attack speed, %s" % [modifier(enemy, "source_move_decrease_pct")])
+	t.check(enemy.silence_remaining > 0.0 and enemy.silence_remaining <= value(89722, "SpellDebuffMaxDuration") + 0.01 and modifier(enemy, "source_cannot_teleport") > 0.0, "77262: no skill, spell or teleport for 2 s")
+	# The field stays where the target stood.
+	enemy.global_position += Vector2(cells * 3.0, 0)
+	var late = at(Vector2(64, 0))
+	var held: int = enemy.hp
+	t.pass_time(value(89312, "SpellPlateInterval") / 1000.0)
+	t.check(enemy.hp == held and late.hp < late.max_hp, "the field stays; who walks in is struck")
+	t.pass_time(1.1)
+	late.hp = late.max_hp
+	t.pass_time(0.5)
+	t.check(late.hp == late.max_hp, "2.5 s hold three strikes, one second apart")
+	t.pass_time(0.5)
+	var meteor: int = late.max_hp - late.hp
+	t.check(meteor >= int(value(89322, "SpellDamageBase") + value(89322, "SpellDamageDiceNumber")), "89322 falls after its interval of 3 s: %d" % meteor)
+	t.check(modifier(late, "source_move_decrease_pct") > 0.0 and t.skills.status.has_source_debuff(late, 77372), "77372 on those it struck")
+	t.pass_time(value(89542, "SpellDebuffMaxDuration") + 0.2)
+	t.check(t.skills.status.has_source_debuff(late, 77122) and not t.skills.status.has_source_debuff(late, 77372) and is_equal_approx(modifier(late, "source_move_decrease_pct"), buff_value(77122, "MoveSpeedDecrease")) and is_equal_approx(modifier(late, "source_attack_speed_pct"), buff_value(77122, "AttackSpeedBonus")), "ChainBuffClassID 77122 follows 77372")
+	held = late.hp
+	t.pass_time(float(t.catalog.source523.buff_flags(77372).ChainBuffDuration) + 0.3)
+	for i: int in 30: late._physics_step(0.1) # the monster's own status clocks
+	t.check(modifier(late, "source_move_decrease_pct") == 0.0 and late.silence_remaining <= 0.0 and late.hp == held, "everything ends, one meteor only")
+	# An enemy the first strike kills does not end the field.
+	t.arrange([CALYPSO], "한손검")
+	enemy = at(Vector2(64, 0))
+	enemy.hp = 1
+	near = at(Vector2(80, 0))
+	t.cast(CALYPSO, enemy)
+	held = near.hp
+	t.pass_time(1.1)
+	t.check(enemy.dead and near.hp < held, "the field outlasts the target")
+
+func level_and_boss() -> void:
+	# 100 %, 5 %p for each level below: 60 against 72 leaves 40 %.
+	t.arrange([CALYPSO], "한손검", 80)
+	var skill: Dictionary = t.resolved(CALYPSO)
+	var field: Dictionary = skill.approx_child.plates[0].follow[0]
+	var step: float = value(89722, "SpellHitProbabilityMultiplier") / 100.0
+	for row: Array in [[80, 80], [80, 92], [80, 60], [80, 110]]:
+		var enemy = at(Vector2(64, 0), row[1])
+		var wanted: float = clampf(1.0 + step * float(row[0] - row[1]), 0.0, value(89722, "SpellHitProbabilityMax") / 1000000.0)
+		enemy.set("silence_resistance", 0)
+		var found: float = t.skills.status.chance(field.merged({"status_chance":field.hit_chance}), enemy, t.world)
+		t.check(is_equal_approx(found, wanted), "89722 at %d against %d: %.2f, row %.2f" % [row[0], row[1], found, wanted])
+		enemy.free()
+	# An immune monster keeps its skills; the damage is the same.
+	var immune = at(Vector2(64, 0), 80)
+	immune.status_immunities.append("silence")
+	t.cast(CALYPSO, immune)
+	t.check(immune.hp < immune.max_hp and immune.silence_remaining <= 0.0, "a silence immunity holds")
+
+## TargetKind 681 names enemy PCs: a user who is no enemy is left alone.
+func users() -> void:
+	t.arrange([CALYPSO], "한손검")
+	var world = t.world
+	var user: Variant = world.ai_users.spawn_one()
+	if not t.check(user != null, "an AI user"): return
+	user.set_physics_process(false)
+	world.ai_users.state.purple.clear()
+	world.ai_users.state.set_alignment(user.user_id, 0)
+	world.ai_users.state.state.roster[user.user_id].clan = ""
+	user.foe = null
+	user.foe_kind = ""
+	user.max_hp = 1000000
+	user.hp = user.max_hp
+	user.silence_resistance = 0
+	user.monster_level = 60
+	user.global_position = world.player.global_position + Vector2(80, 0)
+	var enemy = at(Vector2(64, 0))
+	t.check(world.ai_users.excluded_from_nearest(user), "who is no enemy")
+	t.cast(CALYPSO, enemy)
+	t.check(enemy.hp < enemy.max_hp and user.hp == user.max_hp and not user.is_silenced(), "is not struck")
+	world.ai_users.on_player_hits_ai(user)
+	t.pass_time(1.1)
+	t.check(user.hp < user.max_hp and user.is_silenced(), "an enemy user is, and is silenced")
+	world.ai_users.actors.erase(user.user_id)
+	world.ai_users.state.purple.clear()
+	user.free()
+
+func revenge() -> void:
+	t.arrange(TIERS, "한손검")
+	var skills = t.skills
+	var id: String = str(t.record(REVENGE).id)
+	var rule: Dictionary = t.SOURCE.row("SpellCounterRevengeCategory", int(value(56964, "CounterRevenge")))
+	var enemy = at(Vector2(64, 0))
+	enemy.set("stun_resistance", 0)
+	t.check(t.cast(REVENGE) and skills.stages.is_empty(), "카운터 리벤지 starts, nothing open yet")
+	skills.on_evaded(enemy, "melee")
+	t.check(skills.stages.has(id) and is_equal_approx(float(skills.stages[id].left), float(rule.EmitTimeout) / 1000.0) and not bool(skills.stages[id].by_hand), "an evasion opens 88902 for EmitTimeout, AUTO may use it (IsAuto)")
+	var stage: Dictionary = skills.stage_skill(t.record(REVENGE), true)
+	var spell: Dictionary = t.SOURCE.row("SpellClass", 88902)
+	t.check(stage["items"] == {"흑마법 결정체":int(spell.SpellMaterialItemAmount)} and is_equal_approx(float(stage.range), float(spell.CastRange) * 32.0) and str(stage.mode) == "attack", "88902: material and range")
+	var stun: Dictionary = stage.approx_child.next
+	t.check(is_equal_approx(float(stun.hit_chance), value(39831, "SpellHitProbabilityBase") / 1000000.0) and stun.duration == [value(39831, "SpellDebuffMinDuration"), value(39831, "SpellDebuffMaxDuration")] and float(stun.resist_ignore) == 3.0 and is_equal_approx(float(stun.status_level_step), value(39831, "SpellHitProbabilityMultiplier") / 100.0), "39831: chance, level step, seconds and ignored resistance")
+	var undead: Dictionary = stun.next
+	t.check(is_equal_approx(float(undead.hit_chance), value(65121, "SpellHitProbabilityBase") / 1000000.0) and is_equal_approx(float(undead.pc_area.radius), float(t.SOURCE.row("SpellClass", 65121).TargetAreaRadius) * 48.0) and is_equal_approx(float(undead.modifiers.source_move_decrease_pct), buff_value(54232, "MoveSpeedDecrease")), "65121: chance, area and slow")
+	# Its strikes, one for each opening.
+	var stunned: int = 0
+	var slowed: int = 0
+	var lowest: int = 1 << 30
+	var rounds: int = 400
+	for i: int in rounds:
+		t.world.skill_cooldowns.clear()
+		skills.status.clear()
+		enemy.stun_remaining = 0.0
+		skills.on_evaded(enemy, "melee")
+		t.world.inventory["흑마법 결정체"] = 10
+		t.world.hp = t.world._effective_max_hp()
+		enemy.hp = enemy.max_hp
+		t.world.skill_cooldowns[REVENGE] = 9.0
+		t.world.skill_global_cooldown = 0.0
+		if not t.cast(REVENGE, enemy, true): t.check(false, "the open strike is used"); return
+		if i == 0: t.check(int(t.world.inventory["흑마법 결정체"]) == 10 - int(spell.SpellMaterialItemAmount) and skills.stages.is_empty() and float(t.world.skill_cooldowns[REVENGE]) == 9.0, "it pays its material once and leaves the buff's own reuse")
+		lowest = mini(lowest, enemy.max_hp - enemy.hp)
+		if enemy.is_stunned(): stunned += 1
+		if modifier(enemy, "source_move_decrease_pct") > 0.0: slowed += 1
+	t.check(lowest >= int(value(88902, "SpellDamageBase") + value(88902, "SpellDamageDiceNumber")), "88902: 200 + 10d10 and the weapon, least %d" % lowest)
+	near_rate(stunned, rounds, skills.status.chance(stun.merged({"status_chance":stun.hit_chance}), enemy, t.world), "39831")
+	near_rate(slowed, rounds, clampf(float(undead.hit_chance) + float(undead.status_level_step) * float(t.world.level - enemy.monster_level), 0.0, value(65121, "SpellHitProbabilityMax") / 1000000.0), "다크 언데드")
+	t.pass_time(value(65121, "SpellDebuffMaxDuration") + 0.5)
+	t.check(modifier(enemy, "source_move_decrease_pct") == 0.0, "다크 언데드 ends")
+	# Not again before NextActivateCoolTime, and closed after EmitTimeout.
+	t.world.skill_cooldowns.clear()
+	skills.on_evaded(enemy, "melee")
+	t.pass_time(float(rule.EmitTimeout) / 1000.0 + 0.1)
+	t.check(skills.stages.is_empty() and is_equal_approx(float(t.world.skill_cooldowns["evade_stage:88902"]), float(rule.NextActivateCoolTime) / 1000.0), "it closes after 5 s; 9 s from one opening to the next")
+	skills.on_evaded(enemy, "melee")
+	t.check(skills.stages.is_empty(), "an evasion within the 9 s opens nothing")
+	# Without the last tier, and without the buff.
+	t.arrange(TIERS.slice(0, 2), "한손검")
+	enemy = at(Vector2(64, 0))
+	t.cast(REVENGE)
+	skills.on_evaded(enemy, "melee")
+	t.check(skills.stages.is_empty(), "the lower tiers open no stun")
+	t.arrange(TIERS, "한손검")
+	enemy = at(Vector2(64, 0))
+	skills.on_evaded(enemy, "melee")
+	t.check(skills.stages.is_empty(), "nor an evasion without the buff")
+
+func near_rate(seen: int, count: int, wanted: float, label: String) -> void:
+	t.check(absf(seen - count * wanted) <= maxf(3.0, 5.0 * sqrt(count * wanted * (1.0 - wanted))), "%s: %d of %d, original %.1f%%" % [label, seen, count, wanted * 100.0])
+
+## AUTO uses the open strike on its enemy and leaves the slot alone without one.
+func revenge_auto() -> void:
+	t.arrange(TIERS, "한손검")
+	var world = t.world
+	var enemy = at(Vector2(64, 0))
+	t.cast(REVENGE)
+	var slots: Array = world.quickslots.duplicate(true)
+	for i: int in world.quickslots.size(): world.quickslots[i] = {}
+	world.quickslots[0] = {"kind":"skill", "id":REVENGE, "skill_id":str(t.record(REVENGE).id), "auto":true}
+	world.inventory["흑마법 결정체"] = 10
+	world.skill_global_cooldown = 0.0
+	world.selected_monster = enemy
+	t.check(not world._run_auto_combat_quickslots(), "the buff's slot does nothing in a fight")
+	t.skills.on_evaded(enemy, "melee")
+	t.check(t.skills.strikes_now(t.record(REVENGE)) and not t.skills.auto_wants(t.record(REVENGE)), "the buff pass leaves the open strike alone")
+	t.check(world._run_auto_combat_quickslots(), "AUTO uses it")
+	t.settle()
+	t.check(enemy.hp < enemy.max_hp and t.skills.stages.is_empty(), "once")
+	t.skills.stages.clear()
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0.0
+	world.inventory["흑마법 결정체"] = 0
+	t.skills.on_evaded(enemy, "melee")
+	t.check(not world._run_auto_combat_quickslots(), "not without its material")
+	world.selected_monster = null
+	world.quickslots = slots

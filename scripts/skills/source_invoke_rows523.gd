@@ -20,13 +20,14 @@ var _nodes: Dictionary = {}
 var _buffs: Dictionary = {}
 var _skill_buffs: Dictionary = {}
 var _plates: Dictionary = {}
+var _evade_stages: Dictionary = {}
 
 func configure(source: RefCounted) -> void: _owner = weakref(source)
 
 func _check() -> void:
 	if _generation == SOURCE_ROWS.cache_generation(): return
 	_generation = SOURCE_ROWS.cache_generation()
-	for memo: Dictionary in [_nodes, _buffs, _skill_buffs, _plates]: memo.clear()
+	for memo: Dictionary in [_nodes, _buffs, _skill_buffs, _plates, _evade_stages]: memo.clear()
 
 static func _integer(value: Variant) -> bool: return value is int or (value is float and value == floorf(value))
 
@@ -187,6 +188,24 @@ func expire_spell(buff_id: int) -> int:
 			"RemoveBuffAfterSpellClassID": spell = int(entry.bonus.Value)
 			"RemoveBuffAfterActionByTimeout": timeout = int(entry.bonus.Value) == 1
 	return spell if timeout else 0
+
+## The follow-up an evasion opens under a buff (PassiveCastSpellClassID, 카운터
+## 리벤지(다크로드) 56964 -> 88902): {spell, seconds it stays open, reuse}, from its
+## SpellCounterRevengeCategory row. Only one that leaves more than its damage: the
+## swords of the lower tiers (88882, 88892) grow with the evaded damage, and no
+## row says how.
+func evade_stage(spell: int) -> Dictionary:
+	_check()
+	if _evade_stages.has(spell): return _evade_stages[spell]
+	var result: Dictionary = {}
+	var values: Dictionary = {}
+	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)
+	var cast: int = int(values.get("PassiveCastSpellClassID", 0))
+	var rule: Dictionary = SOURCE_ROWS.row("SpellCounterRevengeCategory", int(values.CounterRevenge)) if cast > 0 and values.has("CounterRevenge") else {}
+	if not rule.is_empty() and rule.get("AutoEmit") == false and _owner.get_ref()._chain_spells(cast).size() > 1:
+		result = {"spell":cast, "seconds":float(rule.EmitTimeout) / 1000.0, "reuse":float(rule.NextActivateCoolTime) / 1000.0}
+	_evade_stages[spell] = result
+	return result
 
 ## The ContractDamageLink of a SpellContract spell, {} for any other. The
 ## success chance is SpellHitProbabilityBase, before the level step (level_rows).

@@ -1622,6 +1622,7 @@ func _active_cast(row: Dictionary, swap: Dictionary = {}, placed: bool = false) 
 	if targeting not in [1,2,DIRECTION_TARGETING]: return spec.merged({"reason":"대상 지정 방식 %d" % targeting})
 	var child := approx_child_spell(spell_id, ACTIVE_CHAIN_DEPTH, swap)
 	if child.has("reason"): return spec.merged({"reason":str(child.reason)})
+	child = AREA_BUNDLE.ground(self, child)
 	# A joining row without a count of its own (토마호크 114392): the count is on
 	# the area spell it runs (115262, SampleTargetMaxCount 4).
 	if spec.radius > 0.0 and int(row.get("TargetLimitCount",0)) <= 0 and _spell_value(spell_id, "SampleTargetMaxCount") <= 0 and child.has("pc_area"):
@@ -1952,6 +1953,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		record.source523["cast_range_raw"] = row.CastRange
 		record.source523["replaced_by"] = spell_id
 	var mode: String = str(record.get("mode",""))
+	if mode == "counter": _tell_evade_stage(record, spell_id)
 	# A base kept on its public profile (아머 브레이크: its main row has no
 	# receiver yet) keeps that effect and its upgrade patch.
 	if not spec.has("child") or approx_rules().get("keep_public_profile",{}).has(str(record.get("id",""))):
@@ -2003,6 +2005,16 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	if below > 0 and below < 100: record["reference_execute_below"] = float(below) / 100.0
 	_replace_range(record, row, true)
 	return true
+
+## The strike an evasion opens on this buff's slot (invoke_rows.evade_stage), in its text.
+func _tell_evade_stage(record: Dictionary, spell_id: int) -> void:
+	var stage: Dictionary = invoke_rows.evade_stage(spell_id)
+	if stage.is_empty(): return
+	var stun: Dictionary = follow_chain(int(stage.spell), ACTIVE_CHAIN_DEPTH, {})
+	while not stun.is_empty() and str(stun.get("status","")) != "stun": stun = stun.get("next",{})
+	if stun.is_empty(): return
+	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고, %.0f초마다 다시 열립니다." % [float(stage.seconds), float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1]), float(stage.reuse)]
+	for field: String in ["desc","runtime_desc"]: record[field] = str(record.get(field, record.get("desc",""))) + text
 
 func _replace_range(record: Dictionary, row: Dictionary, approx: bool) -> void:
 	if int(row.get("TargettingTypeID",0)) != 1 and int(row.get("CastRange",0)) > 0: record["range"] = maxf(64.0 if approx else 0.0, float(row.CastRange) * 32.0)
@@ -2138,6 +2150,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			"cleanse": parts.append("상태 이상 해제")
 			"dispel": parts.append("대상 강화 효과 해제")
 			"dash": parts.append("대상에게 이동")
+			"ground": parts.append(str(cursor.text))
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
 	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)

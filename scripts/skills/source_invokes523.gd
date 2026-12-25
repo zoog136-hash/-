@@ -22,6 +22,8 @@ var reader: RefCounted:
 
 var _by_kind: Dictionary = {}
 var _kinds_of: Dictionary = {}
+## Skill ID -> the strike an evasion opens on its slot (rows evade_stage).
+var _evade_stages: Dictionary = {}
 var _version: int = -1
 var _upkeep: Dictionary = {}
 ## Options whose effect the running hit shows, and the hit's target.
@@ -82,6 +84,7 @@ func _refresh() -> void:
 	var catalog = service.catalog
 	var passive: Array = catalog.approx_invoke_list()
 	_kinds_of = {}
+	_evade_stages = {}
 	var entries: Array = passive.duplicate()
 	for name: String in world.active_skill_buffs:
 		var buff: Dictionary = world.active_skill_buffs[name]
@@ -95,6 +98,11 @@ func _refresh() -> void:
 			for invoke: Dictionary in rows: _kinds_of.get_or_add(id, {})[str(invoke.kind)] = true
 			if not usable: continue
 			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), catalog.source_weapon_type_id(), []): entries.append(invoke.merged({"skill_id":id}))
+		if usable and buff_has(id, "evade_spell"):
+			# The highest owned tier (current_spell stops at the first of 89142 and 56964).
+			var own: int = int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))
+			var opened: Dictionary = reader.evade_stage(int(catalog.spell_swaps().get(own, own)))
+			if not opened.is_empty(): _evade_stages[id] = opened
 	# A non-overlap BuffGroup keeps its highest priority, buffs and passives together.
 	var best: Dictionary = {}
 	for invoke: Dictionary in entries:
@@ -352,6 +360,16 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String) -> void:
 		if not counter.is_empty() and _rolls(counter): answer(counter, attacker)
 	_cast_all("evade_spell", attacker, func(_invoke: Dictionary) -> bool: return true)
 	_cast_all("defence_spell", attacker, func(invoke: Dictionary) -> bool: return bool(invoke.on_evade))
+	if not _evade_stages.is_empty(): _open_evade_stages()
+
+## 추정: the reuse (NextActivateCoolTime) runs from the evasion that opened it.
+func _open_evade_stages() -> void:
+	for id: String in _evade_stages:
+		var stage: Dictionary = _evade_stages[id]
+		var key: String = "evade_stage:%d" % int(stage.spell)
+		if float(world.skill_cooldowns.get(key, 0)) > 0.0: continue
+		world.skill_cooldowns[key] = float(stage.reuse)
+		service._open_stage({"id":id}, int(stage.spell), [], ROWS.SOURCE_ROWS.row("SpellClass", int(stage.spell)).get("IsAuto") != true, float(stage.seconds))
 
 func on_damaged(attacker: TwilightMonster) -> void:
 	begin("answer", "")
@@ -487,8 +505,20 @@ func repeat_area(owner: String, name: String, area: Dictionary) -> void:
 		var timed: Dictionary = reader.plate(int(node.get("effect_spell", node.spell_id)))
 		if not timed.is_empty(): _plates.append({"owner":owner, "buff":name, "area":area, "effect":node, "node":{"spell_id":int(node.spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
 
+## Plates that stay at `at` (area_bundle523.ground, 칼립소). A cast lays them anew.
+func lay_plates(owner: String, child: Dictionary, at: Vector2) -> void:
+	_plates = _plates.filter(func(plate: Dictionary) -> bool: return not (bool(plate.get("ground", false)) and str(plate.owner) == owner))
+	for node: Dictionary in child.plates:
+		var plate: Dictionary = {"owner":owner, "ground":true, "node":node, "at":at, "age":0.0, "done":1 if bool(node.late) else 0, "map":world.field_map}
+		if node.has("shown_spell"): service.show_row_effect(service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.shown_spell)), at)
+		_plates.append(plate)
+		if not bool(node.late): _pulse(plate)
+
 func _pulse(plate: Dictionary) -> void:
 	plate.done = int(plate.done) + 1
+	if plate.has("ground"):
+		service.AREA_BUNDLE.strike(service, plate)
+		return
 	if plate.has("area"):
 		for victim: TwilightMonster in service.targets({"shape":"self_circle", "radius":float(plate.area.radius), "targets":int(plate.area.limit)}, null):
 			if is_instance_valid(victim) and not victim.dead: service.approx_cast_child(str(plate.owner), plate.effect, victim)

@@ -924,13 +924,16 @@ func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
 	return stage.skill
 
-func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false) -> void:
+## `seconds`: how long it stays open, when a row says so. A buff's own stage is
+## the strike an evasion opens (source_invokes523._open_evade_stages).
+func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false, seconds: float = 0.0) -> void:
 	var id: String = str(skill.get("id", ""))
 	if not catalog.by_id.has(id): return
 	var source523 = catalog.source523
-	var seconds: float = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
+	if seconds <= 0.0: seconds = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
 	if seconds <= 0.0: return
 	var next: Dictionary = catalog.resolve(catalog.by_id[id])
+	if str(next.mode) == "counter": next["mode"] = "attack"
 	spell_id = attack_forms.stage_cast(id, spell_id)
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
@@ -2985,6 +2988,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target, int(child.get("stop_cells",1)))
 	match str(child.get("effect","")):
 		"weapon_hit": class_extras.weapon_hit(record, child, target)
+		"ground": if is_instance_valid(target): invokes.lay_plates(owner, child, target.global_position)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each
@@ -3286,10 +3290,19 @@ func auto_range(record: Dictionary) -> float:
 	var stage: Dictionary = stage_skill(record, true)
 	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
 
+## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
+## 88902, IsAuto true).
+func strikes_now(record: Dictionary) -> bool:
+	if stages.is_empty(): return false
+	var stage: Dictionary = stage_skill(record, true)
+	return not stage.is_empty() and str(stage.mode) == "attack" and str(catalog.by_id[str(record.id)].mode) == "counter"
+
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill, false, true, true): return false
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
+	# The strike an evasion opened on a buff's slot needs an enemy; the buff pass has none.
+	if strikes_now(skill) and target == null: return false
 	# A buff that stops the automatic system is only pressed by hand.
 	if bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
 	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
