@@ -19,6 +19,7 @@ const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOCIETY = preload("res://scripts/clan523/clan523_society.gd")
 const RAID = preload("res://scripts/clan523/clan523_raid.gd")
+const CLASSES = preload("res://scripts/characters/class_catalog.gd")
 const PLAYER := "player"
 const PLAYER_CLAN := STATE.PLAYER_CLAN
 const SETTING_ENABLED := "ai_users_enabled"
@@ -51,6 +52,7 @@ func configure(host: Node) -> void:
 	# The original rank rows are read once here, behind the loading screen:
 	# the first off-field step would read them in the middle of play.
 	state.ranking.rows()
+	state.exp_ranking.rows()
 
 func enabled() -> bool:
 	if world == null: return false
@@ -396,11 +398,15 @@ func stats_for(entry: Dictionary) -> Dictionary:
 		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
-		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
+		"pvp_damage":pvp_damage_for(entry),
 		# No AI user has a 죽음 value yet: they carry a gear factor, not items.
 		"death_stat":int(cls.get("death_stat",0)),
 		"pvp_reduction":pvp_reduction_for(entry),"pvp_weapon_critical":pvp_weapon_critical_for(entry),
 		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
+
+## The gear part and the user's own 랭킹 bonus for its kind of attack.
+func pvp_damage_for(entry: Dictionary) -> int:
+	return int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * float(entry.get("gear",1.0)))) + state.ranking.buff_value(str(entry.get("id","")), "pvp_%s_damage" % str(STATE.class_record(str(entry.get("class_id","knight"))).get("attack_type","melee")))
 
 ## The gear part and the user's own 랭커 버프.
 func pvp_reduction_for(entry: Dictionary) -> int:
@@ -415,6 +421,7 @@ func tick(delta: float) -> void:
 	state.player_level = player_level()
 	state.tick(delta)
 	if state.ranking_changed: _on_rank_week()
+	if state.exp_ranking_due: _on_rank_day()
 	if siege.active():
 		siege.tick()
 		if siege.mounted:refresh_source_bodies()
@@ -466,11 +473,7 @@ func tick(delta: float) -> void:
 ## also to the AI users already on the field.
 func _on_rank_week() -> void:
 	state.ranking_changed = false
-	for id: String in actors:
-		var entry: Dictionary = state.member(id)
-		if is_instance_valid(actors[id]) and not entry.is_empty():
-			actors[id].pvp_reduction = pvp_reduction_for(entry)
-			actors[id].pvp_weapon_critical = pvp_weapon_critical_for(entry)
+	_give_rank_bonuses()
 	var effect: Dictionary = state.ranking.player_effect(state.now())
 	if not effect.is_empty(): _note("pvp_rank", "%s 적용 · PVP 랭킹 %d위" % [str(effect.name), state.ranking.held_rank(PLAYER)])
 	# The stats follow the player's band only: the same band in the next week
@@ -478,6 +481,29 @@ func _on_rank_week() -> void:
 	if state.ranking.take_player_band_change():
 		if world.has_method("_update_hud"): world._update_hud()
 	elif not effect.is_empty() and world.has_method("_publish_player_quickslot_hud"): world._publish_player_quickslot_hud()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+## The ranks' PVP bonuses of the AI users already on the field.
+func _give_rank_bonuses() -> void:
+	for id: String in actors:
+		var entry: Dictionary = state.member(id)
+		if is_instance_valid(actors[id]) and not entry.is_empty():
+			actors[id].pvp_damage = pvp_damage_for(entry)
+			actors[id].pvp_reduction = pvp_reduction_for(entry)
+			actors[id].pvp_weapon_critical = pvp_weapon_critical_for(entry)
+
+## The daily 랭킹 refresh. The stats are published only when the player's own
+## bonuses changed.
+func _on_rank_day() -> void:
+	var class_id: Variant = CLASSES.JOB_NAMES.find_key(str(world.get("job_class")))
+	if not state.publish_exp_ranking(int(class_id) if class_id != null else 0, float(world.experience) / float(maxi(1, world.exp_need))): return
+	_give_rank_bonuses()
+	if state.exp_ranking_changed:
+		# Max HP and the attributes can go down.
+		world.hp = mini(world.hp, world._effective_max_hp())
+		world.mp = mini(world.mp, world._effective_max_mp())
+		for row: Dictionary in state.exp_ranking.player_rows().values(): _note("exp_rank", "%s 적용 · 랭킹 %d위" % [str(row.display_name), int(row.rank)])
+		if world.has_method("_update_hud"): world._update_hud()
 	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
 ## " · PVP점수 +10" for the player's part of a kill ("" without one).

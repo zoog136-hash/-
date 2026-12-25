@@ -1716,6 +1716,7 @@ const FEATURE_WINDOW_PATHS={
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
 	"pvp_book":"res://scripts/ui/original_ui/source_main_pvp_book_window.gd",
+	"ranking":"res://scripts/ui/original_ui/source_main_ranking_window.gd",
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
@@ -1902,7 +1903,7 @@ func feature_window(key: String) -> RefCounted:
 ## The windows that open their original 확률 popup over themselves; the 던전
 ## window's 오림 hero popup, the 작위 result letter and the 연마 result clip are
 ## modal the same way.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change","forge"]
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change","forge","ranking"]
 
 func _probability_owner() -> RefCounted:
 	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
