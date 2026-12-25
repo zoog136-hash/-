@@ -96,7 +96,7 @@ func _refresh() -> void:
 		var id: String = str(buff.get("skill_id", ""))
 		if id.is_empty(): continue
 		var ids: Array = [int(buff.invoke_buff)] if buff.has("invoke_buff") else _skill_buffs(id, name)
-		if ids.is_empty(): continue
+		if ids.is_empty() and reader.unlinked_invokes(id).is_empty(): continue
 		# A cast buff waits while its skill cannot be used (weapon, level, prerequisite).
 		worn.append([id, buff.has("invoke_buff") or catalog.enabled(catalog.record_for(id)), ids])
 	var weapon: int = catalog.source_weapon_type_id()
@@ -118,8 +118,7 @@ func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
 	var kinds_of: Dictionary = {}
 	var entries: Array = passive.duplicate()
 	for row: Array in worn:
-		for buff_id: int in row[2]:
-			var rows: Array = reader.buff_invokes(buff_id)
+		for rows: Array in row[2].map(func(buff_id: int) -> Array: return reader.buff_invokes(buff_id)) + [reader.unlinked_invokes(row[0])]:
 			for invoke: Dictionary in rows: kinds_of.get_or_add(row[0], {})[str(invoke.kind)] = true
 			if not row[1]: continue
 			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), weapon, []): entries.append(invoke.merged({"skill_id":row[0]}))
@@ -412,6 +411,13 @@ func answer(invoke: Dictionary, attacker: TwilightMonster) -> bool:
 		run(str(invoke.skill_id), invoke.success.nodes, attacker)
 	service.counter_depth -= 1
 	return true
+
+## The critical option of the skill that has just evaded this attack, when its
+## chance holds, {} otherwise: 패링 15378 / 15488 (melee), 15428 / 15478 (ranged).
+func critical_evasion(id: String, attacker: TwilightMonster, kind: String) -> Dictionary:
+	for invoke: Dictionary in peek("evade_critical"):
+		if str(invoke.skill_id) == id and _received(invoke, attacker, kind): return invoke if _rolls(invoke) else {}
+	return {}
 
 func _count(invoke: Dictionary) -> void:
 	var key: String = "invoke:%d" % int(invoke.option_id)
