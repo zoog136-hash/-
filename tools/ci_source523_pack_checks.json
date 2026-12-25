@@ -694,6 +694,9 @@
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
+  "shop_card_detail_main_test": {
+   "reason": "The cards and the 상품 상세 popup of the original shop need the original products, limits, texts, draw pools and UI: every shown level, count, time, goods line and share is compared with the purchase rules on actual Main. Without the pack only the wording runs (partial)."
+  },
   "player_body_redraw_main_test": {
    "reason": "Weapon changes, a held player, a dead save and the class window need the original player bodies, weapons and map on actual Main: the body must be drawn in every frame and an attack must go on. Without the pack only the pose hand-over runs (partial)."
   },
