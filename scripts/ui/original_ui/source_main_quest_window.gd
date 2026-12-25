@@ -33,6 +33,7 @@ const RoutinePage=preload("res://scripts/ui/original_ui/source_main_routine_page
 ## 업적 tab: the level growth rewards (former 96레벨 보상 screen, world.growth96).
 const GrowthRows=preload("res://scripts/progression/growth96_achievements.gd")
 const QuestSource=preload("res://scripts/quests/source_quest523.gd")
+const ORIM_GOALS=preload("res://scripts/orim523/orim523_goals.gd")
 const FLAGS=preload("res://scripts/quests/quest_view_flags523.gd")
 const SERVER_PROFILE=preload("res://scripts/loot/current523_server_profile.gd")
 const CRAFT_APPROX=preload("res://scripts/crafting/patch523_craft_approx.gd")
@@ -57,6 +58,8 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const RewardInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
 const IconScenes=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const GoalRow=preload("res://scripts/ui/original_ui/source_text.gd")
+const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
 const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
@@ -96,6 +99,8 @@ const MAIN_PAGE={"member":TAB_MAIN,"project":MAIN_PROJECT,"scope":PAGE_SCOPE,"go
 const ACHIEVEMENT_PAGE={"member":TAB_ACHIEVEMENT,"project":ACHIEVEMENT_PROJECT,"scope":[8384,7996,7608,7204,6744,5864,5424,4616,4288,3940,3684,3060,2636,2256,176],"goals":5864,"goal":5916,"stories":4616,"story":4668,"title":6744,"reward_title":3940,"slots":3684,"list":2256,"notice":176,"notice_text":232,"chapters":0,"gap":2.0}
 const REWARD_SLOTS: Array[int]=[1200,900,660,420,136]
 const SLOT_ICON=15012
+## ListView_QuestInfo_01 itemMargin: a quest's goals are one Text row each.
+const GOAL_GAP: float=2.0
 const SLOT_BUTTON=15728
 const SLOT_BACKGROUND=15316
 const SLOT_AMOUNT=6880
@@ -144,6 +149,11 @@ var _rows_dirty: bool=false
 var _tab_memo: Dictionary={}
 ## The 미션 tab page, or null when its original members are not in the pack.
 var _routine_page: RefCounted
+## Opened from the 오림의 흔적 page: its six achievements lead the list, and the
+## X or the back key goes back there.
+var _orim: bool=false
+var _go_back: Callable=Callable()
+var _empty_memo: Dictionary={}
 var _refresh_pending: bool=false
 var _refresh_generation: int=0
 var _refresh_tree: WeakRef
@@ -170,6 +180,41 @@ func prepare_board_mission(type_id: int) -> bool:
 	_routine_page._select_type(type_id)
 	return true
 
+## The next opening shows the 업적 tab for 오림의 흔적; `back` is called when the
+## player closes it again.
+func prepare_orim(back: Callable) -> bool:
+	if is_open():return false
+	_category="achievement"
+	_selected_id=""
+	_scroll=0.0
+	_orim=true
+	_go_back=back
+	return true
+
+## The window could not open: the next opening is an ordinary one.
+func forget_orim() -> void:
+	_orim=false
+	_go_back=Callable()
+
+func returns() -> bool:
+	return is_open() and _go_back.is_valid()
+
+## {offered, claimable}: whether the quest list has the six achievements, and
+## whether one of them that gives something can be received now (quest_service's
+## own gate).
+func orim_offer(world: Object) -> Dictionary:
+	var service: Variant=world.get("quest_service")
+	if not service is Object or service.get("source")==null or not service.get("index") is Dictionary:return {"offered":false,"claimable":false}
+	var context: Dictionary=_gate_context(world,service)
+	var now: int=int(Time.get_unix_time_from_system())
+	var offered: bool=false
+	for id: int in ORIM_GOALS.QUESTS:
+		var quest: Dictionary=service.index.get(ORIM_GOALS.quest_key(id),{})
+		if quest.is_empty() or not _listed(world,id,false):continue
+		offered=true
+		if not bool(service.get("save_blocked")) and not service.done(str(quest.id),now) and service.source.gate(quest,context,service.claimed,now).is_empty() and not _empty(service,id):return {"offered":true,"claimable":true}
+	return {"offered":offered,"claimable":false}
+
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
@@ -193,6 +238,7 @@ func _mark_changed() -> void:
 	_tab_memo.clear()
 
 func close() -> void:
+	if is_open():forget_orim()
 	_cancel_pending_refresh()
 	var previous: Node2D=_scene
 	_scene=null
@@ -207,6 +253,16 @@ func blocks_point(_point: Vector2) -> bool:
 	return is_open()
 
 func _rows() -> Array[Dictionary]:
+	var shown: Array[Dictionary]=_tab_rows()
+	if not _orim or _category!="achievement":return shown
+	var first: Array[Dictionary]=[]
+	var rest: Array[Dictionary]=[]
+	for row: Dictionary in shown:(first if int(row.get("source_id",0)) in ORIM_GOALS.QUESTS else rest).append(row)
+	first.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:return int(a.source_id)<int(b.source_id))
+	first.append_array(rest)
+	return first
+
+func _tab_rows() -> Array[Dictionary]:
 	var shown: Array[Dictionary]=[]
 	var world: Object=_world.get_ref() if _world!=null else null
 	if world==null:return shown
@@ -361,6 +417,9 @@ func _detail(row: Dictionary) -> Dictionary:
 	var merged: Dictionary=row.duplicate()
 	for key: String in ["goals","source_rewards","description"]:
 		if full.has(key):merged[key]=full[key]
+	if int(row.get("source_id",0)) in ORIM_GOALS.QUESTS and merged.get("goals") is Array:
+		merged["goals"]=ORIM_GOALS.shown(world,merged.goals)
+		for goal: Dictionary in merged.goals:goal["description"]=_wrapped(str(goal.description),int(_layout.goal))
 	return merged
 
 func _tab_bindings(scope: Array[int], bindings: Dictionary) -> void:
@@ -400,15 +459,19 @@ func _has_receivable(category: String) -> bool:
 	if not _tab_memo.has(category):_tab_memo[category]=_first_receivable(world,service,category)
 	return bool(_tab_memo[category])
 
-func _first_receivable(world: Object, service: Object, category: String) -> bool:
+func _gate_context(world: Object, service: Object) -> Dictionary:
 	var context: Dictionary=(service.source_context as Dictionary).duplicate()
 	context["level"]=int(world.get("level"))
 	context["max_level"]=int(world.get("level"))
 	context["class_id"]=_class_id(world,service)
+	return context
+
+func _first_receivable(world: Object, service: Object, category: String) -> bool:
+	var context: Dictionary=_gate_context(world,service)
 	var now: int=int(Time.get_unix_time_from_system())
 	for quest: Dictionary in ([] if bool(service.get("save_blocked")) else service.get("quests")):
 		if not quest.has("source_id") or str(quest.get("category",""))!=category or service.done(str(quest.id),now):continue
-		if service.source.gate(quest,context,service.claimed,now).is_empty() and _listed(world,int(quest.source_id),false):return true
+		if service.source.gate(quest,context,service.claimed,now).is_empty() and not _empty(service,int(quest.source_id)) and _listed(world,int(quest.source_id),false):return true
 	if category=="achievement":
 		for row: Dictionary in GrowthRows.rows(world.get("growth96")):
 			if _receivable(row):return true
@@ -491,6 +554,7 @@ func _stage() -> Dictionary:
 	if not main.get("ok",false):next.free();return main
 	var page_player: Node2D=main.player
 	_fill_slots(page_player,page.rewards)
+	_fill_goals(page_player)
 	var list_node: Variant=page_player.get("source_nodes").get(int(_layout.list))
 	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
 	if not content is Node2D:next.free();return _fail("source_quest_window_list_content_missing")
@@ -559,7 +623,8 @@ func _update_in_place() -> bool:
 	_rows_content.position.y=scroll
 	if not _page.set_bound_text(int(_layout.goal),_goal_text(selected)).get("ok",false):return false
 	if not _page.set_bound_text(int(_layout.story),_story_text(selected)).get("ok",false):return false
-	_page.set_bound_list_position(int(_layout.stories),_list_rest(_page,int(_layout.stories)))
+	_fill_goals(_page)
+	for list: String in ["goals","stories"]:_page.set_bound_list_position(int(_layout[list]),_list_rest(_page,int(_layout[list])))
 	_fill_slots(_page,_reward_views(selected))
 	if _rows_dirty:_update_tab_marks()
 	_rows_dirty=false
@@ -702,8 +767,8 @@ func _page_bindings(selected: Dictionary, empty: bool) -> Dictionary:
 	scope.append(notice_text)
 	# The two detail ListViews hold their one authored text row each; a story
 	# longer than its list scrolls.
-	bindings[int(_layout.goals)]={"role":"source_list","row_offsets":[int(_layout.goal)],"input":Callable(self,"_ignore_input")}
-	bindings[int(_layout.stories)]={"role":"source_list","row_offsets":[int(_layout.story)],"input":Callable(self,"_story_input")}
+	bindings[int(_layout.goals)]={"role":"source_list","row_offsets":[int(_layout.goal)],"input":_detail_input.bind("goals","goal")}
+	bindings[int(_layout.stories)]={"role":"source_list","row_offsets":[int(_layout.story)],"input":_detail_input.bind("stories","story")}
 	# Nd_Button: the chapter buttons (Quest_List_Button rows) of this tab.
 	if int(_layout.chapters)>0:
 		scope.append(CHAPTER_LIST)
@@ -747,13 +812,33 @@ func _story_text(selected: Dictionary) -> String:
 	for reward: Variant in selected.get("source_rewards",[]):
 		if reward is Dictionary:blessing_points+=QuestSource.base_blessing_points(reward)
 	if blessing_points>0:text+="\n수령 보상 · 아인하사드의 축복 +%d" % blessing_points
-	return _wrapped(text.replace("\r",""))
+	var unpaid: String=_unpaid(selected)
+	if not unpaid.is_empty():text+="\n"+unpaid
+	return _wrapped(text.replace("\r",""),int(_layout.story))
 
-## Breaks the story at its node's width where the engine's own wrap rule finds
+## Whether one of the six gives nothing here: no mark calls the player to it.
+func _empty(service: Object, id: int) -> bool:
+	if id not in ORIM_GOALS.QUESTS:return false
+	if not _empty_memo.has(id):_empty_memo[id]=not _unpaid({"source_id":id,"source_rewards":service.full_quest(ORIM_GOALS.quest_key(id)).get("source_rewards",[])}).is_empty()
+	return _empty_memo[id]
+
+## UIErrorTextData_Korean 1651.
+const NOT_GIVEN="아이템을 획득할 수 없습니다."
+## The original rewards of one of the six 오림의 흔적 achievements that the item
+## rules withhold, or "": its slots stay empty and a claim cannot be repeated,
+## so the detail says it before the claim and a message after it.
+func _unpaid(selected: Dictionary) -> String:
+	if int(selected.get("source_id",0)) not in ORIM_GOALS.QUESTS:return ""
+	var names: PackedStringArray=[]
+	for reward: Variant in selected.get("source_rewards",[]):
+		if reward is Dictionary and reward.get("source_item") is Dictionary and RETIRED.item(reward.get("RewardClassID")):names.append("%s %s개" % [ItemIdentity.original_name(int(reward.RewardClassID)),Kit._number(int(reward.get("Amount",0)))])
+	return "" if names.is_empty() else ", ".join(names)+"\n"+NOT_GIVEN
+
+## Breaks a detail text at its node's width where the engine's own wrap rule finds
 ## no break in a long word (two stories; the text would be refused).
-func _wrapped(text: String) -> String:
+func _wrapped(text: String, node: int) -> String:
 	if _pack==null:return text
-	var options: Dictionary=Scene._node_at_offset(_pack.scene(str(_layout.member)).get("nodeTree",{}),int(_layout.story)).get("options",{})
+	var options: Dictionary=Scene._node_at_offset(_pack.scene(str(_layout.member)).get("nodeTree",{}),node).get("options",{})
 	var font: FontFile=_pack.font(options.get("fontResource",{}))
 	if font==null:return text
 	var wrapped: Dictionary=TextWrap.flow_lines(font,text,int(options.fontSize),float(options.widgetOptions.size[0]))
@@ -791,6 +876,21 @@ func _reward_views(selected: Dictionary) -> Array[Dictionary]:
 		var item: int=int(reward.source_item.get("ItemClassID",reward.source_item.get("ID",0)))
 		if not RETIRED.item(reward.get("RewardClassID")) and not RETIRED.item(item):views.append({"kind":"Item","item":item,"amount":amount,"name":str(reward.source_item.get("Name",""))})
 	return views
+
+## The authored goal Text is one line high and draws the first goal; the others
+## follow it as rows of the same Text.
+func _fill_goals(page: Node2D) -> void:
+	var first: Node2D=page.source_nodes[int(_layout.goal)].get_meta("source_text")
+	for old: Node in first.get_children():
+		first.remove_child(old)
+		old.queue_free()
+	for index: int in range(1,first.source_lines.size()):
+		var row:=GoalRow.new()
+		var options: Dictionary=first.original_options.duplicate()
+		options.text=first.source_lines[index]
+		if not row.configure(first.original_font,options,first.original_size).get("ok",false):row.free();return
+		row.position.y=(first.original_size.y+GOAL_GAP)*float(index)
+		first.add_child(row)
 
 ## Original pictures and amounts of `rewards` into the page's five slots.
 func _fill_slots(page: Node2D, rewards: Array[Dictionary]) -> void:
@@ -902,8 +1002,20 @@ func _receive(id: String) -> Dictionary:
 		_request_refresh()
 		return {"ok":bool(result.get("ok",false)),"growth96":true,"quest_id":id}
 	if _claim.is_valid():_claim.call(id)
+	_tell_unpaid(id)
 	_request_refresh()
 	return {"ok":true,"emitted":true,"quest_id":id}
+
+func _tell_unpaid(id: String) -> void:
+	var world: Object=_world.get_ref() if _world!=null else null
+	var service: Variant=world.get("quest_service") if world!=null else null
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if not service is Object or not service.get("claimed") is Dictionary or not service.claimed.has(id) or hud==null or not hud.has_method("show_message"):return
+	for row: Dictionary in _quest_rows:
+		if str(row.id)!=id:continue
+		var unpaid: String=_unpaid(_detail(row))
+		if not unpaid.is_empty():hud.call("show_message",unpaid.replace("\n"," · "))
+		return
 
 func _request_refresh() -> void:
 	# Input bursts and the world's deferred claim refresh need only one full
@@ -933,21 +1045,23 @@ func _cancel_pending_refresh() -> void:
 	_refresh_pending=false
 
 func _close_requested() -> Dictionary:
+	var back: Callable=_go_back
 	close()
 	closed.emit()
+	if back.is_valid():back.call()
 	return {"ok":true,"closed":true}
 
 func _ignore_input(_event: InputEvent) -> void:
 	pass
 
-## Drags the story while it is longer than its list.
-func _story_input(event: InputEvent) -> void:
+## Drags the goals or the story while they are longer than their list.
+func _detail_input(event: InputEvent, list: String, text: String) -> void:
 	if not is_instance_valid(_page) or not (event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT)):return
-	var node: Node2D=_page.source_nodes.get(int(_layout.stories))
-	var label: Node2D=_page.source_nodes.get(int(_layout.story)).get_meta("source_text")
+	var node: Node2D=_page.source_nodes.get(int(_layout[list]))
+	var label: Node2D=_page.source_nodes.get(int(_layout[text])).get_meta("source_text")
 	var content: Node2D=node.get_meta("source_list_content")
-	var over: float=maxf(0.0,float(label.source_lines.size())*label.source_line_height()-float(node.get_meta("source_size")[1]))
-	var rest: float=-_list_rest(_page,int(_layout.stories)).y
+	var over: float=maxf(0.0,float(label.source_lines.size())*(label.source_line_height() if text=="story" else label.original_size.y+GOAL_GAP)-float(node.get_meta("source_size")[1]))
+	var rest: float=-_list_rest(_page,int(_layout[list])).y
 	var scale_y: float=absf(content.get_global_transform_with_canvas().get_scale().y)
 	content.position.y=clampf(content.position.y+event.relative.y/(scale_y if scale_y>0.0 else 1.0),rest-over,rest)
 
