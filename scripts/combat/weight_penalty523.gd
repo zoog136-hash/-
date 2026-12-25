@@ -9,7 +9,6 @@ extends RefCounted
 ## only, so a check never adds the bag up again.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const TEXT = preload("res://scripts/ui/use_refusal_text.gd")
-const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 const LEVEL2_CONSTANT_ID: int = 342
 const LEVEL2_PERCENT: int = 82
 const ATTACK := [TEXT.ERROR_TABLE, 1231, "무게 게이지가 82%를 넘어 공격할 수 없습니다. 소지품을 정리해주세요."]
@@ -24,7 +23,7 @@ const FREE_KEY: String = "attack_over_weight"
 ## BonusType 331 AttackAbleOverWeight: the collection stat key
 ## (item_book523_runtime) of item collection 28172, and 헤라클레스 113902,
 ## whose learned passive (113962 -> BuffClass 89372) carries it, and the top 10
-## of the 랭킹 (rank_weight523). Its other rows have no owner here: a test armour
+## of the 랭킹 (exp_rank_source523). Its other rows have no owner here: a test armour
 ## (2341) and three raid/tower forms (71602, 78784, 91331).
 const FREE_COLLECTION_KEY: String = "attack_over_weight:flag"
 const FREE_SPELLS: Array[int] = [113902]
@@ -52,13 +51,18 @@ static func unable(sheet: Dictionary) -> bool:
 
 ## Read once per full stat publish.
 static func attacks_freely(world: Node) -> bool:
-	if world.equipment_collections.bonus(FREE_COLLECTION_KEY) > 0.0 or RANK_WEIGHT.attacks_freely(world): return true
+	if world.equipment_collections.bonus(FREE_COLLECTION_KEY) > 0.0 or _ranked(world): return true
 	if world.original_skills == null: return false
 	var catalog: Variant = world.original_skills.catalog
 	for spell: int in FREE_SPELLS:
 		var record: Dictionary = catalog.by_id.get(catalog.source523.record_for_spell(spell), {})
 		if not record.is_empty() and catalog.owned(record): return true
 	return false
+
+## 랭킹 bonus '무게 82% 이상일 때 공격 가능' of the player.
+static func _ranked(world: Node) -> bool:
+	var users: Variant = world.get("ai_users")
+	return users is Object and users.get("state") is Object and int(users.state.ranking.buff_value("player", "attack_over_weight")) > 0
 
 static func ignores_weight(world: Node, skill: Dictionary) -> bool:
 	if world.original_skills == null: return false
