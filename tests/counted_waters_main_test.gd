@@ -410,13 +410,13 @@ func own_data() -> void:
 	w.inventory.clear()
 	var grants: Array = [{"item_class_id":233,"amount":30,"bless_raw":1,"enchant":0}]
 	for made: Array in [[1,3],[1,7],[2,5],[1,0]]: grants.append({"item_class_id":681,"amount":1,"bless_raw":made[0],"enchant":made[1]})
-	if not check(INVENTORY.commit(w, grants, {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}), "a potion stack and four weapons are granted"): return
+	if not check(INVENTORY.commit(w, grants, {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}), "a potion stack and four belts are granted"): return
 	var gear: Array = w.item_instances.keys().filter(func(uid: String) -> bool: return not w.item_instances[uid].has("source_native_stack_receipt"))
 	if not check(gear.size() == 4 and w.item_instances.size() == 5, "each with its own entry (%d)" % w.item_instances.size()): return
 	w.item_instances[gear[1]]["element"] = "불"
 	w.item_instances[gear[1]]["element_level"] = 2
 	w._warehouse_transfer(str(w.item_instances[gear[3]].name), 1, "deposit", gear[3])
-	check(w.warehouse.instances.has(gear[3]), "one weapon is in the warehouse")
+	check(w.warehouse.instances.has(gear[3]), "one belt is in the warehouse")
 	w.mark_ownership_changed()
 	# Waters that say more than the count: a field, a level.
 	w.item_instances["field"] = {"name":name_of(117284),"level":0,"record":symbols.item_record(117284),"element":"불"}
@@ -425,7 +425,7 @@ func own_data() -> void:
 	w.inventory[name_of(118143)] = 12 # counted already
 	older(LARGE, 4); older(LARGE, 2, true)
 	w._sync_item_instances()
-	# fold() alone, with one more entry of a weapon than its count says.
+	# fold() alone, with one more entry of a belt than its count says.
 	var live: Array = [w.item_instances, w.warehouse.instances, w.quickslots]
 	w.item_instances = w.item_instances.duplicate()
 	w.item_instances["surplus"] = w.item_instances[gear[0]].duplicate(true)
