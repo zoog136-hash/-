@@ -406,7 +406,7 @@ func _line_failed(side: String, line: int, problem: Dictionary) -> Dictionary:
 	last_result=problem.merged({"ok":false,"side":side,"line":line},true)
 	if not _failure_logged:
 		_failure_logged=true
-		print("WAREHOUSE_LINE_FAILED ",JSON.stringify(last_result))
+		print("WAREHOUSE_LINE_NOT_DRAWN ",JSON.stringify(last_result))
 	return last_result
 
 ## Everything line `line` is drawn from: each slot's row and record.
