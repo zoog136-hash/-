@@ -1063,6 +1063,7 @@ CHECKS = [
     ('character_equipped_tap_detail_main_test', []),
     ('bless_glint_screens_main_test', []),
     ('player_body_redraw_main_test', []),
+    ('shop_card_detail_main_test', []),
     ('source_item_bless_fx_test', []),
     ('inventory_multi_dissolve_test', []),
     ('equipment_sets_test', []),
@@ -1749,6 +1750,7 @@ ISOLATED_CHECKS = frozenset({
     # Wears, blesses, crafts, saves and reloads on the actual Main.
     'bless_glint_screens_main_test',
     'player_body_redraw_main_test',
+    'shop_card_detail_main_test',
     'current523_bank_object_static_attributes_test',
     'current523_ti2_inspector_test',
     'cooked_feedback_start_test',
@@ -3845,6 +3847,7 @@ def main():
                       'character_equipped_tap_detail_main_test':'CHARACTER_EQUIPPED_TAP_DETAIL_RESULT',
                       'bless_glint_screens_main_test':'BLESS_GLINT_SCREENS_RESULT',
                       'player_body_redraw_main_test':'PLAYER_BODY_REDRAW_RESULT',
+                      'shop_card_detail_main_test':'SHOP_CARD_DETAIL_RESULT',
                       'source_item_bless_fx_test':'SOURCE_ITEM_BLESS_FX_RESULT',
                       'inventory_multi_dissolve_test':'INVENTORY_MULTI_DISSOLVE_RESULT',
                       'equipment_sets_test':'EQUIPMENT_SETS_RESULT',

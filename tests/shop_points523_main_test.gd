@@ -194,7 +194,7 @@ func _daily(runtime: RefCounted) -> void:
 	await frames(4)
 	await _close_receipt()
 	check(world.gold == gold - 3 * PRICE and diamonds549() == had + 3, "the third is bought")
-	if await _open_card(DIAMOND_OFFER): check(not shop.calculator.is_open() and str(world.hud.message_label.text).contains("한도"), "the fourth is refused with the reason: " + str(world.hud.message_label.text))
+	if await _open_card(DIAMOND_OFFER): check(not shop.calculator.is_open() and str(world.source_shop.quote(DIAMOND_OFFER, 1).get("reason", "")).contains("한도") and str(world.hud.message_label.text).begins_with("재구매까지 "), "the fourth is refused, with the time until the next: " + str(world.hud.message_label.text))
 	await _save_worker()
 	check(world._save_game(true) == OK, "save")
 	shop.close()
