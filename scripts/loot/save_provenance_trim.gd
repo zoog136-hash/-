@@ -257,11 +257,25 @@ static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dicti
 	if locked_hit != null: return locked_hit
 	var trimmed: Dictionary = _slim_decided(uid, value, seen)
 	if value.is_read_only() and seen.has(uid):
-		if not is_same(trimmed, value): trimmed.make_read_only()
+		trimmed = _private(trimmed)
 		_locked_slim[uid] = [value, trimmed, NATIVE_FIELDS._store]
 	return trimmed
 
-## Per physical ID: [locked live record, its on-disk form, template store].
+## The save worker's own copy, taken on the main thread. A locked record is not
+## safe to read there: the engine moves an array's buffer when the main thread
+## copies the array shallow (duplicate(), assign()) and then reads it for
+## JSON.stringify, and it writes one scratch value into every read-only
+## container that stringify reads. Either crashed the game while the worker read
+## the same array (Godot 4.7.2). So no container of the live game goes to it.
+## Only the top is locked: that marks it as one unchanged value for the next
+## saves, and nobody else holds the rest.
+static func _private(value: Dictionary) -> Dictionary:
+	var own: Dictionary = value.duplicate(true)
+	own.make_read_only()
+	return own
+
+## Per physical ID: [locked live record, its on-disk form (a private copy, made
+## once per changed record), template store].
 static var _locked_slim: Dictionary = {}
 
 ## The remembered on-disk form of a locked record that is the same object as
@@ -521,11 +535,30 @@ static func _keep_row(uid: String, value: Dictionary, held: Dictionary, store: V
 	if not form is Dictionary: return []
 	# A record whose template could not be read is decided again next time.
 	if full.get("source_m_native_item") == true and _locked_form(uid, full, seen) == null: return []
+	var decided: Variant = _locked_slim.get(uid)
+	if not (decided is Array and is_same(decided[1], form)): form = _private(form)
 	if not is_same(form, full):
 		if is_same(saved, source): saved = source.duplicate(false)
 		saved["record"] = form
 	_lock(saved)
 	return [held, source, saved, store]
+
+## `rows` with every locked record that is not already the save's own replaced by
+## a private copy (_private). A read-only row is one of _kept_rows.
+static func _own_records(rows: Dictionary) -> Dictionary:
+	var out: Dictionary = rows
+	for uid: Variant in rows:
+		var value: Variant = rows[uid]
+		if not value is Dictionary or (value as Dictionary).is_read_only(): continue
+		var record: Variant = (value as Dictionary).get("record")
+		if not (record is Dictionary and (record as Dictionary).is_read_only()): continue
+		var decided: Variant = _locked_slim.get(str(uid))
+		if decided is Array and is_same(decided[1], record): continue
+		var next: Dictionary = (value as Dictionary).duplicate(false)
+		next["record"] = _private(record)
+		if is_same(out, rows): out = rows.duplicate(false)
+		out[uid] = next
+	return out
 
 ## What a world save writes: trimmed history and template-shortened records.
 ## keep_rows: the world save only. Its unchanged bag entries are then the
@@ -558,6 +591,19 @@ static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_dec
 		for uid: Variant in result.warehouse.instances: stored[uid] = result.warehouse.instances[uid]
 		result.warehouse = result.warehouse.duplicate(false)
 		result.warehouse.instances = stored
+	if keep_rows:
+		# Entries without a kept row may still hold a live locked record.
+		if result.get("item_instances") is Dictionary:
+			var own: Dictionary = _own_records(result.item_instances)
+			if not is_same(own, result.item_instances):
+				if is_same(result, data): result = data.duplicate(false)
+				result.item_instances = own
+		if result.get("warehouse") is Dictionary and result.warehouse.get("instances") is Dictionary:
+			var own: Dictionary = _own_records(result.warehouse.instances)
+			if not is_same(own, result.warehouse.instances):
+				if is_same(result, data): result = data.duplicate(false)
+				result.warehouse = result.warehouse.duplicate(false)
+				result.warehouse.instances = own
 	FRAME_HITCH.detail("save.trim_records", started)
 	# These trims only remove fields or build new containers from the same
 	# root's children. A root already detached from live state stays detached.
