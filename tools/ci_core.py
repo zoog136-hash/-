@@ -368,6 +368,7 @@ CHECKS = [
     ('ownership_revision_check_test', []),
     ('staged_ownership_proof_test', []),
     ('shop_shared_bag_main_test', []),
+    ('shop_under_draw_screen_main_test', []),
     ('use_precheck_full_scan_test', []),
     ('receipt_verdict_memo_test', []),
     ('pickup_candidate_alias_test', []),
@@ -1805,6 +1806,7 @@ ISOLATED_CHECKS = frozenset({
     # Wears, blesses, crafts, saves and reloads on the actual Main.
     'bless_glint_screens_main_test',
     'player_body_redraw_main_test',
+    'shop_under_draw_screen_main_test',
     # Older saves and a new account: their own profile.
     'counted_waters_main_test',
     'counted_waters_accounts_main_test',
@@ -3196,6 +3198,7 @@ def main():
                       'ownership_revision_check_test':'OWNERSHIP_REVISION_CHECK_RESULT',
                       'staged_ownership_proof_test':'STAGED_OWNERSHIP_PROOF_RESULT',
                       'shop_shared_bag_main_test':'SHOP_SHARED_BAG_RESULT',
+                      'shop_under_draw_screen_main_test':'SHOP_UNDER_DRAW_SCREEN_RESULT',
                       'use_precheck_full_scan_test':'USE_PRECHECK_FULL_SCAN_RESULT',
                       'receipt_verdict_memo_test':'RECEIPT_VERDICT_MEMO_RESULT',
                       'pickup_candidate_alias_test':'PICKUP_CANDIDATE_ALIAS_RESULT',
