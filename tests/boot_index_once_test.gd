@@ -10,6 +10,7 @@ const LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const JADE = preload("res://scripts/shop/dragon_jade523.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -147,7 +148,16 @@ func _compare_option_weights(native: bool, no_pack: bool) -> void:
 		DROPS.register_catalog(DROPS.data(), raw)
 		check(raw["아이템"].size() > 10000, "full native catalog present")
 		var published: Variant = BAKE._meta_value("world_initial_item_weights")
-		check(published is Dictionary and BAKE.read("world_initial_item_weights", published.key) == world.item_weight_index, "installed Main weight generation verified")
+		var baked: Variant = BAKE.read("world_initial_item_weights", published.key) if published is Dictionary else null
+		# The 용옥 joins after the start has built its index (dragon_jade523.gd
+		# register), so the baked inputs keep their bytes: the baked index plus
+		# that one record, at its original weight, is the live one.
+		if baked is Dictionary:
+			var jade: String = JADE.key()
+			check(not jade.is_empty() and not baked.has(jade), "the 용옥 is no baked input: " + jade)
+			baked = (baked as Dictionary).duplicate()
+			baked[jade] = int(world.CURRENT523_DEFINITION_ROWS.row("ItemClass", JADE.ITEM).get("Weight", -1))
+		check(baked is Dictionary and baked == world.item_weight_index, "installed Main weight generation verified")
 		archive = world.CURRENT523_DEFINITION_ROWS.verified_key()
 		templates = world.PATCH523_EQUIPMENT.NATIVE_PROJECTION.template_content_key()
 		check(not archive.is_empty() and templates.begins_with("content:"), "installed identities")

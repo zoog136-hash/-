@@ -396,6 +396,9 @@ func run_auto(idle: bool = false) -> bool:
 	scan_time = SCAN_INTERVAL
 	seen_revision = manager.revision
 	scan_count += 1
+	# Nothing can be picked up now (CannotLoot): AUTO does not walk to it.
+	var skills: Variant = world.get("original_skills")
+	if skills != null and skills.hit_stat("cannotLoot") > 0.0: return false
 	var candidates: Array[String] = _ranked_candidates(true, 8)
 	# Bound path searches even with many inaccessible drops. Rejected IDs are
 	# retried after a cooldown, allowing the existing combat AI to continue.

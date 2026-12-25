@@ -9,12 +9,11 @@ const COUNT_ID := 931 # RankExpMaxCount
 const SERVER_BOARD := 2 # ExpPoint
 const HOME_WORLD := 324 # ContentKey HomeWorldNo; the others are world and master
 const SLOTS := ["Btn_Slot_1", "Btn_Slot_2", "Btn_Slot_3", "Btn_Slot_4"]
-## BonusType -> the key an existing receiver reads. AttackAbleOverWeight has
-## none: no attack is ever refused for weight in this game.
+## BonusType -> the key an existing receiver reads.
 const RECEIVERS := {"Strength":"strFlat", "Dexterity":"dexFlat", "Intelligence":"intFlat", "HPPlus":"hp_flat",
 	"PVPDamageReduction":"pvp_damage_reduction", "PVPMeleeAdditionDamage":"pvp_melee_damage",
 	"PVPRangeAdditionDamage":"pvp_ranged_damage", "PVPMagicAdditionDamage":"pvp_magic_damage",
-	"HPMPRegenOverWeight":"hpmp_regen_over_weight"}
+	"HPMPRegenOverWeight":"hpmp_regen_over_weight", "AttackAbleOverWeight":"attack_over_weight"}
 const RETRY_MS := 5000
 static var _read: Dictionary = {}
 static var _generation: int = -1

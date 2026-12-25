@@ -3,10 +3,13 @@ extends RefCounted
 ## WeightPenaltyLevel1 and UITextData_Korean 11272 "무게 게이지가 50%를 넘어
 ## HP,MP가 회복되지 않습니다". RegenHP / RegenMP stop from half the capacity on,
 ## whatever gives them (item, enchant rank, set, collection, card, growth,
-## monster book, combination); AbsoluteRegenHP / AbsoluteRegenMP and
-## HPMPRegenOverWeight do not. MPRegenOverWeightProbability keeps its percent of
-## the MP. The user's own 30-second +5 (docs/TWILIGHT_UNIQUE_HP_MP_RULES.md) and
-## the star enchant's HPRestoration / MPRestoration are other rules and go on.
+## monster book, combination, the running food, potion and scroll buffs - for
+## these no original text names the limit, it is inferred from the same rows
+## (world._tick_item_buffs)); AbsoluteRegenHP / AbsoluteRegenMP and
+## HPMPRegenOverWeight do not. HPRegenOverWeightProbability (헤라클레스) and
+## MPRegenOverWeightProbability keep their percent. The user's own 30-second +5
+## (docs/TWILIGHT_UNIQUE_HP_MP_RULES.md) and the star enchant's HPRestoration /
+## MPRestoration are other rules and go on.
 const SUBSLOT = preload("res://scripts/cards/native_doll_subslot.gd")
 const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 
@@ -19,7 +22,7 @@ static func stopped(world: Node) -> bool:
 ## What one recovery pays of `total`, of which `always` has no weight limit.
 static func paid(world: Node, total: int, always: int, mana: bool) -> int:
 	if total <= always or not stopped(world): return total
-	var kept: float = clampf(float(world.original_skills.stat("mpRegenOverWeightPct")), 0.0, 100.0) if mana and world.get("original_skills") != null else 0.0
+	var kept: float = clampf(float(world.original_skills.stat("mpRegenOverWeightPct" if mana else "hpRegenOverWeightPct")), 0.0, 100.0) if world.get("original_skills") != null else 0.0
 	return always + int(floor(float(total - always) * kept / 100.0 + 0.0001))
 
 ## {"hp","mp"} of the worn cards' AbsoluteRegen rows, which their record holds

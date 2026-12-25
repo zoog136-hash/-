@@ -66,6 +66,12 @@
     "window_seconds": 43200,
     "costs": [10, 20, 30]
   },
+  "pvp_messages": {
+    "basis": "원본 523: PVPBook(조롱 2500 아데나, 전체 조롱 100 다이아), ConstantData 51304 PvpMessageMaxLength 16, 262 PVPEffectDuration 3, UITextData_Korean 42064 / 42074(승리 / 패배 글), EmoticonTypeClassLink(클래스와 성별의 이모티콘), PVPBook_Popup_MessageOption에 그려진 처음 상태(체크 둘 켜짐, 이모티콘 출력 켜짐, 메시지 출력 꺼짐, 효과 1).",
+    "note": "TWILIGHT 근사(추정). 처음 이모티콘(승리 6 미소, 패배 5 슬픔, 조롱 3 화남), 조롱을 보낼 수 있는 12시간, 조롱 글이 없으면 전체 조롱을 받지 않는 것, 캐릭터 위 말풍선과 이모티콘의 3초 표시, AI 유저가 원본 두 글과 번호로 정해지는 이모티콘·효과를 쓰는 것, 겹치는 말풍선을 위로 올리는 것, 조롱 전에 비용을 묻는 확인 창은 원본에서 확인하지 못했습니다.",
+    "default_emoticons": {"win": 6, "loss": 5, "taunt": 3},
+    "mockery_seconds": 43200
+  },
   "visual": {
     "source_bodies_max": 4,
     "source_body_radius": 900.0,

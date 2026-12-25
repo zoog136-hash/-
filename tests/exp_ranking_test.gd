@@ -19,7 +19,7 @@ const TABLES={"count":100,
 		{"id":44,"max":100,"slot":0,"class_id":2,"name":"랭크 1단계","on":3,"off":4,"values":{"dexFlat":1},"lines":["DEX +1"],"unapplied":[]},
 		{"id":24,"max":60,"slot":1,"class_id":0,"name":"랭크 2단계","on":5,"off":6,"values":{"pvp_damage_reduction":2},"lines":["PVP 대미지 리덕션 +2"],"unapplied":[]},
 		{"id":14,"max":30,"slot":2,"class_id":0,"name":"랭크 3단계","on":7,"off":8,"values":{"hpmp_regen_over_weight":1,"pvp_melee_damage":2},"lines":["무게 50%","PVP +2"],"unapplied":[]},
-		{"id":4,"max":10,"slot":3,"class_id":0,"name":"랭크 4단계","on":9,"off":10,"values":{"hp_flat":100},"lines":["무게 82%","Max HP +100"],"unapplied":["무게 82%"]}],
+		{"id":4,"max":10,"slot":3,"class_id":0,"name":"랭크 4단계","on":9,"off":10,"values":{"attack_over_weight":1,"hp_flat":100},"lines":["무게 82%","Max HP +100"],"unapplied":[]}],
 	"classes":{1:[
 		{"id":314,"max":10,"slot":0,"class_id":1,"name":"클래스 랭크 1단계","on":1,"off":2,"values":{"strFlat":1},"lines":["STR +1"],"unapplied":[]},
 		{"id":284,"max":3,"slot":1,"class_id":0,"name":"클래스 랭크 2단계","on":5,"off":6,"values":{"pvp_damage_reduction":2},"lines":["PVP 대미지 리덕션 +2"],"unapplied":[]}]},
@@ -125,7 +125,7 @@ func _bonuses() -> void:
 	var ranking: Object=state.exp_ranking
 	ranking.day=0
 	# [level, server rank, values, buff ids]; every other user is a knight.
-	for want: Array in [[99,1,{"strFlat":2,"pvp_damage_reduction":4,"hpmp_regen_over_weight":1,"pvp_melee_damage":2,"hp_flat":100},["exp_rank_288","exp_rank_52684"]],
+	for want: Array in [[99,1,{"strFlat":2,"pvp_damage_reduction":4,"hpmp_regen_over_weight":1,"pvp_melee_damage":2,"attack_over_weight":1,"hp_flat":100},["exp_rank_288","exp_rank_52684"]],
 			[80,11,{"strFlat":1,"pvp_damage_reduction":2,"hpmp_regen_over_weight":1,"pvp_melee_damage":2},["exp_rank_285"]],
 			[58,0,{},[]],[40,0,{},[]]]:
 		state.player_level=want[0]
@@ -140,7 +140,7 @@ func _bonuses() -> void:
 		else:check(ranking.bonuses("player").values.is_empty() and ranking.player_rows().is_empty() and ranking.buff_value("player","strFlat")==0,"outside the hundred nothing is held")
 	check(ranking.rank("player")==0,"level 40 is the 101st")
 	check(state.ranking.buff_value("ai1","pvp_damage_reduction")==4 and state.ranking.buff_value("ai20","pvp_damage_reduction")==2,"the AI users' own values through the one owner")
-	check(RANKING.shown_lines(ranking.bonuses("ai1").server)[-2]=="무게 82% (적용되지 않음)","a bonus without a receiver says so")
+	check(RANKING.shown_lines(ranking.bonuses("ai1").server)[-2]=="무게 82%" and RANKING.shown_lines([{"lines":["다른 혜택"],"unapplied":["다른 혜택"]}])[0]=="다른 혜택 (적용되지 않음)","only a bonus without a receiver says so")
 	# Only a change of the player's own bonuses asks for new stats.
 	for step: Array in [[99,true],[98,false],[80,true],[79,false],[40,true],[40,false]]:
 		state.player_level=step[0]

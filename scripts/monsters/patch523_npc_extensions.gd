@@ -10,6 +10,20 @@ var poison_interval: float = 1.0
 ## 0 by the spell's own target, 1 always the caster, 2 the NPC selected by hand.
 var heal_target: int = 0
 const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+## 기란 감옥 1-4층, the only original NpcBuff Lands with a counter barrier
+## (LandAttribute 154063/154073/154083/154053 -> BuffClass 62333): 20% of the
+## direct hits on the monsters there do nothing (user decision 2026-12-25). The
+## 3% reflection is not applied: the rows do not say what it is 3% of. The two
+## general switches (environment_enabled, reaction_enabled) stay off.
+const COUNTER_LANDS: Array[int] = [53, 54, 55, 56]
+const NPC_BUFF: int = 504
+const INVOKE_BONUS: int = 3091
+const COUNTER_BARRIER: int = 11
+## Direct hits without a begin_incoming packet: AI users, summons, 엘리멘탈 가디언.
+const OTHER_HITS: Array[String] = ["ai_user", "skill_summon", "local_skill:lmref_c4d92d7699d410cd"]
+var _area: Dictionary = {}
+var _area_key: Vector2i = Vector2i(-1, -1)
 var environment_enabled: bool = false
 var native_regions: bool = true
 var own_attribute: int = 0
@@ -151,8 +165,10 @@ func _allies(actor: Node, spell: Dictionary) -> Array:
 
 func heal_actor(target: Node, amount: int) -> int:
 	if not is_instance_valid(target) or bool(target.get("dead")) or amount <= 0: return 0
-	amount = target.source_option_healing(amount)
+	# A healing reversal reads the whole heal; the 0 floor of the healing decrease
+	# comes after it.
 	if service.world.original_skills != null: amount = service.world.original_skills.reference_npc_healing(target, amount)
+	amount = target.source_option_healing(amount)
 	target.hp = mini(target.max_hp,target.hp+amount); target.hp_bar.value = target.hp
 	return amount
 
@@ -239,14 +255,18 @@ func bind_current(attribute_id: int) -> bool:
 	own_attribute = attribute_id; own_map = str(service.world.active_map_id); own_center = service.world.player.global_position
 	return true
 
-## `groups`: only those original BuffGroups (세인트 퍼니셔 61234); [] all of them.
-func dispel_reference_target(actor: TwilightMonster, groups: Array = []) -> void:
+## `groups`: only those original BuffGroups (세인트 퍼니셔 61234), without the
+## buffs no cancellation ends; [] all of the good ones. The spell's own BuffClass
+## (`immunity_buff`) then holds its group for `seconds`: it cannot be raised again.
+func dispel_reference_target(actor: TwilightMonster, groups: Array = [], immunity_buff: int = 0, seconds: float = 0.0) -> void:
 	if not enabled or not is_instance_valid(actor) or actor.dead: return
 	var id := actor.get_instance_id()
-	if not actor_buffs.has(id): return
-	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool:
-		return int(entry.life) == actor.life_id and int(entry.generation) == service.world.combat_generation \
-			and not (bool(entry.source.get("IsGood", false)) and (groups.is_empty() or groups.has(int(entry.source.get("BuffGroupID", 0))))))
+	var kept: Array = actor_buffs.get(id, []).filter(func(entry: Dictionary) -> bool:
+		if int(entry.life) != actor.life_id or int(entry.generation) != service.world.combat_generation: return false
+		if groups.is_empty(): return not bool(entry.source.get("IsGood", false))
+		return not groups.has(int(entry.source.get("BuffGroupID", 0))) or bool(entry.source.get("IsImmuneToCancellation", false)))
+	var source: Dictionary = service.catalog.row("BuffClass", immunity_buff) if immunity_buff > 0 and seconds > 0.0 else {}
+	if not source.is_empty(): kept.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":immunity_buff,"remaining":seconds})
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
 
@@ -371,6 +391,60 @@ func begin_incoming(actor: Node, amount: int, channel: String, by_spell: bool) -
 	incoming[actor.get_instance_id()] = packet
 	return packet
 
+## Rectangle and options of the Land's barrier, read once per Land.
+func _counter_area() -> Dictionary:
+	var field: Variant = service.world.get("field_map")
+	var definition: Variant = field.get("definition") if field != null else null
+	var land: int = int(definition.get("source_map_id", -1)) if definition is Dictionary else -1
+	if land not in COUNTER_LANDS: return {}
+	var key := Vector2i(land, SOURCE.cache_generation())
+	if key == _area_key: return _area
+	if SOURCE.not_installed(): return {}
+	_area = {}
+	_area_key = key
+	for given: Dictionary in SOURCE.related("LandAttribute", "LandID", land):
+		if int(given.LandAttributeTypeID) != NPC_BUFF: continue
+		var t: Dictionary = SOURCE.row("Territories", int(given.TerritoryID))
+		if t.is_empty() or int(t.LandID) != land: continue
+		var options: Dictionary = {}
+		for link: Dictionary in SOURCE.related("BuffBonus", "BuffClassID", int(given.Value)):
+			var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+			if int(bonus.get("BonusTypeID", 0)) != INVOKE_BONUS: continue
+			var option: Dictionary = SOURCE.row("InvokeOption", int(bonus.BonusApplicationTargetID))
+			# Param2 1000000: the hit loses all of its damage.
+			if int(option.get("InvokeOptionTypeID", 0)) != COUNTER_BARRIER or int(option.Param2) < 1000000: continue
+			options[Vector2i(int(option.AttackTypeID), int(bool(option.BySpellAttack)))] = {"id":int(option.ID), "chance":float(bonus.Value) / 1000000.0}
+		if options.is_empty(): continue
+		_area = {"box":Rect2i(int(t.StartX), int(t.StartY), int(t.EndX) - int(t.StartX) + 1, int(t.EndY) - int(t.StartY) + 1),
+			"options":options, "name":str(SOURCE.row("BuffClass", int(given.Value)).get("Name", "")).get_slice("] ", 1)}
+	return _area
+
+## Whether the barrier of 기란 감옥 stops this direct hit. Damage over time, item
+## effects and the player's own counters are no direct hits.
+func _area_blocks(actor: Node, amount: int, kind: String, packet: Dictionary) -> bool:
+	if amount <= 0 or (packet.is_empty() and kind not in OTHER_HITS): return false
+	if environment_enabled and reaction_enabled: return false # The switched rule rolls then.
+	var area: Dictionary = _counter_area()
+	if area.is_empty(): return false
+	var coordinates: Variant = service.world.field_map.get("coordinates")
+	if coordinates == null: return false
+	var xy: Array = coordinates.source_components(actor.global_position)
+	if not (area.box as Rect2i).has_point(Vector2i(floori(xy[0]), floori(xy[1]))): return false
+	# A hit without a packet names no attack type; all ten rows say 20%.
+	var type := Vector2i(1, 0) if packet.is_empty() else Vector2i(int(packet.source_attack_type), int(bool(packet.by_spell)))
+	var option: Dictionary = area.options.get(type, {})
+	if option.is_empty() or service.world.rng.randf() >= float(option.chance): return false
+	var id: int = int(option.id)
+	var skills: Variant = service.world.get("original_skills")
+	if not packet.is_empty() and skills != null and (skills.original_procs.ignores_counter(id)
+			or skills.gunner.ignores_counter(actor, id, packet) or skills.counter_avoided(id)): return false
+	if kind != "ai_user":
+		actor.aggro_remaining = 10.0 # A stopped hit provokes like a landed one.
+		service.world.hud.append_log("%s · %s: 피해 0" % [actor.monster_name, area.name])
+	service.world.show_combat_number(actor.combat_caption_position(), str(area.name), Color(0.78, 0.86, 1.0), false, false, true)
+	last_event = {"kind":"area_counter", "invoke":id, "by_spell":bool(packet.get("by_spell", false)), "reflected":0, "remaining_damage":0}
+	return true
+
 func before_damage(actor: Node, amount: int, kind: String) -> int:
 	if service == null or not service.host_enabled: return amount
 	var matching: Array = bindings(actor)
@@ -382,6 +456,7 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 	if service.world.original_skills != null: own = service.world.original_skills.status.cut_reduction(actor, own)
 	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(roundi(own), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
 	var reduced: int = maxi(0,amount-reduction)
+	if _area_blocks(actor,amount,kind,packet): return 0
 	if not reaction_enabled or packet.is_empty() or reaction_depth > 0 or amount <= 0: return reduced
 	for binding: Dictionary in matching:
 		if bool(binding.get("drop_profile",false)): continue
@@ -421,6 +496,7 @@ func tick_environment(delta: float = .25) -> void:
 	if environment_clock > 0: return
 	environment_clock = .25
 	active.clear()
+	if service != null and service.host_enabled: _counter_area() # Read on entering the floor, not at the first hit.
 	if not environment_enabled or not service.host_enabled: return
 	var root: Variant = service.world.get("monsters_root")
 	if not is_instance_valid(root): return

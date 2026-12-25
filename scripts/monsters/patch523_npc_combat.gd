@@ -500,10 +500,24 @@ func queue_next_attack(actor: Node, action: Dictionary) -> void:
 func countered(spell: Dictionary) -> bool:
 	return world.get("active_item_buffs") is Dictionary and world.active_item_buffs.has("카운터 매직") and world._try_counter_magic523(spell,false)
 
+## IgnoreMagicResistance (BonusType 3451) of a monster's spell.
+func ignores_mr(spell: Dictionary) -> bool:
+	return not spell.is_empty() and attack_rows.scalar("SpellBonus",int(spell.get("ID",0)),"IgnoreMagicResistance","TrueFalse") == 1.0
+
 ## SpellDrainHP: the monster heals itself by that share of the HP it took.
 func _drain(actor: Node, spell_id: int, taken: int) -> void:
 	var share: float = attack_rows.scalar("SpellBonus",spell_id,"SpellDrainHP","Percentage")/1000000.0
 	if share > 0.0 and taken > 0 and is_instance_valid(actor) and not bool(actor.dead): extensions.heal_actor(actor,int(float(taken)*share))
+
+## 동빙·석화·수면·암흑 내성 (%) of the worn gear, an item's always-on buff (발록의
+## 핏빛 투구) and the half elixir: what the character sheet shows.
+const WORN_RESISTANCE := {"ice":"ice_resistance","lapidification":"stone_resistance","sleep":"sleep_resistance","dark":"dark_resistance"}
+func worn_resistance(kind: String) -> float:
+	if world == null or not WORN_RESISTANCE.has(kind) or not world.has_method("_equipment_original_defense_sum"): return 0.0
+	var key: String = WORN_RESISTANCE[kind]
+	var total: float = float(world._equipment_original_defense_sum(key))+float(world.equipment_buff523.buff_value(key))
+	if kind == "dark": total += float(world.half_elixir.value("SpecialResistance","Dark"))
+	return total
 
 ## The timed effects of a spell that landed. A spell that names a
 ## SpecialResistanceType rolls against that resistance of the player, any other
@@ -513,6 +527,7 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	if plan.is_empty() or int(world.hp) <= 0: return false
 	var kind: String = str(plan.kind)
 	var extra: float = modifier("SpecialResistance:%d" % int(plan.resist)) if int(plan.resist) > 0 else 0.0
+	if int(plan.resist) > 0: extra += worn_resistance(kind)*10000.0
 	if extra >= 1000000.0: return false # Resistance of 100% or more is an immunity.
 	# A control an equipment self buff refuses (램페이지) is refused here too.
 	var refused: Variant = world.player.get("status_immunities") if is_instance_valid(world.player) else null
@@ -596,6 +611,9 @@ func modifier(name: String) -> float:
 	if player_buffs.is_empty(): return 0.0
 	var result: float = 0.0
 	for buff: Dictionary in player_buffs.values(): result += float(buff.values.get(name,0))
+	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 / 실렌 armour.
+	if name == "MoveSpeedDecrease" and result > 0.0 and world != null and world.has_method("_equipment_original_defense_sum"):
+		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct")),100.0)/100.0
 	return result
 
 func blocks(name: String) -> bool:

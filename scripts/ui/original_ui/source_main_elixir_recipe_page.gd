@@ -6,16 +6,18 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## several results), the count buttons and 엘릭서 제조.
 ## The quote, the confirmation, the craft, its save and its chances are the
 ## existing crafting owner's (renewal_crafting.gd, world._craft_quote).
-## Not shown: 제조 실패 횟수 / 보상 받기. It needs a saved failure count, which
-## this game does not keep.
+## 제조 실패 횟수 / 보상 받기 stands on the recipe that can fail; its count and
+## reward are scripts/growth/elixir_craft_fails523.gd.
 const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const Production=preload("res://scripts/ui/original_ui/source_main_production_window.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
+const Fails=preload("res://scripts/growth/elixir_craft_fails523.gd")
 const PAGE="UI/Elixir/Elixir_Tab_Recipe.csb"
 const TAB="UI/Elixir/Elixir_List_Button.csb"
 const G="Elixir_Tab_Recipe_Group_Elixir/Nd_Recipe_Group/"
 const ITEM=G+"Elixir_RecipeItem/"
 const BUTTONS=G+"Nd_Btn/"
+const FAILS=G+"Nd_ElixirRecipeCount/"
 const PLACES: int=4
 ## The most the 제작 window makes at once (source_main_production_window.gd).
 const MOST: int=20
@@ -52,6 +54,9 @@ func _build_stage() -> Dictionary:
 		_show_probability()
 		var item: Dictionary=_locate(_scene,_out,ITEM+"Nd_RecipeItem")
 		if item.get("ok",false):item.player.play("Fx_Loop",true)
+		var full: Dictionary=_locate(_scene,_out,FAILS+"Fx_Gauge")
+		var holder: Variant=full.player.source_nodes.get(full.offset) if full.get("ok",false) else null
+		if is_instance_valid(holder) and holder.has_meta("source_project_player"):holder.get_meta("source_project_player").play("Fx_Loop",true)
 	return result
 
 func _show_probability() -> void:
@@ -70,7 +75,16 @@ func _spec() -> Dictionary:
 	var chance: bool=recipe.has("outcomes")
 	var ready: bool=quote.get("ok",false)
 	var most: int=_most()
-	var spec: Dictionary={G+"Nd_ElixirRecipeCount":{"visible":false},
+	var need: int=Fails.need()
+	var fails: int=int(owner.elixir_craft_fails)
+	var reward: bool=Fails.ready(owner)
+	var spec: Dictionary={G+"Nd_ElixirRecipeCount":{"visible":Fails.counts(recipe) and need>0},
+		FAILS+"Label_Num_1":{"role":"source_text","text":"%02d / %02d" % [fails,need]},
+		FAILS+"Gauge_Bar":{"role":"source_percent","percent":clampf(100.0*fails/maxf(1.0,need),0.0,100.0)},
+		FAILS+"Fx_Gauge":{"visible":reward},
+		FAILS+"Btn_Reward":{"activate":Callable(self,"_claim")},
+		FAILS+"Btn_Reward/Normal":{"visible":reward},
+		FAILS+"Btn_Reward/Disabled":{"visible":not reward},
 		# The slots own a Btn_Probability as well: _show_probability picks the page's.
 		"Btn_Probability":{"visible":false,"activate":Callable(self,"_probability")},
 		ITEM+"Nd_RecipeItem/Nd_Info/Label_Percent":{"role":"source_text","text":"?%" if chance else "100%"},
@@ -171,6 +185,15 @@ func _probability() -> Dictionary:
 		chances.append("%s %.2f%%" % ["지급 없음" if outcome.get("empty_result",false) else "%s ×%d" % [str(outcome.item).get_slice(" · 원본#",0),int(outcome.quantity)],float(outcome.probability)/10000.0])
 	_message(" / ".join(chances))
 	return {"ok":true,"outcomes":chances.size()}
+
+func _claim() -> Dictionary:
+	var result: Dictionary=Fails.claim(world())
+	if result.get("ok",false):
+		var name: String=str(world().source_item_record(int(result.item_class_id)).get("name",""))
+		_message("보상 획득 · %s ×1" % name)
+		refresh()
+	else:_message(str(result.error))
+	return result
 
 func _craft() -> Dictionary:
 	var owner: Object=world()

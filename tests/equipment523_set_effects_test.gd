@@ -18,6 +18,10 @@ class Status extends RefCounted:
 	var effects: Dictionary = {}
 	func set_modifiers(target: Node, source: String, duration: float, values: Dictionary) -> void:
 		effects[source] = {"id":target.get_instance_id(),"duration":duration,"values":values}
+	func set_source_debuff(target: Node, source: String, duration: float, values: Dictionary, _debuff: Dictionary) -> bool:
+		set_modifiers(target, source, duration, values)
+		return true
+	func buff_identity(buff_id: int) -> Dictionary: return {"buff_id":buff_id}
 	func remove_modifiers(_target: Node, source: String) -> void: effects.erase(source)
 
 class Skills extends RefCounted:

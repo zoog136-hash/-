@@ -1,5 +1,6 @@
 extends SceneTree
 ## Actual Main/Drive-restored523 pack. Currency and spatial results stay separate.
+const CURSOR="character_source_cursor"
 const QA=preload("res://tests/qa_class_selection.gd")
 var checks:int=0
 var failures:Array[String]=[]
@@ -12,18 +13,39 @@ func check(ok:bool,label:String)->void:
 	if not ok:failures.append(label);printerr("AUTO_HUNT_GEM_MAIN_FAIL: ",label)
 func snapshot(w:Node)->Dictionary:
 	return {"gold":w.gold,"inventory":JSON.stringify(w.inventory,"",true,true),"instances":JSON.stringify(w.item_instances,"",true,true),"position":w.player.global_position,"auto":w.player.auto_enabled,"path":w.player.click_path.duplicate(),"sha":FileAccess.get_sha256(w.save_path())}
+## A load opens the original map again; the character then stands at its cell.
+func reopened(w:Node)->void:
+	await process_frame
+	await QA.wait_for_aden_source(self,w)
+## The saved cell: the original map's own cursor, never the older map's
+## "position" beside it.
+func native_place(w:Node,saved:Dictionary)->Array:
+	var cursor:Dictionary=saved.get(CURSOR,{}) if w.current523_aden_source_active() else {}
+	return cursor.get("source_position",[]).map(func(value:Variant)->int:return int(value))
+## Another Land's quote names no cell: the arrival stands in the ground's own box.
+func arrived(w:Node,quote:Dictionary,entry:Dictionary)->bool:
+	if quote.has("destination"):return w.player.global_position==quote.destination
+	var here:Dictionary=w.orim_current_land()
+	var box:Dictionary=entry.destinations[0].territory
+	return int(here.land_id)==int(quote.land_id) and Rect2i(int(box.StartX),int(box.StartY),int(box.EndX)-int(box.StartX)+1,int(box.EndY)-int(box.StartY)+1).has_point(Vector2i(int(here.cell[0]),int(here.cell[1])))
 func run()->void:
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("AUTO_HUNT_GEM_MAIN_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original source pack"}))
+		quit()
+		return
 	var scene=load("res://Main.tscn") as PackedScene
 	check(scene!=null,"production Main loads")
 	if scene==null:quit(1);return
 	var w=scene.instantiate();root.add_child(w);w.set_process(false);w.save_timer=-100000.0
 	check(QA.enter_game(w),"actual Main/class startup")
+	# The original map turns AUTO off as it opens: start from the opened one.
+	await QA.wait_for_aden_source(self,w)
 	w.player.set_physics_process(false)
 	if is_instance_valid(w.field_population):w.field_population.set_process(false)
 	w.level=99;w.gold=1234567;w.inventory["다이아"]=100;w.player.auto_enabled=true
 	check(w._save_game(true)==OK,"real initial save with existing inventory wallet")
 	var baseline:Dictionary=snapshot(w)
-	w._update_hud();w.hud._navigate("auto");await process_frame
+	w._update_hud();w.hud.open_macro_info();await process_frame
 	var view=w.hud.find_child("AutoHuntingDestinations",true,false)
 	check(view!=null and view.is_visible_in_tree(),"Gem option mounted in actual AUTO UI")
 	view.local_enabled.button_pressed=true
@@ -87,21 +109,22 @@ func run()->void:
 		check(reentrant_code=="BUSY","Gem reentrant spend blocked")
 		w.equipment_collections.test_save_writer=Callable()
 		view.move_button.pressed.emit()
-		check(view.status.text.contains("완료") and w.player.global_position==candidate.destination,"actual Gem movement succeeds through UI")
+		check(view.status.text.contains("완료") and arrived(w,candidate,entries[region]),"actual Gem movement succeeds through UI")
 		check(w.gold==1234567 and int(w.inventory.get("다이아",0))==100-int(candidate.price),"only exact original Gem fee debited; no Adena conversion")
 		var prior_items:Dictionary=JSON.parse_string(str(before.inventory));prior_items.erase("다이아")
 		var next_items:Dictionary=JSON.parse_string(JSON.stringify(w.inventory));next_items.erase("다이아")
 		check(prior_items==next_items and JSON.stringify(w.item_instances,"",true,true)==str(before.instances),"all other inventory and physical IDs preserved")
 		check(w.hud.currency_balances["다이아"]==int(w.inventory.get("다이아",0)) and view.details.text.contains(str(int(w.inventory.get("다이아",0)))),"HUD and destination UI show remaining Gem")
 		var saved:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
-		check(int(saved.inventory["다이아"])==int(w.inventory["다이아"]) and int(saved.gold)==1234567 and saved.position==[candidate.destination.x,candidate.destination.y],"Gem debit and destination durable in same save")
+		check(int(saved.inventory["다이아"])==int(w.inventory["다이아"]) and int(saved.gold)==1234567 and native_place(w,saved)==w.orim_current_land().cell.map(func(value:Variant)->int:return int(value)),"Gem debit and destination durable in same save")
 		var after:Dictionary=snapshot(w)
-		check(w.auto_hunting_move(id,link).code=="ALREADY_THERE" and snapshot(w)==after,"duplicate Gem activation cannot debit twice")
+		check(w.auto_hunting_move(id,link).code==("MAP_REFUSED" if candidate.has("area_id") else "ALREADY_THERE") and snapshot(w)==after,"duplicate Gem activation cannot debit twice")
 		var point:Vector2=w.player.global_position;var balance:int=int(w.inventory["다이아"])
-		w.inventory["다이아"]=1;w._load_game(true)
+		w.inventory["다이아"]=1;w._load_game(true);await reopened(w)
 		check(w.player.global_position==point and int(w.inventory["다이아"])==balance and w.gold==1234567,"actual reload restores Gem debit and destination")
 		check(FileAccess.get_sha256(w.save_path())==after.sha,"reload does not rewrite saved bytes")
 		successful_moves=1
+		w.inventory["다이아"]=1000 # Every Gem ground is open: enough for all of them.
 		for row:Dictionary in scan:
 			if not bool(row.ok) or int(row.schedule)==id:continue
 			var previous_balance:int=int(w.inventory.get("다이아",0))
@@ -118,9 +141,9 @@ func run()->void:
 		check(w._save_game(true)==OK,"exact Gem balance durably staged by test fixture")
 		var zero:Dictionary=w.auto_hunting_move(id,link)
 		check(zero.ok and not w.inventory.has("다이아"),"actual exact-fee Gem movement consumes balance to zero")
-		w._load_game(true)
+		w._load_game(true);await reopened(w)
 		check(not w.inventory.has("다이아") and w.auto_hunting_gem_wallet().balance==0,"zero Gem balance survives reload without a grant")
-		w.hud._navigate("auto");await process_frame
+		w.hud.open_macro_info();await process_frame
 		view=w.hud.find_child("AutoHuntingDestinations",true,false)
 		view.regions.select(region);view.regions.item_selected.emit(region)
 		check(view.move_button.disabled and view.details.text.contains("다이아 0"),"reopened UI shows zero balance and blocks another fee")

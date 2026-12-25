@@ -236,16 +236,14 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 			service.apply_thunder_mark(catalog.resolve(record), target)
 			service.triggered_fx -= 1
 
-## 익스플로전 ON puts the leap 113792 in the place of 리프 어택's 113642
-## (SpellTransformID): the caster jumps to a monster it can reach, and the option
-## runs where it lands. Without a free way 리프 어택 strikes from afar as ever.
+## 익스플로전 ON puts the leap 113792 in the place of 113642, the ON form of
+## 리프 어택 (SpellTransformID): with both ON the caster jumps to a monster it can
+## reach (attack_forms523.advance), and the option runs where it lands.
 func prepare_leap(skill: Dictionary, target: TwilightMonster) -> void:
-	if owner_ref == null or bool(target.get_meta("is_player_combatant", false)) or service.world.player.is_held(): return
+	if owner_ref == null or not service.attack_forms.advance(skill, target) or bool(target.get_meta("is_player_combatant", false)): return
 	var spell: float = float(skill.get("source523", {}).get("spell_id", 0))
 	for option: Dictionary in options():
-		if not option.has("leap") or not option.leap.has(spell) or not _usable(option, {}, true): continue
-		if service.PUBLIC_COMBAT.forward_landing(service.world, skill, target).is_finite():
-			skill.merge({"reference_dash":true, "landing523":option.key}, true)
+		if option.has("leap") and option.leap.has(spell) and _usable(option, {}, true): skill["landing523"] = option.key
 
 func on_landing(skill: Dictionary, target: TwilightMonster) -> void:
 	for option: Dictionary in options():
@@ -512,8 +510,13 @@ func _strip(option: Dictionary, target: TwilightMonster) -> void:
 ## its AC (easier to hit), like 썬더 마크. DamageReductionDecreasePercent: its
 ## reduction counts for that much less (status_service.cut_reduction).
 func _weaken(option: Dictionary, target: TwilightMonster) -> void:
-	var change: Dictionary = {"reduction_cut":float(option.weaken.reduction_percent)} if option.weaken.has("reduction_percent") else {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)}
-	service.status.set_modifiers(target, option.key, float(option.weaken.seconds), change)
+	var change: Dictionary = {"source_reduction_decrease_pct":float(option.weaken.reduction_percent)} if option.weaken.has("reduction_percent") else {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)}
+	# Its own BuffClass: it adds up with the skills' debuffs like any other.
+	var source523 = service.catalog.source523
+	var spell: int = int(option.spell) if option.has("spell") else int(source523.SOURCE_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))
+	var buff: int = source523._spell_value(spell, "BuffClassID")
+	if buff > 0: service.status.set_source_debuff(target, option.key, float(option.weaken.seconds), change, source523._source_debuff(buff))
+	else: service.status.set_modifiers(target, option.key, float(option.weaken.seconds), change)
 	if option.has("spell"): service._emit_verified_source_effect(option.skill, "success", target.combat_hit_position())
 	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
 
@@ -601,8 +604,23 @@ func _strike(entry: Dictionary) -> void:
 	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):
 		_line.append({"skill":skill, "wave":wave, "map":entry.map, "target":weakref(victim), "life_id":victim.life_id, "link":link})
+		if bool(wave.get("fixed", false)): _line.back()["hit"] = _fixed_hit.bind(skill, int(wave.base))
 		# A jump starts where the last one landed.
 		if wave.has("jumps"): link = victim.combat_hit_position()
+	if not waiting: _land(hits_per_frame)
+
+## A wave whose original damage is in no table (헤라클레스): its former fixed
+## amount, past the damage formula as before.
+func _fixed_hit(victim: TwilightMonster, skill: Dictionary, amount: int) -> void:
+	victim.take_damage(amount, false, "skill_pulse")
+	service._emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
+
+## Hits of another owner's area (포텐셜) join the line: hit(victim) for each
+## that still lives on this map when its turn comes.
+func line_up(victims: Array, hit: Callable) -> void:
+	var waiting: bool = not _line.is_empty()
+	for victim: TwilightMonster in victims:
+		_line.append({"skill":{}, "map":service.world.field_map, "target":weakref(victim), "life_id":victim.life_id, "hit":hit})
 	if not waiting: _land(hits_per_frame)
 
 func _hits(part: Dictionary) -> int: return maxi(1, int(part.skill.get("hits", 1)))
@@ -619,6 +637,9 @@ func _land(budget: int) -> void:
 		var victim: TwilightMonster = part.target.get_ref()
 		if service.world.hp <= 0 or not is_same(part.map, service.world.field_map) or not is_instance_valid(victim) or victim.dead or victim.life_id != int(part.life_id): continue
 		budget -= _hits(part)
+		if part.has("hit"):
+			part.hit.call(victim)
+			continue
 		var wave: Dictionary = part.wave
 		service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
 		if part.skill.has("hits"): service._reference_hit_series(part.skill, victim)

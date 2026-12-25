@@ -23,6 +23,8 @@ var clan_id: String = ""
 var potions: int = 30
 var potion_cooldown: float = 0.0
 var pvp_damage: int = 0
+## Damage a second to a boss (ai_user_service.gd _strike_monster).
+var boss_dps: float = 1.0
 var pvp_reduction: int = 0
 ## 랭커 버프 'PVP 무기 크리티컬 확률': its weapon attacks on the player only.
 var pvp_weapon_critical: int = 0
@@ -71,6 +73,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	hp = max_hp
 	mp = 0; max_mp = 0
 	attack_power = int(stats.get("attack_power",10))
+	boss_dps = float(stats.get("boss_dps",1.0))
 	armor_class = int(stats.get("armor_class",-10))
 	defense_value = 0
 	magic_resistance = int(stats.get("magic_resistance",20))
@@ -278,6 +281,7 @@ func receive_monster_hit(attacker: TwilightMonster) -> void:
 
 func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
 	damage_hit_count += 1
+	_wake_on_hit(_damage_kind)
 	if service != null and attacker_id != "monster" and service.battle() == null: service.state.add_damage(user_id, attacker_id, mini(amount, hp))
 	hp = maxi(0, hp - amount)
 	hp_bar.value = hp
@@ -358,9 +362,9 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	if retreating: return
-	# Forced on the caster: no other foe, no potion (CannotUseItem) and no way
+	# Forced on the caster (unless blind): no other foe, no potion (CannotUseItem) and no way
 	# home (CannotTeleport) until it ends.
-	if taunt_remaining > 0.0 and service.foe_valid(self, target_player, "player"):
+	if taunt_remaining > 0.0 and not source_option_cannot_see() and service.foe_valid(self, target_player, "player"):
 		if foe != target_player:
 			foe = target_player; foe_kind = "player"
 			path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
@@ -371,6 +375,7 @@ func _think() -> void:
 		retreating = true
 		service.retreat(self)
 		return
+	if source_option_cannot_see(): return # no foe is seen: _act wanders
 	var choice: Dictionary = service.choose_foe(self)
 	var next: Node = choice.get("node", null)
 	if next != foe:
@@ -388,7 +393,9 @@ func _act(delta: float) -> void:
 		velocity = _fear_velocity() if is_feared() and not is_held() else Vector2.ZERO
 		if velocity != Vector2.ZERO: _move_on_map()
 		return
-	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind):
+	# 쉐도우 블라인드 (CannotSee): it loses its foe, also one that hits it meanwhile.
+	if foe == null or source_option_cannot_see() or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind):
+		if motion.active and source_option_cannot_see(): motion.cancel_attack()
 		foe = null; foe_kind = ""
 		_wander(delta)
 		return

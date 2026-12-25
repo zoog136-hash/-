@@ -412,7 +412,11 @@ func quote_slot(kind: String) -> Dictionary:
 	var offer: Dictionary = source.slot_offers[kind]
 	var owned: int = int(state.get("slot_expansions",{}).get(kind,0))
 	if owned+int(offer.amount) > int(policy.get("maximum_slot_expansions",45)): return fail("자체 정책의 슬롯 확장 한도입니다")
-	if int(world.inventory.get("다이아",0)) < int(offer.cost): return fail("다이아가 부족합니다")
+	if int(world.inventory.get("다이아",0)) < int(offer.cost):
+		# The row still names what it would buy and for how much.
+		var short: Dictionary = fail("다이아가 부족합니다")
+		short.merge({"amount":int(offer.amount),"cost":int(offer.cost)})
+		return short
 	return {"ok":true,"kind":kind,"cost":int(offer.cost),"amount":int(offer.amount),"revision":state.revision,"purchase_id":int(offer.purchase_id),"message":""}
 
 func expand_slot(request: Dictionary) -> Dictionary:
@@ -478,8 +482,7 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if kind == "item":
 		var physical: Dictionary = entry.item.physical
 		if ownership({"item_instances":world.item_instances,"warehouse":world.warehouse.snapshot(),"equipment_collections":world.equipment_collections.export_state(),"ground_drops":world._ground_drops_snapshot()}).has(str(entry.item.id)): return fail("같은 물리 장비 ID가 이미 존재합니다")
-		var weight: int = int(world.item_weight_index.get(str(physical.name),3))
-		if world._inventory_total_weight()+weight > world._carrying_capacity(): return fail("소지품 무게가 초과됩니다")
+		if preload("res://scripts/loot/carried_weight523.gd").over(world,world.inventory,{str(physical.name):1}): return fail("소지품 무게가 초과됩니다")
 	var out: Dictionary = {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
 	if kind == "exp": out.merge({"lost":int(entry.exp),"restored":restored_experience(int(entry.exp),mode)})
 	return out

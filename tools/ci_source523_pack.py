@@ -16,7 +16,12 @@ Fail-closed checks before anything is used:
 * add-ons are checked the same way against their own descriptor;
 * only the add-ons named in tools/ci_source523_addons.json are installed (the
   same list the game pack build uses), each must be present, and no add-on
-  may overlap a file the pack or an earlier add-on installed.
+  may overlap a file the pack or an earlier add-on installed;
+* the UI scenes a game add-on carries decoded (`decoded_scenes` of the newest
+  tools/pack/addon_aNN_members.json) are decoded here from the same original
+  .csb, checked against the SHA-256 in that list. The game add-ons themselves
+  are not installed: their pictures are already in the resource parts, and
+  their startup seed and cooked actors fit only the game pack.
 The game's readers then verify their own SHA-256 pins (tables, manifests).
 
 Only counts, sizes, pack/add-on IDs and manifest pins are printed. Pack bytes
@@ -30,6 +35,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import sys
 import zipfile
 
 PREFIX = 'source523/'
@@ -43,6 +49,8 @@ ADDON_SCHEMA = 'twilight-client523-resource-addon-v1'
 PART_NAME = re.compile(r'^twilight523-resources-(\d+)of(\d+)\.zip$')
 ADDON_NAME = re.compile(r'^twilight523-addon-[a-z0-9-]+\.zip$')
 ADDON_LIST = Path(__file__).with_name('ci_source523_addons.json')
+PACK_TOOLS = Path(__file__).with_name('pack')
+MEMBER_LIST = re.compile(r'^addon_a(\d+)_members\.json$')
 
 
 class PackError(ValueError):
@@ -108,7 +116,28 @@ def load_addon_list(path: Path = ADDON_LIST) -> list:
     return names
 
 
-def prepare(zips: Path, output: Path, allowed_addons: list | None = None) -> dict:
+def load_scene_list(folder: Path = PACK_TOOLS) -> dict:
+    """decoded_scenes of the newest game add-on list (each list holds all of the one before)."""
+    lists = [(int(match.group(1)), path) for path in folder.iterdir() if (match := MEMBER_LIST.match(path.name))]
+    return json.loads(max(lists)[1].read_text()).get('decoded_scenes') or {} if lists else {}
+
+
+def decode_scenes(output: Path, scenes: dict) -> None:
+    if not scenes:
+        return
+    sys.path.insert(0, str(PACK_TOOLS))
+    from make_addon_pack import decoded_scene  # the function the game add-on is built with
+    for name, row in sorted(scenes.items()):
+        safe_member(PREFIX + name)
+        safe_member(PREFIX + row[0])
+        source, target = output / row[0], output / name
+        require(source.is_file(), 'the original of a decoded scene is not in the pack')
+        require(not target.exists(), 'a decoded scene is already installed')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(decoded_scene(name, row, source.read_bytes()))
+
+
+def prepare(zips: Path, output: Path, allowed_addons: list | None = None, scenes: dict | None = None) -> dict:
     require(not output.exists() or not any(output.iterdir()), 'output must be new or empty')
     output.mkdir(parents=True, exist_ok=True)
     parts = {}
@@ -189,10 +218,11 @@ def prepare(zips: Path, output: Path, allowed_addons: list | None = None) -> dic
         path.unlink()
     if merged:
         (output / ADDONS).write_text(json.dumps(merged, indent='\t', sort_keys=True))
+    decode_scenes(output, scenes or {})
     sections = {k: v.get('manifest_sha256') for k, v in descriptor.items() if isinstance(v, dict) and 'manifest_sha256' in v}
     return {'pack_id': pack_id, 'parts': len(parts), 'members': len(listed), 'bytes': written,
             'tables_sha256': descriptor.get('tables', {}).get('sha256'), 'sections': sections,
-            'addons': addon_ids, 'addon_sections': {k: v.get('manifest_sha256') for k, v in merged.items()}}
+            'addons': addon_ids, 'decoded_scenes': len(scenes or {}), 'addon_sections': {k: v.get('manifest_sha256') for k, v in merged.items()}}
 
 
 def main() -> None:
@@ -201,7 +231,7 @@ def main() -> None:
     parser.add_argument('--output', type=Path, required=True, help='new folder for the extracted pack')
     parser.add_argument('--addon-list', type=Path, default=ADDON_LIST, help='JSON naming the add-ons to install')
     args = parser.parse_args()
-    report = prepare(args.zips.resolve(), args.output.resolve(), load_addon_list(args.addon_list))
+    report = prepare(args.zips.resolve(), args.output.resolve(), load_addon_list(args.addon_list), load_scene_list())
     print('SOURCE523_PACK_READY', json.dumps(report, sort_keys=True), flush=True)
 
 

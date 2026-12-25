@@ -2,6 +2,7 @@ extends RefCounted
 ## Source numeric invokes on equipped physical IDs. No spell/recursive attacks.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const ENHANCE=preload("res://scripts/crafting/patch523_enhancement.gd")
+const WEAPON_SPELLS=preload("res://scripts/crafting/weapon_spell_buff523.gd")
 static var fired: Array[Dictionary]=[]
 static var weapon_fired: Array[Dictionary]=[]
 static var spell_fired: Array[Dictionary]=[]
@@ -166,7 +167,11 @@ static func try_source_spell(world: Node,effect: Dictionary,target: Node,attack_
 	var profile: Dictionary=preload("res://scripts/crafting/current523_equipment_spell_profiles.gd").of(world.patch523_equipment,int(option.Param1))
 	var context: Dictionary={"source":"patch523_equipment","source_sha256":world.patch523_equipment.digest,"instance_id":effect.instance_id,"source_item_id":effect.source_item_id,"row_id":int(effect.row_id),"option_id":int(option.ID)}
 	var life: int=int(target.get("life_id"))
-	if not preload("res://scripts/crafting/patch523_equipment_spells.gd").eligible(world,profile,target,life,context) or not roll(world,int(effect.probability)):return {}
+	if not preload("res://scripts/crafting/patch523_equipment_spells.gd").eligible(world,profile,target,life,context):return {}
+	# 포텐셜 puts another spell in the place of this one: the same single roll.
+	var other: Dictionary=WEAPON_SPELLS.replacement(world,int(option.Param1))
+	if not WEAPON_SPELLS.reaches(world,other,target) or not roll(world,int(effect.probability)):return {}
+	if not other.is_empty():return WEAPON_SPELLS.run(world,other,target)
 	var result: Dictionary=world.original_skills.execute_equipment_source_spell(profile,target,life,context)
 	result["activated"]=result.get("ok",false)
 	return result

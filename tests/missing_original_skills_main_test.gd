@@ -217,7 +217,7 @@ func armour_piercing() -> void:
 	for i: int in 3000:
 		skills.status.clear()
 		attack(target, "ranged")
-		if skills.status.modifier(target, "reduction_cut") > 0.0: landed += 1
+		if skills.status.modifier(target, "source_reduction_decrease_pct") > 0.0: landed += 1
 	evidence["rate " + key] = [landed, 3000]
 	check(landed == fired(key) and absf(landed - 150.0) < 5.0 * sqrt(150.0), "5%% of the attacks: %d" % landed)
 	skills.status.clear()
@@ -233,18 +233,18 @@ func armour_piercing() -> void:
 	check(plain - before == 4, "4 more of 1000 pass: %d, %d" % [before, plain])
 	check(until(key, target, 2000, "ranged"), "again")
 	skills.status.tick(15.9)
-	check(skills.status.modifier(target, "reduction_cut") == 10.0, "still at 15.9 s")
+	check(skills.status.modifier(target, "source_reduction_decrease_pct") == 10.0, "still at 15.9 s")
 	skills.status.tick(0.2)
-	check(skills.status.modifier(target, "reduction_cut") == 0.0 and amount.call(target) == 40, "over after 16 s")
+	check(skills.status.modifier(target, "source_reduction_decrease_pct") == 0.0 and amount.call(target) == 40, "over after 16 s")
 	skills.status.set_modifiers(target, "검증", 100.0, {"reduction":-20})
-	skills.status.set_modifiers(target, "proc", 16.0, {"reduction_cut":10.0})
+	skills.status.set_modifiers(target, "proc", 16.0, {"source_reduction_decrease_pct":10.0})
 	check(skills.status.effective_reduction(target) == -20.0, "a negative reduction stays")
 	# An AI user's own reduction and that of an original monster buff.
 	var user: AI_USER = ai_user(Vector2(60, 40), 300)
 	if check(user != null, "an AI user"):
 		var hit: Callable = func() -> int: return lost([user], func() -> void: user.take_damage(1000))[0]
 		var whole: int = hit.call()
-		skills.status.set_modifiers(user, "proc", 16.0, {"reduction_cut":10.0})
+		skills.status.set_modifiers(user, "proc", 16.0, {"source_reduction_decrease_pct":10.0})
 		var cut: int = hit.call()
 		evidence["1000 damage against an AI user, reduction 300"] = [whole, cut]
 		check(whole == 700 and cut == 730, "an AI user: %d, %d" % [whole, cut])
@@ -263,7 +263,7 @@ func armour_piercing() -> void:
 	give(target, buff)
 	skills.status.clear()
 	var own: int = 5000 - npc.extensions.before_damage(target, 5000, "ranged")
-	skills.status.set_modifiers(target, "proc", 16.0, {"reduction_cut":10.0})
+	skills.status.set_modifiers(target, "proc", 16.0, {"source_reduction_decrease_pct":10.0})
 	var less: int = 5000 - npc.extensions.before_damage(target, 5000, "ranged")
 	evidence["monster buff %d reduction" % int(buff.ID)] = [own, less]
 	check(own >= 50 and less == roundi(own * 0.9), "a monster's buff: %d, %d" % [own, less])
@@ -524,13 +524,15 @@ func leap() -> void:
 	for on: bool in [false, true]:
 		world.player.global_position = from
 		learn([LEAP, BLAST])
+		# The leap is the ON form of 리프 어택 (113642); 익스플로전 ON changes it.
+		skills.toggles[LEAP] = on
 		skills.toggles[BLAST] = on
 		world.inventory[STONE] = 70000
 		var target: TwilightMonster = spawn(Vector2(220, 0))
 		var beside: TwilightMonster = spawn(Vector2(220, 60))
 		var hits: Array = lost([beside], func() -> void: check(cast.call(target), "리프 어택: %s" % said()))
 		check(fired(key) == (1 if on else 0) and (hits[0] > 150) == on, "ON %s: beside the target %s" % [on, hits])
-		check((world.player.global_position.distance_to(target.global_position) < 30.0) == on and (world.player.global_position == from) == (not on), "it leaps only with 익스플로전 ON")
+		check((world.player.global_position.distance_to(target.global_position) < 30.0) == on and (world.player.global_position == from) == (not on), "it leaps only when ON")
 		check(70000 - int(world.inventory[STONE]) == 7, "its own seven 인장석 only")
 		if not on: continue
 		var casts: int = 0
@@ -570,7 +572,8 @@ func leap() -> void:
 	learn([LEAP])
 	skills.toggles[BLAST] = true
 	world.inventory[STONE] = 100
-	check(cast.call(spawn(Vector2(220, 0))) and world.player.global_position == from and fired(key) == 0, "not learned: as before")
+	# 리프 어택 starts ON: it leaps by itself, without the burst.
+	check(cast.call(spawn(Vector2(220, 0))) and world.player.global_position != from and fired(key) == 0, "not learned: the leap only")
 	world.inventory.erase(STONE)
 
 func other_classes() -> void:

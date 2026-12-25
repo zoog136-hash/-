@@ -220,6 +220,9 @@ func _run() -> void:
 	if root.get_node_or_null("Source523Pack") != null:
 		check(addon_button != null and addon_button.visible, "the title offers the add-on installer")
 		if addon_button != null:
+			var notices: Array[Node] = titled.get_children().filter(func(node: Node) -> bool: return node is Label and (node as Label).visible and (node as Label).anchor_top == 0.0 and not (node as Label).text.is_empty())
+			check(not notices.is_empty() and notices.all(func(node: Node) -> bool: return (node as Label).get_global_rect().end.y <= addon_button.get_global_rect().position.y + 1.0), "the installer button covers neither the version nor the pack notice")
+		if addon_button != null:
 			var on_button := InputEventMouseButton.new()
 			on_button.button_index = MOUSE_BUTTON_LEFT
 			on_button.pressed = true

@@ -16,6 +16,8 @@ const DIAMOND := "다이아"
 ## week starting Wednesday 05:00 like the original weekly notice of the 523
 ## shop ("주간 수요일 05시").
 const WEEK_START_WEEKDAY: int = 3
+## UIErrorTextData_Korean 431.
+const NO_ADENA := "아데나가 부족합니다."
 
 var state: Dictionary = fresh()
 var save_blocked: bool = false
@@ -29,7 +31,7 @@ var now_override: int = -1
 var _blocked_raw: Variant = null
 
 static func fresh() -> Dictionary:
-	return {"schema":SCHEMA,"slots":["",""],"week":-1,"board":{},"rerolls":0,"accepted":{},"merges":0}
+	return {"schema":SCHEMA,"slots":["",""],"week":-1,"board":{},"rerolls":0,"accepted":{},"carried":{},"merges":0}
 
 func configure(world: Object) -> void:
 	_world = weakref(world)
@@ -67,6 +69,7 @@ static func validate(value: Variant) -> String:
 	for id: Variant in value.slots:
 		if not id is String: return "지배석 슬롯 저장 오류"
 	if not value.get("board") is Dictionary or not value.get("accepted") is Dictionary: return "지배석 퀘스트 저장 오류"
+	if not value.get("carried",{}) is Dictionary: return "지배석 퀘스트 저장 오류"
 	return ""
 
 func export_state() -> Variant:
@@ -98,9 +101,10 @@ func import_state(value: Variant) -> void:
 			for slot_key: Variant in loaded.board[floor_key]: slots[str(slot_key)] = int(loaded.board[floor_key][slot_key])
 			board[str(floor_key)] = slots
 		loaded.board = board
-		var accepted: Dictionary = {}
-		for key: Variant in loaded.accepted: accepted[str(key)] = int(loaded.accepted[key])
-		loaded.accepted = accepted
+		for part: String in ["accepted","carried"]:
+			var entry: Dictionary = {}
+			for key: Variant in loaded[part]: entry[str(key)] = int(loaded[part][key])
+			loaded[part] = entry
 	state = loaded
 	_drop_missing_slots()
 
@@ -225,6 +229,10 @@ func unequip(index: int) -> Dictionary:
 	return {"ok":true,"slot":index}
 
 func _after_change() -> void:
+	_show_change()
+	if _w() != null: _w()._request_deferred_save()
+
+func _show_change() -> void:
 	var world: Object = _w()
 	if world == null: return
 	if world.has_method("_refresh_speed_modifiers"): world._refresh_speed_modifiers()
@@ -233,7 +241,6 @@ func _after_change() -> void:
 	if world.get("hud") != null:
 		world.hud.refresh_inventory(world.inventory)
 	world._update_hud()
-	world._request_deferred_save()
 
 ## The set of the three equipped stones: {active, set_id, name, title, grade,
 ## entries, desc, kinds} — a set needs one kind in all three slots; its grade
@@ -296,13 +303,23 @@ func merge_quote(ids: Array) -> Dictionary:
 	var same: int = -1
 	if groups.size() == 1 and grades.size() == 1 and ids.size() == SRC.MERGE_MAX:
 		same = int(c.same_group.get(int(groups.keys()[0]),-1))
-	return {"ok":true,"price":price,"grades":(band.grades as Array).duplicate(true),"base_groups":(c.base_groups as Array).duplicate(true),"same_group":int(groups.keys()[0]) if same >= 0 else -1,"same_group_probability_raw":same,"min_grade":min_grade,"count":ids.size()}
+	return {"ok":true,"price":price,"grades":(band.grades as Array).duplicate(true),"base_groups":(c.base_groups as Array).duplicate(true),"same_group":int(groups.keys()[0]) if same >= 0 else -1,"same_group_probability_raw":same,"min_grade":min_grade,"count":ids.size(),"cost":merge_cost()}
 
+## The adena of one merge, -1 when the tables do not name it.
+func merge_cost() -> int:
+	var constants: Dictionary = contract().get("constants",{})
+	return int(constants.get(SRC.MERGE_COST,-1)) if int(constants.get(SRC.MERGE_CURRENCY,0)) == 1 else -1
+
+## The stones, the adena and the result are one save: a refused save leaves
+## all of them, and the same draw, as they were.
 func merge(ids: Array) -> Dictionary:
 	var quote: Dictionary = merge_quote(ids)
 	if not quote.get("ok",false): return quote
 	var c: Dictionary = contract()
 	var world: Object = _w()
+	if int(quote.cost) < 0: return _fail("원본 합성 비용을 확인할 수 없습니다")
+	if int(world.gold) < int(quote.cost): return _fail(NO_ADENA)
+	var drawn: int = rng.state
 	var grade_roll: int = rng.randi_range(0,SRC.PROBABILITY_SCALE-1)
 	var grade: int = SRC.pick(quote.grades,grade_roll)
 	var group: int = -1
@@ -317,34 +334,37 @@ func merge(ids: Array) -> Dictionary:
 	if output_id <= 0: return _fail("합성 결과 아이템이 원본 표에 없습니다")
 	var output: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % output_id)
 	if output.is_empty() or stone_info(output).is_empty(): return _fail("합성 결과 아이템이 게임 도감에 없습니다: %d" % output_id)
-	# Inputs are removed only after the result is known to be grantable.
+	var inventory: Dictionary = world.inventory.duplicate()
+	var instances: Dictionary = world.item_instances.duplicate()
 	var consumed: Array[String] = []
 	for raw: Variant in ids:
 		var id: String = str(raw)
-		var name: String = str(world.item_instances[id].get("name",""))
-		preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		world.item_instances.erase(id)
-		var left: int = int(world.inventory.get(name,0)) - 1
-		preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		if left > 0: world.inventory[name] = left
-		else: world.inventory.erase(name)
-		preload("res://scripts/loot/ownership_mark.gd").touch(world)
+		var name: String = str(instances[id].get("name",""))
+		instances.erase(id)
+		var left: int = int(inventory.get(name,0)) - 1
+		if left > 0: inventory[name] = left
+		else: inventory.erase(name)
 		consumed.append(name)
 	var output_name: String = str(output.get("name",""))
-	var before: Dictionary = {}
-	for key: Variant in world.item_instances: before[str(key)] = true
-	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	world.inventory[output_name] = int(world.inventory.get(output_name,0)) + 1
-	world._sync_item_instances()
-	var new_id: String = ""
-	for key: Variant in world.item_instances:
-		if not before.has(str(key)) and str(world.item_instances[key].get("name","")) == output_name: new_id = str(key)
-	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	if not new_id.is_empty() and not world.item_instances[new_id].has("record"): world.item_instances[new_id]["record"] = output.duplicate(true)
+	var next_id: int = int(world.next_item_instance_id)
+	while instances.has(str(next_id)) or world.item_instances.has(str(next_id)) or world.death_recovery.reserved(str(next_id)): next_id += 1
+	var new_id: String = str(next_id)
+	# As world._sync_item_instances makes a new original item.
+	instances[new_id] = {"name":output_name,"level":0,"element":"","element_level":0,"record":output.duplicate(true),"bless_state":str(output.get("bless_state","normal"))}
+	inventory[output_name] = int(inventory.get(output_name,0)) + 1
 	state.merges = int(state.merges) + 1
+	if world._save_game(true,{"inventory":inventory,"item_instances":instances,"next_item_instance_id":next_id+1,"gold":int(world.gold)-int(quote.cost)}) != OK:
+		state.merges = int(state.merges) - 1
+		rng.state = drawn
+		return _fail("합성 저장 실패 · 지배석과 아데나 보존")
+	world.inventory = inventory
+	world.item_instances = instances
+	world.next_item_instance_id = next_id+1
+	world.gold = int(world.gold) - int(quote.cost)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	var divination: int = divination_grade(grade,int(quote.min_grade))
-	_after_change()
-	return {"ok":true,"item_class_id":output_id,"name":output_name,"instance_id":new_id,"grade":grade,"group":group,"kept_kind":kept,"price":int(quote.price),"consumed":consumed,"divination_grade":divination}
+	_show_change()
+	return {"ok":true,"item_class_id":output_id,"name":output_name,"instance_id":new_id,"grade":grade,"group":group,"kept_kind":kept,"price":int(quote.price),"cost":int(quote.cost),"consumed":consumed,"divination_grade":divination}
 
 ## UIDominationStoneMergeDivinationProb: the grade the roulette shows before
 ## the result (presentation only), -1 when the table has no row for it.
@@ -360,6 +380,10 @@ func _roll_week() -> void:
 	# Forward only, as the routine missions: a clock set back keeps the week's
 	# quest, its count and its taken reward.
 	if week <= int(state.week): return
+	# A met goal's untaken reward stays for the one week after it (user decision
+	# 2026-12-25); an older one ends here.
+	var untaken: bool = int(state.accepted.get("done",0)) != 0 and int(state.accepted.get("claimed",0)) == 0
+	state.carried = state.accepted if untaken and week == int(state.week) + 7 else {}
 	state.week = week
 	state.rerolls = 0
 	state.accepted = {}

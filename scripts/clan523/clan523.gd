@@ -181,16 +181,15 @@ static func build(src: Variant) -> Dictionary:
 		if not _integer(row.get("Level")) or not _integer(row.get("RewardID")): return _fail("ClanReward 형식 오류")
 		buffs[int(row.Level)] = _buff(src,int(row.RewardID),units)
 	return {"ok":true,"levels":levels,"max_level":int(levels[-1].level),"policies":policies,"create_classes":classes,"create_class_names":class_names,
-		"owner_rank":owner,"attendance":_attendance(src),"donates":donates,"by_donate":by_donate,"weekly":weekly,"benefits":benefits,"buffs":buffs}
+		"owner_rank":owner,"attendance":_attendance(src),"attendance_steps":_attendance(src,"Clan"),"donates":donates,"by_donate":by_donate,"weekly":weekly,"benefits":benefits,"buffs":buffs}
 
 ## 혈맹 출석 of one member (AttendanceType ClanMember_Daily, AttendanceVersion
-## 58): the rewards of a day's attendance. The rewards by the number of members
-## that attended (type Clan, version 28) need a rule for AI members' attendance
-## and stay out (docs/clan523_missing_rules.md).
-static func _attendance(src: Variant) -> Array:
+## 58): the rewards of a day's attendance. Type Clan (version 28): one reward per
+## number of members that attended ("goal").
+static func _attendance(src: Variant, kind: String = "ClanMember_Daily") -> Array:
 	var type_id: int = -1
 	for row: Dictionary in src.rows("AttendanceType"):
-		if str(row.get("Name",""))=="ClanMember_Daily": type_id = int(row.get("ID",-1))
+		if str(row.get("Name",""))==kind: type_id = int(row.get("ID",-1))
 	var rewards: Array = []
 	for version: Dictionary in src.rows("AttendanceVersion"):
 		if type_id<0 or int(version.get("AttendanceTypeID",0))!=type_id or str(version.get("ServiceRegionCode",""))!="KR": continue
@@ -199,7 +198,7 @@ static func _attendance(src: Variant) -> Array:
 			if set_id!=0 and not preload("res://scripts/loot/current523_server_profile.gd").allows(null,set_id).get("ok",false): continue
 			var reward: Dictionary = _one(src,"Reward",int(link.get("RewardID",0)))
 			if str(_one(src,"RewardType",int(reward.get("RewardTypeID",0))).get("Name",""))!="Item": continue
-			rewards.append({"index":int(link.get("RewardIndex",0)),"reward_id":int(reward.ID),"class_id":int(reward.get("RewardClassID",0)),"amount":int(reward.get("Amount",0)),
+			rewards.append({"index":int(link.get("RewardIndex",0)),"goal":int(link.get("Goal",0)),"reward_id":int(reward.ID),"class_id":int(reward.get("RewardClassID",0)),"amount":int(reward.get("Amount",0)),
 				"bless":int(reward.get("ItemBlessCodeID",1)),"name":_text(src,int(_one(src,"ItemClass",int(reward.get("RewardClassID",0))).get("DescID",0)))})
 	return rewards
 
@@ -260,6 +259,7 @@ static func validate(value: Variant) -> String:
 			if not str(id).is_valid_int() or not _integer(value[key][id]) or int(value[key][id])<0: return "혈맹 저장 값 오류: "+key
 	if value.has("hunt_carry") and (not _integer(value.hunt_carry) or int(value.hunt_carry)<0 or int(value.hunt_carry)>=100): return "혈맹 저장 값 오류: hunt_carry"
 	if value.has("attended_day") and (not _integer(value.attended_day) or int(value.attended_day)<0): return "혈맹 저장 값 오류: attended_day"
+	if value.has("attended_yesterday") and (not _integer(value.attended_yesterday) or int(value.attended_yesterday)<0): return "혈맹 저장 값 오류: attended_yesterday"
 	if not value.get("weekly_claimed") is Array: return "혈맹 저장 값 오류: weekly_claimed"
 	for id: Variant in value.weekly_claimed:
 		if not _integer(id): return "혈맹 저장 값 오류: weekly_claimed"
@@ -292,7 +292,7 @@ func import_state(value: Variant) -> void:
 	var invalid: String = validate(value)
 	if not invalid.is_empty(): problem = invalid; return
 	state = (value as Dictionary).duplicate(true)
-	for key: String in ["created_at","experience","day","week","week_points","hunt_carry","attended_day"]:
+	for key: String in ["created_at","experience","day","week","week_points","hunt_carry","attended_day","attended_yesterday"]:
 		if state.has(key): state[key] = int(state[key])
 	if state.has("weekly_claimed"):
 		var claimed: Array = []
@@ -539,6 +539,28 @@ func on_hunt_experience(gained: int) -> int:
 func attended_today() -> bool:
 	return has_clan() and int(state.get("attended_day",-1))==day_key(now())
 
+## Members that attended on game day `day`: AI members attend every day (user
+## decision 2026-12-25), the player only when it opened the 혈맹 window.
+func attending_count(world: Object, day: int) -> int:
+	if not has_clan(): return 0
+	var count: int = 1 if int(state.get("attended_day",-1))==day else 0
+	var service: Variant = world.get("ai_users") if world!=null else null
+	if service is Object: count += int(service.society().attending(day))
+	return count
+
+## Yesterday's count. Today's attendance overwrites attended_day, so the count it
+## was paid by is kept beside it.
+func yesterday_count(world: Object) -> int:
+	if attended_today() and state.has("attended_yesterday"): return int(state.attended_yesterday)
+	return attending_count(world,day_key(now())-1)
+
+## The highest version 28 step the count reaches ({} below the first).
+static func attendance_step(steps: Array, count: int) -> Dictionary:
+	var best: Dictionary = {}
+	for step: Dictionary in steps:
+		if int(step.goal)>int(best.get("goal",0)) and count>=int(step.goal): best = step
+	return best
+
 func attendance_quote() -> Dictionary:
 	var data: Dictionary = definition()
 	if not data.get("ok",false): return {"ok":false,"reason":str(data.get("problem",""))}
@@ -551,13 +573,20 @@ func attendance_quote() -> Dictionary:
 
 ## One attendance a game day (KST 05:00): pays the rewards the item supplier
 ## accepts and names one it does not, as the donation does.
+## The member step (AttendanceVersion 28) is paid with it. TWILIGHT reading, no
+## original row says so: it goes by YESTERDAY's count (today's is not known when
+## the player attends first) and pays the highest step only, not their sum.
 func attend(world: Object) -> Dictionary:
 	var quote: Dictionary = attendance_quote()
 	if not quote.ok: return quote
+	var yesterday: int = attending_count(world,day_key(now())-1)
+	var rewards: Array = (quote.rewards as Array).duplicate() # The definition's own array stays as it is.
+	var step: Dictionary = attendance_step(definition().get("attendance_steps",[]),yesterday)
+	if not step.is_empty(): rewards.append(step)
 	var overrides: Dictionary = {"gold":int(world.get("gold")),"inventory":(world.get("inventory") as Dictionary).duplicate(true),"item_instances":(world.get("item_instances") as Dictionary).duplicate(true)}
 	var granted: Array[String] = []
 	var withheld: Array[String] = []
-	for reward: Dictionary in quote.rewards:
+	for reward: Dictionary in rewards:
 		var staged: Dictionary = _stage_item(world,overrides,int(reward.class_id),int(reward.amount),int(reward.bless),{"kind":"clan523_attendance","reward_id":int(reward.reward_id)})
 		if staged.get("ok",false):
 			overrides = staged.overrides; granted.append("%s %d" % [str(reward.name),int(reward.amount)])
@@ -565,8 +594,9 @@ func attend(world: Object) -> Dictionary:
 	if granted.is_empty(): return {"ok":false,"reason":"혈맹 출석에 실패 했습니다. · 미지급 "+", ".join(withheld)}
 	var next: Dictionary = _rolled(state,now())
 	next.attended_day = day_key(now())
+	next.attended_yesterday = yesterday
 	# Original UI text CLAN_TAB_JOIN_INFO\\ND_MESSAGE_ATTENDANCE.
-	var message: String = "혈맹 출석을 완료했습니다. · 획득 "+", ".join(granted)
+	var message: String = "혈맹 출석을 완료했습니다. · 어제 출석 인원 %d명 · 획득 %s" % [yesterday,", ".join(granted)]
 	if not withheld.is_empty(): message += " · 미지급 "+", ".join(withheld)
 	var result: Dictionary = _commit(world,next,overrides,message)
 	result["granted"] = granted if result.ok else []

@@ -279,7 +279,9 @@ func reaper(origin: Vector2) -> void:
 	check(target.stun_remaining >= 2.0 and target.stun_remaining <= 5.0, "Death Stun applies its documented duration through the combat marker")
 	check(service.status.modifier(target,"healing_taken") == -1, "Death Stun attaches healing reversal to the target life")
 	var hp_before: int = target.hp
-	check(service.reference_npc_healing(target, 20) == 0 and target.hp == hp_before - 20, "Death Stun reverses an actual NPC recovery amount")
+	# BuffClass 66254 HPHealDecreasePercent 1150000: 15 % of the heal is left as
+	# damage. Without the original row the whole heal is.
+	check(service.reference_npc_healing(target, 20) == 0 and target.hp == hp_before - (3 if native else 20), "Death Stun reverses an actual NPC recovery amount")
 	var counter := learn("고스트 카운터")
 	clear_cooldowns()
 	mp0 = world.mp

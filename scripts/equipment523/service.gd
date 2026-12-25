@@ -696,7 +696,7 @@ func commit(world: Node, action: Dictionary) -> Dictionary:
 			if not separate and (amount > 1 or NATIVE_FIELDS.full(record).get("source_original_item",false)): instance["source_reward_quantity"] = amount
 			physical[str(next_id)] = instance
 			next_id += 1
-	if _weight(world,inventory) > int(world.call("_carrying_capacity")):
+	if preload("res://scripts/loot/carried_weight523.gd").over(world,inventory):
 		_busy = false
 		return Common.fail("결과 아이템을 받을 무게 여유가 부족합니다. 재료는 보존됩니다.")
 	staged.merge({"inventory":inventory,"item_instances":physical,"gold":int(world.gold)-int(q.gold_cost),"next_item_instance_id":next_id},true)
@@ -1150,11 +1150,6 @@ func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) 
 			inputs.append([entry,world.inventory.get(name,0),world.call("_item_locked",name,id),world.call("_item_locked",name)])
 		return hash([inputs,world.gold,world.equipped_items,world.ui_preferences.get("patch523_source_clock_offset_minutes",540),policy])
 	return hash([world.inventory,preload("res://scripts/loot/bag_digest.gd").of(world.item_instances),world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,(world.catalog_db.get("아이템",[]) as Array).size(),world.item_db.size(),policy,store.sha256])
-
-func _weight(world: Node, inventory: Dictionary) -> int:
-	var result: int = 0
-	for name: Variant in inventory: result += int(inventory[name]) * maxi(0,int(world.item_weight_index.get(str(name),0 if str(name) == "아데나" else 3)))
-	return result
 
 func _saved_candidate(world: Node, staged: Dictionary) -> bool:
 	if not world.has_method("save_path"): return false

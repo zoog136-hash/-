@@ -66,9 +66,9 @@ func rows() -> void:
 	if check(steps.size() == 1 and float(steps[0].Time) / 1000.0 == float(charge.step), "one charge step of 0.5 s"):
 		var links: Array = SOURCE.related("ChargeEffectBonus", "ChargeBonusID", int(steps[0].ID)).filter(func(row: Dictionary) -> bool: return int(row.ChargeTriggerType) == 11)
 		check(links.size() == 1 and int(links[0].TargetSpellClassID) == int(charge.after_spell) and int(SOURCE.row("Bonus", int(links[0].BonusID)).Value) == int(charge.next_spell), "the charged spell follows 107863")
-	for id: String in data.taunts:
-		var taunt: Dictionary = data.taunts[id]
-		check(value("SpellBonus", int(taunt.spell), "BuffClassID") == int(id) and value("BuffBonus", int(id), "ForceFixTarget") == 1 and maxi(0, value("BuffBonus", int(id), "LimitMaxAttackRange")) == int(taunt.get("reach", 0)), "%s: forced target and reach" % taunt.name)
+	for taunt: Array in [[55594, 63584], [55614, 63784]]:
+		var child: Dictionary = catalog.source523.original_status_child(taunt[0])
+		check(value("SpellBonus", taunt[0], "BuffClassID") == taunt[1] and value("BuffBonus", taunt[1], "ForceFixTarget") == 1 and maxi(0, value("BuffBonus", taunt[1], "LimitMaxAttackRange")) == int(child.get("taunt_reach", -1)) and str(child.get("status", "")) == "silence", "팬텀 블레이드 %d: forced target and reach, no stun" % taunt[0])
 	check(value("BuffBonus", 70401, "IgnoreDamageMotionDelay") == 1 and value("BuffBonus", 70391, "IgnoreDamageMotionDelay") == -1, "오버 차지(미스틱) alone ignores the hit motion")
 	check(value("BuffBonus", 70051, "StatusEffectID") == value("BuffBonus", 21523, "StatusEffectID"), "플라즈마 다이브 looks like 쉐도우 하이딩")
 
@@ -503,7 +503,7 @@ func costs() -> void:
 	var target: TwilightMonster = prey()
 	var skill: Dictionary = {"id":"none"}
 	var child: Dictionary = {"buff_id":1, "status":"stun"}
-	for entry: Array in [["attack range", target.current_attack_range], ["look per attack", world._refresh_skill_stealth_visual], ["cast hook", skills.class_extras.on_cast.bind(skill)], ["debuff hook", EXTRAS.on_debuff.bind(child, target)], ["charge hook", skills.class_extras.charge.bind(skill)]]:
+	for entry: Array in [["attack range", target.current_attack_range], ["look per attack", world._refresh_skill_stealth_visual], ["cast hook", skills.class_extras.on_cast.bind(skill)], ["debuff hook", skills.source_status_landed.bind("none", child, target)], ["charge hook", skills.class_extras.charge.bind(skill)]]:
 		var act: Callable = entry[1]
 		var start: int = Time.get_ticks_usec()
 		for i: int in 20000: act.call()

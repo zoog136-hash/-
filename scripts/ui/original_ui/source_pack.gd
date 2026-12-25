@@ -411,6 +411,12 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Shop/Shop_List_Slot.csb":[10376,11964],
 	# Original weapon icons (source_main_mastery_window): MasteryWeaponType.AssetID.
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
+	# The authored gold coin beside each cost is a sample of Currency.AssetID.
+	"UI/Mastery/Mastery_All.csb":[15764,13980,11236,4112,1116],
+	# 작위: SubTitle.BadgeIconID, MainTitle.SymbolID and the donated currency.
+	"UI/Title/Title_List_Badge.csb":[680],
+	"UI/Title/Title_List_Symbol.csb":[228,984,1712,2060],
+	"UI/Title/Title_List_Upgrade_Donation.csb":[252],
 	# Original card pictures (source_main_change_window): CardSample sprites.
 	"UI/Change/Change_DetailView.csb":[38328],
 	# 용병 파견 buff icons and the pictures of the currencies they cost.
@@ -439,6 +445,11 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	# Original pass tier reward pictures (source_main_pass_window).
 	"UI/Pass/Pass_Slot_Common.csb":[5724],
 	"UI/Pass/Pass_Slot_Premium.csb":[6728],
+	# 수호성 (source_main_guardian_parts): the slots' skill icons (closed and
+	# opened face), the found card's painting and icon, the 강화 card's.
+	"UI/SkillTree/SkillTree_Icon_Skill.csb":[7060,3964],
+	"UI/SkillTree/SkillTree_Card_Result.csb":[1764,1128],
+	"UI/SkillTree/SkillTree_Card_Enchant_Result.csb":[1828,1184],
 }
 
 func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> void:

@@ -110,7 +110,10 @@ func knight() -> void:
 ## Success / fail follow-ups of the replaced spell.
 func stages(name: String, from: int) -> void:
 	var seen: Dictionary = {}
-	for i: int in 60:
+	# 60 casts, and on until both were seen: with the learned 스턴 적중 in the
+	# chance a failure of 55434 is rarer.
+	for i: int in 600:
+		if i >= 60 and seen.has("struck") and seen.has(spell(from, "FailChangeSpellClassID")): break
 		var target = t.spawn(Vector2(40, 0))
 		t.skills.stages.clear()
 		t.cast(name, target)
@@ -321,7 +324,9 @@ func thunder() -> void:
 	hp = target.hp
 	replaced("플래시", 69781)
 	t.skills._open_change(t.resolved("플래시"), true)
-	t.check(t.skills.stages.is_empty(), "the condition node 107783 never repeats the first stage")
+	# 107783 opens the second dash (flash_sonic_leap_main_test), never the first again.
+	t.check(int(t.skills.stages.values()[0].skill.stage_spell523) == 107793, "the condition node 107783 never repeats the first stage")
+	t.skills.stages.clear()
 	t.check(t.cast("플래시", target) and hp - target.hp >= spell(69801, "SpellDamageBase"), "69801 with the mystic move: %d" % [hp - target.hp])
 
 func holy_knight() -> void:
