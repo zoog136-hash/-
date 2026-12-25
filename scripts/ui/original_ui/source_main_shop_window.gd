@@ -433,7 +433,7 @@ func _place_card(index: int, panel: Object) -> bool:
 	card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(index/2),-CARD_Y[index%2])
 	_content.add_child(card.scene)
 	_cards[index]=card.scene
-	_shown_facts[index]=card.facts
+	_shown_facts[index]=card.get("facts",{})
 	card_builds+=1
 	return true
 
