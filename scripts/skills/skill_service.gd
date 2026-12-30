@@ -438,13 +438,9 @@ func spell_passes_counter(spell_id: int) -> bool:
 var _counter_pass: Dictionary[int, float] = {}
 var _counter_pass_generation: int = -1
 ## A spell that strikes nothing itself and only runs the one that does
-## (트리니티 97332 -> 96262) goes by that one's row. 데스 샷 44262 names its two
-## shots by MultipleSpellGroup 11 only, a table the pack lacks: 44292 "#1타" and
-## 44302 "#2타" are its by name (추정), with the same row.
-const NAMED_STRIKES: Dictionary[int, int] = {44262:44292}
+## (트리니티 97332 -> 96262) goes by that one's row.
 func _read_counter_pass(spell_id: int) -> float:
 	var source523 = catalog.source523
-	spell_id = NAMED_STRIKES.get(spell_id, spell_id)
 	if Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return 0.0
 	var value: int = source523._spell_value(spell_id, "IgnoreCounterBarriorProb")
 	if value <= 0 and int(source523.spell_flag_values(spell_id).attack_type) == 0:
@@ -1071,7 +1067,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	var id := str(skill.id)
 	if local_effect and mode == "toggle_proc" and bool(toggles.get(id, false)):
-		toggles.erase(id)
+		# A switch keeps its OFF: no state means an older save (carry_switches).
+		if skill.has("switch523"): toggles[id] = false
+		else: toggles.erase(id)
 		world.active_skill_buffs.erase(str(skill.name))
 		world.hud.show_message(str(skill.name) + " OFF")
 		world._update_hud()
@@ -1342,6 +1340,9 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		if hits > 1:
 			hit_skill = landed_skill.duplicate(false)
 			hit_skill[COMBAT_LOG_HIT] = [hit + 1, hits]
+			# 데스 샷: only its second shot 44302 has the stun rows.
+			if bool(skill.get("status_on_last_hit", false)) and hit < hits - 1:
+				for field: String in ["status", "source_debuff"]: hit_skill.erase(field)
 		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}

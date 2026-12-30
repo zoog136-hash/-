@@ -7,6 +7,7 @@ const GUNNER = preload("res://scripts/skills/gunner_spells523.gd")
 const BOOK = preload("res://scripts/loot/patch523_skill_book.gd")
 const HOST_BOOKS = preload("res://scripts/shop/host_skill_books523.gd")
 const STONE = "정제석"
+const COMBINED = preload("res://tests/combination_full_contract_test.gd")
 const LEVELS: Dictionary = {17964:40, 104591:60, 17274:60, 17494:65, 17504:70, 47642:75, 17424:60, 17994:80, 38071:80, 17744:70, 104521:80}
 ## Sold by an original merchant: [spell, MerchantGoods, ItemClass]; dropped: [spell, ItemClass].
 const SOLD: Array = [[17964, 13184, 177612], [104591, 50771, 319301], [17274, 13284, 95984], [17994, 15341, 114171], [104521, 50721, 319261]]
@@ -1010,6 +1011,32 @@ func charging() -> void:
 	gunner.clear()
 	refresh.call()
 	check(gunner.hold(0.0) == 1 and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.4), "%s s with both" % [gunner._charge.get("ends")])
+	# 고대 제국의 영웅 (Combination 541, CombinationBonus 901): 10 more of the same.
+	var held: Array = [world.inventory, world.item_instances, world.card_draw_fusion.owned, world.card_collections.source_server_context()]
+	var combo: Dictionary = world.combinations.rows.get(541, {})
+	if check(not combo.is_empty(), "the combination 541"):
+		var chosen: Dictionary = world.combinations.fresh_state()
+		chosen.selected_id = 541
+		COMBINED.fixture(world, combo)
+		world.combinations.accept_load({"combination523":chosen})
+		var helper: Object = COMBINED.new()
+		helper.choose_context(world.combinations, combo)
+		helper.free()
+		world.combinations.invalidate()
+		check(world.combinations.amount("DecreaseChargeStepTime") == float(SOURCE.row("Bonus", int(SOURCE.row("CombinationBonus", 901).BonusID)).Value), "it is chosen: %s" % world.combinations.evaluate(541))
+		var with_it: Array = [combat.charge_reduction(), combat.charge_reduction(15.0), combat.step_seconds(1000.0)]
+		world.inventory = held[0]; world.item_instances = held[1]; world.card_draw_fusion.owned = held[2]
+		check(with_it[0] == 35.0 and with_it[1] == 50.0 and is_equal_approx(with_it[2], 1.0 / 1.35), "25 of the card, 15 of 데우스 and 10: %s" % [with_it])
+		# The selection stands until ownership is next read: charge with it.
+		gunner.clear()
+		refresh.call()
+		check(gunner.hold(0.0) == 1 and is_equal_approx(gunner._charge.ends[0], 0.9 / 1.5) and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.5), "%s s with all three" % [gunner._charge.get("ends")])
+		skills.tick(0.9 / 1.5 + 0.01)
+		check(int(gunner._charge.get("shown", 0)) == 1 and world.hud.message_label.text.ends_with("1단계"), "the step it shows comes as early: " + world.hud.message_label.text)
+		gunner.clear()
+		world.card_collections.set_source_server_context(held[3])
+		world.combinations.accept_load({"combination523":world.combinations.fresh_state()})
+		check(combat.charge_reduction() == 25.0, "and without it 25 again")
 	world.equipped_items["weapon"].erase("source_card_charge_reduction_pct")
 	world._invalidate_equipment_static()
 	gunner.clear()

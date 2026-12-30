@@ -1252,6 +1252,26 @@ func _read_status_child(spell_id: int) -> Dictionary:
 		result = main
 	return result
 
+## Spells whose effect the tables name only by a group or a node they do not
+## hold. 추정: the members are the rows of the same name and kind.
+## 44262 데스 샷 #메인 (MultipleSpellGroup 11) fires 44292 #1타 and 44302 #2타.
+const MULTIPLE_SPELLS: Dictionary = {11:[44292, 44302]}
+
+## The node 41 of 디스인티그레이트(에이션트) 37921 names no spell; its status is
+## 67054 "(공포 효과)", which its copy 42941 runs by NextSpellClassID.
+const NODE_STATUS_SPELLS: Dictionary = {37921:67054}
+
+## The spells a MultipleSpellGroup row fires one after another, [] without one.
+func strike_spells(spell_id: int) -> Array:
+	return MULTIPLE_SPELLS.get(_spell_value(spell_id, "MultipleSpellGroup"), [])
+
+## The spell that holds the status rows of a cast: the last shot, the one of
+## its node, else its own.
+func status_spell(spell_id: int) -> int:
+	if NODE_STATUS_SPELLS.has(spell_id): return int(NODE_STATUS_SPELLS[spell_id])
+	var strikes: Array = strike_spells(spell_id)
+	return int(strikes[-1]) if not strikes.is_empty() else spell_id
+
 ## The original rows of the record's own spell in place of the self-made
 ## status numbers of balance.json / reference_profiles523: kind, chance
 ## (SpellHitProbabilityBase within Min and Max, and the level step of
@@ -1259,10 +1279,10 @@ func _read_status_child(spell_id: int) -> Dictionary:
 ## patches still come after this. A row without a debuff changes nothing.
 func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 	var mode: String = str(record.get("mode", ""))
-	if mode not in ["attack", "status"] or record.has("approx_child") or record.has("estimated523"): return
+	if mode not in ["attack", "status"] or record.has("approx_child") or (record.has("estimated523") and not NODE_STATUS_SPELLS.has(spell_id)): return
 	var debuff_only: bool = bool(record.get("reference_debuff_only", false))
 	if not debuff_only and not record.has("status"): return
-	var child: Dictionary = original_status_child(spell_id)
+	var child: Dictionary = original_status_child(status_spell(spell_id))
 	if child.has("reason"): return
 	if str(child.effect) == "extend":
 		if not debuff_only: return
@@ -2088,7 +2108,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
 		# What it runs on original rows follows the replacing spell all the same
 		# (아머 브레이크(데스티니) 64133, 트루 타겟 (마스터) 33182, 저지먼트(디바인) 118024).
-		if record.has("source_debuff"): _apply_original_status_rows(record, spell_id)
+		if record.has("source_debuff") or NODE_STATUS_SPELLS.has(spell_id): _apply_original_status_rows(record, spell_id)
 		_apply_kill_debuff_row(record, spell_id)
 		_replace_range(record, row, false)
 		return false
@@ -2256,6 +2276,8 @@ func _sampled_target_count(row: Dictionary) -> int:
 		if sampled > 0 and (limit <= 0 or sampled < limit): return sampled
 	return limit if limit > 0 else 8
 
+const STATUS_NAMES: Dictionary = {"stun":"기절","hold":"속박","fear":"공포","silence":"침묵","poison":"중독"}
+
 ## Effects of a chain that act on the caster: once per cast, whatever it struck.
 const SELF_EFFECTS: Array[String] = ["self_buff","heal_pct","cleanse"]
 
@@ -2268,7 +2290,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		match str(cursor.get("effect","")):
 			"damage": parts.append(("HP %d+%dd%d 회복" if bool(spec.get("friendly",false)) and cursor == child else "피해 %d+%dd%d") % [int(cursor.base),int(cursor.number),int(cursor.sides)])
 			"debuff":
-				var status_name: String = "도발" if cursor.has("taunt_reach") else str({"stun":"기절","hold":"속박","fear":"공포","silence":"침묵","poison":"중독"}.get(str(cursor.get("status","")), ""))
+				var status_name: String = "도발" if cursor.has("taunt_reach") else str(STATUS_NAMES.get(str(cursor.get("status","")), ""))
 				if not status_name.is_empty(): parts.append("대상 %s (%.0f~%.0f초)" % [status_name,float(cursor.duration[0]),float(cursor.duration[1])])
 				else: parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
 			"self_buff": parts.append("자기 강화 %s (%.0f초)" % [str(cursor.stats.keys()),float(cursor.duration)])
@@ -3466,11 +3488,17 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	if mode not in ["attack", "status", "turn_undead"]: return
 	var applied: Array = []
 	if mode in ORIGINAL_DAMAGE_MODES and not bool(record.get("reference_debuff_only", false)):
-		var child: Dictionary = original_damage_values(int(row.ID))
+		# Each shot of a MultipleSpellGroup has the same damage rows.
+		var strikes: Array = strike_spells(int(row.ID))
+		var child: Dictionary = original_damage_values(int(strikes[0]) if not strikes.is_empty() else int(row.ID))
 		if not child.is_empty():
 			record["power"] = int(child.get("base", 0))
 			record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":int(row.ID), "damage_spell_id":int(child.get("spell_id", row.ID))}
-			record["hits"] = 1
+			record["hits"] = maxi(1, strikes.size())
+			if not strikes.is_empty():
+				record["status_on_last_hit"] = true
+				record["source_addition_hit"] = _spell_value(int(strikes[0]), "SpellPhysicalDamageAdditionHit")
+				record["source523_effect_row"] = SOURCE_ROWS.row("SpellClass", int(strikes[0]))
 			applied.append("damage_dice")
 		_apply_original_weapon_attack(record, mode, int(row.ID))
 	if int(row.get("TargettingTypeID", 0)) == 2 and _source_integer(row.get("CastRange")) and int(row.CastRange) > 0 \
@@ -3650,7 +3678,7 @@ static func target_text(source: Dictionary) -> String:
 
 static func material_text(skill: Dictionary) -> String:
 	var materials := PackedStringArray()
-	for item: String in skill.get("items", {}): materials.append(item + " " + str(skill.items[item]) + "개")
+	for item: String in skill.get("items", {}): materials.append("%s %d개" % [item, int(skill.items[item])])
 	return " · ".join(materials) if not materials.is_empty() else "없음"
 
 ## Every bag spelling one skill material may be paid from, in spending order.
@@ -3710,7 +3738,7 @@ static func detail_text(skill: Dictionary, developer: bool = preload("res://scri
 		return text + "\n참고 자료 · 현재 실행 상태와 게임 설정 유지"
 	text += "\n시전 재료: " + material_text(skill)
 	if source.applied.has("duration_bounds"):
-		text += "\n상태 지속: %.1f~%.1f초 (보스 보정은 게임 설정)" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])]
+		text += "\n%s (보스 보정은 게임 설정)" % _status_line(skill)
 	if source.applied.has("mana"):
 		text += "\nMP 회복: %d (원본 기본 단계 · 최대 MP까지)" % int(skill.mana)
 	if skill.has("source_next523"): text += "\n추가 연계 효과: 시전 직후 후속 주문 적용 (TWILIGHT 근사)"
@@ -3733,7 +3761,7 @@ static func _player_detail_text(skill: Dictionary) -> String:
 	if not str(skill.get("source523_block_reason", "")).is_empty(): lines.append(str(skill.source523_block_reason))
 	elif not source.get("applied", []).is_empty():
 		if not skill.get("items", {}).is_empty(): lines.append("시전 재료: " + material_text(skill))
-		if source.applied.has("duration_bounds") and skill.get("duration_bounds", []).size() == 2: lines.append("상태 지속: %.1f~%.1f초" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])])
+		if (source.applied.has("duration_bounds") or source.applied.has("status_rows")) and skill.get("duration_bounds", []).size() == 2: lines.append(_status_line(skill))
 		if source.applied.has("mana"): lines.append("MP 회복: %d (최대 MP까지)" % int(skill.mana))
 	return preload("res://scripts/ui/release_text.gd").body("\n".join(lines), false).insert(0, "\n\n")
 
@@ -3741,10 +3769,20 @@ static func _player_detail_text(skill: Dictionary) -> String:
 static func _number(value: Variant) -> float:
 	return float(value) if value is int or value is float else 0.0
 
+## "2.0~3.0초", or "30.0초" when the shortest is the longest.
+static func _bounds_text(bounds: Array) -> String:
+	var low: String = "%.1f" % float(bounds[0])
+	var high: String = "%.1f" % float(bounds[1])
+	return (low if low == high else low + "~" + high) + "초"
+
+static func _status_line(skill: Dictionary) -> String:
+	return "%s 지속: %s" % [STATUS_NAMES.get(str(skill.get("status", "")), "상태"), _bounds_text(skill.duration_bounds)]
+
 static func duration_text(skill: Dictionary) -> String:
 	if skill.has("recovery523") and _number(skill.get("duration"))<=0:return "즉시"
-	if skill.get("source523", {}).get("applied", []).has("duration_bounds") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
+	var applied: Array = skill.get("source523", {}).get("applied", [])
+	if applied.has("duration_bounds") or applied.has("status_rows") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
 		var bounds: Array = skill.get("duration_bounds", [])
-		if bounds.size() == 2: return "%.1f~%.1f초" % [float(bounds[0]), float(bounds[1])]
+		if bounds.size() == 2: return _bounds_text(bounds)
 	if skill.get("estimated523", {}).get("kind", "") == "damage": return "즉시"
 	return "%.1f초" % _number(skill.get("duration"))

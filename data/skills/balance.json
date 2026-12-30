@@ -5344,11 +5344,15 @@
         "value": {
           "power": 300,
           "status": "fear",
-          "status_chance": 0.2,
-          "duration": 2
+          "status_chance": 0.1,
+          "duration": 3,
+          "duration_bounds": [
+            2,
+            3
+          ]
         },
         "status": "CUSTOM_BALANCE",
-        "note": "TWILIGHT offline fallback; original number unconfirmed"
+        "note": "fear: original 523 SpellClass 67054; power: TWILIGHT, original number unconfirmed"
       },
       "minimum_level": {
         "value": 80,
