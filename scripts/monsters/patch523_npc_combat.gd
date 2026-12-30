@@ -609,7 +609,7 @@ func group_kind(buff_id: int) -> String:
 func cleanse(kinds: Array) -> bool:
 	var found: bool = false
 	for id: int in player_buffs.keys():
-		if not kinds.has(str(player_buffs[id].get("kind",""))): continue
+		if not _held_kind(id,kinds): continue
 		player_buffs.erase(id); found = true
 	if found: player_buffs_changed()
 	return found
@@ -620,9 +620,20 @@ func player_buffs_changed() -> void:
 	sync_restrictions()
 
 func has_kind(kinds: Array) -> bool:
-	for buff: Dictionary in player_buffs.values():
-		if kinds.has(str(buff.get("kind",""))): return true
+	for id: int in player_buffs:
+		if _held_kind(id,kinds): return true
 	return false
+
+## Whether one of these kinds names the effect. "curse" (리무브 커스 77) is a
+## BuffGroup, not a kind: that of its own BuffClass 29 (3 Debuff_Curse), up to
+## its priority 31 (해석: a stage of 100, the finished paralysis, stays).
+func _held_kind(id: int, kinds: Array) -> bool:
+	if kinds.has(str(player_buffs[id].get("kind",""))): return true
+	if not kinds.has("curse"): return false
+	# The catalog keeps the monsters' own rows only; the cure is not one of them.
+	var cure: Dictionary = catalog.DEFINITIONS.row("BuffClass",29)
+	var held: Dictionary = catalog.DEFINITIONS.row("BuffClass",id)
+	return not cure.is_empty() and int(held.get("BuffGroupID",-1)) == int(cure.BuffGroupID) and int(held.get("BuffGroupPriority",0)) <= int(cure.BuffGroupPriority)
 
 ## ChainBuffClassID: the effect that starts when this one runs out (석화 after
 ## its first warning). A cleansed or cancelled effect starts none.

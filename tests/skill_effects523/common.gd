@@ -16,6 +16,7 @@ func run(suite) -> void:
 	taunt()
 	turn_undead()
 	mana_drain()
+	remove_curse()
 
 func row(id: int) -> Dictionary: return t.SOURCE.row("SpellClass", id)
 
@@ -172,3 +173,24 @@ func mana_drain() -> void:
 	t.check(absf(taken.size() - 200 * odds) < 5.0 * sqrt(200 * odds * (1.0 - odds)) and taken.all(func(pair: Array) -> bool: return pair == [int(101 * share), int(101 * share)]), "%.0f %% of the casts take %.0f %%: %d of 200, %s" % [odds * 100.0, share * 100.0, taken.size(), taken.slice(0, 2)])
 	t.check(t.skills.status.modifier(target, "mr") == 0.0, "and leave no debuff")
 	t.check(not bool(row(348).IsAuto) and not t.skills.auto_wants(t.record("마나 드레인"), target), "by hand only (IsAuto)")
+
+## 77: the effects of BuffGroup 3, not a silence, a bleeding or a slow.
+func remove_curse() -> void:
+	job("요정", ["리무브 커스"], "활")
+	var world = t.world
+	var held: RefCounted = world.patch523_npc_spells
+	var held_before: Dictionary = held.player_buffs
+	for entry: Array in [[28, true], [302, true], [38, false], [249, false]]:
+		held.player_buffs = {}
+		var source: Dictionary = t.SOURCE.row("BuffClass", entry[0])
+		held.player_buffs[int(entry[0])] = {"id":int(entry[0]), "remaining":30.0, "values":{}, "kind":"lapidification"}
+		t.check((int(source.BuffGroupID) == 3) == (entry[0] != 249), "%s is%s a curse" % [source.Name, " not" if entry[0] == 249 else ""])
+		var cast: bool = t.cast("리무브 커스")
+		t.check(cast == entry[1] and held.player_buffs.has(entry[0]) != entry[1], "%s (priority %d) %s" % [source.Name, source.BuffGroupPriority, "goes" if entry[1] else "stays, and nothing is paid"])
+	held.player_buffs = held_before
+	world.player.apply_poison(30.0, 5)
+	world.player.silence_remaining = 0.0
+	t.check(t.cast("리무브 커스") and not world.player.is_poisoned(), "커스 포이즌 goes")
+	world.player.bleed_remaining = 20.0
+	t.check(not t.cast("리무브 커스") and world.player.bleed_remaining > 0.0, "a bleeding is no curse")
+	world.player.bleed_remaining = 0.0
