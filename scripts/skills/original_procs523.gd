@@ -35,6 +35,7 @@ const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
 const COMBAT_BOOK = preload("res://scripts/skills/combat_book_spells523.gd")
 const BANKS = preload("res://scripts/animation/source_weapon_banks.gd")
+const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 
@@ -60,6 +61,8 @@ var rebuilds: int = 0
 var _watching: bool = false
 var _seen_weapon: Variant = null
 var _seen_type: int = 0
+## What carry_switches() still has to tell.
+var _carried: String = ""
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -87,13 +90,16 @@ static func install(catalog) -> void:
 		var record: Dictionary = catalog.by_id.get(id, {})
 		var local: bool = bool(record.get("local_design", false))
 		var entry: Dictionary = data()[id]
-		var switched: bool = entry.has("switch") and record.has("source_approx523")
-		if record.is_empty() or (entry.has("switch") and not switched): continue
+		# A switch that names the ON `buff` runs the options below, by their "toggle".
+		var listed: bool = entry.get("switch", {}).has("buff")
+		var switched: bool = entry.has("switch") and not listed and record.has("source_approx523")
+		if record.is_empty() or (entry.has("switch") and not listed and not switched): continue
 		if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): continue
 		if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): continue # the local estimate stays
 		for field: String in entry.get("drop", []): record.erase(field)
 		record.merge(entry.get("set", {}).duplicate(true), true)
 		if switched: _install_switch(record, bool(entry.switch.first))
+		if listed: record.merge({"switch523":bool(entry.switch.first), "switch_buff523":int(entry.switch.buff)}, true)
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary) + ("" if local else " · 원본 523 수치, 일부 추정")
 			record["runtime_desc"] = record.desc
@@ -169,8 +175,9 @@ func options() -> Array:
 	return _options
 
 func _usable(option: Dictionary, attack: Dictionary, hit: bool) -> bool:
-	if not service.catalog.enabled(option.record): return false
+	# First: an OFF skill then costs a normal attack next to nothing.
 	if option.has("toggle") and bool(option.toggle) != bool(service.toggles.get(str(option.record.id), false)): return false
+	if not service.catalog.enabled(option.record): return false
 	if bool(option.get("main_target", false)) and not bool(attack.get("main_target", true)): return false
 	if option.has("attack_type") and str(attack.get("attack_type", "")) != option.attack_type: return false
 	return hit or bool(option.get("on_miss", false))
@@ -520,6 +527,29 @@ func _watch_weapon() -> void:
 func is_on(id: String) -> bool:
 	return bool(service.toggles.get(id, service.catalog.by_id.get(id, {}).get("switch523", false))) or bool(service.progression.on.get(id, false))
 
+## After a load. A switch that used to be a cast (`carried` of its entry) has no
+## state in an older save: whoever kept the cast on AUTO goes on with it ON and
+## is told once, everyone else starts OFF. The state written here is what later
+## loads read, so what the player switches afterwards stays.
+func carry_switches() -> void:
+	_carried = ""
+	for id: String in data():
+		var text: String = str(data()[id].get("switch", {}).get("carried", ""))
+		if text.is_empty() or service.toggles.has(id) or int(service.catalog.learned.get(id, 0)) <= 0: continue
+		service.toggles[id] = _slotted_on_auto(id)
+		if service.toggles[id]: _carried = text
+
+## AUTO on any quick slot, on every page, of this class or another one.
+func _slotted_on_auto(id: String) -> bool:
+	var sets: Dictionary = service.catalog.class_slots.duplicate()
+	sets[service.world.job_class] = service.world.quickslots # the kept copy of the class in play is older
+	for slots: Variant in sets.values():
+		if not slots is Array: continue
+		for slot: Variant in slots:
+			if not slot is Dictionary or str(slot.get("kind", "")) != "skill" or not bool(slot.get("auto", false)): continue
+			if str(service.catalog.record_for(str(slot.get("skill_id", slot.get("id", "")))).get("id", "")) == id: return true
+	return false
+
 ## A loaded save starts over: what it was left in is not told.
 func forget_weapon() -> void:
 	_watching = false
@@ -593,6 +623,13 @@ func _effect_row(skill: Dictionary, spell: int) -> Dictionary:
 
 func tick(delta: float) -> void:
 	_watch_weapon()
+	# On the first frame in play, not behind the loading screen.
+	if not _carried.is_empty() and service.world.field_map != null and not MAP_LOADING.busy(service.world):
+		service.world.hud.append_log(_carried)
+		tell(_carried)
+		_carried = ""
+		# Killed before the next autosave, it would be told again.
+		service.world._request_deferred_save("carry_switches")
 	if not _line.is_empty(): _land(maxi(hits_per_frame, ceili(float(_line_hits()) / LINE_FRAMES)))
 	if _queue.is_empty(): return
 	var world: Node = service.world
