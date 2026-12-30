@@ -918,7 +918,8 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 			if manual: world.hud.show_message("소환할 수 있는 자리가 없습니다")
 			return false
 	if mode == "teleport":
-		teleport_landing = world._random_walkable_position(world.player.global_position, 96, 600)
+		# 80 states no distance ("임의의 장소"): anywhere the 순간이동 scroll lands.
+		teleport_landing = world.consumable_service._random_destination()
 		if not teleport_landing.is_finite():
 			world.hud.show_message("이동 가능한 위치가 없습니다")
 			return false
@@ -933,7 +934,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 ## A target_circle whose rows run on its target (the public profiles and the
 ## original chains) is aimed; every other area plays around the caster.
 static func _targeted_area(skill: Dictionary) -> bool:
-	return str(skill.get("shape", "")) == "target_circle" and (PUBLIC_COMBAT.uses_local_effect(skill) or skill.has("approx_child"))
+	return str(skill.get("shape", "")) == "target_circle" and (skill.has("aimed523") or PUBLIC_COMBAT.uses_local_effect(skill) or skill.has("approx_child"))
 
 ## Original RemoveBuffWhenRetry (쉐도우 하이딩, 인비지블리티, 카므플라주): a
 ## second press takes the buff off, before any cost or reuse check.

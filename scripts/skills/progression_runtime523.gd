@@ -96,10 +96,11 @@ func tick(delta: float) -> void:
 		var aura:=RULES.node_for(detail.graph,99231)
 		var seconds:=RECOVERY.values(aura,"SpellBuffDuration","Seconds")
 		if seconds.size()!=1:continue
+		var reach: float=RULES.aura_radius(aura,config.value(id,"radius"))
 		var count:=0
 		for child: Node in world.monsters_root.get_children():
 			if not child is TwilightMonster or child.dead or child.is_boss or child.concealed523:continue
-			if child.global_position.distance_to(world.player.global_position)>maxf(24,config.value(id,"radius")) or not world._has_line_of_sight_world(world.player.global_position,child.global_position):continue
+			if child.global_position.distance_to(world.player.global_position)>reach or not world._has_line_of_sight_world(world.player.global_position,child.global_position):continue
 			child.aggro_remaining=maxf(child.aggro_remaining,float(seconds[0]));count+=1
 			if count>=int(aura.row.TargetLimitCount):break
 		clocks[id]=maxf(.1,config.value(id,"interval"))

@@ -227,7 +227,7 @@ func run() -> void:
 	check(cancelled_id >= 0 and world.pending_attack.is_empty() and marker_effects.size() == 2,
 		"cancelled area windup cannot produce an impact")
 
-	for name: String in ["파이어 볼", "파이어스톰"]:
+	for name: String in ["파이어스톰"]:
 		clear_cooldown(world)
 		var row: Dictionary = service.catalog.record_for(name)
 		service.catalog.learned[str(row.id)] = 1
@@ -236,6 +236,14 @@ func run() -> void:
 		check(world._cast_job_skill(str(row.id)) and world.pending_attack.has("area_skill") and not world.pending_attack.has("target"),
 			name + " uses the same target-free registration")
 
+	# 파이어 볼 51 is cast at a target (TargettingType 2, 3 cells around it).
+	clear_cooldown(world)
+	var aimed: Dictionary = service.catalog.record_for("파이어 볼")
+	service.catalog.learned[str(aimed.id)] = 1
+	service.catalog.revision += 1
+	if bool(service.catalog.resolve(aimed).get("aimed523", false)):
+		before_mp = world.mp
+		check(not world._cast_job_skill(str(aimed.id)) and world.pending_attack.is_empty() and world.mp == before_mp, "파이어 볼 needs its target and costs nothing without one")
 	clear_cooldown(world)
 	var single: Dictionary = service.catalog.record_for("에너지 볼트")
 	service.catalog.learned[str(single.id)] = 1
