@@ -106,6 +106,28 @@ func status_applied(service, skill: Dictionary, target: TwilightMonster) -> void
 	if execute > 0 and service.world.rng.randf() < .25 and not target.dead:
 		target.take_damage(execute + mini(100, int(float(target.max_hp - target.hp) * .06)), false, "skill_status")
 
+## A contract's own success roll (_apply_distance_contract). It lays no status,
+## so neither a resistance nor the boss factor of one takes part, as 매직 미러.
+func start_link(service, skill: Dictionary, target: TwilightMonster) -> bool:
+	var contract: Dictionary = skill.contract523
+	if service.world.rng.randf() >= service.Status.row_chance(skill, float(contract.chance), target, service.world): return false
+	damage_link = {"target":weakref(target), "life_id":target.life_id, "fraction":float(skill.reference_damage_link), "range":float(contract.reach),
+		"remaining":float(contract.seconds), "owner":str(skill.id), "hold":contract.hold}
+	var bind: Dictionary = contract.bind
+	if not bind.is_empty(): service.status.set_source_debuff(target, "contract:" + str(skill.id), float(bind.seconds), bind.values, bind.debuff)
+	return true
+
+## The target went out of the circle: the contract ends and holds it.
+func _left(service, target: TwilightMonster) -> void:
+	var link: Dictionary = damage_link
+	damage_link = {}
+	if not link.has("hold"):
+		target.apply_hold(float(link.remaining))
+		return
+	service.approx_cast_child(str(link.owner), link.hold, target)
+	# 77833 takes the skills as well; the hold's own roll decides both.
+	if bool(link.hold.get("with_silence", false)) and service.status.has_source_debuff(target, int(link.hold.buff_id)) and not target.status_immunities.has("silence"): target.apply_silence(service.status.last_duration)
+
 static func _pull(world: Node, target: TwilightMonster, reach: float = 135.0, stop: float = 30.0) -> void:
 	var start: Vector2 = target.global_position
 	var toward: Vector2 = world.player.global_position
@@ -113,10 +135,15 @@ static func _pull(world: Node, target: TwilightMonster, reach: float = 135.0, st
 	if not world._is_walkable_world(landing) or (world.field_map != null and not world.field_map.point_clear(landing, 4.0)): return
 	if world._has_line_of_sight_world(start, landing): target.global_position = landing
 
-func tick_link(delta: float) -> void:
+func tick_link(service, delta: float) -> void:
 	if damage_link.is_empty(): return
 	damage_link.remaining -= delta
-	if float(damage_link.remaining) <= 0: damage_link.clear()
+	if float(damage_link.remaining) <= 0:
+		damage_link = {}
+		return
+	var target: TwilightMonster = damage_link.target.get_ref()
+	if not TwilightSkillStatusService.same_life(damage_link, target) or target.dead: damage_link = {}
+	elif damage_link.has("hold") and target.global_position.distance_squared_to(service.world.player.global_position) > float(damage_link.range) ** 2: _left(service, target)
 
 func linked_damage(service, amount: int) -> int:
 	if damage_link.is_empty() or amount <= 0: return amount
@@ -125,8 +152,7 @@ func linked_damage(service, amount: int) -> int:
 		damage_link.clear()
 		return amount
 	if target.global_position.distance_squared_to(service.world.player.global_position) > float(damage_link.range) ** 2:
-		target.apply_hold(float(damage_link.remaining))
-		damage_link.clear()
+		_left(service, target)
 		return amount
 	var moved: int = int(amount * float(damage_link.fraction))
 	if moved > 0: target.take_damage(moved, false, "skill_reflected")
