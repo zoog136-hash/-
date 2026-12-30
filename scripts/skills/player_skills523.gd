@@ -3522,7 +3522,7 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	var dice: Variant = record.get("source_damage_dice")
 	if str(record.get("mode", "")) != "attack" or not dice is Dictionary: return
-	var hit: Dictionary = SOURCE_ROWS.row("SpellClass", int(dice.damage_spell_id))
+	var hit: Dictionary = SOURCE_ROWS.row("SpellClass", int(dice.get("damage_spell_id", row.ID)))
 	if str(record.get("element", "")) in SOURCE_ELEMENT_CHANNELS.values() and hit.has("ElementalTypeID"):
 		var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
 		if element != str(record.element): record["element"] = element; applied.append("element")
