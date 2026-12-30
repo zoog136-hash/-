@@ -164,7 +164,7 @@ func tick(delta: float) -> void:
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
 	progression.tick(delta)
-	public_combat.tick_link(delta)
+	public_combat.tick_link(self, delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
 	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
@@ -980,15 +980,21 @@ var stages: Dictionary = {}
 func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
 	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	# Without its buff the slot is the buff's again (AUTO keeps 카운터 리벤지 up).
+	if stage.has("buff") and not world.active_skill_buffs.has(stage.buff): return {}
 	return stage.skill
 
-func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false) -> void:
+## `seconds`: how long it stays open, when a row says so. A buff's own stage is
+## the strike an evasion opens (source_invokes523._open_evade_stages).
+func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false, seconds: float = 0.0) -> void:
 	var id: String = str(skill.get("id", ""))
 	if not catalog.by_id.has(id): return
 	var source523 = catalog.source523
-	var seconds: float = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
+	if seconds <= 0.0: seconds = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
 	if seconds <= 0.0: return
 	var next: Dictionary = catalog.resolve(catalog.by_id[id])
+	var opened_by: String = str(next.name) if str(next.mode) == "counter" else ""
+	if not opened_by.is_empty(): next["mode"] = "attack"
 	spell_id = attack_forms.stage_cast(id, spell_id)
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
@@ -1001,6 +1007,10 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
 	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
+	if not opened_by.is_empty():
+		stages[id]["buff"] = opened_by
+		next["rolls_hit"] = true
+		if next.has("approx_child"): next["approx_child"] = source523.stage_follows_landing(next.approx_child)
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
@@ -1728,6 +1738,11 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			continue
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
+			# 88902 rolls its hit; it has no IgnoreAttackResult, so a miss leaves neither stun nor slow.
+			if bool(skill.get("rolls_hit", false)) and AREA_BUNDLE.misses(self, skill, skill.approx_child, target):
+				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				_open_change(skill, false)
+				continue
 			run_chain(str(skill.id), skill.approx_child, target, cast_shared, area_cast or str(skill.get("shape","single")) != "single")
 			if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
 			if not area_cast: _open_change(skill, attack_forms.landed(skill, target) or bool(cast_shared.get("applied", true)))
@@ -1777,6 +1792,10 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		if skill.has("status"):
 			# Resistance only rejects the rider. A miss never reaches this stage.
 			landed = _land_status(skill, target, local_effect)
+		elif skill.has("contract523"):
+			landed = public_combat.start_link(self, skill, target)
+			log_skill_effect(skill, target, landed)
+			_emit_verified_source_effect(skill, "success" if landed else "fail", target.combat_hit_position())
 		if skill.has("approx_tail523"): run_chain(str(skill.id), skill.approx_tail523, target, cast_shared, area_cast)
 		_open_change(skill, landed)
 		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
@@ -3118,6 +3137,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target, int(child.get("stop_cells",1)))
 	match str(child.get("effect","")):
 		"weapon_hit": class_extras.weapon_hit(record, child, target)
+		"ground": if is_instance_valid(target): invokes.lay_plates(owner, child, target)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each
@@ -3450,10 +3470,19 @@ func auto_range(record: Dictionary) -> float:
 	var stage: Dictionary = stage_skill(record, true)
 	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
 
+## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
+## 88902, IsAuto true).
+func strikes_now(record: Dictionary) -> bool:
+	if stages.is_empty(): return false
+	var stage: Dictionary = stage_skill(record, true)
+	return not stage.is_empty() and str(stage.mode) == "attack" and str(catalog.by_id[str(record.id)].mode) == "counter"
+
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill, false, true, true): return false
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
+	# The strike an evasion opened on a buff's slot needs an enemy; the buff pass has none.
+	if strikes_now(skill) and target == null: return false
 	# A buff that stops the automatic system is only pressed by hand.
 	if TwilightSkillRules.hand_only(skill) or bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
 	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
