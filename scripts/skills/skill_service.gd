@@ -5,6 +5,7 @@ const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
+const TURN_ROWS = preload("res://scripts/crafting/equipment_proc_spell523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
 const WEAK_ELEMENTAL = preload("res://scripts/skills/weak_elemental523.gd")
@@ -2178,9 +2179,10 @@ static func presentation_id(skill: Dictionary) -> String:
 func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if not is_instance_valid(target) or target.dead or not target.is_undead(): return 0.0
 	if target.status_immunities.has("turnUndead") or target.status_immunities.has("turn_undead"): return 0.0
-	# The original formula is undisclosed. These bounds, the upgrade bonus and
-	# the default boss exclusion are explicitly CUSTOM_BALANCE in balance.json.
-	var chance := clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
+	# The original rows; without them the bounds and the upgrade bonus of
+	# balance.json (CUSTOM_BALANCE), as the boss exclusion is in both.
+	var rows: Dictionary = skill.get("turn523", {})
+	var chance: float = clampf(Status.row_chance(catalog.source523.level_rows(int(rows.spell_id)), float(rows.chance), target, world), 0.0, float(rows.high)) if not rows.is_empty() else clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
 	if target.is_boss: chance *= clampf(float(skill.get("turn_boss_factor", 0)), 0, 1)
 	return chance
 
@@ -2219,6 +2221,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 		_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 		_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 		world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 저항")
+		_turn_failed(skill, target)
 		return
 	# Use the NPC death signal/drop/XP path, with no weapon lifesteal, critical
 	# roll or recursive on-hit proc attached to this instant-death effect.
@@ -2226,9 +2229,19 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "success", target.combat_hit_position())
-	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
+
+## SideEffectProbability of a 턴 언데드 that failed: 31521 on the monster, with
+## its picture (8987). The same buff again only starts anew.
+func _turn_failed(skill: Dictionary, target: TwilightMonster) -> void:
+	var rows: Dictionary = skill.get("turn523", {})
+	if not rows.has("side_chance") or world.rng.randf() >= float(rows.side_chance): return
+	var buff: Dictionary = TURN_ROWS._buff(int(rows.side_buff), true)
+	if buff.is_empty(): return
+	status.set_native_equipment_modifiers(target, {"buff":{"source_buff":buff.raw}, "source_spell":{"ID":int(rows.spell_id)}}, float(rows.side_seconds), buff.modifiers, {})
+	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
+	world.hud.append_log(target.monster_name + " 강화 %d초" % int(rows.side_seconds))
 
 ## The skill's own original SpellBonus calculation flags (player_skills523
 ## ORIGINAL_IGNORE_FLAGS): magic_resistance, damage_reduction, reduction_percent.

@@ -3538,6 +3538,22 @@ func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	else: return
 	applied.append("aim")
 
+## 턴 언데드 81 (에이션트 65813): how often it kills, and what a failure may leave
+## on the monster (SideEffectBuffClassID 31521). {} without the rows.
+func apply_turn_rows(record: Dictionary, spell_id: int) -> void:
+	var base: int = _spell_value(spell_id, "SpellHitProbabilityBase")
+	if SOURCE_ROWS.not_installed() or base <= 0: return
+	var high: int = _spell_value(spell_id, "SpellHitProbabilityMax", 1000000)
+	record["turn523"] = {"spell_id":spell_id, "chance":float(base) / 1000000.0, "high":float(high) / 1000000.0}
+	var note: String = "언데드를 %d%% 확률로 처치합니다." % roundi(base / 10000.0)
+	var buff: int = _spell_value(spell_id, "SideEffectBuffClassID")
+	var odds: int = _spell_value(spell_id, "SideEffectProbability")
+	if buff > 0 and odds > 0:
+		var seconds: int = _spell_value(spell_id, "SideEffectBuffMinDuration")
+		record.turn523.merge({"side_chance":float(odds) / 1000000.0, "side_buff":buff, "side_seconds":seconds})
+		note += " 실패하면 %d%% 확률로 그 몬스터가 %d초 동안 강해집니다(근거리 명중·대미지 상승, 방어력 감소)." % [roundi(odds / 10000.0), seconds]
+	record["note523"] = note
+
 ## HealIncreaseBySP of a heal, for the one class the row names (BonusApplication
 ## 62): 그레이터 힐 66 120 %, 힐 올 72 180 % of the 마법사's SP.
 func _heal_sp(spell_id: int) -> Dictionary:

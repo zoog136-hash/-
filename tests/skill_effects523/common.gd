@@ -14,6 +14,7 @@ func run(suite) -> void:
 	detection()
 	teleport()
 	taunt()
+	turn_undead()
 
 func row(id: int) -> Dictionary: return t.SOURCE.row("SpellClass", id)
 
@@ -112,3 +113,43 @@ func taunt() -> void:
 	t.check(t.cast("타운트"), "타운트 is switched on")
 	t.pass_time(9.0)
 	t.check(inside.aggro_remaining > 0.0 and outside.aggro_remaining == 0.0, "it draws one at %d px, none at %d px: %.1f, %.1f" % [cells * 48 - 40, cells * 48 + 40, inside.aggro_remaining, outside.aggro_remaining])
+
+## 81 and 65813: how often they kill, and 31521 on half of those that stay.
+func turn_undead() -> void:
+	for ancient: bool in [false, true]:
+		var spell: int = 65813 if ancient else 81
+		job("마법사", ["턴 언데드", "턴 언데드(에이션트)"] if ancient else ["턴 언데드"], "지팡이")
+		var skill: Dictionary = t.resolved("턴 언데드")
+		var odds: float = t.read_value(spell, "SpellHitProbabilityBase") / 1000000.0
+		var side: float = t.read_value(spell, "SideEffectProbability") / 1000000.0
+		var target = t.spawn(Vector2(60, 0))
+		target.undead = true
+		for level: int in [1, 120]:
+			target.monster_level = level
+			t.check(is_equal_approx(t.skills.turn_undead_chance(skill, target), odds), "%d: %.2f at any level: %.2f" % [spell, odds, t.skills.turn_undead_chance(skill, target)])
+		var killed: int = 0
+		var angry: int = 0
+		for i: int in 600:
+			t.skills.status.clear()
+			target.dead = false
+			target.hp = target.max_hp
+			t.skills.resolve_turn_undead(skill, target)
+			if target.dead or target.hp <= 0: killed += 1
+			elif t.skills.status.has_source_debuff(target, 31521): angry += 1
+			t.check(not (target.hp < target.max_hp and target.hp > 0), "it kills or does nothing") if target.hp < target.max_hp and target.hp > 0 else null
+			if not is_instance_valid(target) or target.is_queued_for_deletion():
+				target = t.spawn(Vector2(60, 0))
+				target.undead = true
+		t.check(absf(killed - 600 * odds) < 5.0 * sqrt(600 * odds * (1.0 - odds)), "%d kills %d of 600, %.0f %%" % [spell, killed, odds * 100.0])
+		t.check(absf(angry - (600 - killed) * side) < 5.0 * sqrt((600 - killed) * 0.25), "%d leaves 31521 on half the others: %d of %d" % [spell, angry, 600 - killed])
+		t.check(str(skill.note523).contains("%d%%" % roundi(odds * 100.0)) and str(preload("res://scripts/ui/original_ui/source_main_skill_detail.gd").description(t.record("턴 언데드"), skill)).contains(str(skill.note523)), "its detail says so: " + str(skill.note523))
+	var held = t.spawn(Vector2(60, 0))
+	held.undead = true
+	var skill: Dictionary = t.resolved("턴 언데드")
+	for i: int in 40: t.skills._turn_failed(skill, held)
+	var once: Array = ["source_melee_hit", "source_melee_damage", "ac"].map(func(key: String) -> float: return t.skills.status.modifier(held, key))
+	for i: int in 20: t.skills._turn_failed(skill, held)
+	t.check(once == [8.0, 2.0, 10.0] and once == ["source_melee_hit", "source_melee_damage", "ac"].map(func(key: String) -> float: return t.skills.status.modifier(held, key)), "31521 does not add up when it fails again: %s" % [once])
+	t.check(bool(row(81).IsAuto) and t.skills.auto_wants(t.record("턴 언데드"), held), "AUTO goes on with it (IsAuto)")
+	held.is_boss = true
+	t.check(t.skills.turn_undead_chance(skill, held) == 0.0, "no boss")
