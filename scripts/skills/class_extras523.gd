@@ -69,4 +69,7 @@ func on_cast(skill: Dictionary) -> void:
 	var world: Node = service.world
 	if world.hp <= 0: return
 	world.hp = mini(world._effective_max_hp(), world.hp + int(regen.hp) * int(regen.seconds))
+	# 타이탄 스턴: the recovery's own sprite and the stun's caster sprite.
+	service.show_row_effect(service._effect_row(int(regen.spell)), world.player.global_position)
+	service.show_row_effect(service._effect_row(int(skill.approx_child.get("effect_spell", skill.approx_child.spell_id))), world.player.global_position, ["cast"])
 	service.event_counts["class_extras:regen"] = int(service.event_counts.get("class_extras:regen", 0)) + 1

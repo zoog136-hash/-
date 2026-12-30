@@ -36,6 +36,7 @@
     "RangeDamage": {"stat": "rangedDamage", "unit": "Value", "scale": 1},
     "MagicResist": {"stat": "mr", "unit": "Value", "scale": 1},
     "HPPlus": {"stat": "hp", "unit": "Value", "scale": 1},
+    "HPPlusExcludeCP": {"targets": {"17": "hp"}, "unit": "Value", "scale": 1, "application_type": 8, "note": "가이아(버닝 하트) 89702의 최대 HP +20000. 적용 대상 BonusType 17(HPPlus), 전투력 계산에서만 빠진다."},
     "MPPlus": {"stat": "mp", "unit": "Value", "scale": 1},
     "CarryPlus": {"stat": "weight", "unit": "Weight", "scale": 0.01, "note": "원본 Weight 단위는 UIUnit Denominator 100으로 표시(장비·엘븐 그래비티와 같은 환산): 30000 -> 무게 +300."},
     "Strength": {"stat": "str", "unit": "Value", "scale": 1},
