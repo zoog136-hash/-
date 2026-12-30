@@ -472,13 +472,14 @@ func _original_scroll_icon(slot_scene: Node, offset: int, id: int) -> bool:
 
 func _swipe(from: Vector2, to: Vector2, hold: bool) -> void:
 	touch(from, true)
+	# A flick arrives within one frame: a slow frame after the press would make
+	# it a hold (LAYOUT.DETAIL_HOLD_SECONDS).
 	if hold: await create_timer(LAYOUT.TOUCH_HOLD_SECONDS + 0.2).timeout
-	else: await process_frame
 	for step: int in range(1, 9):
 		var event := InputEventScreenDrag.new()
 		event.index = 0; event.position = from.lerp(to, float(step) / 8.0); event.relative = (to - from) / 8.0
 		root.push_input(event, true)
-		await process_frame
+		if hold: await process_frame
 	touch(to, false)
 	await frames(8)
 
