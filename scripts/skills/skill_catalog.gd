@@ -699,6 +699,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	# 피닉스: its form for the held weapon, "0" for every other one.
 	if result.has("weapon_forms523"): result.merge(result.weapon_forms523.get(str(source_weapon_type_id()), result.weapon_forms523["0"]), true)
 	_replace_spell(result, job)
+	if result.has("reference_drain_spell"): source523._apply_mana_drain(result)
 	if str(result.get("mode", "")) == "turn_undead" and result.has("source523"): source523.apply_turn_rows(result, int(source523.active_swap.get(int(result.source523.spell_id), int(result.source523.spell_id))))
 	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25

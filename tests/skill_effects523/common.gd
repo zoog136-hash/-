@@ -15,6 +15,7 @@ func run(suite) -> void:
 	teleport()
 	taunt()
 	turn_undead()
+	mana_drain()
 
 func row(id: int) -> Dictionary: return t.SOURCE.row("SpellClass", id)
 
@@ -153,3 +154,21 @@ func turn_undead() -> void:
 	t.check(bool(row(81).IsAuto) and t.skills.auto_wants(t.record("턴 언데드"), held), "AUTO goes on with it (IsAuto)")
 	held.is_boss = true
 	t.check(t.skills.turn_undead_chance(skill, held) == 0.0, "no boss")
+
+## 348: 20 % for half of the target's MP.
+func mana_drain() -> void:
+	job("요정", ["마나 드레인"], "활")
+	var skill: Dictionary = t.resolved("마나 드레인")
+	var odds: float = t.read_value(348, "SpellHitProbabilityBase") / 1000000.0
+	var share: float = t.read_value(348, "SpellDrainMP") / 1000000.0
+	var target = t.spawn(Vector2(60, 0))
+	var taken: Array = []
+	for i: int in 200:
+		t.world.mp = 0
+		t.world.hp = t.world._effective_max_hp()
+		target.mp = 101
+		if not t.cast("마나 드레인", target): t.check(false, "마나 드레인 is cast"); break
+		if target.mp < 101: taken.append([101 - target.mp, t.world.mp])
+	t.check(absf(taken.size() - 200 * odds) < 5.0 * sqrt(200 * odds * (1.0 - odds)) and taken.all(func(pair: Array) -> bool: return pair == [int(101 * share), int(101 * share)]), "%.0f %% of the casts take %.0f %%: %d of 200, %s" % [odds * 100.0, share * 100.0, taken.size(), taken.slice(0, 2)])
+	t.check(t.skills.status.modifier(target, "mr") == 0.0, "and leave no debuff")
+	t.check(not bool(row(348).IsAuto) and not t.skills.auto_wants(t.record("마나 드레인"), target), "by hand only (IsAuto)")

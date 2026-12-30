@@ -3538,6 +3538,17 @@ func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	else: return
 	applied.append("aim")
 
+## 마나 드레인 348: its own chance and the share of the target's MP it takes. No
+## row says share of what; the target's MP at that moment is 해석.
+func _apply_mana_drain(record: Dictionary) -> void:
+	var spell_id: int = int(record.reference_drain_spell)
+	var share: int = _spell_value(spell_id, "SpellDrainMP")
+	if SOURCE_ROWS.not_installed() or share <= 0: return
+	record["source_hit_chance"] = minf(_spell_value(spell_id, "SpellHitProbabilityBase"), _spell_value(spell_id, "SpellHitProbabilityMax", 1000000)) / 1000000.0
+	record["source_hit_spell"] = spell_id
+	record["mana_drain523"] = float(share) / 1000000.0
+	record["note523"] = "%d%% 확률로 대상이 가진 MP의 %d%%를 흡수합니다." % [roundi(record.source_hit_chance * 100.0), roundi(share / 10000.0)]
+
 ## 턴 언데드 81 (에이션트 65813): how often it kills, and what a failure may leave
 ## on the monster (SideEffectBuffClassID 31521). {} without the rows.
 func apply_turn_rows(record: Dictionary, spell_id: int) -> void:

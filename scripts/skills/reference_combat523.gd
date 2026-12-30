@@ -73,7 +73,7 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 		target.aggro_remaining = maxf(target.aggro_remaining, duration)
 	if skill.get("reference_pull", false) and not target.is_boss:
 		_pull(world, target)
-	var mana: int = mini(target.mp, int(skill.get("reference_mana_gain", 0)))
+	var mana: int = int(target.mp * float(skill.mana_drain523)) if skill.has("mana_drain523") else mini(target.mp, int(skill.get("reference_mana_gain", 0)))
 	if mana > 0:
 		mana = mini(mana, world._effective_max_mp() - world.mp)
 		target.mp -= mana
