@@ -2181,7 +2181,7 @@ func _replace_hit(record: Dictionary, child: Dictionary, mode: String, row: Dict
 	var node: Dictionary = child
 	if str(node.effect) == "damage":
 		record["power"] = int(node.base)
-		record["source_damage_dice"] = {"number":int(node.number),"sides":int(node.sides),"spell_id":spell_id,"damage_spell_id":int(node.spell_id)}
+		record["source_damage_dice"] = {"number":int(node.number),"sides":int(node.sides),"spell_id":spell_id,"damage_spell_id":int(node.get("effect_spell", node.spell_id))}
 		record["attack_type"] = str(node.attack_type)
 		if int(node.get("hits",1)) > 1: record["hits"] = int(node.hits)
 		if node.has("pc_area"): record["radius"] = float(node.pc_area.radius)

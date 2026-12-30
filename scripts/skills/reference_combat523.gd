@@ -56,6 +56,8 @@ static func temporary_buff(service, skill: Dictionary) -> void:
 	buff.erase("reference_pulse")
 	buff["mode"] = "buff"
 	service.apply_buff(buff)
+	# The record's own row has no sprite; the one that holds the buff does (샤우팅 74352).
+	if config.has("shown_spell"): service.show_row_effect(service._effect_row(int(config.shown_spell)), service.world.player.global_position)
 
 func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -> void:
 	var world: Node = service.world
