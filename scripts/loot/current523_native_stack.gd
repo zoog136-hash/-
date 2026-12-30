@@ -2124,6 +2124,9 @@ static func join_craft_output(world: Node,book: RefCounted,transaction: Dictiona
 	var record: Dictionary=book.record(str(output.get("source_id","")),int(output.get("bless_code",0)))
 	if record.is_empty():return _failure("원본 제작 출력 정의 미연결 · 재료 보존")
 	if output.get("wallet_currency",false) and str(output.get("source_id"))=="26" and record.get("name")=="아데나":return transaction
+	# A coin craft (변신·성물 제작 코인, 명예 코인) has already paid the coin wallet
+	# (patch523_rules.ownership_key): there is no stack to give a receipt to.
+	if output.has("inventory_key") and not str(book.ownership_key(output)).is_empty():return transaction
 	if PERIOD.MAP.has(int(output.get("source_id",0))) and record.get("type")=="문양 재료":
 		var balances: Dictionary=transaction.inventory.duplicate()
 		var key: String=str(record.name)
