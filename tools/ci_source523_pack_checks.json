@@ -797,6 +797,9 @@
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
+  "shop_listing_kept_main_test": {
+   "reason": "원본 상점 상품표가 필요합니다: 기억해 둔 상품 목록이 판매 기간의 모든 경계 앞뒤, 되돌린 시계, 다른 서버와 달력에서도 새로 읽은 목록과 순서까지 같은지 실제 Main에서 봅니다."
+  },
   "shop_tab_switch_main_test": {
    "reason": "Tabs, cards, names, prices and notes of the original 상점 on actual Main: after a tab change the open window must show what a newly built one shows. Without the pack only the card limits run (partial)."
   },

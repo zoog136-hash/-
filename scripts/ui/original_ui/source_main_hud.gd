@@ -1031,6 +1031,12 @@ func can_open_shop_window() -> bool:
 	if _shop_window==null:_shop_window=_configure_workspace_window(SHOP_WINDOW_SCRIPT)
 	return _shop_window!=null and is_instance_valid(_coordinates)
 
+## Builds the shop's list for the window that opens next (its own first
+## reading); without the window the list is built alone.
+func prepare_shop_window(build: Callable) -> void:
+	if can_open_shop_window():_shop_window.prepare(build)
+	else:build.call()
+
 func try_open_shop_window(panel: Control) -> Dictionary:
 	if not can_open_shop_window():return _fail("source_shop_window_pack_scope_unavailable")
 	_cancel_native_buttons()

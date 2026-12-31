@@ -28,6 +28,9 @@ const Tickets=preload("res://scripts/shop/source523_inventory_tickets.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const Store=preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const ROOT="UI/Shop/Shop_All.csb"
+## The shop's pages, the largest first: two that are not decoded yet are read
+## beside the first reading of the offers.
+const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Hud.png","UI/UI_Resource/Atlas_Common.png","UI/UI_Resource/Atlas_Texture.png","UI/UI_Resource/Atlas_Shop.png"]
 const TAB_LIST="UI/Shop/Shop_Tab_List.csb"
 const CARD="UI/Shop/Shop_List_Slot.csb"
 const SET="UI/Shop/Shop_List_SlotSet.csb"
@@ -155,6 +158,7 @@ var tab: int=0
 var _tab_content: Node2D
 ## Tab index -> its built button, for a tab change in the open window.
 var _tab_buttons: Dictionary={}
+var _first_opening: bool=true
 var _tab_scroll: float=0.0
 var _tab_scroll_min: float=0.0
 var _tab_moved: float=0.0
@@ -223,18 +227,30 @@ static func now_stamp() -> int:
 	var t: Dictionary=Time.get_datetime_dict_from_system()
 	return int("%04d%02d%02d%02d%02d" % [int(t.year),int(t.month),int(t.day),int(t.hour),int(t.minute)])
 
+## Runs `build` (the panel's list), the first time beside the pages' decoding.
+func prepare(build: Callable) -> void:
+	if _first_opening and _pack!=null and _pack.has_method("with_required_pages"):_pack.with_required_pages(ROOT_PAGES,build)
+	else:build.call()
+	_first_opening=false
+
 func open(parent: Node, panel: Control) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(panel):return _fail("source_shop_window_host_unavailable")
 	_parent=weakref(parent)
 	_panel=weakref(panel)
 	_scroll=0.0
 	_tab_scroll=0.0
-	tabs=tabs_of(served_entries(panel.get("entries")))
+	# The panel keeps its listed offers while nothing they depend on changes;
+	# their tabs are kept with them.
+	var listing: Variant=panel.get("market_listing")
+	if not listing is Dictionary or listing.is_empty():tabs=tabs_of(served_entries(panel.get("entries")))
+	else:
+		if not listing.has("tabs"):listing["tabs"]=tabs_of(served_entries(panel.get("entries")))
+		tabs=listing.tabs
 	tab=0
 	storage=false
 	# Opened again while open: over whatever was opened since.
 	if is_open() and _scene.get_parent()==parent:parent.move_child(_scene,-1)
-	return _stage()
+	return _stage(true)
 
 func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
@@ -322,7 +338,9 @@ static func _label(desc_id: int, fallback: String) -> String:
 static func _keep_place(parent: Node, next: Node2D, previous: Node2D) -> void:
 	if is_instance_valid(previous) and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 
-func _stage() -> Dictionary:
+## `opening`: the columns in view stand at once, those beyond follow card by
+## card (as after a tab change); a window staged again stands whole.
+func _stage(opening: bool=false) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var panel: Object=_panel.get_ref() if _panel!=null else null
 	var hud: Object=_hud.get_ref() if _hud!=null else null
@@ -386,7 +404,8 @@ func _stage() -> Dictionary:
 	_fit_cards()
 	_cards.clear()
 	_shown_facts.clear()
-	_sync_cards()
+	_sync_cards(0 if opening else BUILD_COLUMNS)
+	if opening:_fill_later()
 	_start_clock()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
@@ -424,10 +443,13 @@ func _switch_tab(before: int) -> bool:
 	_shown_facts.clear()
 	_fit_cards()
 	_sync_cards(0)
+	_fill_later()
+	return true
+
+func _fill_later() -> void:
 	_stop_filling()
 	_filling=true
 	Engine.get_main_loop().process_frame.connect(_fill)
-	return true
 
 ## One card a frame until the columns beyond the view stand too.
 func _fill() -> void:
