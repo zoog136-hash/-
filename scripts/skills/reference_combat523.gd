@@ -30,6 +30,8 @@ static func forward_landing(world: Node, skill: Dictionary, target: TwilightMons
 	if not is_instance_valid(target) and landing.distance_squared_to(origin) < 40.0: return Vector2.INF
 	return landing
 
+const DECK_CARDS := {"transform":"변신", "doll":"마법인형", "relic":"성물"}
+
 static func apply_cast_effects(service, skill: Dictionary) -> void:
 	var world: Node = service.world
 	TwilightSkillStatusService.cleanse(world.player, skill.get("reference_cleanse", []))
@@ -44,9 +46,16 @@ static func apply_cast_effects(service, skill: Dictionary) -> void:
 			service._emit_verified_source_effect(skill, "success", target.combat_hit_position())
 	var kind: String = str(skill.get("reference_deck", ""))
 	if kind.is_empty(): return
-	# A class spell can activate an already owned selected look. Ownership,
-	# card effects and a player's saved deck selection are unchanged.
-	world.apply_reference_skill_look(kind)
+	# The three 고스트 card spells (62714, 62734, 92903: BuffDeckID 1, 2, 98) do
+	# what the deck's summoning scroll does and give nothing of their own. The
+	# worn card is called again; ownership, its effects and the saved selection
+	# are unchanged.
+	var worn: Dictionary = world.worn_transform_record() if kind == "transform" else world.equipped_catalog.get(DECK_CARDS.get(kind, ""), {})
+	if worn.is_empty():
+		world.hud.show_message("장착한 %s 없습니다" % {"transform":"변신이", "doll":"마법인형이", "relic":"성물이"}[kind])
+		return
+	if kind == "doll": world._apply_doll_visual(worn)
+	else: world.apply_reference_skill_look(kind)
 
 static func temporary_buff(service, skill: Dictionary) -> void:
 	var config: Dictionary = skill.get("reference_self_buff", {})
