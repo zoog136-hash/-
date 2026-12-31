@@ -13,10 +13,25 @@ const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 ## another owner and has no original rule here: such an item is preserved.
 ## "blessed" / "source_bless_code": what a 축복 부여 scroll writes beside
 ## bless_state (docs/bless_refine523_missing_rules.md 7: blessed gear counts).
-const PLAIN_FIELDS: Array[String] = ["blessed","source_bless_code","name","level","element","element_level","record","bless_state","sourceId","source_m_reward_proof","source_m_drop_proof"]
+## "source_snapshot": the 제작 of the original recipes writes which tables made
+## the item. Every crafted piece was refused here for it (사용자 보고 2026-12-30
+## "제작으로 만든 일부 아이템은 컬랙션 등록도 안돼").
+const PLAIN_FIELDS: Dictionary = {"source_snapshot":true,"blessed":true,"source_bless_code":true,"name":true,"level":true,"element":true,"element_level":true,
+	"record":true,"bless_state":true,"sourceId":true,"source_m_reward_proof":true,"source_m_drop_proof":true}
 
 static func _fail(reason: String, code: String = "refused") -> Dictionary:
 	return {"ok":false,"reason":reason,"code":code}
+
+## True when a physical equipment entry has no record of another owner (rule 8
+## of docs/bless_refine523_missing_rules.md). Where a bag list marks what can be
+## used, it asks the same question as the use itself.
+static func plain_entry(entry: Dictionary) -> bool:
+	for key: Variant in entry:
+		if PLAIN_FIELDS.has(key): continue
+		var value: Variant = entry[key]
+		if value==null or (value is Dictionary and value.is_empty()) or (value is Array and value.is_empty()) or (value is String and value.is_empty()) or (value is bool and not value): continue
+		return false
+	return true
 
 static func _equipped(world: Node, uid: String) -> bool:
 	for slot: Variant in world.equipped_items:
@@ -36,11 +51,7 @@ static func equipment(world: Node, uid: String) -> Dictionary:
 	var item_class_id: int = int(record.get("source_item_class_id",0))
 	var raw: Dictionary = RULES.item_row(item_class_id)
 	if raw.is_empty() or raw.get("TestItem")!=false: return _fail("원본 아이템 정의 확인 실패","item_row_missing")
-	for key: Variant in entry:
-		if str(key) in PLAIN_FIELDS: continue
-		var value: Variant = entry[key]
-		if value==null or (value is Dictionary and value.is_empty()) or (value is Array and value.is_empty()) or (value is String and value.is_empty()) or (value is bool and not value): continue
-		return _fail("제련·연마 등으로 가공했거나 보상으로 받은 장비는 사용할 수 없습니다","extra_record")
+	if not plain_entry(entry): return _fail("제련·연마 등으로 가공했거나 보상으로 받은 장비는 사용할 수 없습니다","extra_record")
 	var level: Variant = entry.get("level",0)
 	if not RULES._integer(level) or int(level)<0: return _fail("강화 수치 형식 확인 실패","level")
 	var element_level: Variant = entry.get("element_level",0)

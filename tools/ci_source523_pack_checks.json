@@ -676,6 +676,14 @@
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 검색, 거르기, 교체 창, 가방에서 바로 등록하기를 확인한다."
   },
+  "crafted_item_uses_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 제작식으로 만든 장비를 터치로 혼돈의 연금·질서의 연금·용해·연마에 한 번씩 쓰고, 고른 물품과 비용만 한 번 빠지고 다시 불러와도 같은지 확인한다."
+  },
+  "craft_collection_register_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 제작한 장비를 저장·재로드 뒤 가방에서 컬렉션에 한 번만 등록하고, 명예 코인 제작과 코인 칸을 확인한다."
+  },
   "original_item_book_effect_market_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
