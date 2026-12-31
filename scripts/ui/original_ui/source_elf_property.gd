@@ -2,7 +2,8 @@ extends Control
 ## Skill_All/Btn_Property (요정, 속성) and Btn_MagicMaster (마법사, 매직
 ## 마스터(에이션트)의 발동 디버프) -> the paid choice of the same original panel,
 ## not the first free choice or item enchantment. Only views, no skill or
-## currency changes.
+## currency changes. 투사: the free choice of an awakening on the 요정's panel, whose
+## four elements are its dragons' (추정: no row names a panel).
 const COMPLETE = preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const Tree523 = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Images = preload("res://scripts/ui/source523_image_assets.gd")
@@ -19,6 +20,8 @@ const SLOT = "UI/CommonUi/Common_Slot.csb"
 const PANELS = {
 	"요정":{"root":"First","other":"Nd_MagicMaster","title":"속성 변경","ask":"%s 속성으로 변경하시겠습니까?","done":"속성을 변경했습니다.",
 		"on":"%sOn","off":"%sOff","keys":{3:"Fire",4:"Ground",5:"Water",6:"Wind"},"applied":{3:"Fire",5:"Ground",6:"Water",4:"Wind"}},
+	"투사":{"root":"First","other":"Nd_MagicMaster","title":"각성 선택","head":"각성을 선택해 주세요.","ask":"%s(으)로 바꾸시겠습니까?","done":"각성을 바꿨습니다.",
+		"on":"%sOn","off":"%sOff","keys":{408:"Fire",428:"Ground",418:"Water",438:"Wind"},"applied":{408:"Fire",418:"Ground",438:"Water",428:"Wind"}},
 	"마법사":{"root":"Nd_MagicMaster","other":"First","title":"디버프 변경","ask":"발동 디버프를 %s로 변경하시겠습니까?","done":"발동 디버프를 변경했습니다.",
 		"on":"Skill_%s_On","off":"Skill_%s_Off","disable":"Skill_%s_Disable",
 		"keys":{531:"Silence",511:"Slow",521:"Weakness",501:"Disease"},"applied":{531:"Silence",511:"Slow",521:"Weakness",501:"Disease"}}}
@@ -70,6 +73,7 @@ func configure(hud: Node, design: Vector2) -> bool:
 	var tree := Tree523.new(pack,{SLOT:[15728,15316,15012]},true)
 	var spec := {_panel.other:{"exclude":true},_panel.root:{"visible":true},
 		base+"Btn_Cancel_Win":{"activate":_close}}
+	if _panel.has("head"): spec[base+"Bg/Text"] = {"role":"source_text","text":_panel.head}
 	for row: Dictionary in _service.candidates():
 		var id := int(row.SpellGroupID)
 		if not _panel.keys.has(id):return false
@@ -97,7 +101,7 @@ func configure(hud: Node, design: Vector2) -> bool:
 		var nodes: Dictionary = {}
 		var row := tree.scene_of(ROW,{
 			"Btn_Normal":{"enabled_variants_only":true},
-			"Btn_Normal/Label_Item_Name":{"role":"source_text","text":Payment.PAYMENTS[item]},
+			"Btn_Normal/Label_Item_Name":{"role":"source_text","text":"변경 비용" if _service.free_choice() else Payment.PAYMENTS[item]},
 			"Btn_Normal/Label_Count":{"role":"source_text","text":""},
 			"Btn_Confirm":{"activate":_pay.bind(item),"displaystate":false}},nodes,reads)
 		if not row.get("ok",false): return false
@@ -138,6 +142,7 @@ func _refresh() -> void:
 		var enabled: bool = _selected != 0 and _selected != _service.current_group() and amount >= 0 and held >= amount
 		var line := "%d / %d" % [held,amount]
 		if item == 26: line = Amount.full(held)+" / "+Amount.full(amount)
+		if _service.free_choice(): line = "무료"
 		_rows[item].set_bound_text(1344,line if amount >= 0 else "")
 		_rows[item].set_bound_displaystate(192,enabled)
 
@@ -149,7 +154,8 @@ func _pay(item: int) -> Dictionary:
 		_hud.show_message(Payment.payment_error(plan.error))
 		return {"ok":false}
 	var cost := Amount.full(plan.amount) if item == 26 else str(plan.amount)
-	var body: String = _panel.ask % _labels[_selected]+"\n%s × %s" % [Payment.PAYMENTS[item],cost]
+	var body: String = _panel.ask % _labels[_selected]
+	if not _service.free_choice(): body += "\n%s × %s" % [Payment.PAYMENTS[item],cost]
 	_review = _hud.confirm_source_action(_panel.title,body,"변경",_accept.bind(plan),true)
 	return {"ok":is_instance_valid(_review)}
 

@@ -375,9 +375,15 @@ func owns_source(id:int)->bool:
 ## 매직 마스터(에이션트): "발동형 디버프 선택 가능" (DescData 837172). Its four
 ## ChildPassiveSpellClassID passives are the 마법사's groups.
 const MAGIC_MASTER:int=47402
+## 투사: "4대 드래곤의 각성 효과 중 하나를 선택" (드래곤 마스터리 29112). The cost
+## tables have no row for its four groups, so a choice and a change are free
+## (user decision 2026-12-31) and are not counted.
+const FREE_CHOICE:Dictionary={'투사':29112}
+func free_choice()->bool:return world!=null and FREE_CHOICE.has(str(world.job_class))
 ## Why the window's 계열 전환 button cannot open, "" when it can.
 func opening_problem()->String:
  if problem.is_empty() and world.job_class=='마법사' and not owns_source(MAGIC_MASTER):return '매직 마스터(에이션트)를 배우면 발동 디버프를 고를 수 있습니다.'
+ if problem.is_empty() and free_choice() and not owns_source(int(FREE_CHOICE[str(world.job_class)])):return '드래곤 마스터리를 배우면 각성을 고를 수 있습니다.'
  return problem
 ## BuffClass IDs of the chosen debuff's passive (사일런스 101711 → 82721): with
 ## 에이션트 and the row's own SpellLearnCheckByID skill learned.
@@ -412,11 +418,13 @@ func _all_groups()->bool:
  if source523==null:return false
  var id:String=source523.record_for_spell(int(ALL_GROUPS[str(world.job_class)]))
  return not id.is_empty() and int(catalog.learned.get(id,0))>0 and not catalog.level_locked(catalog.by_id[id])
+## SpellGroup 408~438 (Awakening_Valakas ...) all read "용언": told apart by dragon.
+const DRAGONS:Dictionary={408:'발라카스',418:'파푸리온',428:'안타라스',438:'린드비오르'}
 func candidates()->Array:
  var result:Array=[]
  for row:Dictionary in settings:
   if int(row.GameClassID)!=int(CLASS_IDS.get(str(world.job_class),-1)):continue
-  var copy:Dictionary=row.duplicate(true);copy['name']=labels.get(int(row.SpellGroupID),groups.get(int(row.SpellGroupID),{}).get('Name',str(row.SpellGroupID)))
+  var copy:Dictionary=row.duplicate(true);copy['name']=DRAGONS.get(int(row.SpellGroupID),labels.get(int(row.SpellGroupID),groups.get(int(row.SpellGroupID),{}).get('Name',str(row.SpellGroupID))))
   copy['source_member_count']=members.values().filter(func(member:Dictionary)->bool:return int(member.SpellGroupID)==int(row.SpellGroupID)).size()
   copy['source_has_costs']=costs.any(func(cost:Dictionary)->bool:return int(cost.SpellGroupID)==int(row.SpellGroupID))
   copy['replacement_definitions']=replacements.filter(func(change:Dictionary)->bool:return int(change.GameClassSpellGroupID)==int(row.ID)).duplicate(true)
@@ -425,6 +433,7 @@ func candidates()->Array:
 # A preview does not mint a transaction token. Before a choice, only show a
 # price shared by every available target in this 523 cost table.
 func payment_amount(group:int,item:int)->int:
+ if free_choice():return 0 if item==26 else -1
  var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+1
  var amounts:Dictionary={}
  for row:Dictionary in costs:
@@ -450,7 +459,8 @@ func quote(group:int,item:int=26)->Dictionary:
  if selected.is_empty():return {'error':'현재 직업에 없는 계열입니다.'}
  if group==current_group():return {'error':'이미 선택한 계열입니다.'}
  if selected.CheckSpellLearned and not owns_source(int(selected.CheckLearnSpellClassID)):return {'error':'원본 ID가 확인된 선행 보유스킬이 필요합니다: %d' % int(selected.CheckLearnSpellClassID)}
- var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+1
+ if free_choice() and not opening_problem().is_empty():return {'error':opening_problem()}
+ var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+int(not free_choice())
  var amount:int=payment_amount(group,item)
  if amount<0:return {'error':'이 계열·회차·재료의 원본 비용 정의가 없습니다.'}
  var consumed:Array=[]
