@@ -102,6 +102,11 @@ func capture_spec() -> void:
 		check(OPTIONS.rows(531) == [["물리 방어력(AC)","-12"],["HP 회복(틱)","+4"],["대미지 리덕션","+5"],["독 내성","+100%"],["땅 속성 저항","+50%"]], "#531 armor lines: " + str(OPTIONS.rows(531)))
 		# A negative value keeps its own sign (#253 무기 명중 -3, not "+-3").
 		check(OPTIONS.rows(253).has(["무기 명중","-3"]) and OPTIONS.rows(590) == [["물리 방어력(AC)","-1"],["원거리 명중","+2"]], "negative value sign and 원거리 명중: " + str(OPTIONS.rows(253)))
+	# An equipment limited to some classes names them first (the authored
+	# sample row "클래스 / 요정/환술사"), its values follow.
+	var classes: Array = TOOLTIP.class_rows(702)
+	check(original_rows.is_empty() or (classes.size() == 1 and classes[0][0] == "클래스" and str(classes[0][1]).begins_with("기사/요정/")), "장검 #702 class names: " + str(classes))
+	if not classes.is_empty(): first = classes[0]
 	check(spec.get("ListView_BasicInfo/Panel_set/Text_Title",{}).get("text") == first[0] and spec.get("ListView_BasicInfo/Panel_set/Text_Desc",{}).get("text") == first[1], "first ListView_BasicInfo row carries the item's values: " + str(first))
 	check(spec.get("ToolTip_Button/ItemDrop_On/Button",{}).get("activate") == action, "획득처 runs the bag's acquisition action")
 	# ItemInfo/Text_1 (authored sample "무기 (활)") is the category line: the
@@ -176,13 +181,14 @@ func real_pack() -> void:
 	var long: Dictionary = popup.open(parent,"held@@@4","가이아의 격노",461,0,{"small_damage":6,"large_damage":7,"hit":22,"additionalDamage":33,"dexFlat":5,"damage_reduction":2},{"acquisition":action},null,true)
 	var column: Dictionary = long.get("value_column",{})
 	evidence["value_column"] = column
-	var named: int = long.get("rows",[]).filter(func(row: Array) -> bool: return not str(row[0]).is_empty()).size()
+	# The class names (a third entry) keep the authored place beside "클래스".
+	var named: int = long.get("rows",[]).filter(func(row: Array) -> bool: return not str(row[0]).is_empty() and row.size() < 3).size()
 	check(long.get("member") == TOOLTIP.DETAIL_MEMBER and int(column.get("rows",0)) == named and named >= 5 and float(column.get("shift",0.0)) >= float(column.get("widest",0.0)) - 60.0 and float(column.get("shift",0.0)) > 0.0, "the value column moves past the widest name: " + str(column))
 	var value_x: Array = []
 	for index: int in popup._row_parts.size():
 		var title: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
 		var value: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
-		if title == null or value == null: continue
+		if title == null or value == null or long.rows[index].size() > 2: continue
 		var name: String = str(long.rows[index][0])
 		var right: float = title.get_global_transform_with_canvas().origin.x + popup.METRICS.width(title.original_font,name,int(title.original_options.fontSize))
 		check(value.get_global_transform_with_canvas().origin.x >= right, "value starts after its name: " + name)
