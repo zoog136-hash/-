@@ -676,6 +676,14 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 		81: return "%04d-%02d" % [date.year,date.month]
 	return ""
 
+## The purchases the limit of `key` counts: this character's, and for 클래스
+## 성별 변경 those of the account's other characters too.
+func counted(key: String) -> Array:
+	var own: Array = state.purchases.get(key, [])
+	if key != str(GenderChange.PURCHASE): return own
+	var others: Variant = world.get("gender_change_elsewhere")
+	return own + others if others is Array else own
+
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
 	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
@@ -699,7 +707,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var bucket: String = _period(unit, _now(), reset, offset)
 			if bucket.is_empty(): return fail("구매 한도 시간 기준 미확정")
 			var count: int = 0
-			for purchase: Dictionary in state.purchases.get(counter_key if not counter_key.is_empty() else str(id), []):
+			for purchase: Dictionary in counted(counter_key if not counter_key.is_empty() else str(id)):
 				if _period(unit, int(purchase.at), reset, offset) == bucket: count += int(purchase.quantity)
 			if count + quantity > int(row.Value): return fail("계정 구매 한도를 초과합니다")
 		else:
@@ -884,11 +892,11 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 		for row: Dictionary in offer.server_limits: sets.append(int(row.ServerLimitSetID))
 		var server: Dictionary = _server(sets)
 		if not server.ok: return server
+	var restrictions: Dictionary = _restrictions(id, catalog.market_purchase_restrictions(offer), quantity)
+	if not restrictions.ok: return restrictions
 	if id == GenderChange.PURCHASE:
 		var refusal: String = GenderChange.refusal(world)
 		if not refusal.is_empty(): return fail(refusal)
-	var restrictions: Dictionary = _restrictions(id, catalog.market_purchase_restrictions(offer), quantity)
-	if not restrictions.ok: return restrictions
 	var price: Dictionary = catalog.payment_quote(id, quantity)
 	if not price.get("ok", false) or int(price.get("total", 0)) <= 0: return fail(str(price.get("reason", "외부 결제·쿠폰 상품은 구매할 수 없습니다")))
 	var payment: Dictionary = _token(int(price.unit_id),int(price.class_id),int(price.total))
