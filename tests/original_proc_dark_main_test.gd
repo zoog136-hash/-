@@ -16,6 +16,7 @@ func cases() -> void:
 	skills.toggles[WAVE] = true
 	pays_from_a_stack(WAVE + ":2", spawn(Vector2(40, 0)), CRYSTAL, 1)
 	dark_soul()
+	king()
 
 func dark_wave() -> void:
 	prepare(["다크 웨이브"])
@@ -61,3 +62,33 @@ func dark_soul() -> void:
 		check([int(world.hp), int(world.mp)] == [1 + int(maximum[0] * share[0]), int(maximum[1] * share[1])], "an AI user's kill: %s of %s" % [[world.hp, world.mp], maximum])
 	for link: Array in [[66232, 5], [66242, 1], [66212, 50], [66222, 10], [123204, 10], [123214, 2], [123184, 60], [123194, 15]]:
 		check(int(bonus_of(link[0]).get("Value", 0)) == link[1], "kill row %d: %s" % [link[0], bonus_of(link[0]).get("Value")])
+
+## 도펠겡어 킹 67191: learned, 77162 raises 다크 웨이브 (option + 3 %, 67331 of 3
+## cells, HP 350); pressed, 76802 is on until it is pressed again.
+func king() -> void:
+	var name: String = "도펠겡어 킹"
+	prepare(["다크 웨이브", name])
+	var target: TwilightMonster = spawn(Vector2(60, 0))
+	var far: TwilightMonster = spawn(Vector2(120, 0))
+	var beyond: TwilightMonster = spawn(Vector2(170, 0))
+	world.inventory[CRYSTAL] = 1000
+	var source523 = catalog.source523
+	var spell := func(id: int, bonus: String) -> int: return source523._spell_value(id, bonus)
+	catalog.stat("hp") # options() trusts the catalog's signature
+	var strikes: Array = procs.options().map(func(option: Dictionary) -> int: return int(option.waves[0].spell))
+	check(strikes == [116948, 116918, 67331, 116724], "the strikes of 77162: %s" % [strikes])
+	rate(WAVE + ":0", target, 0.07 + 0.03)
+	world.hp = 100
+	check(until(WAVE + ":0", target) and int(world.hp) == 100 + spell.call(116394, "HPRestoration"), "HP 350: %d" % world.hp)
+	skills.toggles[WAVE] = true
+	check(until(WAVE + ":2", target) and far.hp < far.max_hp and beyond.hp == beyond.max_hp, "ON reaches 3 cells")
+	skills.toggles[WAVE] = false
+	var still: Array = [skills.stat("attackSpeed"), world._active_skill_speed_multiplier(), skills.stat("sp")]
+	var press := func() -> bool:
+		world.skill_global_cooldown = 0
+		return skills.cast(catalog.record_for(name), true)
+	check(press.call() and world.active_skill_buffs.has(name) and float(world.skill_cooldowns.get(name, 0)) == 0.0, "a press turns it on")
+	check(is_equal_approx(skills.stat("attackSpeed") - still[0], 10.0) and is_equal_approx(world._active_skill_speed_multiplier() / still[1], 1.05) and skills.stat("sp") == still[2], "76802: attack speed 10 %%, movement 5 %%, nothing else: %s" % [[skills.stat("attackSpeed"), world._active_skill_speed_multiplier(), skills.stat("sp")]])
+	world._tick_skill_buffs(600.0)
+	check(world.active_skill_buffs.has(name), "still on after ten minutes")
+	check(press.call() and not world.active_skill_buffs.has(name) and skills.stat("attackSpeed") == still[0], "the next press turns it off")

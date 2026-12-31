@@ -10,6 +10,8 @@ extends RefCounted
 ## The rules of each row are the single transfer's own (world._warehouse_refusal).
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const AWAKENING = preload("res://scripts/cards/source_awakening_items.gd")
+const VAULT = preload("res://scripts/warehouse/local_warehouse.gd")
+const OVERWEIGHT := "소지 무게 한도를 초과합니다"
 const QUEST_PREFIX := "[원본 보상] "
 
 var world: Node
@@ -53,11 +55,56 @@ static func move(world_node: Node, listing: Array, start: int, direction: String
 	var saved: String = batch._commit()
 	if not saved.is_empty():
 		batch.reason = saved
+		result.next = start
 		result.stopped_at = str(listing[start].get("name",""))
 	else:
 		result.moved = batch.moves.size()
 	if not result.stopped_at.is_empty() and not batch.reason.is_empty(): world_node.hud.show_message(batch.reason)
 	return result
+
+## The whole of `listing` asked again before anything moves (the cart): the
+## first row that would be refused and why, or {}. Nothing is changed: the rows
+## are staged on copies, one after the other, so weight and stock add up.
+static func refusal(world_node: Node, listing: Array, direction: String) -> Dictionary:
+	if listing.is_empty(): return {}
+	if world_node.death_recovery.blocked(): return {"row":listing[0],"reason":"지금은 창고를 이용할 수 없습니다"}
+	if world_node.autosave_pending(): return {"row":listing[0],"reason":"저장 처리 중입니다. 잠시 후 다시 눌러 주세요"}
+	var batch = new()
+	batch._begin(world_node, direction == "deposit")
+	for row: Dictionary in listing:
+		var problem: String = batch._row_problem(row)
+		if not problem.is_empty(): return {"row":row,"reason":problem}
+	return {}
+
+func _row_problem(row: Dictionary) -> String:
+	if _locked(row): return "잠긴 아이템은 이동할 수 없습니다"
+	var item: String = str(row.get("name",""))
+	var id: String = str(row.get("instance_id",""))
+	var wanted: int = int(row.get("count",1))
+	if wanted < 1 or int(_counts().get(item,0)) < wanted: return "수량이 부족합니다"
+	if item.begins_with(QUEST_PREFIX):
+		# One row can stand for several rewards: its own owner counts them.
+		var held: Script = preload("res://scripts/quests/quest_held_trade523.gd")
+		var quote: Dictionary = held.quote(world,item,id,1,true)
+		return "" if deposit and quote.get("ok",false) else str(quote.get("reason",held.NO_TRADE))
+	var entry: Dictionary = _source().get(id,{})
+	if not id.is_empty() and entry.get("name") != item: return "더 이상 가지고 있지 않습니다" if deposit else "더 이상 창고에 없습니다"
+	var kept: int = int(STACK.proof_entry(entry,id).get("remaining",0)) if entry.has(STACK.RECEIPT) else wanted
+	if kept < wanted: return "수량이 부족합니다"
+	reason = ""
+	var fit: int = _fitting(item,wanted)
+	if fit < wanted: return VAULT.overweight(fit) if reason == OVERWEIGHT else reason
+	if not _own_transfer(row):
+		reason = ""
+		return "" if _stage(row) else (reason if not reason.is_empty() else "이동할 수 없습니다")
+	var refused: String = world._warehouse_refusal(item,"deposit" if deposit else "withdraw",id)
+	if not refused.is_empty(): return refused
+	if deposit and world._is_instance_equipped(id): return "장착을 해제한 뒤 보관하세요"
+	if entry.has(STACK.RECEIPT):
+		if entry.has(STACK.TOKEN_RANK) or deposit and not STACK.warehouse_storable(STACK.proof_entry(entry,id)): return "원본 보관 제한·장착 조건 미충족"
+	elif deposit and not AWAKENING.storage_allowed(item,world._warehouse_row_record(item,"deposit",id),_same_name(item)): return "창고 보관이 불가능한 원본 아이템입니다"
+	_count(item,wanted)
+	return ""
 
 func _begin(world_node: Node, is_deposit: bool) -> void:
 	world = world_node
@@ -96,6 +143,9 @@ func _own_transfer(row: Dictionary) -> bool:
 	var item: String = str(row.get("name",""))
 	if item.begins_with(QUEST_PREFIX): return true
 	var same: Dictionary = _same_name(item)
+	var id: String = str(row.get("instance_id",""))
+	# A part of a physical stack is split off by its own transfer.
+	if same.has(id) and same[id].has(STACK.RECEIPT) and int(row.get("count",1)) < int(STACK.proof_entry(same[id],id).get("remaining",0)): return true
 	return not _receipts(same) and AWAKENING.has_physical_item(item, same)
 
 func _locked(row: Dictionary) -> bool:
@@ -118,7 +168,7 @@ func _fitting(item: String, wanted: int) -> int:
 		@warning_ignore("integer_division")
 		if room < 0: fit = 0
 		elif each > 0: fit = mini(fit, room/each)
-		if fit < wanted: reason = "소지 무게 한도를 초과합니다"
+		if fit < wanted: reason = OVERWEIGHT
 		var countable: int = store.MAX_STORED-int(inventory.get(item,0))
 		if countable < fit:
 			fit = countable

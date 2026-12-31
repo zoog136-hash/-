@@ -19,6 +19,12 @@
    "options": [
     {"toggle": true, "chance": 0.12, "weapons": [9, 8], "against": "monster", "cells": 2, "items": {"흑요석": 1}, "waves": [{"shape": "cone", "cells": 3, "angle": 90, "keeps_target": true, "base": 120, "dice": 15, "sides": 10, "weapon": true, "spell": 101691}, {"drain": 1.0, "base": 100, "dice": 0, "sides": 0, "attack_type": "magic", "spell": 104311}], "with": {"lmref_ac7b29c520ec7508": {"waves": [{"shape": "cone", "cells": 3, "angle": 90, "keeps_target": true, "base": 120, "dice": 15, "sides": 10, "weapon": true, "spell": 101691}, {"drain": 1.0, "base": 200, "dice": 0, "sides": 0, "attack_type": "magic", "spell": 104411}]}}, "link": 295321, "option": 18591}
    ]
+  },
+  "lmref_06b79b4f5692974e": {
+   "name": "쉐도우 스텝",
+   "rows": "101491 ON / 101501 OFF (AttackChangeSpellToggleOff). ON 101511 -> 101521 -> 101561 (TargetKind 3, monsters) -> 101481 (CasterMoveLimitMaxRange 2); OFF 101541 without a move. Neither form has a damage row: the body damage stays TWILIGHT's own",
+   "set": {"desc": "대상을 공격합니다. 맞은 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터 곁으로 돌진합니다.", "runtime_desc": "대상을 공격합니다. 맞은 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터 곁으로 돌진합니다."},
+   "forms": {"on": 101491, "off": 101501, "move": 101481, "monsters_only": true, "stop_cells": 2}
   }
  }
 }

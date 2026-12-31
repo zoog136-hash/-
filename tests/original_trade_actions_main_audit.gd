@@ -106,31 +106,33 @@ func _sell_from_slot(window: RefCounted, item: String, id: String, qty: int, max
 	await frames()
 	return check(not calc.is_open(), "merchant confirmation closes the keypad")
 
+## Touch a warehouse slot and bring `qty` (-1: all) of it into the cart.
 func _warehouse_pop_up(side: String, reference: String, qty: int, edit_max: bool = false) -> bool:
 	var store: RefCounted = ui.storage_window()
 	if not await _hit(_slot(store, side, reference), "warehouse " + side + " grid row " + reference): return false
-	var popup: RefCounted = ui.drop_confirm_popup()
-	if not check(popup != null and popup.is_open(), "warehouse opens quantity/confirmation / " + world.hud.message_label.text): return false
-	if popup.stage == "keypad":
-		if edit_max and not await _hit(_popup_button(popup, "Btn_Max"), "warehouse preset maximum"): return false
-		var target: String = "Btn_Max" if qty < 0 else "Btn_No_" + str(qty)
-		if not await _hit(_popup_button(popup, target), "warehouse quantity " + target): return false
-		var expected: int = popup.last_result.maximum if qty < 0 else qty
-		if edit_max: evidence["quantity_after_max_" + side] = [expected, popup.count()]
-		if not check(popup.count() == expected, "%s keypad shows the entered quantity %d (shown %d)" % [side, expected, popup.count()]):
-			await _hit(_popup_button(popup, "Btn_Cancel"), "cancel incorrect warehouse quantity")
+	var calc: RefCounted = store.calculator
+	var expected: int = maxi(1, qty)
+	if calc.is_open():
+		if edit_max and not await _hit(_calc_button(calc, "Btn_Max"), "warehouse preset maximum"): return false
+		var target: String = "Btn_Max" if qty < 0 else "Nd_Keypad/Btn_No_" + str(qty)
+		if not await _hit(_calc_button(calc, target), "warehouse quantity " + target): return false
+		expected = calc.maximum if qty < 0 else qty
+		if edit_max: evidence["quantity_after_max_" + side] = [expected, calc.value]
+		if not check(calc.value == expected, "%s keypad shows the entered quantity %d (shown %d)" % [side, expected, calc.value]):
+			await _hit(_calc_button(calc, "Btn_Cancel"), "cancel incorrect warehouse quantity")
 			return false
-		if not await _hit(_popup_button(popup, "Btn_Select"), "warehouse quantity confirmation"): return false
-	if not check(popup.is_open() and popup.stage == "confirm" and popup._operation == ("deposit" if side == "bag" else "withdraw"), "authored review shows correct warehouse direction"): return false
-	return true
+		if not await _hit(_calc_button(calc, "Btn_Select"), "warehouse quantity confirmation"): return false
+		await frames(2)
+	return check(store.cart.side == side and store.cart.lines.size() == 1 and int(store.cart.lines[0].quantity) == expected, "the cart holds exactly %d of it: %s / %s" % [expected, store.cart.lines.map(func(line: Dictionary) -> Array: return [line.name, line.quantity]), world.hud.message_label.text])
 
 func _warehouse_confirm(repeat: bool = false) -> bool:
-	var confirm: Control = _popup_button(ui.drop_confirm_popup(), "Btn_Yes")
-	var point: Vector2 = center(confirm)
-	if not await _hit(confirm, "warehouse confirm"): return false
+	var store: RefCounted = ui.storage_window()
+	var button: Control = _button_for(store._scene, "_cart_move", [])
+	var point: Vector2 = center(button)
+	if not await _hit(button, "모두 맡기기 / 모두 찾기"): return false
 	if repeat: await tap(point)
 	await frames()
-	return check(not ui.drop_confirm_is_open(), "warehouse confirmation closes")
+	return true
 
 func _save_worker() -> void:
 	if world.background_save_pending(): world._finish_background_save(true)
@@ -233,7 +235,7 @@ func _verify_warehouse(potion: String, uid: String, boots: String, locked: Strin
 	var contact: Vector2 = center(_slot(window, "bag", potion + "@@@" + uid))
 	if check(contact.is_finite(), "exact potion slot on the original bag tab"):
 		await gesture(contact, contact + Vector2(0, -34), 0.0)
-		check(not ui.drop_confirm_is_open() and _stock_pair(potion) == start, "a slot drag does not deposit")
+		check(not window.calculator.is_open() and window.cart.lines.is_empty() and _stock_pair(potion) == start, "a slot drag does not deposit")
 		await gesture(contact + Vector2(0, -34), contact, 0.0)
 	var selected: bool = await _warehouse_pop_up("bag", potion + "@@@" + uid, 2, true)
 	if not selected: selected = await _warehouse_pop_up("bag", potion + "@@@" + uid, 2)
@@ -264,22 +266,21 @@ func _verify_warehouse(potion: String, uid: String, boots: String, locked: Strin
 		check(_stock_pair(potion) == [start[0] + 2, 0], "maximum withdrawal of older count-only stock updates both sides")
 		check(not bag.new_items_pending, "older count-only stock returning from storage does not report an acquisition")
 	if await _warehouse_pop_up("bag", potion, 1):
-		var button: Control = _popup_button(ui.drop_confirm_popup(), "Btn_Yes")
-		var point: Vector2 = center(button)
+		var point: Vector2 = center(_button_for(window._scene, "_cart_move", []))
 		var before: Array = _stock_pair(potion)
-		if check(world._save_game(true, {}, {}, false, true) == OK and world.autosave_pending(), "real background autosave is pending when Confirm is touched"):
+		if check(world._save_game(true, {}, {}, false, true) == OK and world.autosave_pending(), "real background autosave is pending when 모두 맡기기 is touched"):
 			touch(point, true)
 			touch(point, false)
-			check(ui.drop_confirm_is_open() and ui.drop_confirm_popup().count() == 1 and _stock_pair(potion) == before,
-				"busy confirmation retains the displayed quantity without moving goods")
+			check(window.cart.lines.size() == 1 and int(window.cart.lines[0].quantity) == 1 and _stock_pair(potion) == before,
+				"a busy save retains the listed quantity without moving goods")
 			await _save_worker()
 			if await _warehouse_confirm():
 				await _save_worker()
 				check(_stock_pair(potion) == [before[0] - 1, before[1] + 1], "explicit retry transfers only the selected name-only unit")
 	if await _storage_tab(window, "bag", "equip"):
-		if await _warehouse_pop_up("bag", boots + "@@@" + locked, 1) and await _warehouse_confirm():
-			check(world.item_instances.has(locked) and not world.warehouse.instances.has(locked)
-				and world.hud.message_label.text.contains("잠긴"), "locked original equipment cannot be deposited through the visible confirm button")
+		if await _hit(_slot(window, "bag", boots + "@@@" + locked), "locked boots"):
+			check(window.cart.lines.is_empty() and world.item_instances.has(locked) and not world.warehouse.instances.has(locked)
+				and world.hud.message_label.text.contains("잠긴"), "locked original equipment does not get into the cart")
 	var prior: Array = _ledger(potion)
 	if await _warehouse_pop_up("store", potion, -1):
 		world.equipment_collections.test_save_writer = func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE

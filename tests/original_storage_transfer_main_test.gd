@@ -36,18 +36,27 @@ func _popup_button(popup: RefCounted, path: String) -> Control:
 	var node: Node=located.player.source_nodes[located.offset]
 	return node.get_meta("source_button")._input_area if node.has_meta("source_button") else null
 
+func _key(storage: RefCounted, path: String) -> Control:
+	var located: Dictionary=TREE.locate(storage.calculator._scene,storage.calculator._out,path)
+	return located.player.source_nodes[located.offset].get_meta("source_button")._input_area if located.get("ok",false) else null
+
+## After a tap on a slot: a stack asks its count on the original keypad, a
+## single piece is in the cart already. Then 모두 맡기기 / 모두 찾기 moves the cart
+## (`cancel`: a tap on the cart slot takes the item out instead).
 func _answer(controller: Node, direction: String, count: int, cancel: bool=false) -> bool:
-	var popup: RefCounted=controller.drop_confirm_popup()
-	if not check(popup!=null and popup.is_open() and popup.last_result.member==POPUP.KEYPAD,"authored quantity window opens for "+direction):return false
-	if not await _hit(_popup_button(popup,"Btn_No_%d"%count),"quantity digit"):return false
-	if not check(popup.count()==count,"the chosen quantity is displayed"):return false
-	if not await _hit(_popup_button(popup,"Btn_Select"),"keypad confirmation"):return false
-	if not check(popup.is_open() and popup.stage=="confirm" and popup.last_result.member==POPUP.BOX and popup._operation==direction and popup.count()==count,"authored item review preserves operation and quantity"):return false
-	var located: Dictionary=TREE.locate(popup._scene,popup._out,"Text_Message")
-	var label: Variant=located.player.source_nodes[located.offset].get_meta("source_text",null) if located.get("ok",false) else null
-	var wording: String="창고에 맡기" if direction=="deposit" else "창고에서 찾으"
-	check(is_instance_valid(label) and str(label.original_options.get("text","")).contains("%d개를 %s" % [count,wording]),"the rendered review names the correct direction and quantity")
-	return await _hit(_popup_button(popup,"Btn_Cancel" if cancel else "Btn_Yes"),"transfer review button")
+	var storage: RefCounted=controller._storage_window
+	if storage.calculator.is_open():
+		for digit: String in str(count):
+			if not await _hit(_key(storage,"Nd_Keypad/Btn_No_"+digit),"quantity digit"):return false
+		if not check(storage.calculator.value==count,"the chosen quantity is displayed"):return false
+		if not await _hit(_key(storage,"Btn_Select"),"keypad confirmation"):return false
+	await frames(2)
+	var lines: Array=storage.cart.lines
+	if not check(storage.cart.side==("bag" if direction=="deposit" else "store") and lines.size()==1 and int(lines[0].quantity)==count,"the cart holds %d for %s: %s" % [count,direction,lines.map(func(line: Dictionary) -> Array:return [line.name,line.quantity])]):return false
+	if cancel:
+		if not await _hit(_button_for(storage.cart.scene,"_cart_removed",[lines[0].name,lines[0].id]),"cart slot"):return false
+		return check(storage.cart.lines.is_empty(),"the item is out of the cart again")
+	return await _hit(_button_for(storage._scene,"_cart_move",[]),"모두 맡기기 / 모두 찾기")
 
 func run() -> void:
 	root.size=Vector2i(1280,720)
@@ -143,15 +152,13 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	check(storage._scrollers.bag.moved>12.0 and not controller.drop_confirm_is_open(),"drag beginning on an owned slot is forwarded without depositing")
 	# Restore the first page before testing the same slot's fresh tap.
 	await gesture(start+Vector2(0,-34),start,0)
-	# Keep the warehouse assets present and remove only the popup from this fixture.
-	var scenes: Dictionary=controller._pack.manifest.scenes
-	var review: Variant=scenes.get(POPUP.BOX)
-	if not check(review is Dictionary,"authored confirmation resource was admitted"):return
-	scenes.erase(POPUP.BOX)
-	var touched: bool=await _hit(_slot(storage,"bag",reference),"tap with the original confirmation asset absent")
-	scenes[POPUP.BOX]=review
-	if not check(touched and not controller.drop_confirm_is_open() and hud.get_node_or_null("Root/TwilightConfirmation")==null,"missing original popup keeps the warehouse open without a substitute dialog"):return
-	check(world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial and FileAccess.get_sha256(world.save_path())==disk,"missing original popup leaves both sides and the save intact")
+	# Keep the warehouse assets present and take only the keypad's pack away.
+	var pack: RefCounted=storage.calculator._pack
+	storage.calculator._pack=null
+	var touched: bool=await _hit(_slot(storage,"bag",reference),"tap with the original keypad absent")
+	storage.calculator._pack=pack
+	if not check(touched and not storage.calculator.is_open() and storage.cart.lines.is_empty() and hud.get_node_or_null("Root/TwilightConfirmation")==null,"a missing original keypad keeps the warehouse open without a substitute dialog"):return
+	check(world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial and FileAccess.get_sha256(world.save_path())==disk,"a missing original keypad leaves both sides and the save intact")
 	if not await _hit(_button_for(storage._scene,"_batch_requested",["bag"]),"original warehouse bulk deposit button"):return
 	var batch: Node=hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(batch) and batch.get_script().resource_path.ends_with("source_main_awakening_review.gd"),"bulk deposit opens the authored common review"):return
@@ -164,11 +171,11 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	world.background_save_enabled=true
 	if not check(world._save_game(true,{},{},false,true)==OK and world.background_save_pending(),"a real autosave is pending when confirming the exact selection"):return
 	if not await _answer(controller,"deposit",3):return
-	var held_confirmation: RefCounted=controller.drop_confirm_popup()
-	if not check(held_confirmation.is_open() and held_confirmation.count()==3 and world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial,"busy confirmation retains the item and quantity for an explicit retry"):return
+	var cart: RefCounted=storage.cart
+	if not check(cart.lines.size()==1 and int(cart.lines[0].quantity)==3 and world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial,"a busy save retains the item and quantity for an explicit retry"):return
 	world._finish_background_save(true)
-	check(held_confirmation.is_open() and world.warehouse.stacks.get(item,0)==0,"autosave completion alone never transfers an item")
-	if not await _hit(_popup_button(held_confirmation,"Btn_Yes"),"retry confirmation after autosave"):return
+	check(cart.lines.size()==1 and world.warehouse.stacks.get(item,0)==0,"autosave completion alone never transfers an item")
+	if not await _hit(_button_for(storage._scene,"_cart_move",[]),"모두 맡기기 after the autosave"):return
 	check(world.warehouse.stacks.get(item,0)==3 and world.inventory.get(item,0)==initial-3,"confirmation transfers exactly three units")
 	var rows: Array=storage.rows("store").filter(func(row: Dictionary)->bool:return row.name==item)
 	if not check(rows.size()==1 and rows[0].count==3 and not str(rows[0].instance_id).is_empty(),"warehouse shows the exact physical child stack"):return
@@ -186,7 +193,7 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	if not answered:return
 	check(world.warehouse.stacks.get(item,0)==3 and world.inventory.get(item,0)==initial-3 and FileAccess.get_sha256(world.save_path())==disk,"failed save retains both sides and the file")
 	# 32d8f6534 (2026-12-22): a file that stayed as it was refuses the move only.
-	check(str(hud.message_label.text)=="저장에 실패했습니다. 아이템은 그대로입니다." and world.patch523_owner_state_problem.is_empty(),"the player reads that nothing moved and no owner is locked: %s / %s" % [hud.message_label.text,world.patch523_owner_state_problem])
+	check(str(hud.message_label.text).ends_with("저장에 실패했습니다. 아이템은 그대로입니다.") and world.patch523_owner_state_problem.is_empty(),"the player reads that nothing moved and no owner is locked: %s / %s" % [hud.message_label.text,world.patch523_owner_state_problem])
 	if not await _hit(_slot(storage,"store",stored),"retry without a reload"):return
 	if not await _answer(controller,"withdraw",2):return
 	check(world.warehouse.stacks.get(item,0)==1 and world.inventory.get(item,0)==initial-1,"withdrawal transfers exactly two units")
