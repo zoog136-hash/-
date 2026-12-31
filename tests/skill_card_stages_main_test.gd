@@ -13,9 +13,9 @@ const WEAPONS := {"요정":"활", "총사":"라이플", "투사":"체인소드",
 const ELSEWHERE: Array[int] = [17274, 17504, 17424, 38071, 350, 64043, 62744]
 ## Cards whose stage has no reader in this game yet (reported, not hidden): 래피드
 ## 샷, 데스 샷, 썬더 그랩(임팩트), 다크 언데드, 다크 블레이드(어벤져), 세인트 크로스(디바인),
-## 다크 소울(어벤져), 쉐도우 쇼크, 차징 스턴, 베놈 마스터리(데스티니), 체인 라이트닝(미스틱),
+## 다크 소울(어벤져), 카운터 리벤지(다크로드), 쉐도우 쇼크, 차징 스턴, 베놈 마스터리(데스티니), 체인 라이트닝(미스틱),
 ## 스태틱 필드, 라이프 서클(에이스). The test fails when one starts to work, too.
-const NOT_YET: Array[int] = [17324, 44262, 30822, 34982, 36182, 41611, 54734, 6283, 65961, 66291, 69481, 69581, 96022]
+const NOT_YET: Array[int] = [17324, 44262, 30822, 34982, 36182, 41611, 54734, 35032, 6283, 65961, 66291, 69481, 69581, 96022]
 ## Text of a card -> [catalog.stat key, sign].
 const STATS := {"AC -":["def", 1], "근거리 명중 +":["meleeHit", 1], "근거리 대미지 +":["meleeDamage", 1], "원거리 회피력 +":["er", 1], "최대 HP +":["hp", 1], "Max HP +":["hp", 1], "최대 MP +":["mp", 1],
 	"Max MP +":["mp", 1], "PVP 대미지 리덕션 +":["pvpDamageReduction", 1], "PVE 대미지 리덕션 +":["pveDamageReduction", 1], "CON +":["con", 1], "MR +":["mr", 1], "공격 속도 +":["attackSpeed", 1],
@@ -170,10 +170,12 @@ func shot() -> Dictionary:
 	for record: Dictionary in catalog.class_records():
 		var one: Dictionary = catalog.resolve(record)
 		one.erase("relic_spell_effect")
+		for key: String in ["desc", "runtime_desc", "unread523"]: one.erase(key) # words only
 		for key: String in one: result[str(record.name) + "." + key] = one[key]
 		if str(record.get("mode", "")) in ["buff", "counter", "stealth"]:
 			for buff: int in skills.invokes._skill_buffs(str(record.id), str(record.name)): result["worn %s %d" % [record.name, buff]] = skills.invokes.reader.buff_invokes(buff).map(func(invoke: Dictionary) -> Array: return [invoke.option_id, invoke.chance])
 	for key: String in catalog.static_stat_totals: result["stat:" + key] = catalog.static_stat_totals[key]
+	result["speed"] = catalog.speed()
 	for kind: String in ["spell", "amplify", "counter", "illusion", "aura"]: result["invokes:" + kind] = var_to_str(skills.invokes.of(kind))
 	result["procs"] = skills.original_procs.options().map(func(option: Dictionary) -> Array: return [option.key, option.get("chance"), option.get("waves")])
 	if current_job == "요정":
