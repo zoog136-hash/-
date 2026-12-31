@@ -369,7 +369,7 @@ func calculator_rules() -> void:
 
 func sources() -> void:
 	var store: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
-	check(store.contains("buy_merchant\",id,amount,Runtime.Delivery.BAG)"), "an NPC 상점 purchase goes straight into the bag (or is refused)")
+	check(store.contains("buy_merchant\",id,amount,Runtime.Delivery.BAG,most)"), "an NPC 상점 purchase goes straight into the bag (or is refused)")
 	check(store.contains("calculator.open(") and store.contains("forward_drag("), "the NPC 상점 uses the original keypad and forwards row drags")
 	var shop: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_shop_window.gd")
 	check(shop.contains("\"buy\",id,amount,Runtime.Delivery.BAG_OR_BOX)") and shop.contains("calculator.open("), "a 유료 상점 purchase uses the keypad and game currency, bag or 보관함")
@@ -820,10 +820,11 @@ func npc_store(world: Node, ctl: Object) -> void:
 			await tap(button_point(window.order.scene.source_nodes[offset]))
 		var queued: Dictionary=window.order.pending
 		if not check(not queued.is_empty() and queued.count==mini(1111,int(queued.limits.maximum)) and world.gold==before,"batch controls obey live capacity"):return
-		world.gold-=1
+		# Another price than the shown one refuses. A changed wallet does not
+		# (shop_while_hunting_main_test).
+		queued.raw=queued.raw.merged({"cost":int(queued.raw.cost)-1},true)
 		await tap(button_point(window.order.scene.source_nodes[35228]))
-		check(not window.last_purchase.ok and world.gold==before-1 and world.inventory[bag_key]==held and window.order.pending.is_empty(),"balance changed before pay rejects ordinary cart")
-		world.gold=before
+		check(not window.last_purchase.ok and window.last_purchase.reason==RUNTIME.CHANGED and world.gold==before and world.inventory[bag_key]==held and window.order.pending.is_empty(),"another price than the shown one rejects the ordinary cart")
 		await tap(button_point(window.weight_max.scene.source_nodes[45872]))
 		await tap(button_point(window._list.content.get_child(index).source_nodes[4444]))
 		var lots: int=window.calculator.selected_lots()

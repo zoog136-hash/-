@@ -80,7 +80,7 @@ static func refused_save(world: Node,uncertain: String) -> String:
 ## the shared writer accepts its growth field (source523_item_effects EXP).
 static func sealed_save(world: Node,payload: Dictionary) -> Error:
 	if busy:return ERR_BUSY
-	busy=true;_candidate=payload.duplicate(true)
+	busy=true;_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};busy=false
 	return saved
@@ -92,7 +92,7 @@ static func sealed_save(world: Node,payload: Dictionary) -> Error:
 ## 아이템 컬렉션 its text names ("강화 후 아이템 컬렉션 등록", "collection_register").
 static func sealed_delete_save(world: Node,payload: Dictionary,kind: String="inventory_delete") -> Error:
 	if busy:return ERR_BUSY
-	busy=true;_candidate_kind=kind;_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind=kind;_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	return saved
@@ -219,7 +219,7 @@ static func use_bonus_point(world:Node,uid:String,owned:Dictionary)->Dictionary:
 	var payload:Dictionary=paid.overrides
 	payload["stat_points"]=int(world.stat_points)+1
 	# This narrow seal is never acquired by generic consumables or an arbitrary save.
-	busy=true;_candidate_kind="original_146402_point";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="original_146402_point";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved:Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:return _failure("보너스 스탯 저장 실패 · 포인트와 아이템 보존")
@@ -334,7 +334,7 @@ static func _commit_bonus_stat_cap(world: Node, payload: Dictionary, added_point
 		payload["stat_points"] = world.stat_points + added_points
 	busy = true
 	_candidate_kind = "original_147152_cap_point" if added_points > 0 else "original_146412_cap"
-	_candidate = payload.duplicate(true)
+	_candidate = SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error = world._save_game(true, payload)
 	_candidate={}
 	_candidate_kind = ""
@@ -394,7 +394,7 @@ static func _commit_rune_slot(world: Node, payload: Dictionary) -> Dictionary:
 	payload[SLOT_EXPANDERS.RUNE_KEY] = true
 	busy = true
 	_candidate_kind = "original_146422_unlock"
-	_candidate = payload.duplicate(true)
+	_candidate = SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error = world._save_game(true, payload)
 	_candidate={}
 	_candidate_kind = ""
@@ -459,7 +459,7 @@ static func _commit_eva_auto_potion(world: Node, payload: Dictionary, potion: in
 	payload[EVA_AUTO_POTION.SAVE_KEY] = unlocks
 	busy = true
 	_candidate_kind = "original_eva_auto_potion_unlock"
-	_candidate = payload.duplicate(true)
+	_candidate = SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error = world._save_game(true, payload)
 	_candidate={}
 	_candidate_kind = ""
@@ -667,7 +667,7 @@ static func use_exact_experience(world:Node,uid:String,owned:Dictionary)->Dictio
 		payload["active_item_buffs"]=buffs
 	if rule.has("consume_delay_ms"):
 		payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,live.record,rule)
-	busy=true;_candidate_kind="original_exp_reward";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="original_exp_reward";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved:Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:return _failure("경험치 저장 실패 · 수량과 능력치 보존")
@@ -683,7 +683,7 @@ static func use_exact_experience(world:Node,uid:String,owned:Dictionary)->Dictio
 		world._play_original_level_up(reached)
 	if rule.has("consume_effect_sprite_id"):
 		world.option_awakening.combat.emit_sprite(int(rule.consume_effect_sprite_id),world.player,definition.original_item)
-	return {"ok":true,"handled":true,"saved":true,"consumed":1,"message":"경험치 +%d%s" % [gained, " · Lv.%d" % int(world.level) if world.level>before_level else ""]}
+	return {"ok":true,"handled":true,"saved":true,"consumed":1,"effect_kind":"growth_catalyst" if catalyst else "exact_experience","message":"경험치 +%d%s" % [gained, " · Lv.%d" % int(world.level) if world.level>before_level else ""]}
 
 static func authorizes_experience_reward(staged:Dictionary)->bool:
 	return _candidate_kind=="original_exp_reward" and authorizes(staged)
@@ -969,7 +969,7 @@ static func commit_enhancement_token(world: Node, uid: String, scroll_requests: 
 		else:instances[next_uid][TOKEN_RANK]=next_rank
 	payload["gold"]=int(world.gold)-int(quote.cost)
 	payload["patch523_transaction_rng"]={"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
-	busy=true;_candidate_kind="enhancement_token_partition" if split else "enhancement_token";_partition_parent=uid;_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="enhancement_token_partition" if split else "enhancement_token";_partition_parent=uid;_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";_partition_parent="";busy=false
 	if saved!=OK:
@@ -1451,7 +1451,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
 	# A blessing charge (including the variant with EXP) has no intervening
 	# await. The staged override is read-only until the writer detaches it.
-	busy=true;_candidate=payload if checked_only or is_blessing else payload.duplicate(true)
+	busy=true;_candidate=payload if checked_only or is_blessing else SNAPSHOT.copy_sharing_locked(payload)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
 	var potion_deferred: bool=false
@@ -2080,7 +2080,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 ## (sealed_delete_save) then proves the transition instead of this stage.
 static func stage_debit(world: Node,requests: Array,shared_entries: bool=false,ranked: bool=false) -> Dictionary:
 	var bag: Dictionary=world.inventory.duplicate(true)
-	var instances: Dictionary=world.item_instances.duplicate(not shared_entries)
+	var instances: Dictionary=world.item_instances.duplicate(false) if shared_entries else SNAPSHOT.copy_sharing_locked(world.item_instances)
 	var state: Dictionary=world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("원본 물리 사용 장부 형식 보존")
@@ -2285,7 +2285,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 		# The bag's own weight units: whole-point weights overcharge a big stack.
 		var fits: int=VAULT.room(world._inventory_weight_units(),world._carrying_capacity()*world.carried_weight.scale,world.carried_weight.unit(item_name,world.item_weight_index))
 		if quantity>fits:return _failure(VAULT.overweight(fits))
-	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
+	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=SNAPSHOT.copy_sharing_locked(world.item_instances)
 	var warehouse: Dictionary=world.warehouse.snapshot()
 	var from_counts: Dictionary=inventory if direction=="deposit" else warehouse.stacks
 	var to_counts: Dictionary=warehouse.stacks if direction=="deposit" else inventory
@@ -2305,7 +2305,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	else:from_instances[uid]=partition.parent;to_instances[moved_uid]=partition.child
 	var payload: Dictionary={"inventory":inventory,"item_instances":instances,"warehouse":warehouse}
 	if not partition.is_empty():payload["consumable_state"]=partition.consumable_state
-	busy=true;_candidate_kind="partition_warehouse" if not partition.is_empty() else "warehouse_transfer";_partition_parent=uid if not partition.is_empty() else "";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="partition_warehouse" if not partition.is_empty() else "warehouse_transfer";_partition_parent=uid if not partition.is_empty() else "";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";_partition_parent=""
 	if saved!=OK:
@@ -2367,7 +2367,7 @@ static func drop(world: Node,reference: String,requested_position: Vector2,quant
 		physical=partition.child;moved_uid=str(partition.child_id)
 	var record: Dictionary=world.ground_loot.stage_spawn(name_value,point,quantity,"",{"player_dropped":true,"item_record":physical.record.duplicate(true),"physical_item":{"id":moved_uid,"data":physical}})
 	if record.is_empty():return _failure("기존 바닥 배치 공간 없음 · 소유 보존")
-	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
+	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=SNAPSHOT.copy_sharing_locked(world.item_instances)
 	if not integer(inventory.get(name_value,0)) or int(inventory[name_value])<quantity:return _failure("원본 소지 수량 불일치")
 	inventory[name_value]=int(inventory[name_value])-quantity
 	if int(inventory[name_value])==0:inventory.erase(name_value)
@@ -2376,7 +2376,7 @@ static func drop(world: Node,reference: String,requested_position: Vector2,quant
 	var floor: Array=world._ground_drops_snapshot();floor.append(record.duplicate(true))
 	var payload: Dictionary={"inventory":inventory,"item_instances":instances,"ground_drops":floor}
 	if not partition.is_empty():payload["consumable_state"]=partition.consumable_state
-	busy=true;_candidate_kind="partition_drop" if not partition.is_empty() else "floor_drop";_partition_parent=uid if not partition.is_empty() else "";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="partition_drop" if not partition.is_empty() else "floor_drop";_partition_parent=uid if not partition.is_empty() else "";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
 		var refusal: String=refused_save(world,"원본 바닥 이동 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지");_clear_floor_candidate();return _failure(refusal)
@@ -2402,7 +2402,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	if not destination.is_finite() or world.player.global_position.distance_to(destination)>world._ground_pickup_radius() or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,destination):return _failure("기존 바닥 습득 거리·시간·시야 조건 미충족")
 	var name_value: String=str(source.physical.name)
 	var units: int=int(source.owned.remaining)
-	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
+	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=SNAPSHOT.copy_sharing_locked(world.item_instances)
 	if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))>=9007199254740991-units:return _failure("원본 습득 수량 범위 초과")
 	inventory[name_value]=int(inventory.get(name_value,0))+units;instances[source.uid]=source.physical.duplicate(true)
 	if world.carried_weight.over(world,inventory):return _failure("기존 소지 무게 한도 초과")
@@ -2414,7 +2414,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 		else:floor.append(previous)
 	if not found:return _failure("선택 바닥 개체가 없습니다")
 	var payload: Dictionary={"inventory":inventory,"item_instances":instances,"ground_drops":floor}
-	busy=true;_candidate_kind="floor_pickup";_candidate=payload.duplicate(true);_floor_record=record.duplicate(true)
+	busy=true;_candidate_kind="floor_pickup";_candidate=SNAPSHOT.copy_sharing_locked(payload);_floor_record=record.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
 		var refusal: String=refused_save(world,"원본 재습득 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재사용 중지");_clear_floor_candidate();return _failure(refusal)
@@ -2437,7 +2437,7 @@ static func expire_floor(world: Node,record: Dictionary) -> bool:
 	for previous: Dictionary in world.ground_loot.records.values():
 		if previous.get("id")!=record.get("id"):floor.append(previous.duplicate(true))
 	var payload: Dictionary={"ground_drops":floor,"consumable_state":state}
-	busy=true;_candidate_kind="floor_expire";_candidate=payload.duplicate(true);_floor_record=record.duplicate(true)
+	busy=true;_candidate_kind="floor_expire";_candidate=SNAPSHOT.copy_sharing_locked(payload);_floor_record=record.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
 		refused_save(world,"원본 바닥 유효시간 소멸 저장 실패·결과 미확정 · 정상 저장 불러오기 필요");_clear_floor_candidate()
@@ -2854,7 +2854,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 		paid=QUEST_CONSUME.stage(world,[request],str(SOURCE.identity().source_sha256))
 	elif spec.get("approx_reusable",false):
 		# TWILIGHT 근사 (2): InfiniteAmount — the bag stays (no debit); the reuse wait applies.
-		paid={"ok":true,"overrides":{"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true),"consumable_state":world.consumable_service.export_state()},"selections":[{"physical_id":uid,"quantity":0,"approx_reusable":true}]}
+		paid={"ok":true,"overrides":{"inventory":world.inventory.duplicate(true),"item_instances":SNAPSHOT.copy_sharing_locked(world.item_instances),"consumable_state":world.consumable_service.export_state()},"selections":[{"physical_id":uid,"quantity":0,"approx_reusable":true}]}
 	# The rewards below are only added to the staged table: share the
 	# untouched entries with the live bag (stage_debit shared_entries).
 	else:paid=stage_debit(world,[request],true)
@@ -2868,7 +2868,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	origin=origin.duplicate(true)
 	origin.merge({"source_definition_archive":SOURCE.identity(),"input_physical_id":uid,"input_receipt":owned.receipt.duplicate(true),"input_ownership_kind":owned.get("ownership_kind","native"),"source_rewards":rewards.duplicate(true)})
 	var supplier: Script=load("res://scripts/loot/patch523_item_inventory.gd")
-	var awarded: Dictionary=supplier.call("stage",view,grants,origin,true) if not grants.is_empty() else {"ok":true,"overrides":paid.overrides.duplicate(true)}
+	var awarded: Dictionary=supplier.call("stage",view,grants,origin,true) if not grants.is_empty() else {"ok":true,"overrides":SNAPSHOT.copy_sharing_locked(paid.overrides)}
 	view.free()
 	if not awarded.get("ok",false):return _failure(str(awarded.get("error","원본 상자 결과 지급 후보 연결 실패")))
 	phase=FRAME_HITCH.detail_next("item.box_supply",phase)
@@ -2876,6 +2876,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	if not payload.has("gold"):payload["gold"]=world.gold
 	# TWILIGHT 근사 (2): a test card item reward is the card itself, given to the card owner.
 	var card_outcomes: Array=[]
+	var new_card: bool=false
 	if not cards.is_empty():
 		var scratch: Object=preload("res://scripts/card_draw_fusion.gd").new()
 		scratch.configure(world.catalog_db);scratch.import_state(world.card_draw_fusion.export_state())
@@ -2891,6 +2892,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 				else:identity["approximation"]="TWILIGHT_BAG_TEST_CARD_REWARD"
 				var outcome: Dictionary=scratch.receive_source_card(category,card,identity)
 				if not outcome.get("ok",false):return _failure(str(outcome.get("error","원본 카드 지급 실패"))+" · 상자 보존")
+				new_card=new_card or outcome.results[0].get("new",true)
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
@@ -2921,7 +2923,8 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.gold=int(payload.gold);world.item_use_cooldowns=payload.item_use_cooldowns;world.consumable_service.import_state(state)
 	supplier.call("note_committed_acquisitions",world,awarded.get("acquired_classes",{}))
 	if payload.has("card_draw_fusion"):
-		world.card_draw_fusion.import_state(payload.card_draw_fusion);world._invalidate_equipment_static()
+		world.card_draw_fusion.import_state(payload.card_draw_fusion)
+		if new_card:world._invalidate_equipment_static() # Spares are in no stat.
 		if world.get("card_collections")!=null:world.card_collections.invalidate()
 		for card: Dictionary in card_outcomes:world.hud.append_log("원본 상자 카드 지급 · %s (%s)%s" % [card.name,card.category,"" if card.exact_choice else " · TWILIGHT 근사"])
 	world.rng.seed=candidate_rng.seed;world.rng.state=candidate_rng.state;world.deferred_save.cancel();busy=false
@@ -2929,7 +2932,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	var sprite: int=int(spec.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player)
 	var kept: bool=bool(spec.get("approx_reusable",false)) and not is_quest
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"new_card":new_card,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
 	if spec.kind == "source_event_box":
 		result.message = "발록 이벤트 상자 보상을 지급했습니다 · TWILIGHT 추정"
 		if not spec.omitted_quest_ids.is_empty(): result.message += " · 종료된 퀘스트 이용권 제외"
@@ -3090,7 +3093,7 @@ static func use_mastery_points(world: Node,uid: String,owned: Dictionary,record:
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var paid: Dictionary=stage_debit(world,[request])
 	if not paid.get("ok",false):return _failure(str(paid.get("reason",paid.get("error","원본 숙련 아이템 차감 소유자 연결 필요"))))
-	var resources: Dictionary=paid.overrides.duplicate(true)
+	var resources: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides)
 	resources["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
 	busy=true
 	var committed: Dictionary=runtime._commit(plan,resources)
@@ -3127,7 +3130,7 @@ static func use_bless_points(world: Node,uid: String,owned: Dictionary,record: D
 	request["quest_reward_receipt" if is_quest else RECEIPT]=owned.receipt.duplicate(true)
 	var paid: Dictionary=QUEST_CONSUME.stage(world,[request],str(SOURCE.identity().source_sha256)) if is_quest else stage_debit(world,[request])
 	if not paid.get("ok",false):return _failure(str(paid.get("reason",paid.get("error","원본 축복 포인트 아이템 차감 소유자 연결 필요"))))
-	var payload: Dictionary=paid.overrides.duplicate(true)
+	var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides)
 	payload["growth"]=next
 	payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
 	if is_quest and not QUEST_CONSUME.matches_payload(world,paid,payload):return _failure("퀘스트 성수의 실제 잔량·사용 장부 후보 불일치 · 아이템 보존")
@@ -3164,8 +3167,8 @@ static func use_time_recharge(world: Node,uid: String,owned: Dictionary,record: 
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var paid: Dictionary=stage_debit(world,[request])
 	if not paid.get("ok",false):return _failure(str(paid.get("reason",paid.get("error","원본 시간 충전석 차감 소유자 연결 필요"))))
-	var restore: Dictionary={"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true),"item_use_cooldowns":world.item_use_cooldowns.duplicate(true),"consumable_state":world.consumable_service.export_state()}
-	var payload: Dictionary=paid.overrides.duplicate(true)
+	var restore: Dictionary={"inventory":world.inventory.duplicate(true),"item_instances":SNAPSHOT.copy_sharing_locked(world.item_instances),"item_use_cooldowns":world.item_use_cooldowns.duplicate(true),"consumable_state":world.consumable_service.export_state()}
+	var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides)
 	payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
 	busy=true
 	var saved: Error=world._save_game(true,payload)
@@ -3300,7 +3303,7 @@ static func use_fixed_card(world: Node,uid: String,owned: Dictionary,record: Dic
 	scratch.configure(world.catalog_db);scratch.import_state(world.card_draw_fusion.export_state())
 	var outcome: Dictionary=scratch.receive_source_card(category,card,{"source_snapshot":"patch523","item_class_id":int(record.source_item_class_id),"card_id":card_id,"cannot_swap":spec.original_card.IsNoSwapOut,"buff_card_cannot_swap":bool(spec.get("buff_card_cannot_swap",false)),"bless":int(record.get("source_bless_raw",1)),"input_physical_id":uid,"input_receipt":owned.receipt.duplicate(true)})
 	if not outcome.get("ok",false):return _failure(str(outcome.get("error","원본 카드 지급 실패"))+" · 아이템 보존")
-	var payload: Dictionary=paid.overrides.duplicate(true)
+	var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides)
 	payload["card_draw_fusion"]=scratch.export_state()
 	payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
 	if is_quest and not QUEST_CONSUME.matches_payload(world,paid,payload,held_test_card):return _failure("퀘스트 카드 아이템의 실제 잔량·사용 장부 후보 불일치 · 아이템 보존")
@@ -3314,7 +3317,8 @@ static func use_fixed_card(world: Node,uid: String,owned: Dictionary,record: Dic
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.item_use_cooldowns=payload.item_use_cooldowns
 	if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
 	world.card_draw_fusion.import_state(payload.card_draw_fusion);world.deferred_save.cancel()
-	world._invalidate_equipment_static()
+	var new_card: bool=outcome.results[0].get("new",true)
+	if new_card:world._invalidate_equipment_static() # Spares are in no stat.
 	if world.get("card_collections")!=null:world.card_collections.invalidate()
 	var message: String="원본 지정 카드 지급 · %s (%s)" % [str(card.get("name","")),category]
 	world.hud.append_log(message)
@@ -3323,7 +3327,7 @@ static func use_fixed_card(world: Node,uid: String,owned: Dictionary,record: Dic
 	world.hud.set_card_draw_fusion_result(category,message)
 	if reveal_draw:
 		world.hud.present_card_reveal(category,outcome,false)
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":1,"physical_id":uid,"remaining_quantity":int(owned.remaining)-1,"category":category,"card_id":card_id,"results":outcome.results,"message":message}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":1,"physical_id":uid,"remaining_quantity":int(owned.remaining)-1,"category":category,"card_id":card_id,"results":outcome.results,"new_card":new_card,"message":message}
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.use_fixed_card")
 
 static func native_ammo(record: Dictionary) -> bool:
@@ -3407,7 +3411,7 @@ static func equip_ammo(world: Node,name_value: String,selected_id: String="") ->
 			if owned.ownership_kind=="quest":next["ownership_kind"]="quest"
 	state[AMMO_EQUIPPED]=next
 	var payload: Dictionary={"consumable_state":state,"equipped_ammo":next_name,"ammo_unequipped":next_name.is_empty()}
-	busy=true;_candidate_kind="ammo_equip";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="ammo_equip";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
@@ -3490,7 +3494,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	var deferred: bool=paid.quest_step.is_empty()
 	if not deferred and save_paused():return _failure(REFUSED_SAVE)
 	# A deferred shot is only checked here; see the potion path above.
-	busy=true;_candidate_kind="ammo_consume";_candidate=payload if deferred else payload.duplicate(true)
+	busy=true;_candidate_kind="ammo_consume";_candidate=payload if deferred else SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=OK
 	if deferred:
 		if not override_error(world,payload).is_empty():saved=ERR_INVALID_DATA
@@ -3515,8 +3519,8 @@ static func _book_to_duplicate_card(world: Node,uid: String,owned: Dictionary,sp
 	if not paid.get("ok",false):return _failure(str(paid.get("reason","선택 원문 스킬서 차감 후보 연결 대기")))
 	var stage: Dictionary=world.skill_cards523.stage_cards([int(spec.card_id)])
 	if not stage.get("ok",false):return _failure(str(stage.get("reason","스킬 카드 등록 실패"))+" · 스킬서 보존")
-	var payload: Dictionary=paid.overrides.duplicate(true)
-	busy=true;_candidate_kind="skill_book_card";_candidate=payload.duplicate(true)
+	var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides)
+	busy=true;_candidate_kind="skill_book_card";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate.clear();_candidate_kind="";busy=false
 	if saved!=OK:
@@ -3600,11 +3604,11 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	var receipt: Dictionary={"source_snapshot":"patch523","source_sha256":SOURCE.identity().source_sha256,"item_definition_archive":SOURCE.identity(),"item_class_id":int(record.source_item_class_id),"bless_raw":int(record.source_bless_raw),"card_id":int(spec.card_id),"spell_class_id":int(spec.spell_class_id),"spell_row_sha256":str(spec.source_spell_row_sha256),"local_skill_id":key,"skill_source_evidence":evidence,"cannot_swap":bool(spec.get("buff_card_cannot_swap",false)),"cannot_stack_card":bool(spec.get("cannot_stack_card",false)),"input":input_proof}
 	if learning_only:receipt["source_learning_record"]=learning_record.duplicate(true)
 	receipts.append(receipt);state["source_skill_book_receipts"]=receipts
-	var payload: Dictionary=paid.overrides.duplicate(true);payload["consumable_state"]=state;payload["original_skill_state"]=learned;payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
+	var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides);payload["consumable_state"]=state;payload["original_skill_state"]=learned;payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,record,spec)
 	# Learning/profiles were only quoted above. The shared existing skill
 	# catalog state is changed after the exact physical/debit save succeeds.
 	if is_quest and not QUEST_CONSUME.matches_payload(world,paid,payload):return _failure("퀘스트 스킬서의 실제 잔량·학습·사용 장부 후보 불일치")
-	busy=true;_candidate_kind="skill_book_use";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="skill_book_use";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
@@ -3728,7 +3732,7 @@ static func stage_owned_debits(world: Node,requests: Array) -> Dictionary:
 		return {"ok":true,"overrides":native.overrides,"selections":native.selections,"quest_step":{},"use_authorized":false}
 	var quest: Dictionary=QUEST_CONSUME.stage(world,quest_requests,str(SOURCE.identity().source_sha256)) if not quest_requests.is_empty() else {}
 	if not quest_requests.is_empty() and not quest.get("ok",false):return _failure(str(quest.get("reason","공동 퀘스트 재료 차감 증명 불일치")))
-	var bag: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true);var selected: Array=[]
+	var bag: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=SNAPSHOT.copy_sharing_locked(world.item_instances);var selected: Array=[]
 	# Join only the exact selected physical edits. Never merge two full owner
 	# inventory candidates over each other or consume an unquoted legacy object.
 	for request: Dictionary in requests:
@@ -3767,7 +3771,7 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 	var state: Dictionary=payload.consumable_state;var id: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	state.erase(SKILL_MATERIAL_USES);payload["mp"]=int(world.mp)-int(mp_cost);payload["hp"]=int(world.hp)-int(hp_cost)
 	if not paid.quest_step.is_empty() and not QUEST_CONSUME.matches_payload(world,paid.quest_step,payload):return _failure("스킬 원문 재료의 실제 잔량·퀘스트 사용 장부 공동 후보 불일치")
-	busy=true;_candidate_kind="skill_material_use";_candidate=payload.duplicate(true)
+	busy=true;_candidate_kind="skill_material_use";_candidate=SNAPSHOT.copy_sharing_locked(payload)
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:

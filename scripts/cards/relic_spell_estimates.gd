@@ -1,6 +1,7 @@
 extends RefCounted
 ## Explicit user-authorized local estimates only while native recovery definitions
 ## are absent. Definition IDs remain identities, never amounts.
+const STAGE_PERCENT: Array[float] = [20.0, 35.0, 45.0, 45.0]
 static func project(record: Dictionary, meta: Dictionary, settings: Dictionary) -> void:
 	var candidates: Dictionary = settings.get("restoration_level_estimates", {})
 	var estimate: Dictionary = candidates.get(str(int(meta.spell_id)), {})
@@ -11,6 +12,8 @@ static func project(record: Dictionary, meta: Dictionary, settings: Dictionary) 
 	if proof.is_empty() or estimate.get("basis") != "max_hp": return
 	var fraction: float = clampf(float(estimate.get("bonus_fraction", 0)), 0, .25)
 	if fraction <= 0: return
+	# 추정: the later stages grow as the card's own text does (+20, 35, 45, 45 %).
+	fraction *= STAGE_PERCENT[clampi(int(meta.effective_level), 1, STAGE_PERCENT.size()) - 1] / STAGE_PERCENT[0]
 	meta["estimate_declared"] = true
 	meta["native_definition_pending"] = true
 	meta.pending.erase("RestorationID")

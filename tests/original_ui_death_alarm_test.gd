@@ -44,10 +44,10 @@ func _run() -> void:
 	check(int(counted.exp)==2 and int(counted.item)==1,"unclaimed losses within 3 days count per kind: "+str(counted))
 	check(int(counted.expires_in)==200,"the first loss expires in 200 s: "+str(counted))
 	# Top menu 무게패널티 (Label_Penalty): hidden under 50%, 행동불가 above the
-	# original 82% (ConstantData 342), except for its exempt owners.
+	# 83% limit (weight_penalty523), except for its exempt owners.
 	check(not MENU.penalty_for(49,100).shown,"under 50% carried: no 무게패널티 label")
-	check(MENU.penalty_for(50,100).shown and MENU.penalty_for(82,100).text=="무게패널티 없음","50-82%: 무게패널티 없음")
-	check(MENU.penalty_for(83,100).text=="행동불가" and MENU.penalty_for(200,100).text=="행동불가" and MENU.penalty_for(200,100,true).text=="무게패널티 없음","above 82%: 행동불가")
+	check(MENU.penalty_for(50,100).shown and MENU.penalty_for(83,100).text=="무게패널티 없음","50-83%: 무게패널티 없음")
+	check(MENU.penalty_for(8301,10000).text=="행동불가" and MENU.penalty_for(200,100).text=="행동불가" and MENU.penalty_for(200,100,true).text=="무게패널티 없음","above 83%: 행동불가")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
