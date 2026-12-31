@@ -1,7 +1,11 @@
 extends Node2D
 class_name TwilightMonsterVisual
 
-var actor: TwilightMonster
+## The TwilightMonster this belongs to. Not typed so: a script that monster.gd
+## uses must not name TwilightMonster in its members or function heads. The two
+## would hold each other's parse data, and that of ~100 more scripts, for good
+## (~180 MB, tests/script_parse_memory_test.gd). Inside functions it is fine.
+var actor: CharacterBody2D
 var visual: Dictionary = {}
 var special: Dictionary = {}
 var warning_center: Vector2 = Vector2.ZERO
