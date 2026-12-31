@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, locked_materials, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, original_stack_pays, upkeep_after_load, locked_materials, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -682,6 +682,35 @@ func upkeep() -> void:
 	t.world.mp = 1000
 	t.pass_time(2.05)
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+## The seconds paid from an original receipted stack (흑마법 결정체 124652): its
+## count and its ledger go down together, nothing else in the bag is touched.
+func original_stack_pays() -> void:
+	const INVENTORY := preload("res://scripts/loot/patch523_item_inventory.gd")
+	const STACK := preload("res://scripts/loot/current523_native_stack.gd")
+	var world: Node = t.world
+	job("암흑기사", ["도펠겡어 킹"], "한손검")
+	var kept: Array = [world.inventory, world.item_instances, world.consumable_service.export_state()]
+	var staged: Dictionary = INVENTORY.stage(world, [{"item_class_id":124652, "amount":22, "bless_raw":1, "enchant":0}, {"item_class_id":302, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	if not t.check(staged.get("ok", false), "an original stack: %s" % staged.get("reason", "")): return
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
+	if staged.overrides.has("consumable_state"): world.consumable_service.import_state(staged.overrides.consumable_state)
+	for key: String in world.inventory.keys(): if key == "흑마법 결정체": world.inventory.erase(key)
+	var uid: String = str(world.item_instances.keys().filter(func(id: String) -> bool: return int(world.item_instances[id].get("record", {}).get("source_item_class_id", world.item_instances[id].get("source_native_stack_receipt", {}).get("source_item_class_id", 0))) == 124652)[0])
+	var bag: String = str(world.item_instances[uid].name)
+	var before: Dictionary = world.item_instances.duplicate(true)
+	t.skills.apply_buff(t.resolved("도펠겡어 킹"))
+	t.pass_time(3.05)
+	t.check(int(world.inventory.get(bag, 0)) == 10 and int(STACK.proof(world, uid).get("remaining", 0)) == 10, "three seconds: %s left, proven %s" % [world.inventory.get(bag, 0), STACK.proof(world, uid).get("remaining")])
+	t.check(before.keys().all(func(id: String) -> bool: return id == uid or world.item_instances.get(id) == before[id]), "the other items are as they were")
+	t.check(STACK.override_error(world, {"inventory":world.inventory, "item_instances":world.item_instances, "consumable_state":world.consumable_service.export_state()}).is_empty(), "and the save would take it")
+	t.pass_time(3.0)
+	t.check(not world.active_skill_buffs.has("도펠겡어 킹") and int(world.inventory.get(bag, 0)) == 2, "with 2 left it ends: %s" % world.inventory.get(bag, 0))
+	world.active_skill_buffs.clear()
+	world.inventory = kept[0]
+	world.item_instances = kept[1]
+	world.consumable_service.import_state(kept[2])
 
 ## A material behind the bag's lock pays nothing, whatever asks for it: a press,
 ## AUTO, each second of a buff, a proc, a switched aura. The reason is the lock.
