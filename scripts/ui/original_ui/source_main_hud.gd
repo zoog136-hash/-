@@ -1822,6 +1822,7 @@ const FEATURE_WINDOW_PATHS={
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
+	"gender_change":"res://scripts/ui/original_ui/source_main_gender_window.gd",
 	"oman_tower":"res://scripts/ui/original_ui/source_main_oman_tower_window.gd",
 	"currency_info":"res://scripts/ui/original_ui/source_main_currency_window.gd",
 	"skill_cards":"res://scripts/ui/original_ui/source_main_skill_card_window.gd",

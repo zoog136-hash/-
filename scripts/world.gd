@@ -9,6 +9,7 @@ const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const COUNTED_WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
+const GENDER_CHANGE = preload("res://scripts/characters/gender_change523.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 var character_source_cursor: Dictionary = {}
@@ -11437,16 +11438,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
-		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=source_gender_id or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
-		var expected: Dictionary=source_card_visual_options.duplicate(true)
-		var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
-		var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
-		var allowed: bool=false
-		for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
-			if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
-		if not allowed:return ERR_INVALID_DATA
-		expected["m508:1:24504"]=desired
-		if expected!=visual.active_card_options:return ERR_INVALID_DATA
+		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=GENDER_CHANGE.stored_gender(source_gender_id) or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
+		# 클래스 성별 변경 stores the options as they are; else one star option changes.
+		if visual.active_card_options!=source_card_visual_options:
+			var expected: Dictionary=source_card_visual_options.duplicate(true)
+			var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
+			var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
+			var allowed: bool=false
+			for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
+				if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
+			if not allowed:return ERR_INVALID_DATA
+			expected["m508:1:24504"]=desired
+			if expected!=visual.active_card_options:return ERR_INVALID_DATA
 	var peer_shop:Variant=EXPEDITION_LOCAL.REWARD_BRIDGE.shop(self)
 	if collection_override.has("source_shop") and peer_shop==null:return ERR_INVALID_PARAMETER
 	if "--png-review" in OS.get_cmdline_user_args():

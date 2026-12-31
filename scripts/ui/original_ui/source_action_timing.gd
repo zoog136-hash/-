@@ -9,7 +9,7 @@ const WINDOWS := [
 	"card_collection", "card_dispatch", "card_fusion", "card_gacha", "change", "clan",
 	"craft_result", "currency", "death", "doll_explore", "domination_stone", "dungeon",
 	"emblem", "enchant_result", "enchant", "forge", "fusion_result", "gacha_craft_result",
-	"gacha_craft", "guardian_enchant", "guardian_find", "guardian", "half_elixir", "holy_altar",
+	"gacha_craft", "gender", "guardian_enchant", "guardian_find", "guardian", "half_elixir", "holy_altar",
 	"item_book", "mastery", "memory", "monsterbook", "mystery_card", "oman_tower",
 	"option_awakening", "option", "orim_skill", "pass", "post", "production",
 	"pvp_book", "quest", "quick_change", "quick_summon", "ranking", "refine", "reward_select",
