@@ -698,7 +698,7 @@ func cart_text(line: Dictionary) -> String:
 func cart_picture(root: Node2D, out: Dictionary, prefix: String, line: Dictionary, drag: Callable) -> bool:
 	var drawn: bool=_picture(root,out,prefix+"Sp_IconSample",_record(line.row,cart.side),line.name)
 	var node: Variant=_node(root,out,prefix+"Btn")
-	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) else null
+	var button: Variant=node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
 	if area is Control:
 		button.set_meta("source_drag_forward",drag)
