@@ -1,5 +1,6 @@
 extends SceneTree
 const QA=preload('res://tests/qa_class_selection.gd')
+const PRESENCE=preload('res://tests/pack_presence.gd')
 const WRITER=preload('res://scripts/skills/save_writer.gd')
 var failures:Array=[]
 var checks:int=0
@@ -23,6 +24,8 @@ func select_group(view:Control,group:int)->void:
   if view.choices.get_item_id(i)==group:view.choices.select(i);view.choices.item_selected.emit(i);return
  check(false,'source group candidate exists')
 func run()->void:
+ if not PRESENCE.definitions():
+  print('SPELL_GROUP_MAIN_RESULT ',JSON.stringify(PRESENCE.skipped({'checks':0,'failures':[]},false,'계열 표와 비용 표가 있어야 바꿀 수 있다')));quit(0);return
  var packed=load('res://Main.tscn');var world=packed.instantiate();root.add_child(world)
  pause_world(world)
  check(QA.enter_game(world,'요정'),'actual class confirmation')
@@ -66,7 +69,12 @@ func run()->void:
  view.refresh_quote();view.confirm.pressed.emit();view.dialog.get_ok_button().pressed.emit()
  check(world.gold==750000 and world.spell_group_conversion.current_group()==4,'actual UI payment and source group selection')
  check(catalog.enabled(earth) and not catalog.enabled(water),'real owned skill activation changes')
- check(world._effective_defense()==defense_before+int(earth.stats.get('def',0)),'existing passive defense reaches actual world stats')
+ # 아이언 스킨 90 -> BuffClass 34: AC 10 by its original row.
+ var gained:int=world._effective_defense()-defense_before
+ var row_ac:int=0
+ for entry:Dictionary in catalog.source523.buff_data(34).get('bonuses',[]):
+  if int(entry.link.get('MinSpellLevel',0))==0:row_ac+=absi(int(entry.bonus.Value))
+ check(gained>0 and gained==row_ac,'existing passive defense reaches actual world stats: %d of %d'%[gained,row_ac])
  check(normalized(catalog.learned)==normalized(learned) and world.quickslots==slots,'learned ownership slots and auto flags preserved')
  view.dialog.confirmed.emit();check(world.gold==750000,'duplicate click not charged')
  # Isolated consumption fixture only. This is not a production supply/grant path.
