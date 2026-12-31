@@ -641,6 +641,8 @@ func _cart_move() -> Dictionary:
 	var hud: Node=_hud.get_ref()
 	var world: Node=hud.get_parent()
 	var storing: bool=cart.side=="bag"
+	# AUTO may have used from a staged stack: the cart holds what is left of it.
+	if not cart.lines.is_empty():refresh()
 	if cart.lines.is_empty():
 		hud.show_message("담은 아이템이 없습니다. 탭 전체를 맡기려면 일괄 보관을 누르세요" if storing else "담은 아이템이 없습니다. 탭 전체를 찾으려면 일괄 찾기를 누르세요")
 		return {"ok":true,"empty":true}

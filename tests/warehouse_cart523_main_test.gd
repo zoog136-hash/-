@@ -236,16 +236,12 @@ func _refusals(a: String, c: String) -> void:
 		await shot("refused")
 	world._set_item_locked(c, false)
 	if not await _tap_row("bag", a) or not await _keypad("M") or not await _tap_row("bag", c) or not await _keypad("M"): return
-	var count: int = _sides(c)[0]
 	var ledger: Array = _owned_units()
 	world._set_item_locked(c, true)
 	check(await _move("모두 맡기기 with a locked entry") == 0 and _message().contains("잠긴") and _message().contains("아무것도") and _owned_units() == ledger and _sides(a)[0] == 7, "locked meanwhile: named, nothing moves: " + _message())
 	check(store.cart.lines.size() == 2, "the cart is kept")
 	await shot("refused_cart")
 	world._set_item_locked(c, false)
-	world.inventory[c] = count - 1
-	check(await _move("모두 맡기기 with a used item") == 0 and _message().contains("수량") and _sides(a)[0] == 7, "one used meanwhile: " + _message())
-	world.inventory[c] = count
 	var limit: int = int(world.warehouse.stacks.get(c, 0))
 	world.warehouse.stacks[c] = world.warehouse.MAX_STORED
 	check(await _move("모두 맡기기 over the limit") == 0 and _message().contains("한도") and _sides(a)[0] == 7, "the warehouse's own limit: " + _message())
@@ -261,6 +257,17 @@ func _refusals(a: String, c: String) -> void:
 	await frames(3)
 	if not await _tap_row("bag", a) or not await _keypad("M") or not await _tap_row("bag", c) or not await _keypad("M"): return
 	check(await _move("모두 맡기기") == 1 and _sides(a)[0] == 0 and _sides(c)[0] == 0 and _owned_units() == ledger, "and with all of it right again it moves: " + _message())
+	# AUTO used one of a staged stack: what is left of it moves, nothing is refused.
+	if not await _tap_row("store", c) or not await _keypad("5"): return
+	await _move("모두 찾기, five")
+	if not await _tap_row("bag", c) or not await _keypad("M"): return
+	var stored: int = _sides(c)[1]
+	world.inventory[c] = 4
+	world.mark_ownership_changed()
+	check(await _move("모두 맡기기 with a used item") == 1 and _sides(c) == [0, stored + 4], "one used meanwhile, four are stored: %s, %s" % [_sides(c), _message()])
+	world.warehouse.stacks[c] += 1
+	store.refresh()
+	await frames(3)
 
 ## Parts of physical stacks are one save each: a save that fails at the first,
 ## a middle and the last step.
