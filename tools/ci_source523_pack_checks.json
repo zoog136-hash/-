@@ -83,6 +83,9 @@
   "original_proc_elf_main_test": {
    "reason": "요정 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "reaper_card_skills_main_test": {
+   "reason": "사신 고스트 스킬 세 개를 원본 523 행과 비교하고 실제 Main에서 쓴다"
+  },
   "audited_remaining_items_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
