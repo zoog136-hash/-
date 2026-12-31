@@ -1361,6 +1361,7 @@ func _process_second(delta: float) -> void:
 	ain_refresh_clock -= delta
 	if ain_refresh_clock <= 0.0:
 		ain_refresh_clock = 1.0
+		_recheck_over_weight()
 		ain_service.advance_time()
 		var ain_extra: int = ain_service.daily_extra(level)
 		if ain_extra > 0: hud.append_log("아인하사드 일일 추가 충전 +%d (TWILIGHT 근사: LevelEinasadBlessRecharge)" % ain_extra)
@@ -2485,14 +2486,26 @@ func _carrying_capacity_uncached() -> int:
 	var skill_capacity := int(original_skills.stat("weight")) if original_skills != null else 0
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
-## The original 82% weight penalty (weight_penalty523): from the published
+## The 83% weight limit (weight_penalty523): from the published
 ## sheet, no bag sum here.
 func over_attack_weight() -> bool:
 	return hud != null and WEIGHT_PENALTY.unable(hud.character_state)
 
+## Once a second, only while the published weight refuses attacks: some debits
+## (the material of a proc, for one) publish nothing, so the bag may already be
+## lighter than the sheet says. The bag is added up here, never per attack.
+func _recheck_over_weight() -> void:
+	if not over_attack_weight(): return
+	_stat_memo_begin()
+	var units: int = _inventory_weight_units()
+	var capacity: int = _carrying_capacity()
+	_stat_memo_end()
+	if units != roundi(float(hud.character_state.get("carried_points", 0.0)) * carried_weight.scale) or capacity != int(hud.character_state.get("carrying_capacity", 0)):
+		_refresh_inventory_hud()
+
 ## Why the weight refuses a spell cast ("" = allowed).
 func skill_weight_refusal(skill: Dictionary) -> String:
-	return WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
+	return WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
 
 ## AUTO acts on the penalty only after this long, so that an ended 디크리즈
 ## 웨이트 on an AUTO slot is cast again first (0.8 s buff pass, cooldowns).
@@ -4120,7 +4133,7 @@ func _cast_combat_skill_from_hud(skill_id: String) -> void:
 	if death_recovery.blocked(): return
 	if skill_id != "attack" and (_skill_zone_blocked(true) or patch523_npc_spells.blocks("CannotCastSkill")): return
 	if skill_id != "attack" and over_attack_weight():
-		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL))
+		hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.SPELL))
 		return
 	match skill_id:
 		"attack":
@@ -4162,7 +4175,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	var source_weapon: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	var attack_kind: String = _attack_kind_for_weapon(weapon,source_weapon)
 	if over_attack_weight():
-		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
+		hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
 		auto_attack_timer = 1.0
 		return
 	var target: TwilightMonster = selected_monster
@@ -4500,14 +4513,14 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		_cancel_auto_roam()
 		return
 	auto_stage = FRAME_HITCH.detail_next("auto.maintenance", auto_stage)
-	# Over the 82% weight AUTO can do nothing. A running schedule stores, sells
+	# Over the 83% weight AUTO can do nothing. A running schedule stores, sells
 	# or ends above; AUTO alone stops with the reason.
 	if over_attack_weight():
 		_cancel_auto_roam()
 		player.clear_click_path()
 		if auto_over_weight(now_ms) and not inventory_automation.maintenance.schedule_handles_weight():
 			player.set_auto_enabled(false)
-			hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.ATTACK))
+			hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.ATTACK))
 			hud.append_log("AUTO 중지 · " + WEIGHT_PENALTY.unable_text())
 		return
 	_auto_over_weight_since_ms = -1

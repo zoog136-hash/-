@@ -389,7 +389,7 @@ func _rings() -> Array:
 		out.append([shown, listed])
 	return out
 
-## Above 82% of the carrying weight both carts say 행동불가, and neither does for a
+## Above 83% of the carrying weight both carts say 행동불가, and neither does for a
 ## character who attacks at any weight.
 func _weight_line(boots: String) -> void:
 	await _loot(BOOTS)
