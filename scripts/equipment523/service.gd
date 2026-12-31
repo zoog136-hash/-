@@ -1137,10 +1137,6 @@ func _consume(inventory: Dictionary, physical: Dictionary, info: Dictionary, amo
 	if int(inventory[name]) == 0: inventory.erase(name)
 	return ""
 
-## Quote -> commit change check. The bag goes through BAG_DIGEST (locked
-## records hashed once); the item catalogs only grow by appending
-## registrations, so their sizes stand for them (their every record was
-## deep-hashed on each quote and commit).
 ## What a quote asks for: target, materials, costs, chances and results. The
 ## size of a material's stack, the wallet and the rest of the bag change while
 ## hunting and are no term; _quote checks that they still pay.
@@ -1153,6 +1149,8 @@ static func _agreed(q: Dictionary) -> Dictionary:
 		return item)
 	return terms
 
+## Quote -> commit change check of what _agreed does not hold: worn gear, locks,
+## the policy and the catalogs, which only grow by appending.
 func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) -> int:
 	if native_smith:
 		# Re-quote validates both exact inputs again (_agreed).

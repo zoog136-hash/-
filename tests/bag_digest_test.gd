@@ -53,8 +53,13 @@ func _initialize() -> void:
 	var held: int = DIGEST.of(proof)
 	DIGEST._record_hashes.clear()
 	check(DIGEST.of(fresh) == held, "kept and newly computed digests are equal")
-	var sources: Array = ["res://scripts/ui/renewal_inventory.gd", "res://scripts/ui/lineage_inventory_ui.gd", "res://scripts/combinations/view.gd", "res://scripts/equipment523/service.gd"]
+	var sources: Array = ["res://scripts/ui/renewal_inventory.gd", "res://scripts/ui/lineage_inventory_ui.gd", "res://scripts/combinations/view.gd"]
 	for path: String in sources:
 		check(FileAccess.get_file_as_string(path).find("bag_digest.gd\").of(") >= 0, path.get_file() + " fingerprints the bag through BAG_DIGEST")
+	# A quote compares only its own target and materials: no whole bag at all.
+	var service: String = FileAccess.get_file_as_string("res://scripts/equipment523/service.gd")
+	var stamp: String = service.substr(service.find("func _fingerprint("))
+	stamp = stamp.left(stamp.find("\nfunc "))
+	check(stamp.contains("hash(") and not stamp.contains("world.inventory") and not stamp.contains("hash([world.item_instances") and not stamp.contains("world.item_instances)"), "service.gd fingerprints no whole bag")
 	print("BAG_DIGEST_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
