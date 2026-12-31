@@ -73,6 +73,10 @@
    "marker": "ORIGINAL_UI_MINIMAP_MEMORY_MAIN_RESULT",
    "reason": "기억장소 순서 바꾸기: 취소·저장 거절·재접속, 요금과 이동 없음"
   },
+  "field_skill_stat_actions_main_test": {
+   "marker": "FIELD_UI52_RESULT",
+   "reason": "실제 화면을 눌러 전투 버튼, 전체 메뉴 칸, 스탯 투자, 스킬 상세, 지도 지역 정보 창, 수동 저장이 되고 돈과 위치는 그대로인지"
+  },
   "field_skill_lock_main_test": {
    "marker": "FIELD_UI52_RESULT",
    "reason": "스킬 카드 잠금: 다른 카드 불변, 저장 거절 때 불변, 자동 등록에서 잠긴 재료 제외"

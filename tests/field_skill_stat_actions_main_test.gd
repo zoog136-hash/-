@@ -3,6 +3,10 @@ extends "res://tests/field_ui52_main_test.gd"
 ## Optional full Main route, using the selected 523/UI52 pack and an
 ## isolated empty profile. No texture adapter, manual signal or simulated HUD.
 func run()->void:
+	if OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():
+		print("FIELD_UI52_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},false,"original HUD, stat, skill and map windows on actual Main")))
+		quit(0)
+		return
 	if FileAccess.file_exists("user://twilight_v20_save.json") or OS.get_environment("XDG_DATA_HOME").is_empty():
 		quit(2)
 		return
@@ -45,10 +49,11 @@ func combat(w,h,ui):
 	var menu=[]
 	for tile in h.menu_tiles:menu.append(str(tile.name).trim_prefix("MenuTile_"))
 	print("FIELD_MENU ",menu)
-	# 44 tiles less the six whose screen another original route opens
-	# (renewal_hud.ORIGINAL_ROUTE_TILES).
-	check(menu.size()==44-h.ORIGINAL_ROUTE_TILES.size(),"full menu inventory")
-	for id in ["restart","source_dungeons","settings","memory_places","auto","status_board","skill_card523"]:
+	# 46 tiles less the six whose screen another original route opens
+	# (renewal_hud.ORIGINAL_ROUTE_TILES): 44 on 2026-12-13, then 성 관리
+	# (siege523, 12-24) and 랭킹 (ranking, 12-25), both original menu entries.
+	check(menu.size()==46-h.ORIGINAL_ROUTE_TILES.size(),"full menu inventory")
+	for id in ["restart","source_dungeons","settings","memory_places","auto","status_board","skill_card523","siege523","ranking"]:
 		check(menu.count(id)==1,"one tile "+id)
 	for id in h.ORIGINAL_ROUTE_TILES:
 		check(menu.count(id)==0,"no tile beside its original route: "+id)
@@ -173,8 +178,7 @@ func shortcut(w,h,ui):
 			check(not tab.selected_area().is_empty(),"area selected")
 			if await click(map._scene,"open_area_info"):
 				if check(tab.area_info_open(),"area popup"):
-					await click(tab._popup,"close_area_info")
-					check(not tab.area_info_open(),"area closed")
+					await close_area(map,tab)
 		if await click(map._scene,"self_position"):
 			check(not tab._player_area().is_empty() and tab.selected_area().get("area_id")==tab._player_area().get("area_id"),"back to current area")
 	if check(map._overview!=null,"overview installed"):
@@ -209,6 +213,23 @@ func shortcut(w,h,ui):
 	await tap(top_right)
 	check(not ui.dungeon_window_is_open(),"return to field")
 	check(before==[w.active_map_id,w.gold,w.inventory.get("다이아",0)],"no charge or travel")
+
+## The popup closes on its X and on the screen around it. The second button
+## (Btn_Close) spans the whole screen, so its centre is under the popup's panel.
+func close_area(map,tab):
+	var buttons=[]
+	for n in tab._popup.find_children("*","Node2D",true,false):
+		if n.has_meta("source_button") and n.get_meta("source_button")._activation.get_method()=="close_area_info":buttons.append(n.get_meta("source_button")._input_area)
+	if not check(buttons.size()==2,"area popup has its X and the screen around it"):return
+	buttons.sort_custom(func(a,b):return a.size.x<b.size.x)
+	await tap(center(buttons[1]))
+	check(tab.area_info_open(),"a touch on the panel keeps the area popup")
+	await tap(center(buttons[0]))
+	check(not tab.area_info_open(),"area closed")
+	if not await click(map._scene,"open_area_info"):return
+	if not check(tab.area_info_open(),"area popup again"):return
+	await tap(Vector2(24,root.get_visible_rect().size.y*0.5))
+	check(not tab.area_info_open() and map.is_open(),"area closed by a touch around it")
 
 func check_face(scene,up):
 	for node in scene.find_children("*","Node2D",true,false):
