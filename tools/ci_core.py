@@ -453,6 +453,7 @@ CHECKS = [
     ('original_ui_symbol_window_test', []),
     ('title_result_original_main_test', []),
     ('mastery_window_original_main_test', []),
+    ('island_stone_craft_main_test', []),
     ('field_status_board_main_test', []),
     ('riposte_original_main_test', []),
     ('original_item_book_effect_market_main_test', []),
@@ -1663,6 +1664,7 @@ ISOLATED_CHECKS = frozenset({
     # Requires an empty profile.
     'title_result_original_main_test',
     'mastery_window_original_main_test',
+    'island_stone_craft_main_test',
     'field_status_board_main_test',
     'riposte_original_main_test',
     'original_item_book_effect_market_main_test',
@@ -3296,6 +3298,7 @@ def main():
                       'original_ui_symbol_window_test':'ORIGINAL_UI_SYMBOL_WINDOW_RESULT',
                       'title_result_original_main_test':'TITLE_RESULT_ORIGINAL_RESULT',
                       'mastery_window_original_main_test':'MASTERY_WINDOW_ORIGINAL_RESULT',
+                      'island_stone_craft_main_test':'ISLAND_STONE_CRAFT_MAIN_RESULT',
                       'field_status_board_main_test':'FIELD_STATUS_BOARD_RESULT',
                       'riposte_original_main_test':'RIPOSTE_ORIGINAL_RESULT',
                       'original_item_book_effect_market_main_test':'ORIGINAL_ITEM_BOOK_EFFECT_MARKET_RESULT',

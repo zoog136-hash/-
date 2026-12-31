@@ -104,14 +104,31 @@ const TEST_ITEM_SUBSTITUTES := {
 	265778:226121,  # 드래곤의 다이아몬드 상자 → (이벤트) (variant)
 }
 
+## 사용자 결정 2026-12-31 (과거의 말하는 섬 소환석 2종을 만들고 쓰기): the original
+## lists each stone's craft once per server group. The one of the set without
+## rows (215921, 215931) names a row the original marks 미사용, which nothing can
+## hold; it gives the same stone's row in use (original_item_uses523). The pairs
+## differ only in their name rows, and the other groups' crafts (201222, 201232)
+## ask the same materials at the same odds.
+const UNUSED_MARK := "[미사용]"
+const UNUSED_ITEM_SUBSTITUTES := {
+	319771:290082,  # 과거의 아르피어 소환석 (exact)
+	319781:290092,  # 과거의 흑기사 대장 소환석 (exact)
+}
+
 ## {original id: substitute id} for the rows' TestItem items with a valid
 ## substitute (original TestItem true, substitute TestItem false, same
-## CategoryID). `row_of` returns the ItemClass row of an id ({} if none).
+## CategoryID), and for the two unused stones. `row_of` returns the ItemClass row of an id ({} if none).
 static func substitutes_for(rows: Array, row_of: Callable) -> Dictionary:
 	var result: Dictionary = {}
 	var table: Dictionary = USER_KEPT_SUBSTITUTES if BLOCKED_WEAK_BASIS else TEST_ITEM_SUBSTITUTES
 	for row: Dictionary in rows:
 		var id: int = int(row.get("ItemClassID",0))
+		if UNUSED_ITEM_SUBSTITUTES.has(id) and not result.has(id):
+			var unused: Dictionary = row_of.call(id)
+			var used: Dictionary = row_of.call(int(UNUSED_ITEM_SUBSTITUTES[id]))
+			if str(unused.get("Name","")).begins_with(UNUSED_MARK) and not used.is_empty() and used.get("TestItem") == false and used.get("CategoryID") == unused.get("CategoryID"): result[id] = int(UNUSED_ITEM_SUBSTITUTES[id])
+			continue
 		if not table.has(id) or result.has(id): continue
 		var original: Dictionary = row_of.call(id)
 		var substitute: Dictionary = row_of.call(int(table[id]))

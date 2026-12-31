@@ -786,6 +786,12 @@ func chapel_amulets() -> void:
 # --- 37: 신념의 소환 막대, 과거의 말하는 섬 소환석과 시간 충전석 ------------------------
 
 const SUMMONED := preload("res://scripts/dungeons/summoned_boss523.gd")
+const USES := preload("res://scripts/loot/original_item_uses523.gd")
+func stack_of(id: int) -> String:
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name") == item_name(id): return uid
+	return ""
+
 ## The boss standing in its slot, or null after a minute.
 func called(npc: int) -> TwilightMonster:
 	var until: int = Time.get_ticks_msec() + 60000
@@ -814,8 +820,15 @@ func summon_items() -> void:
 		var text: String = await use(item_name(id))
 		check(held(id) == 2 and text.contains("사용할 수 없는 지역입니다"), "#%d is kept outside its area: %s" % [id, text])
 		if not await go(case[2], box): continue
+		# A refused payment calls nobody; a save that holds the payment holds the boss.
+		var uid: String = stack_of(id)
+		var kept: Dictionary = {"id":id, "name":item_name(id), "uid":"no such stack", "record":world.item_instances[uid].record, "rule":USES.profile_id(id)}
+		check(not USES._use_summon(world, kept).get("ok", true) and held(id) == 2 and not SUMMONED.alive(population, npc) and SUMMONED._slot(population, npc).get("remaining") == INF, "#%d: a refused payment calls no boss" % id)
 		text = await use(item_name(id))
 		if not check(held(id) == 1 and SUMMONED.alive(population, npc), "#%d is paid and calls its boss: %s" % [id, text]): continue
+		check(world._save_game(true) == OK, "saved")
+		var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+		check(JSON.stringify(file).contains("m523:boss:%d" % npc) and int(file.get("inventory", {}).get(item_name(id), 0)) == 1, "#%d: one save holds the payment and the boss" % id)
 		var boss: TwilightMonster = await called(npc)
 		if not check(boss != null, "%d stands: %s" % [npc, evidence.get("hold %d" % npc, "")]): continue
 		var cell: Vector2i = world.field_map.world_to_cell(boss.global_position) + world.field_map.coordinates.origin
@@ -903,11 +916,34 @@ func laboratories() -> void:
 			for index: int in 2: room[dragons[index]].take_damage(1000000)
 			var left: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.size() == 1)
 			for i: int in 60: await process_frame
+			if visit == 0:
+				check(world.field_population.slots.all(func(slot: Dictionary) -> bool: return (str(slot.region.mode) == "boss") == (int(slot.region.lab_stage) == LAB.FINAL)), "only the last bosses are kept as bosses")
+				# Hurt and left: two dragons are beaten, the third has 10 HP.
+				left[dragons[2]].hp = 10
+				await home()
+				world.field_population.import_state(JSON.parse_string(JSON.stringify(world.field_population.export_state())))
+				grant(case[0], 1)
+				await use(item_name(case[0]))
+				room = await in_room(func(found: Dictionary) -> bool: return found.size() >= 3)
+				check(room.size() == 3 and room.values().all(func(monster: TwilightMonster) -> bool: return monster.hp == monster.max_hp), "a fight left behind starts anew with full HP: %s" % [room.values().map(func(monster: TwilightMonster) -> int: return monster.hp)])
+				for index: int in 2: room[dragons[index]].take_damage(1000000)
+				left = await in_room(func(found: Dictionary) -> bool: return found.size() == 1)
 			check(left.keys() == [dragons[2]], "two beaten: they stay away and no boss comes yet: %s" % [left.keys()])
 			if visit == 0:
 				room[dragons[2]].take_damage(1000000)
 				var last: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.keys().any(func(npc: int) -> bool: return npc in LAB.FINALS[land]))
 				if not check(last.size() == 1 and last.keys()[0] in LAB.FINALS[land], "the third brings one of the three bosses: %s" % [last.keys()]): break
+				# The last boss, hurt and left as well.
+				last.values()[0].hp = 10
+				await home()
+				var kept: Array = world.field_population.export_state().bosses.keys().filter(func(key: String) -> bool: return LAB.FINALS[land].any(func(npc: int) -> bool: return key.ends_with(":m523:boss:%d" % npc)))
+				evidence["lab left %d" % land] = kept
+				grant(case[0], 1)
+				await use(item_name(case[0]))
+				room = await in_room(func(found: Dictionary) -> bool: return found.size() >= 3)
+				for npc: int in room: room[npc].take_damage(1000000)
+				last = await in_room(func(found: Dictionary) -> bool: return found.keys().any(func(npc: int) -> bool: return npc in LAB.FINALS[land]))
+				if not check(last.size() == 1 and last.values()[0].hp == last.values()[0].max_hp, "the last boss too comes with full HP"): break
 				var boss: TwilightMonster = last.values()[0]
 				evidence["lab %d" % land] = [boss.monster_name, boss.monster_level, boss.max_hp, boss.exp_reward]
 				check(boss.monster_level == 90 and boss.source_523_base_max_hp == int(SOURCE.row("NpcClass", boss.source_m_npc_id).HP) and boss.shows_boss_marker() and boss.loot_source_identity.get("current_source_admitted") == true, "level 90 with its HP, mark and drops: %s" % [evidence["lab %d" % land]])

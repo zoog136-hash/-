@@ -502,6 +502,15 @@ func _use_instant_mp(item_name: String, spec: Dictionary) -> void:
 func _player_busy_for_travel() -> bool:
 	return bool(world.player.is_stunned() or world.player.is_feared())
 
+## Why the player cannot make a random teleport now, "" when they can: one rule
+## for the scrolls and the 텔레포트 skills. The place is not asked: ordinary
+## teleports have no area limit (user decision 2026-12-03, #1184), and a landing
+## stays on the open map (_random_destination, landing_allowed).
+func teleport_refusal() -> String:
+	if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held():
+		return "현재 상태에서는 순간이동할 수 없습니다"
+	return ""
+
 func _teleport_player(destination: Vector2) -> void:
 	if is_instance_valid(world.world_interactions): world.world_interactions.clear_selection()
 	world.player.clear_click_path()
@@ -612,8 +621,9 @@ func _use_random_teleport(item_name: String) -> void:
 	call("_use_random_teleport_impl",item_name,false)
 
 func _use_random_teleport_impl(item_name: String, loading: bool) -> void:
-	if _player_busy_for_travel():
-		_message("현재 상태에서는 순간이동할 수 없습니다")
+	var refusal: String = teleport_refusal()
+	if not refusal.is_empty():
+		_message(refusal)
 		return
 	if world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"scroll","name":item_name})
