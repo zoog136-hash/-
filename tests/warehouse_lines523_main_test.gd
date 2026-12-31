@@ -148,6 +148,9 @@ func _wheel(side: String, down: bool) -> void:
 	event.position = _middle(side)
 	store._list_input(event, side)
 
+## A tap got through: the count keypad, an item in the cart or a question.
+func _asked() -> bool: return ui.drop_confirm_is_open() or store.calculator.is_open() or not store.cart.lines.is_empty()
+
 func _stock() -> Array: return [world.inventory.duplicate(), world.warehouse.stacks.duplicate()]
 
 func _lines_by_touch() -> void:
@@ -192,7 +195,7 @@ func _scroll_all() -> void:
 			_wheel(side, false)
 			if not check(_wrong(side).is_empty(), "%s: a jump to %.1f: %s" % [side, place, _wrong(side)]): break
 		check(store._drawn[side].size() <= 10, "%s: lines out of view are gone: %d" % [side, store._drawn[side].size()])
-		check(_stock() == stock and not ui.drop_confirm_is_open(), "%s: no drag moved or asked anything" % side)
+		check(_stock() == stock and not _asked(), "%s: no drag moved or asked anything" % side)
 
 func _places() -> void:
 	var bag: RefCounted = store._scrollers.bag
@@ -343,7 +346,7 @@ func _finger() -> void:
 	check(is_instance_valid(pressed) and not pressed.is_queued_for_deletion() and not _seen("bag").has(4) and _wrong("bag").is_empty(), "the line under the finger lives while it is dragged out of view")
 	touch(at + Vector2(0.0, -1200.0), false)
 	await frames(2)
-	check(not is_instance_valid(pressed) and _stock() == stock and not ui.drop_confirm_is_open(), "and is gone when the finger is up; nothing was asked")
+	check(not is_instance_valid(pressed) and _stock() == stock and not _asked(), "and is gone when the finger is up; nothing was asked")
 	bag.content.position.y = bag.top
 	store._ensure_lines("bag")
 	await frames(2)
@@ -359,7 +362,7 @@ func _finger() -> void:
 	check(str(store.rows("bag")[4].name) != first, "another item stands there now")
 	touch(under, false)
 	await frames(4)
-	check(not ui.drop_confirm_is_open(), "a tap begun on the item before asks nothing about the new one")
+	check(not _asked(), "a tap begun on the item before asks nothing about the new one")
 	world.inventory[first] = count
 	world.mark_ownership_changed()
 	store.refresh()
@@ -371,7 +374,7 @@ func _finger() -> void:
 		check(_seen("bag").has(4) or store.rows("bag").size() <= 4, "a line stands there in tab " + tab)
 		touch(under, false)
 		await frames(4)
-		check(not ui.drop_confirm_is_open() and _wrong("bag").is_empty(), "a tap begun before tab %s asks nothing" % tab)
+		check(not _asked() and _wrong("bag").is_empty(), "a tap begun before tab %s asks nothing" % tab)
 	# The same with the mouse.
 	for down: bool in [true, false]:
 		if not down:
@@ -386,7 +389,7 @@ func _finger() -> void:
 		root.push_input(event, true)
 		await process_frame
 	await frames(3)
-	check(not ui.drop_confirm_is_open(), "nor with the mouse")
+	check(not _asked(), "nor with the mouse")
 	world.inventory[first] = count
 	world.mark_ownership_changed()
 	store.refresh()
@@ -396,8 +399,8 @@ func _finger() -> void:
 	store.refresh()
 	touch(under, false)
 	await frames(4)
-	check(ui.drop_confirm_is_open(), "an unchanged line keeps its tap: " + str(world.hud.message_label.text))
-	ui.close_drop_confirm()
+	check(_asked(), "an unchanged line keeps its tap: " + str(world.hud.message_label.text))
+	store.calculator.cancel()
 	await frames(2)
 	# Tab change and close while a finger drags.
 	touch(at, true)
@@ -414,7 +417,7 @@ func _finger() -> void:
 	drag(at + Vector2(0.0, -80.0), Vector2(0.0, -40.0))
 	touch(at, false)
 	await frames(3)
-	check(not store.is_open() and not ui.drop_confirm_is_open() and _stock() == stock, "closing under a drag")
+	check(not store.is_open() and not _asked() and _stock() == stock, "closing under a drag")
 
 ## The TWILIGHT list behind the original window.
 func _hidden_list() -> void:
@@ -440,7 +443,7 @@ func _memory(before_nodes: int) -> void:
 		if turn == 0: evidence["nodes while open"] = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)) - before_nodes
 		store._close_requested()
 		await frames(5)
-		check(store._drawn.bag.is_empty() and store._drawn.store.is_empty() and store.rows("bag").is_empty() and store._last_out.is_empty(), "closed: no line, no row is kept")
+		check(store._drawn.bag.is_empty() and store._drawn.store.is_empty() and store.rows("bag").is_empty() and store._last_out.is_empty() and store._whole.bag.is_empty() and store.cart.lines.is_empty() and not is_instance_valid(store.cart.scene) and store.cart.records.is_empty() and store.cart._tree == null, "closed: no line, no row, no cart is kept")
 		nodes.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 		bytes.append(OS.get_static_memory_usage())
 	evidence["nodes after closing"] = [nodes[0] - before_nodes, nodes[10] - before_nodes]

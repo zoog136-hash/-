@@ -161,7 +161,7 @@ func _open_by_npc() -> bool:
 	metrics["npc_taps"]=tries
 	return check(controller.storage_window_is_open(),"a touch on the 창고지기 opens the original 창고 window "+str(hud.original_main_ui_status.get("storage_window",{})))
 
-## Touch one slot, answer the original keypad (count > 1) and the review.
+## Touch one slot, answer the original keypad (count > 1), then 모두 맡기기 / 모두 찾기.
 func _move(side: String, name: String, id: String, count: int) -> String:
 	var hud: Node=world.hud
 	var controller: Node=hud.original_main_ui_controller
@@ -175,16 +175,14 @@ func _move(side: String, name: String, id: String, count: int) -> String:
 	hud.message_label.text=""
 	await tap(point)
 	await frames(3)
-	var popup: RefCounted=controller.drop_confirm_popup()
-	if popup==null or not popup.is_open():return "no_popup:"+str(hud.message_label.text)
-	if popup.stage=="keypad":
-		await tap(center(_popup_button(popup,"Btn_No_%d" % count)))
-		await tap(center(_popup_button(popup,"Btn_Select")))
+	if storage.calculator.is_open():
+		await tap(center(_key(storage,"Nd_Keypad/Btn_No_%d" % count)))
+		await tap(center(_key(storage,"Btn_Select")))
 		await frames(2)
-	if popup.stage!="confirm" or popup.count()!=count:
-		popup.close()
-		return "review:%s/%d" % [popup.stage,popup.count()]
-	await tap(center(_popup_button(popup,"Btn_Yes")))
+	var lines: Array=storage.cart.lines
+	if lines.is_empty():return "not_listed:"+str(hud.message_label.text)
+	if storage.cart.side!=side or lines.size()!=1 or int(lines[0].quantity)!=count:return "cart:"+str(lines.map(func(line: Dictionary) -> Array:return [line.name,line.quantity]))
+	await tap(center(_button_for(storage._scene,"_cart_move",[])))
 	await frames(4)
 	return "ok:"+str(hud.message_label.text)
 

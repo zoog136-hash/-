@@ -179,6 +179,7 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 			if window.calculator.is_open(): close = window.calculator.cancel
 			# 상품 상세 over the shop's cards (null until its first use).
 			elif window.detail != null and window.detail.is_open(): close = window.detail._close_requested
+		"storage": if window.calculator.is_open(): close = window.calculator.cancel
 		"dungeon": if window.time_open: close = window._close_time
 		"quest": if window.returns(): close = window._close_requested
 		"clan": if window.donate_is_open(): close = window._close_donate
