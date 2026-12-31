@@ -398,10 +398,11 @@ func _report() -> Dictionary:
 	return last_result
 
 func _fit_cards() -> void:
+	var content: Node2D=_content
 	var columns: int=ceili(float(products.size())/2.0)
-	_scroll_min=minf(0.0,fit_list(_content,LIST_SIZE.x)-COLUMN_WIDTH*float(columns))
+	_scroll_min=minf(0.0,fit_list(content,LIST_SIZE.x)-COLUMN_WIDTH*float(columns))
 	_scroll=clampf(_scroll,_scroll_min,0.0)
-	_content.position.x=_scroll
+	content.position.x=_scroll
 
 ## Another tab in the open window: the frame and the tab bar stay, only the two
 ## tab marks and the cards change. False when the open window cannot do it.
