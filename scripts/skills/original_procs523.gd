@@ -112,7 +112,7 @@ static func dress(record: Dictionary) -> bool:
 	var listed: bool = entry.get("switch", {}).has("buff")
 	var switched: bool = entry.has("switch") and not listed and record.has("source_approx523")
 	if entry.has("switch") and not listed and not switched: return false
-	if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): return false
+	if id.begins_with("lmref_") and not local and not switched and not (listed and record.has("source_approx523")) and not bool(record.get("reference_approx523", false)): return false
 	if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): return false # the local estimate stays
 	for field: String in entry.get("drop", []): record.erase(field)
 	record.merge(entry.get("set", {}).duplicate(true), true)
@@ -552,6 +552,17 @@ func _watch_weapon() -> void:
 ## Whether an ON/OFF skill of any of the three owners is ON.
 func is_on(id: String) -> bool:
 	return bool(service.toggles.get(id, service.catalog.by_id.get(id, {}).get("switch523", false))) or bool(service.progression.on.get(id, false))
+
+## Whether this BuffClass is the ON buff of a switch that is OFF (임페리얼
+## 아머(마스터) 83551, asked for by 103661). Any other buff: false.
+var _switch_buffs: Dictionary[int, String] = {}
+func switched_off(buff: int) -> bool:
+	if _switch_buffs.is_empty():
+		_switch_buffs[0] = ""
+		for id: String in data():
+			var on: int = int(data()[id].get("switch", {}).get("buff", 0))
+			if on > 0: _switch_buffs[on] = id
+	return _switch_buffs.has(buff) and not is_on(_switch_buffs[buff])
 
 ## After a load. A switch that used to be a cast (`carried` of its entry) has no
 ## state in an older save: whoever kept the cast on AUTO goes on with it ON and
