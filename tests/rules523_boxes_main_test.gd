@@ -205,6 +205,11 @@ func openings_while_hunting() -> void:
 				if not world.has_meta(BOXES.PENDING): break
 				await process_frame
 			check(before - held(box) == mini(asked, before), "%d of %d boxes open after the stack changed by %d: %d left" % [asked, before, change, held(box)])
+	# Nothing of it is left for the counts below.
+	var rest: String = name_of(113032)
+	world.item_use_cooldowns.clear()
+	if held(rest) > 0: await open_count(rest, held(rest))
+	world.item_use_cooldowns.clear()
 	var other: String = hold(113102, 2)
 	var owned: Dictionary = {}
 	for id: String in world.item_instances:
