@@ -29,6 +29,12 @@ var previous: Button
 var next: Button
 var purchase: Button
 var entries: Array = []
+## The listed offers are the same rows until the catalogue, the server or a
+## sale window changes: {key, span, entries}, and the shop window's `tabs` of
+## them. Nothing of a character is in it. `market_listing` is it while this
+## panel shows exactly those entries.
+static var _listing: Dictionary = {}
+var market_listing: Dictionary = {}
 var filtered: Array = []
 var page: int = 0
 const PAGE_SIZE: int = 80
@@ -135,6 +141,7 @@ func configure(source_catalog: RefCounted, controller: Node = null, native_marke
 
 func _build_entries(show_list: bool = true) -> void:
 	entries.clear()
+	market_listing = {}
 	all_definitions.visible = mode.selected == 0
 	quantity.visible = mode.selected in [0,1]
 	quantity.max_value = ShopCatalog.MAX_EXACT_INTEGER if mode.selected == 1 else 1000
@@ -148,6 +155,12 @@ func _build_entries(show_list: bool = true) -> void:
 	var table: String = ["MarketPurchase_Korean", "MerchantGoods", "Currency", "CumulativePurchase"][mode.selected]
 	var displayed: Dictionary = {}
 	var listed_only: bool = mode.selected == 0 and not all_definitions.button_pressed
+	var key: Array = _listing_key() if listed_only else []
+	if not key.is_empty() and _listing.get("key") == key and int(runtime._now()) >= int(_listing.span[0]) and int(runtime._now()) < int(_listing.span[1]):
+		market_listing = _listing
+		entries.assign(_listing.entries)
+		if show_list: _filter()
+		return
 	if listed_only:
 		for row: Dictionary in catalog.rows("MarketDisplay"): displayed[int(row.PurchaseID)] = true
 	var source_rows: Array = catalog.market_purchases_matching(displayed) if listed_only and catalog is ShopCatalog else catalog.rows(table)
@@ -177,7 +190,16 @@ func _build_entries(show_list: bool = true) -> void:
 			var translated: String = catalog.label(int(row.get("DescID", 0)))
 			if not translated.is_empty(): title = translated
 		entries.append({"id":id, "title":title,"source_table":table,"source_row":row})
+	if not key.is_empty():
+		_listing = {"key":key,"span":runtime.served_span(displayed.keys()),"entries":entries.duplicate()}
+		market_listing = _listing
 	if show_list: _filter()
+
+## What the listed offers depend on besides the time; [] never keeps them.
+func _listing_key() -> Array:
+	if not catalog is ShopCatalog or not catalog.available() or runtime == null or not runtime.has_method("served_span"): return []
+	var server: Dictionary = runtime.effective_server_context()
+	return [catalog.get_instance_id(),str(catalog.loaded_sha256),str(server.region),int(server.world_no),runtime.calendar_offset_minutes]
 
 func _filter() -> void:
 	var query: String = search.text.strip_edges().to_lower()
