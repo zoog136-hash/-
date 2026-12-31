@@ -5,6 +5,7 @@ extends "res://tests/player_hit_worn_hold_main_test.gd"
 ## and without it, also when gear, a buff, a stack, HP or the level changes
 ## between two of its monsters, announced or not, or one of them dies.
 ## --bench=1 prints desktop timings of both ways in turn (not phone timings).
+const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const MONSTERS := 6
 var crowd: Array[TwilightMonster] = []
 var service: Object
@@ -28,6 +29,7 @@ func begin(seed_value: int, dying: int) -> void:
 	target = crowd[0]
 	restore(seed_value)
 	service.stacks.clear()
+	AURA.reset(world)
 	world.level = 60; world.experience = 0; world.exp_need = 1000; world.gold = 1000
 	world.stat_points = 0; world.attack_power = 50; world.defense = 10
 	world._invalidate_equipment_static()
@@ -88,6 +90,7 @@ func behavior() -> void:
 		"item buff ended, not announced":func() -> void: world.active_item_buffs.clear(),
 		"item buff grown in place":func() -> void: world.active_item_buffs["시험 버프"]["melee_damage"] = 900,
 		"a stack":func() -> void: service.stack("test_stack", {"atk":70, "int":30, "INT":30}, 5, 20.0),
+		"an aura of the gear":func() -> void: AURA.grant(world, "시험", 9.0, {"intFlat":60, "strFlat":60, "mr":9}),
 		"HP spent":func() -> void: world.hp = 100,
 		"MP spent":func() -> void: world.mp = 1,
 		"a level":func() -> void: world.level += 1,

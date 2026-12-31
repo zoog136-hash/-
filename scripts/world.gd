@@ -10517,7 +10517,7 @@ var _stat_memo_inputs: Array = []
 var stat_keep_enabled: bool = true
 
 func _stat_inputs() -> Array:
-	return original_skills._shown_effects() + [hp, mp, level, equipment_effects_dirty, _equipment_changes, hud_publish_counts.full]
+	return original_skills._shown_effects() + [hp, mp, level, equipment_effects_dirty, _equipment_changes, hud_publish_counts.full, ENCHANT_AURA523.signature(self)]
 
 ## One stat read on its own (carried weight on a pickup, a recovery tick)
 ## walks the worn items for each of its parts: the attribute, the enchant sum,
