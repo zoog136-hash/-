@@ -18,7 +18,7 @@ func finish() -> void:
 func shop_records() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for record: Dictionary in w.catalog_db.get("아이템", []):
-		if record.get("source") in GATE.SHOP_SOURCES: found.append(record)
+		if str(record.get("source", "")) in GATE.SHOP_SOURCES: found.append(record)
 	return found
 
 func with_pack() -> void:
@@ -105,5 +105,7 @@ func without_pack() -> void:
 	await settle_main()
 	for source: String in GATE.SHOP_SOURCES:
 		check(not w._warehouse_record_deposit_blocked({"name":"상자","source":source,"source_item_class_id":176972}), source + ": without the original rows nothing is refused")
+	for record: Dictionary in [{}, {"name":"이름뿐"}, {"name":"출처 없음","source":null}, {"name":"다른 출처","source":"다른 출처"}]:
+		check(not w._warehouse_record_deposit_blocked(record), "a record without a named source is not refused: %s" % str(record))
 	w.queue_free()
 	await frames(3)
