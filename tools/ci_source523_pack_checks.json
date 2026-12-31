@@ -782,6 +782,9 @@
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
+  "shop_tab_switch_main_test": {
+   "reason": "Tabs, cards, names, prices and notes of the original 상점 on actual Main: after a tab change the open window must show what a newly built one shows. Without the pack only the card limits run (partial)."
+  },
   "shop_card_detail_main_test": {
    "reason": "The cards and the 상품 상세 popup of the original shop need the original products, limits, texts, draw pools and UI: every shown level, count, time, goods line and share is compared with the purchase rules on actual Main. Without the pack only the wording runs (partial)."
   },
