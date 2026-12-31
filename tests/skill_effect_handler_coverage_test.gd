@@ -370,7 +370,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 	var hidden: bool = str(resolved.get("mode","")) == "detect" and target.set_concealed523(true)
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
-	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
+	world.mp = 0 if str(resolved.get("mode","")) == "convert" or resolved.has("mana_drain523") else maxi(world._effective_max_mp(), 100000)
 	world.player.clear_status_effects()
 	service.estimated_nodes.cloak_lock = 0.0
 	if str(resolved.get("mode","")) == "cleanse" or resolved.get("statuses",[]).has("poison") or resolved.get("reference_cleanse",[]).has("poison"): world.player.apply_poison(10,1)
