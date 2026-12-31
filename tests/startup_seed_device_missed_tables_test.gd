@@ -33,6 +33,8 @@ const REPORTED_TABLES: Array[String] = [
 	"BuffStack", "BuffStackBonus",
 	# not from a report: the sprite groups of 룬 마스터리 and of lasting states
 	"SpriteGroupData",
+	# 523.2433 (release start): auto schedule, teleport pictures
+	"AutoScheduleCategory", "AutoScheduleLandTeleport", "TeleportEffect",
 	# not from a report: level_stat_points523.gd reads it for a level-up
 	"Experience",
 	# not from a report: elixir_extension523.gd reads it at the 확장 button
@@ -49,7 +51,7 @@ const REPORTED_TABLES: Array[String] = [
 	"NagvasArtifact", "NagvasConstant",
 	# not from a report: pvp_message_source523.gd (PVP message emoticons, 조롱 prices)
 	"PVPBook", "SpriteAnimation", "SpriteAnimationAsset"]
-const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
+const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"], ["NpcSpecialResistance", "NpcClassID"]]
 var checks: int = 0
 var failures: Array[String] = []
 
