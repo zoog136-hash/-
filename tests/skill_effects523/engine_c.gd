@@ -4,6 +4,8 @@ extends RefCounted
 ## attack terms, sprites, plates and upkeep. Expectations come from the rows.
 const JOB := "기사"
 const HIT := 1000
+const INVENTORY := preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK := preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
@@ -25,7 +27,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, original_stack_pays, upkeep_after_load, locked_materials, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, original_stack_pays, several_stacks_pay, upkeep_after_load, locked_materials, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -686,8 +688,6 @@ func upkeep() -> void:
 ## The seconds paid from an original receipted stack (흑마법 결정체 124652): its
 ## count and its ledger go down together, nothing else in the bag is touched.
 func original_stack_pays() -> void:
-	const INVENTORY := preload("res://scripts/loot/patch523_item_inventory.gd")
-	const STACK := preload("res://scripts/loot/current523_native_stack.gd")
 	var world: Node = t.world
 	job("암흑기사", ["도펠겡어 킹"], "한손검")
 	var kept: Array = [world.inventory, world.item_instances, world.consumable_service.export_state()]
@@ -711,6 +711,63 @@ func original_stack_pays() -> void:
 	world.inventory = kept[0]
 	world.item_instances = kept[1]
 	world.consumable_service.import_state(kept[2])
+
+## The seconds over several stacks: two original ones and a plain one, one of them
+## locked, down to the last unit. Counted each second, nothing is lost or made.
+func several_stacks_pay() -> void:
+	var world: Node = t.world
+	for case: Array in [["암흑기사", "도펠겡어 킹", 124652, "흑마법 결정체", 4], ["신성검사", "인카네이션", 0, "신성석", 1]]:
+		var name: String = case[1]
+		var plain: String = case[3]
+		job(case[0], [name], "한손검")
+		var item: int = case[2] if case[2] > 0 else int(t.catalog.source523.bindings.material_inventory_keys.values().filter(func(row: Dictionary) -> bool: return str(row.inventory_key) == plain)[0].native_item_id)
+		var kept: Array = [world.inventory, world.item_instances, world.consumable_service.export_state(), world.ui_preferences.get("item_locks", {}).duplicate()]
+		world.inventory = {}
+		world.item_instances = {}
+		var origin: Dictionary = {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}
+		var each: int = int(case[4])
+		var granted: bool = true
+		for amount: int in [each * 2 + 1, each * 3 - 1]: # one second falls across both
+			var staged: Dictionary = INVENTORY.stage(world, [{"item_class_id":item, "amount":amount, "bless_raw":1, "enchant":0}], origin)
+			if not staged.get("ok", false): granted = false; t.evidence["several stacks " + name] = staged; break
+			world.inventory = staged.overrides.inventory
+			world.item_instances = staged.overrides.item_instances
+			if staged.overrides.has("consumable_state"): world.consumable_service.import_state(staged.overrides.consumable_state)
+		var left := func() -> Array:
+			var stacks: Array = world.item_instances.keys().map(func(uid: String) -> int: return int(STACK.proof(world, uid).get("remaining", -1)))
+			stacks.sort()
+			return [int(world.inventory.get(plain, 0)), stacks, world.inventory.keys().filter(func(key: String) -> bool: return key != plain).reduce(func(sum: int, key: String) -> int: return sum + int(world.inventory[key]), 0)]
+		var usable: Array = left.call()
+		t.evidence["several stacks " + name] = [granted, usable]
+		if t.check(granted and usable[1].size() == 2, "%s: two original stacks: %s" % [name, usable]):
+			# One second's worth of plain ones beside them.
+			world.inventory[plain] = each
+			var total: int = each + int(usable[2])
+			t.skills.apply_buff(t.resolved(name))
+			for second: int in total / each:
+				t.pass_time(1.0 if second > 0 else 1.05)
+				total -= each
+				var now: Array = left.call()
+				t.check(int(now[0]) + int(now[2]) == total and int(now[2]) == now[1].reduce(func(sum: int, count: int) -> int: return sum + count, 0), "%s second %d: %d left, the bag and the ledgers agree: %s" % [name, second + 1, total, now])
+			t.check(world.active_skill_buffs.has(name), "%s: on to the last unit" % name)
+			t.pass_time(1.0)
+			t.check(not world.active_skill_buffs.has(name) and left.call() == [0, [], 0], "%s ends when nothing is left: %s" % [name, left.call()])
+			# A locked stack is not touched, not even in part.
+			var again: Dictionary = INVENTORY.stage(world, [{"item_class_id":item, "amount":each * 5, "bless_raw":1, "enchant":0}], origin)
+			world.inventory = again.overrides.inventory
+			world.item_instances = again.overrides.item_instances
+			if again.overrides.has("consumable_state"): world.consumable_service.import_state(again.overrides.consumable_state)
+			var bag: String = str(world.item_instances.values()[0].name)
+			world.inventory[plain] = each
+			world.ui_preferences.get_or_add("item_locks", {})[bag] = true
+			t.skills.apply_buff(t.resolved(name))
+			t.pass_time(2.1)
+			t.check(not world.active_skill_buffs.has(name) and left.call() == [0, [each * 5], each * 5], "%s: the open unit pays one second, the locked stack stays whole: %s" % [name, left.call()])
+		world.active_skill_buffs.clear()
+		world.inventory = kept[0]
+		world.item_instances = kept[1]
+		world.consumable_service.import_state(kept[2])
+		world.ui_preferences["item_locks"] = kept[3]
 
 ## A material behind the bag's lock pays nothing, whatever asks for it: a press,
 ## AUTO, each second of a buff, a proc, a switched aura. The reason is the lock.
