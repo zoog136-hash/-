@@ -124,8 +124,8 @@ func _probe_video_storage() -> void:
 	var materials: Array = view.rows("bag").filter(func(row: Dictionary) -> bool: return row.name == material)
 	if check(materials.size() == 1 and materials[0].count == 5, "normal comparison material 5"):
 		if await _warehouse_pop_up("bag", STORAGE.reference_of(materials[0]), -1):
-			check(ui.drop_confirm_popup().last_result.get("picture", false), "worn weapon material review shows its original icon")
-		if ui.drop_confirm_is_open() and await _warehouse_confirm():
+			check(view.cart.pictures == 1, "worn weapon material in the cart shows its original icon")
+		if not view.cart.lines.is_empty() and await _warehouse_confirm():
 			await _save_worker()
 			var stored: Array = view.rows("store").filter(func(row: Dictionary) -> bool: return row.name == material)
 			if check(_count(material) == 0 and stored.size() == 1 and stored[0].count == 5, "normal comparison material deposits 5"):
@@ -134,7 +134,7 @@ func _probe_video_storage() -> void:
 					check(_count(material) == 5 and int(world.warehouse.stacks.get(material, 0)) == 0, "normal comparison material returns 5")
 	var hides: Array = view.rows("bag").filter(func(row: Dictionary) -> bool: return row.name == leather)
 	if check(hides.size() == 1, "original leather appears in the material tab") and await _warehouse_pop_up("bag", STORAGE.reference_of(hides[0]), -1):
-		check(ui.drop_confirm_popup().last_result.get("picture", false), "leather review shows its original icon")
+		check(view.cart.pictures == 1, "leather in the cart shows its original icon")
 		if await _warehouse_confirm(): await _save_worker()
 		check(_stock_pair(leather) == [0, 1], "leather single unit deposits")
 	var box_record: Dictionary = world._find_catalog_item_record(LEGACY_BOX)
@@ -145,7 +145,7 @@ func _probe_video_storage() -> void:
 		check(_stock_pair(LEGACY_BOX) == [2, 0], "a restricted old box already in storage can still be retrieved")
 	var reusable_id: String = str(_ids(reusable)[0])
 	if await _hit(_slot(view, "bag", reusable + "@@@" + reusable_id), "original quest reusable scroll"):
-		check(not ui.drop_confirm_is_open() and _message_on_screen().contains("사용 조건") and _count(reusable) == 1, "reusable scroll keeps its historical ownership and refuses conversion to storage")
+		check(view.cart.lines.is_empty() and not view.calculator.is_open() and _message_on_screen().contains("사용 조건") and _count(reusable) == 1, "reusable scroll keeps its historical ownership and refuses conversion to storage")
 	if await _storage_tab(view, "bag", "equip") and await _storage_tab(view, "store", "equip"):
 		await _bulk(view, "bag")
 		check(_stock_pair(boots) == [0, 2], "bulk deposit moves both physical boots")

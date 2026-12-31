@@ -269,7 +269,7 @@ func remove_curse() -> void:
 ## RemoveSelectedBySpell ("적 타겟팅 해제") or a buff's StopActionByTargetting: the cast makes everyone after the
 ## player let go once, wherever they stand. [class, skills, weapon, the row's spell or buff]
 const LETS_GO: Array = [["투사", ["드래곤 포스"], "체인소드", 69173], ["마검사", ["라이프 스트림"], "마검", 97282], ["마검사", ["트리니티"], "마검", 96242],
-	["다크엘프", ["쉐도우 대시"], "이도류", 65478], ["총사", ["대시"], "라이플", 105411], ["총사", ["이머전시 케어"], "라이플", 57972],
+	["다크엘프", ["쉐도우 대시"], "이도류", 65478], ["총사", ["대시"], "라이플", 105411], ["총사", ["대시", "대시(트루퍼)"], "라이플", 105451], ["총사", ["이머전시 케어"], "라이플", 57972],
 	["신성검사", ["세인트 체이서"], "한손검", 118114], ["신성검사", ["세인트 체이서", "세인트 체이서(디바인)"], "한손검", 118124],
 	["사신", ["고스트 바디"], "사이드", 63234], ["뇌신", ["플래시"], "창", 69381], ["뇌신", ["플래시", "플래시(미스틱)"], "창", 69781], ["암흑기사", ["다크 디멘션"], "한손검", 57004],
 	["암흑기사", ["할루시네이션"], "한손검", 77112], ["마법사", ["앱솔루트 배리어"], "지팡이", 351], ["마법사", ["인비지블리티"], "지팡이", 252],
@@ -284,6 +284,12 @@ func let_go() -> void:
 		var used: bool = t.cast(line[1][0], target)
 		t.check((t.read_value(line[3], "RemoveSelectedBySpell") == 1 or stops(line[3])) and used and after.aggro_remaining == 0.0, "%s (%d) shakes off its pursuers: %s, %s left" % [line[1][-1], line[3], used, after.aggro_remaining])
 		if line[1][0] == "할루시네이션": t.check(t.world._is_player_translucent() and not t.world.is_player_concealed(), "its caster is drawn half transparent, not hidden")
+	# 사이드 그랩(레퀴엠) without a target: the dash 93043 has the row.
+	job("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
+	var behind = t.spawn(Vector2(-300, 0))
+	behind.aggro_remaining = 9.0
+	var dashed: bool = t.cast("사이드 그랩")
+	t.check(t.read_value(93043, "RemoveSelectedBySpell") == 1 and dashed and behind.aggro_remaining == 0.0, "사이드 그랩(레퀴엠) without a target (93043): %s, %s left" % [dashed, behind.aggro_remaining])
 	# One without the row keeps them.
 	job("기사", ["쇼크 스턴"], "양손검")
 	var struck = t.spawn(Vector2(48, 0))

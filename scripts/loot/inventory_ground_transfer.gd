@@ -2,10 +2,15 @@ extends RefCounted
 
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 
-## Original ItemClass.IsDroppable of a native 523 item (true for other items).
+## Original ItemClass.IsDroppable of a native 523 item, or of another record
+## with its own original row while that row is installed (축복의 성수 귀속).
+## True for other items.
 static func source_droppable(item: Dictionary) -> bool:
-	if item.get("source_m_native_item") != true: return true
+	if item.get("source_m_native_item") != true:
+		var own: Variant = item.get("source_original_item")
+		return not (own is Dictionary and DEFINITIONS.row("ItemClass",int(own.get("ID",0))).get("IsDroppable") == false)
 	var original: Variant = NATIVE_FIELDS.full(item).get("source_original_item",{})
 	return not (original is Dictionary and original.get("IsDroppable") == false)
 
