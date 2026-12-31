@@ -90,6 +90,10 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "catalog_quickslot_item_main_test": {
+   "args": ["--runtime"],
+   "reason": "빈 퀵슬롯 검색이 원본 아이템 약 만 천 개를 모두 자기 번호로 찾는지, 갖고 있지 않은 아이템(마나 물약, 해독제, 드래곤의 용옥)을 터치로 등록해 얻은 뒤 같은 칸에서 쓰는지 실제 Main에서 봅니다. --runtime 없이는 비교 규칙만 봅니다."
+  },
   "counter_magic_scroll523_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."

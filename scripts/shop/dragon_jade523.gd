@@ -61,7 +61,12 @@ static func register(world) -> void:
 	var catalog_size: int = world.catalog_db["아이템"].size()
 	var item_size: int = world.item_db.size()
 	world.item_db.append(row.duplicate(true))
-	world.catalog_db["아이템"].append(row.duplicate(true))
+	var entry: Dictionary = row.duplicate(true)
+	world.catalog_db["아이템"].append(entry)
+	# world._index_catalog_item_sources has run: without its two entries the
+	# quick slot search cannot offer an item that is not held.
+	world.catalog_item_by_source_id[entry.sourceId] = entry
+	world.catalog_item_variant_count[entry.name] = 1
 	world._index_item_weights_appended(catalog_size, item_size)
 
 ## Uses one 용옥 through the existing jade owner and says the result.
