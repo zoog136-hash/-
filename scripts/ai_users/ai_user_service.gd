@@ -504,7 +504,7 @@ func _on_rank_week() -> void:
 	# The stats follow the player's band only: the same band in the next week
 	# writes its new time into the effect row, no band writes nothing.
 	if state.ranking.take_player_band_change():
-		if world.has_method("_update_hud"): world._update_hud()
+		if world.has_method("_update_hud"): world._update_hud("ai_user_service._on_rank_week")
 	elif not effect.is_empty() and world.has_method("_publish_player_quickslot_hud"): world._publish_player_quickslot_hud()
 	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
@@ -528,7 +528,7 @@ func _on_rank_day() -> void:
 		world.hp = mini(world.hp, world._effective_max_hp())
 		world.mp = mini(world.mp, world._effective_max_mp())
 		for row: Dictionary in state.exp_ranking.player_rows().values(): _note("exp_rank", "%s 적용 · 랭킹 %d위" % [str(row.display_name), int(row.rank)])
-		if world.has_method("_update_hud"): world._update_hud()
+		if world.has_method("_update_hud"): world._update_hud("ai_user_service._on_rank_day")
 	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
 ## " · PVP점수 +10" for the player's part of a kill ("" without one).
@@ -760,7 +760,7 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 			# weapon's new step inside the stage publishes its damage only.
 			if stages != null:
 				if stages.stage() == stage: stages.publish_weapon_step(weapon)
-				elif world.has_method("_update_hud"): world._update_hud()
+				elif world.has_method("_update_hud"): world._update_hud("ai_user_service.on_ai_died")
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:

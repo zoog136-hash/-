@@ -125,7 +125,8 @@ static func _random_batch(world: Node, uid: String, owned: Dictionary, record: D
 		if result.get("ok",false):
 			world.quest_auto.refresh_context(world)
 			world.hud.refresh_inventory(world.inventory)
-			world._update_hud()
+			if (result.get("cards",[]) as Array).is_empty():world.publish_bag_change_hud("box_open_quantity._random_batch")
+			else:world._update_hud("box_open_quantity._random_batch")
 		world.hud.show_message(str(result.get("message",result.get("reason","상자 보존"))))
 	prepare_random(world,count,pick,finish)
 

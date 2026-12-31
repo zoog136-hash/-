@@ -222,7 +222,7 @@ func commit(candidate: Dictionary, changes: Dictionary = {}) -> Dictionary:
 	if result!=OK:return {"ok":false,"reason":problem if save_blocked else "던전 저장 실패 · 재시도 필요"}
 	var refresh: bool=not changes.is_empty() or candidate.active.get("buffs",{})!=state.active.get("buffs",{}) or candidate.active.get("reroll_stat","")!=state.active.get("reroll_stat","")
 	state=candidate;problem=""
-	if refresh:world._update_hud()
+	if refresh:world._update_hud("dungeon_play_service.commit")
 	changed.emit();return {"ok":true}
 
 func snapshot(candidate: Dictionary = {}) -> Dictionary:
@@ -782,7 +782,7 @@ func _special_enter_impl(next: Dictionary, cost: Dictionary, entry: Dictionary, 
 				# Exclude the loading interval from the first live tick, too.
 				special_skip=int((Time.get_ticks_msec()-loading_started)/1000)
 				special_last_tick=now+special_skip
-			world._update_hud();changed.emit()
+			world._update_hud("dungeon_play_service._special_enter_impl");changed.emit()
 			return {"ok":true,"travel":true,"land_id":land_id}
 		if moved.get("uncertain",false):
 			save_blocked=true;problem="던전 입장 저장 결과가 확정되지 않았습니다. 저장을 다시 불러오세요."
@@ -867,7 +867,7 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	if cost.has("ainhasad_state"):world.ain_service.blessing=int(cost.ainhasad_state.blessing)
 	_reset_orim_clock()
 	orim_travel_note=str(stage.land_name)
-	world._update_hud()
+	world._update_hud("dungeon_play_service._enter_orim_source")
 	changed.emit()
 	if not entry_line.is_empty():
 		world.hud.append_log(entry_line)
@@ -2115,7 +2115,7 @@ func choose_skill(group_id: int) -> Dictionary:
 		result.merge({"synergy":int(synergy.id),"synergy_reward":saved.get("reward",{})},true)
 	else:saved=_orim_flush()
 	changed.emit()
-	if saved.get("ok",false):world._update_hud()
+	if saved.get("ok",false):world._update_hud("dungeon_play_service.choose_skill")
 	return result
 
 func _orim_flush() -> Dictionary:

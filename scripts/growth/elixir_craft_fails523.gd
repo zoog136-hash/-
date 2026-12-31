@@ -55,5 +55,5 @@ static func claim(world: Object) -> Dictionary:
 	world.item_instances = issued.overrides.item_instances
 	SUPPLY.note_committed_acquisitions(world,issued.acquired_classes)
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud("elixir_craft_fails523.claim")
 	return {"ok":true,"item_class_id":_constant(REWARD_ID),"left":left}

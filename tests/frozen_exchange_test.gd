@@ -19,7 +19,8 @@ class Host extends Node:
 	var catalog_db: Dictionary = {"아이템":[]}
 	var item_weight_index: Dictionary = {}
 	var source_shop
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	var capacity: int = 10000
 	var reject_save: bool = false
 	var saves: int = 0

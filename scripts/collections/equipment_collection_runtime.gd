@@ -496,7 +496,7 @@ func register(request: Dictionary) -> Dictionary:
 	progress = next
 	_rebuild()
 	_busy = false
-	world._update_hud()
+	world._update_hud("equipment_collection_runtime.register")
 	world.hud.append_log("장비 컬렉션 등록 · "+str(core.resolve(str(request.collection_id)).name))
 	result.erase("state")
 	return result

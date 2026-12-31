@@ -160,7 +160,7 @@ func request_selection(id: int,revision: int,operation_id: String,expected_signa
 	return {"ok":true,"selected_id":id,"consumed_gold":int(prepared.fee),"consumed_materials":0}
 func _publish_change() -> void:
 	world.set("equipment_records_dirty",true);world.set("equipment_effects_dirty",true)
-	if world.has_method("_update_hud"):world.call_deferred("_update_hud")
+	if world.has_method("_update_hud"):world.call_deferred("_update_hud", "combinations._publish_change")
 func tick(delta: float) -> void:
 	var gain: int=int(amount("RegenMP"))
 	if gain<=0 or int(world.get("hp"))<=0:_regen_elapsed=0;return

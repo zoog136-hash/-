@@ -384,7 +384,7 @@ func commit(world: Node,quoted: Dictionary)->Dictionary:
   if not world.equipment_collections.accept_load(disk):world.quest_service.save_blocked=true;return fail("장비 저장 재확인 필요")
  world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.equipped_items=payload.equipped_items;world.hp=payload.hp;world.mp=payload.mp
  if payload.has("quest_state"):world.quest_service.import_state(payload.quest_state)
- world.consumable_service.import_state(payload.consumable_state);world.deferred_save.cancel();world._invalidate_equipment_static();world._refresh_speed_modifiers();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
+ world.consumable_service.import_state(payload.consumable_state);world.deferred_save.cancel();world._invalidate_equipment_static();world._refresh_speed_modifiers();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud("quest_equipment523.commit")
  return {"ok":true,"saved":true,"consumed":int(quoted.consumed),"physical_id":str(quoted.output_id),"slot":str(quoted.target_slot),"source_effect_scope":"verified +0 base AC/HP/MP/MR/STR, weapon bounds/hit and rank0 XP; enhancement/proc/other effects not activated"}
 static func mp_contribution(world: Node,record: Dictionary)->int:
  var typed: int=int(record.get("mpFlat",record.get("max_mp_bonus",0)))
@@ -410,7 +410,7 @@ func activate(world: Node,id: String,target: String="",remove: bool=false)->bool
   var converted: Dictionary=convert_held(world,id)
   if converted.get("handled",false):
    if not converted.get("ok",false):world.hud.show_message(str(converted.get("reason","장비를 착용할 수 없습니다")));return true
-   world.hud.refresh_inventory(world.inventory);world._update_hud()
+   world.hud.refresh_inventory(world.inventory);world._update_hud("quest_equipment523.activate")
    world._on_inventory_item_activated(str(converted.name)+"@@@"+str(converted.id))
    return true
  var result: Dictionary=commit(world,quote(world,id,target,remove))

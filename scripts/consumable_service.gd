@@ -95,7 +95,7 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		world.inventory=source_overrides.inventory
 		if source_overrides.has("item_instances"):world.item_instances=source_overrides.item_instances
 		if source_overrides.has("quest_state"):world.quest_service.import_state(source_overrides.quest_state)
-		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
+		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud("consumable_service._commit_return239_impl")
 		result.merge(returned,true)
 		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":str(returned.reason)},true)
 		if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
@@ -131,7 +131,7 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		if not confirmed:
 			_teleport_player(old_position)
 			if FileAccess.get_sha256(path)!=prior_sha:world.quest_service.save_blocked=true;result["uncertain"]=true
-			world._update_hud()
+			world._update_hud("consumable_service._commit_return239_impl")
 			result["save_error"]=save_error
 			result["reason"]="저장 결과 미확정 · 재사용 중지, 정상 저장 불러오기 필요" if result.get("uncertain",false) else "귀환 저장 실패 · 위치와 정확한 원본 주문서 보존"
 			return result
@@ -139,7 +139,7 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 	if overrides.has("item_instances"):world.item_instances=overrides.item_instances
 	if overrides.has("quest_state"):world.quest_service.import_state(overrides.quest_state)
 	world.deferred_save.cancel()
-	world.hud.refresh_inventory(world.inventory);world._update_hud()
+	world.hud.refresh_inventory(world.inventory);world._update_hud("consumable_service._commit_return239_impl")
 	result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"map_id":str(world.active_map_id),"position":[destination.x,destination.y],"message":"아덴 마을로 귀환했습니다 · TWILIGHT 기존 목적지"},true)
 	if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
 	return result
@@ -392,24 +392,24 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 				world.publish_native_quick_use_hud(stack,buffs_before)
 			else:
 				world.hud.refresh_inventory(world.inventory)
-				world._update_hud()
+				world._update_hud("consumable_service._try_use_impl")
 		return true
 	var native: Dictionary=world.option_awakening.use_source_awakening_item(item_name,selected_instance)
 	if native.get("handled",false):
-		if native.get("ok",false):world._update_hud();world.hud.refresh_inventory(world.inventory)
+		if native.get("ok",false):world._update_hud("consumable_service._try_use_impl");world.hud.refresh_inventory(world.inventory)
 		_message(str(native.get("message",native.get("error","원본 각성 물품 확인 필요"))))
 		return true
 	if not item_name.is_empty() and item_name==str(preload("res://scripts/cards/native_card_acquisition.gd").record().get("name","")):
 		var received: Dictionary=world.option_awakening.use_nemesis_ticket(item_name,selected_instance)
 		if bool(received.get("ok",false)):
-			world._update_hud();world.hud.refresh_inventory(world.inventory)
+			world._update_hud("consumable_service._try_use_impl");world.hud.refresh_inventory(world.inventory)
 			_message("네메시스 마법인형 획득" if bool(received.get("new",false)) else "네메시스 중복 카드 1장 획득")
 		else:_message(str(received.get("error","카드권 사용 실패")))
 		return true
 	if not item_name.is_empty() and item_name==str(preload("res://scripts/cards/native_relic_reward_box.gd").record().get("name","")):
 		var opened: Dictionary=world.option_awakening.use_relic_reward_box(item_name,selected_instance)
 		if bool(opened.get("ok",false)):
-			world._update_hud();world.hud.refresh_inventory(world.inventory)
+			world._update_hud("consumable_service._try_use_impl");world.hud.refresh_inventory(world.inventory)
 			_message("상자 개봉 · 에바의 계시와 특별한 성물 소환 주문서 각 1개 획득")
 		else:_message(str(opened.get("error","상자 개봉 실패")))
 		return true
@@ -420,7 +420,7 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 		var result: Dictionary=world.option_awakening.use_relic_unlock_item(item_name,selected_instance)
 		if bool(result.get("handled",false)):
 			if bool(result.get("ok",false)):
-				world._update_hud();world.hud.refresh_inventory(world.inventory)
+				world._update_hud("consumable_service._try_use_impl");world.hud.refresh_inventory(world.inventory)
 				_message("에바의 계시 습득 · 추가 성물 소환 해금")
 			else:_message(str(result.get("error","성물 해금 아이템 사용 실패")))
 			return true
@@ -439,7 +439,7 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 		var source_result: Dictionary=world.option_awakening.use_native_unlock_item(item_name,selected_instance)
 		if bool(source_result.get("handled",false)):
 			if bool(source_result.get("ok",false)):
-				world._update_hud();world.hud.refresh_inventory(world.inventory)
+				world._update_hud("consumable_service._try_use_impl");world.hud.refresh_inventory(world.inventory)
 				_message("에바의 부름 습득 · 추가 인형 소환 해금")
 			else:_message(str(source_result.get("error","해금 아이템 사용 실패")))
 			return true
@@ -481,7 +481,7 @@ func _consume(item_name: String) -> void:
 	if int(inv.get(item_name, 0)) == 0:
 		inv.erase(item_name)
 	world.hud.refresh_inventory(inv)
-	world.call("_update_hud")
+	world.call("_update_hud", "consumable_service._consume")
 	world.call("_save_game", true)
 
 func _use_instant_mp(item_name: String, spec: Dictionary) -> void:
@@ -580,7 +580,7 @@ func _use_source_aden_return_impl(item_name: String, loading: bool) -> void:
 	else: result = world.return_current523_source_to_aden(changes,[],item_id)
 	if result.get("ok",false):
 		world.inventory=inventory
-		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
+		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud("consumable_service._use_source_aden_return_impl")
 	_message(str(result.get("reason","아덴 귀환 결과 확인 필요")))
 
 ## 에바 III 순간이동 조종 (symbol_travel): while finite, the one original
@@ -745,7 +745,7 @@ func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, exp
 	NATIVE_STACK.clear_proof_cache()
 	world.deferred_save.cancel()
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("consumable_service.apply_owned_elixir")
 	_message("엘릭서 사용 · %s 영구 +1 (%d/%d)" % [stat_name, elixirs_used, elixir_limit()])
 	return true
 
@@ -799,7 +799,7 @@ func extend_elixir_limit(confirmed_extension: int) -> Dictionary:
 	import_state(payload.consumable_state)
 	world.deferred_save.cancel()
 	if payload.has("inventory"): world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("consumable_service.extend_elixir_limit")
 	var text: String = "엘릭서 추가 복용 가능 수량 %d → %d (+%d)" % [before, elixir_extension, elixir_extension - before] if won else "확장에 실패했습니다 · %s %s 소모" % [quote.price, _amount(cost)]
 	_message(text)
 	return {"ok":true, "won":won, "cost":cost, "message":text}
@@ -940,7 +940,9 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 		world.inventory = paid.overrides.inventory
 		world.item_instances = paid.overrides.item_instances
 		import_state(paid.overrides.consumable_state)
-	world.call("_invalidate_equipment_static")
+	# A bag item's blessing moves no stat of the player.
+	var worn: bool = bool(world.call("_is_instance_equipped",item_id))
+	if worn: world.call("_invalidate_equipment_static")
 	world.hp=mini(world.hp,int(world.call("_effective_max_hp")))
 	world.mp=mini(world.mp,int(world.call("_effective_max_mp")))
 	if int(world.call("_save_game",true))!=OK:
@@ -952,7 +954,7 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 		rng.state=int(before.rng)
 		world.hp=int(before.hp);world.mp=int(before.mp)
 		world.call("_invalidate_equipment_static")
-		world.call("_update_hud")
+		world.call("_update_hud", "consumable_service.apply_bless_scroll")
 		_message("축복 저장 실패 · 주문서·장비·난수 상태를 보존했습니다")
 		return false
 	var gained: String = BLESSING.effect_text(grade, kind, record)
@@ -966,7 +968,8 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 	if world.hud.has_method("after_enhancement_reveal"): world.hud.after_enhancement_reveal(world.hud.append_log.bind(line))
 	else: world.hud.append_log(line)
 	world.hud.refresh_inventory(world.inventory)
-	world.call("_update_hud")
+	if worn: world.call("_update_hud", "consumable_service.apply_bless_scroll")
+	else: world.call("publish_bag_change_hud", "consumable_service.apply_bless_scroll")
 	return success
 
 func _use_elemental_scroll(item_name: String, spec: Dictionary) -> void:
@@ -1171,5 +1174,7 @@ func claim_owned_original_selection(original_item: Dictionary,ownership: Diction
 	var uses: Script=preload("res://scripts/loot/original_item_uses523.gd")
 	var result: Dictionary=uses.claim_box(world,ownership,selection) if int(original_item.get("ID",0))==uses.AMULET_BOX else preload("res://scripts/loot/box_open_quantity.gd").claim(world,original_item,ownership,selection,prior)
 	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==prior.size()+1:
-		world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
+		world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory)
+		if (result.get("cards",[]) as Array).is_empty():world.publish_bag_change_hud("consumable_service.claim_owned_original_selection")
+		else:world._update_hud("consumable_service.claim_owned_original_selection")
 	return result

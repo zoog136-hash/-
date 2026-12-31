@@ -16,7 +16,8 @@ class Host extends Node:
 	var reject:=false
 	var deferred:=0
 	func _item_locked(key: String) -> bool: return locks.get(key,false)
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _request_deferred_save() -> void: deferred+=1
 	func _save_game(_quiet: bool, overrides: Dictionary={}) -> Error:
 		if reject: return ERR_CANT_CREATE

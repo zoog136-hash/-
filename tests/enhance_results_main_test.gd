@@ -49,6 +49,7 @@ func run() -> void:
 			await blessed()
 			await smelt()
 			await multi_dissolve()
+			blessing_publishes()
 		world.queue_free()
 		await frames()
 	print("ENHANCE_RESULTS_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "evidence":evidence}, pack_ran, "축복, 제련 and 일괄 용해 by touch in the original windows")))
@@ -109,6 +110,36 @@ func blessed() -> void:
 	quote = REFINE.dissolve_quote(world, [uid])
 	check(not quote.get("ok", false) and not str(quote.reason).contains("honing"), "processed gear is still refused, in player words: " + str(quote.get("reason", "")))
 	world.item_instances[uid].erase("honing")
+
+## The forge's blessing publishes the HUD once: as a bag change for a piece that
+## is not worn, in full for the worn one. Both show what a full publish shows.
+func blessing_publishes() -> void:
+	if not grant(SWORD, 2) or not grant(BLESS_SCROLL, 60): return
+	var swords: Array = owned(SWORD).filter(func(uid: String) -> bool: return int(world.item_instances[uid].record.get("source_bless_raw", 1)) != 2)
+	if not check(swords.size() == 2, "two swords that are not blessed"): return
+	var worn: Dictionary = world.item_instances[swords[0]].record.duplicate(true)
+	worn["instance_id"] = swords[0]
+	world.equipped_items["weapon"] = worn
+	world._invalidate_equipment_static()
+	for uid: String in swords:
+		var is_worn: bool = world._is_instance_equipped(uid)
+		check(is_worn == (uid == swords[0]), "one of them is worn")
+		var paid: int = 0
+		while paid < 25 and int(world.item_instances[uid].record.get("source_bless_raw", 1)) != 2:
+			world._update_hud()
+			var before: Dictionary = world.hud_publish_counts.duplicate()
+			var scroll: String = owned(BLESS_SCROLL)[0]
+			world._on_blessing_target_requested(str(world.item_instances[scroll].name) + "@@@" + scroll, str(world.item_instances[uid].name) + "@@@" + uid)
+			paid += 1
+			var full: int = world.hud_publish_counts.full - before.full
+			var light: int = world.hud_publish_counts.bag_changes - before.bag_changes
+			check(full == int(is_worn) and light == int(not is_worn), "one publish (worn: %s): %d in full, %d as a bag change" % [is_worn, full, light])
+			var shown: String = JSON.stringify(hud.character_state, "", true, true)
+			world._update_hud()
+			check(shown == JSON.stringify(hud.character_state, "", true, true), "the same state as from a full publish (worn: %s)" % is_worn)
+		check(int(world.item_instances[uid].record.get("source_bless_raw", 1)) == 2, "blessed after %d scrolls (worn: %s)" % [paid, is_worn])
+	world.equipped_items["weapon"] = {}
+	world._invalidate_equipment_static()
 
 func smelt() -> void:
 	if not grant(EMBLEM, 1) or not grant(STONE, 2): return

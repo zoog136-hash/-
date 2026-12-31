@@ -150,7 +150,7 @@ func _buy() -> void:
 	result.text = str(outcome.get("reason",""))
 	if outcome.ok:
 		hud.refresh_inventory(hud.get_parent().inventory)
-		hud.get_parent()._update_hud()
+		hud.get_parent().publish_bag_change_hud("frozen_exchange_panel._buy")
 	_refresh()
 
 func _process(delta: float) -> void:

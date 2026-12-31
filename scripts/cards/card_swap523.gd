@@ -446,7 +446,7 @@ func _after_save(bag: Dictionary, message: String) -> void:
 	if hud != null and is_instance_valid(hud):
 		if hud.has_method("refresh_inventory"): hud.refresh_inventory(world.inventory)
 		if hud.has_method("append_log"): hud.append_log(message)
-	if world.has_method("_update_hud"): world.call("_update_hud")
+	if world.has_method("_update_hud"): world.call("_update_hud", "card_swap523._after_save")
 
 ## Reroll (pay the next count's diamonds): the result becomes the card's pending
 ## result; the original card is unchanged until confirm(). `pick` is the chosen

@@ -319,7 +319,8 @@ class Buyer:
 	func _save_game(_force: bool,overrides: Dictionary={}) -> Error:
 		saved_json=JSON.stringify(overrides)
 		return OK
-	func _update_hud() -> void:pass
+	func _update_hud(_by: String = "outside") -> void:pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	var capacity_points: int=50000
 	var free_slots: int=312
 	var carried_weight=preload("res://scripts/loot/carried_weight523.gd").new()

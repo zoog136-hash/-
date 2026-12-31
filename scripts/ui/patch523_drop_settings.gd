@@ -212,7 +212,7 @@ func _clock_changed(value: float) -> void:
 		status.text = "원본 기간 시각대 저장 실패 · 기존 설정 유지"
 	else:
 		world._enforce_patch523_equipment_requirements()
-		world._update_hud()
+		world._update_hud("patch523_drop_settings._clock_changed")
 		status.text = "원본 기간 시각대 저장 · UTC%+.1f" % (value/60.0)
 
 func _ammo_changed(index: int) -> void:

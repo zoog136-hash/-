@@ -184,7 +184,7 @@ func commit(candidate: Dictionary, inventory: Variant = null, native: Dictionary
 		world.item_instances=native.item_instances
 		world.consumable_service.import_state(native.consumable_state)
 	busy=false
-	world._update_hud()
+	world._update_hud("title_runtime523.commit")
 	# The client says nothing when a title is applied or stored.
 	return {"ok":true,"message":""}
 

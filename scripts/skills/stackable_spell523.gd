@@ -182,7 +182,7 @@ func cast(record: Dictionary) -> bool:
 	service.world.skill_global_cooldown = .3
 	plates.append({"id":str(record.id),"skill":skill,"hits_left":int(spec.effect.hits),"next":0.0,"interval":float(spec.effect.interval),"remaining":float(spec.effect.duration),"effect":spec.effect.duplicate(true)})
 	service.vfx.begin_cast(str(record.id),service.world.player,null)
-	service.world._update_hud()
+	service.world._update_hud("stackable_spell523.cast")
 	return true
 
 func _plate_hit(plate: Dictionary) -> void:
@@ -258,7 +258,7 @@ func on_event(event: String, attack: Dictionary) -> int:
 			current.current = mini(int(spec.max_stack),before+int(gain.amount))
 			gaps[gap_key] = float(gain.gap)
 			gained += int(current.current)-before
-	if gained>0: service.world._update_hud()
+	if gained>0: service.world._update_hud("stackable_spell523.on_event")
 	return gained
 
 func export_state() -> Dictionary:

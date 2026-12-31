@@ -181,7 +181,7 @@ func _reconcile_owned() -> bool:
 	if not runtime.persist(proposed,{"card_draw_fusion":cards}): return false
 	world.card_draw_fusion.import_state(cards)
 	runtime.catalog.import_state(proposed)
-	world._update_hud()
+	world._update_hud("monsterbook523_item_use._reconcile_owned")
 	return true
 
 func use(name: String, choice: int = 0) -> Dictionary:
@@ -272,6 +272,6 @@ func _use(name: String, choice: int = 0) -> Dictionary:
 	if overrides.has("growth"): world.growth.state = growth; world.growth._rebuild()
 	runtime.catalog.import_state(proposed)
 	world._invalidate_equipment_static()
-	world._update_hud()
+	world._update_hud("monsterbook523_item_use._use")
 	world._refresh_inventory_hud()
 	return {"ok":true,"message":"아이템 사용 완료 · " + str(action.label),"results":results}

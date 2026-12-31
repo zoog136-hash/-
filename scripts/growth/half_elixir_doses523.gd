@@ -63,7 +63,7 @@ static func invest(world: Node,staged: Dictionary) -> Dictionary:
 	if saved!=OK:return runtime.failure("저장 실패 · 포인트를 변경하지 않았습니다.")
 	runtime.accept(next)
 	world.hp=mini(world.hp,world._effective_max_hp())
-	world._update_hud()
+	world._update_hud("half_elixir_doses523.invest")
 	return {"ok":true,"message":"능력치 투자를 저장했습니다."}
 
 static func _failure(reason: String) -> Dictionary:

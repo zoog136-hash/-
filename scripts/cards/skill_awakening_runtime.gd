@@ -121,7 +121,7 @@ func request_experience_feed(identity: String,material_id: String,expected_revis
 	progress=prepared.state.duplicate(true);world.card_draw_fusion.import_state(prepared.card_state);world.gold=int(prepared.gold)
 	_has_cache=false;world.set("equipment_records_dirty",true);_reroll_busy=false
 	prepared.erase("state");prepared.erase("card_state");prepared.erase("gold");prepared.committed=true
-	if world.has_method("_update_hud"):world.call_deferred("_update_hud")
+	if world.has_method("_update_hud"):world.call_deferred("_update_hud", "skill_awakening_runtime.request_experience_feed")
 	return prepared
 
 
@@ -246,7 +246,7 @@ func request_operation(identity: String,materials: Dictionary={}) -> Dictionary:
 	prepared.erase("state");prepared.consumed_quantity=Core.BOOK_QUANTITY;prepared.consumed_gold=int(requirement.fee)
 	prepared.book_consumption=debit.consumed.duplicate(true)
 	prepared.fee_provenance="explicit_user_policy"
-	if world.has_method("_update_hud"):world.call_deferred("_update_hud")
+	if world.has_method("_update_hud"):world.call_deferred("_update_hud", "skill_awakening_runtime.request_operation")
 	return prepared
 
 func bonus_records() -> Array[Dictionary]:

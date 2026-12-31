@@ -43,7 +43,8 @@ class MaterialHost extends Node:
 	var fail_save := false
 	func _index_catalog_item_sources() -> void: pass
 	func _index_item_weights() -> void: pass
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _find_catalog_item_record(key: String) -> Dictionary:
 		for row: Dictionary in catalog_db["아이템"]:
 			if row.name == key: return row

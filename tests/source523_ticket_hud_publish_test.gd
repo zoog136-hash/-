@@ -31,7 +31,8 @@ class WorldStub extends RefCounted:
 	func publish_drawn_cards_hud(new_card: bool) -> void:
 		new_card_publishes.append(new_card)
 		_update_hud()
-	func _update_hud() -> void:
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
+	func _update_hud(_by: String = "outside") -> void:
 		publishes += 1
 		live_cards_at_publish = card_draw_fusion.export_state()
 		hud.lineage_inventory_ui.set_character_state({"item_instances":item_instances})

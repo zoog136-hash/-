@@ -58,7 +58,7 @@ func toggle(record: Dictionary) -> bool:
 	on=next
 	clocks.erase(id)
 	service.world.hud.show_message(str(record.name)+(" ON"+service.original_procs.on_notice(record) if bool(on[id]) else " OFF"))
-	service.world._update_hud()
+	service.world._update_hud("progression_runtime523.toggle")
 	return true
 
 func export_state() -> Dictionary:
@@ -580,7 +580,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 			var why: String="repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost")
 			var started: int=FRAME_HITCH.now()
 			FRAME_HITCH.count_untrailed(why)
-			service.world._update_hud()
+			service.world._update_hud("progression_runtime523.try_repeat")
 			HITCH_DRAWS.ran(why,started)
 		FRAME_HITCH.count_untrailed("repeat." + service.cast_mark(skill))
 		return true

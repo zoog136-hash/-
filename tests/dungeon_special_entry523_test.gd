@@ -72,7 +72,8 @@ class Host extends Node:
 		saved.append({"source_dungeon_play": candidate.duplicate(true)})
 		if changes.has("gold"): gold = int(changes.gold)
 		return OK
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _invalidate_equipment_static() -> void: pass
 
 class Hud extends Node:

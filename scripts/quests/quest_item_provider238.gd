@@ -507,7 +507,7 @@ func try_use_held(world: Node, id: String) -> bool:
 		if native_ammo.call("native_ammo",native_record):
 			var equipped: Dictionary=native_ammo.call("equip_ammo",world,str(original_owned.inventory_key),id)
 			world.hud.show_message(str(equipped.get("message",equipped.get("reason","퀘스트 탄약의 실제 소지 개체 착용 연결 대기"))))
-			if equipped.get("ok",false) and equipped.get("saved",false):world.hud.refresh_inventory(world.inventory);world._update_hud()
+			if equipped.get("ok",false) and equipped.get("saved",false):world.hud.refresh_inventory(world.inventory);world._update_hud("quest_item_provider238.try_use_held")
 			return true
 		# A held card (변신·인형·성물 카드) or event holy water (축복 포인트) uses
 		# the same native owner as a bag-issued one; the reviewed fixed quest
@@ -522,7 +522,7 @@ func try_use_held(world: Node, id: String) -> bool:
 				world.hud.refresh_inventory(world.inventory)
 				# The original bag resolves actions from the physical item snapshot.
 				# Publish it now so a nested reward can be used on the next tap.
-				world._update_hud()
+				world._update_hud("quest_item_provider238.try_use_held")
 			return used.get("handled",false)
 	var owned: Dictionary=held_binding(world,id)
 	if owned.is_empty():return false

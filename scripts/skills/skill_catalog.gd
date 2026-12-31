@@ -544,7 +544,7 @@ func buy_book(key: String) -> bool:
 	world.gold -= price
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[book] = previous_count + 1
-	world._update_hud()
+	world._update_hud("skill_catalog.buy_book")
 	var result: Error = world._save_game(true)
 	if result != OK and (bool(record.get("reference_approx523", false)) or bool(record.get("reference_book523", false))):
 		world.gold += price
@@ -552,7 +552,7 @@ func buy_book(key: String) -> bool:
 		if previous_count > 0: world.inventory[book] = previous_count
 		else: world.inventory.erase(book)
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		world._update_hud()
+		world._update_hud("skill_catalog.buy_book")
 		world.hud.show_message("교본 구매 저장 실패 · 아데나 복구")
 		return false
 	return true
@@ -592,14 +592,14 @@ func learn(key: String, supplied_book: String = "") -> bool:
 		learned = before_learned
 		world.active_skill_buffs = before_buffs
 		revision = before_revision
-		world._update_hud()
+		world._update_hud("skill_catalog.learn")
 		world.hud.show_message("습득 저장 실패 · 스킬북과 습득 상태 보존")
 		return false
 	if str(record.activation) == "passive":
 		world.original_skills.vfx.emit_skill(str(record.id), "learn", world.player.global_position)
 		world.original_skills.emit_reference_learning(record)
 	world._refresh_speed_modifiers()
-	world._update_hud()
+	world._update_hud("skill_catalog.learn")
 	if not atomic_learning:world._save_game(true)
 	var waits: bool = record.has("switch523") and not world.original_skills.original_procs.is_on(str(record.id))
 	world.hud.show_message(str(record.name) + " 습득" + (" · 지금은 OFF · 퀵슬롯에 등록해 켜세요" if waits else ""))

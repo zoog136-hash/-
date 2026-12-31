@@ -245,7 +245,7 @@ func _confirmed(_count: int, amount: int, id: int, terms: Array, ticket: int) ->
 		_refuse(result)
 		return
 	var game: Object=world()
-	game.call("_update_hud")
+	game.publish_bag_change_hud("source_main_season_shop_window._confirmed")
 	hud().call("refresh_inventory",game.get("inventory"))
 	_update()
 	if not _show_receipt(result):_message(str(result.get("reason","")))

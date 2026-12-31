@@ -185,7 +185,7 @@ func _settle(amount: int) -> bool:
 		if not _save({"inventory":bag}): return false
 		w.inventory = bag
 		w.hud.refresh_inventory(bag)
-	w._update_hud()
+	w._update_hud("castle_war._settle")
 	return true
 
 func declare() -> Dictionary:
@@ -306,7 +306,7 @@ func _finish(reason: String) -> void:
 	if _screen() != null: _screen().show_siege_end(RULES.text("UITextData_Korean",19293,"{0} 혈맹이 {1} 공성전에 승리하였습니다.",[side_name(winner),own.get("name","성")]))
 	if income > 0:
 		world().gold += income
-		world()._update_hud()
+		world()._update_hud("castle_war._finish")
 	_say("%s 공성전 종료 · %s 혈맹이 성을 차지했습니다%s" % [own.get("name","성"),side_name(winner)," · 전쟁 수입 %d 아데나" % income if income > 0 else ""])
 
 # ------------------------------------------------------------------ the ground
@@ -727,7 +727,7 @@ func _travel(place: String) -> Dictionary:
 	if running():
 		state.war.income = int(state.war.income)+int(rules().travel)
 		_save()
-	world()._update_hud()
+	world()._update_hud("castle_war._travel")
 	return {"ok":true,"reason":"%s(으)로 이동했습니다" % RULES.PLACE_NAMES[place]}
 
 # ------------------------------------------------------------------ the holder's castle

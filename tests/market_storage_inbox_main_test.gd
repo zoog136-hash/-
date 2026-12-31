@@ -74,13 +74,13 @@ func inspect_row(index: int, amount: int, diamond: bool) -> void:
 
 func receive(label: String, accepted: int, single: bool=false) -> bool:
 	var count: int=view.orders.size()
-	var before: int=w.hud_publish_counts.full
+	var before: int=w.hud_publish_counts.full+w.hud_publish_counts.bag_changes
 	var balance: int=w.gold
 	var diamonds: int=w.inventory["다이아"]
 	print("STORAGE_BEGIN ",label)
 	var ok:=await press("claim",[str(view.orders[0].id)]) if single else await press("claim_all")
 	if not ok:return false
-	var calls: int=w.hud_publish_counts.full-before
+	var calls: int=w.hud_publish_counts.full+w.hud_publish_counts.bag_changes-before
 	print("STORAGE_END ",label," ",count-view.orders.size()," ",calls)
 	ck(balance==w.gold and diamonds==w.inventory["다이아"],label+" no second payment")
 	ck(not h.has_node("Root/TwilightConfirmation"),label+" no purchase popup")

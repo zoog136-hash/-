@@ -185,7 +185,7 @@ func tick(delta: float) -> void:
 	if not staged.is_empty():
 		if staged == "taken":
 			if world.has_method("_refresh_speed_modifiers"): world._refresh_speed_modifiers()
-			if world.has_method("_update_hud"): world._update_hud()
+			if world.has_method("_update_hud"): world._update_hud("skill_service.tick")
 		stage = FRAME_HITCH.detail_next("skills.card_stages", stage)
 	elif catalog != null and catalog._plain523 != null and catalog._plain523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
@@ -1063,7 +1063,7 @@ func _turn_off_on_retry(record: Dictionary) -> bool:
 	world._refresh_skill_stealth_visual()
 	world._refresh_speed_modifiers()
 	world.hud.show_message(name + " 해제")
-	world._update_hud()
+	world._update_hud("skill_service._turn_off_on_retry")
 	return true
 
 ## RequiredBuffClassID of a cast without a target: 썬더 그랩 122712 asks for BuffClass 63583, the
@@ -1192,7 +1192,7 @@ func _return_to_mark(skill: Dictionary) -> bool:
 	end_buffs("break_on_cast", str(skill.name))
 	estimated_nodes.move_to(stage.mark)
 	_let_go(skill)
-	world._update_hud()
+	world._update_hud("skill_service._return_to_mark")
 	return true
 
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
@@ -1273,7 +1273,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		else: toggles.erase(id)
 		world.active_skill_buffs.erase(str(skill.name))
 		world.hud.show_message(str(skill.name) + " OFF")
-		world._update_hud()
+		world._update_hud("skill_service._commit_held_cast")
 		return true
 	var area: bool = is_area_cast(skill) and not _targeted_area(skill)
 	# A cast its own rows allow in a fear or a provocation (차지(라이징)): that
@@ -1444,13 +1444,13 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		if not native_material_only:
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
-			world._update_hud()
+			world._update_hud("skill_service.cast_material")
 	elif light and shown_before == _shown_effects() and world._try_publish_skill_material_hud():
 		pass
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
 	else:
-		world._update_hud()
+		world._update_hud("skill_service.cast")
 	FRAME_HITCH.detail("cast.hud", stage)
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	for row: Dictionary in recovery: show_row_effect(row, world.player.global_position, ["effect", "impact"])

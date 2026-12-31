@@ -3051,7 +3051,7 @@ static func open_half_elixir_reset(world: Node,uid: String,owned: Dictionary,rec
 	world.hud.confirm_action(str(record.name),"촛불 1개를 소모하고 하프 엘릭서 능력치 투자만 초기화합니다. 총 포인트와 확장 단계는 보존됩니다.","초기화",func(_count: int) -> void:
 		var result: Dictionary=commit_half_elixir_reset(world,uid,before)
 		world.hud.show_message(str(result.get("message",result.get("reason","하프 엘릭서 초기화 불가"))))
-		if result.get("ok",false):world._update_hud();world.hud.refresh_inventory(world.inventory)
+		if result.get("ok",false):world._update_hud("current523_native_stack.open_half_elixir_reset");world.hud.refresh_inventory(world.inventory)
 	)
 	return {"handled":true,"silent":true}
 

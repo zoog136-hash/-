@@ -176,7 +176,7 @@ static func _fixed_card(world: Node, record: Dictionary, spec: Dictionary) -> vo
 	world._invalidate_equipment_static()
 	if world.get("card_collections")!=null:world.card_collections.invalidate()
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("patch523_item_use._fixed_card")
 	var message: String = "원본 지정 카드 지급 · %s (%s)" % [str(candidates[0].name), category]
 	world.hud.show_message(message)
 	world.hud.append_log(message)
@@ -258,7 +258,7 @@ static func _mp_potion(world: Node, record: Dictionary, spec: Dictionary) -> voi
 	world.mp = mp
 	world.item_use_cooldowns = cooldowns
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("patch523_item_use._mp_potion")
 	world.hud.show_message("%s · MP %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),amount])
 	if int(spec.get("consume_effect_sprite_id",0)) > 0: world.option_awakening.combat.emit_sprite(int(spec.consume_effect_sprite_id),world.player,DROPS.item_definition(record).get("original_item",{}))
 
@@ -343,7 +343,7 @@ static func _commit_rewards(world: Node, record: Dictionary, spec: Dictionary, s
 	world.gold = gold
 	world.item_use_cooldowns = cooldowns
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("patch523_item_use._commit_rewards")
 	var prefix: String = "원본 확정 보상 · " if spec.kind == "guaranteed_bag" else "원본 확률·수량 보상 · 선택 횟수는 TWILIGHT 설정 · "
 	if spec.kind == "source_selectable_reward": prefix = "원본 선택 보상 · 장비 초기 +0은 TWILIGHT 설정 · "
 	var message: String = prefix + ", ".join(rewards)

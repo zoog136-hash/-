@@ -122,5 +122,5 @@ func tick(delta: float) -> void:
 	if world.hud != null:
 		world.hud.refresh_inventory(world.inventory)
 		world.hud.show_message("수명이 끝난 아이템이 사라졌습니다 · " + ", ".join(PackedStringArray(removed)))
-	world._update_hud()
+	world._update_hud("item_life523.tick")
 	world._save_game(true)

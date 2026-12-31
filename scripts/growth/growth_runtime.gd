@@ -919,7 +919,7 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 		world._invalidate_equipment_static()
 		world.hp = mini(world.hp,world._effective_max_hp())
 		world.mp = mini(world.mp,world._effective_max_mp())
-		world._update_hud()
+		world._update_hud("growth_runtime.execute")
 	FRAME_HITCH.detail("growth.action_publish",started)
 	busy = false
 	var result: Dictionary = {"ok":true,"message":message}

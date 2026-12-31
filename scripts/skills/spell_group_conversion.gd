@@ -589,5 +589,5 @@ func commit(plan:Dictionary)->String:
  world.original_skills.catalog.stat_signature='';world.original_skills.catalog.resolved_signature=''
  # 어스 실드 (땅) lets a bow wear a shield; another element does not.
  if world.has_method('_enforce_shield_weapon_compatibility'):world._enforce_shield_weapon_compatibility(false)
- world._update_hud();busy=false
+ world._update_hud("spell_group_conversion.commit");busy=false
  return ''

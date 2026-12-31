@@ -126,7 +126,7 @@ static func leave(world: Object) -> bool:
 	world._sync_card_class_variant()
 	world._invalidate_equipment_static()
 	world._restore_equipped_visuals()
-	world._update_hud()
+	world._update_hud("gender_change523.leave")
 	return false
 
 static func take_farewell() -> String:

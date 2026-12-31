@@ -81,7 +81,8 @@ class Host extends Node:
 		if staged.has("level") and (not staged.has("quest_state") or not quest_service.validate_saved_state(staged.quest_state).is_empty()): return ERR_INVALID_DATA
 		if save_result == OK: disk = staged.duplicate(true)
 		return save_result
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _refresh_inventory_hud() -> void: pass
 	func _refresh_combat_hud() -> void: pass
 	func save_path() -> String: return "user://host-source-issued-quest.json"

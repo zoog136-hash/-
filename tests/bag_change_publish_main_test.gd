@@ -100,9 +100,18 @@ func stat_changes() -> void:
 		world.equipped_items = world.equipped_items.duplicate()
 		world.equipped_items["ring1"] = {})
 	wear()
+	# Domination stones of slots 2 and 3 are worn, but not in equipped_items.
+	var slots: Array = world.domination_stones.state.slots
+	world.domination_stones.state.slots = ["bag-12", ""]
+	publish("a worn domination stone changed", false, func(staged: Dictionary, _bag: Dictionary) -> void: staged["bag-12"].level = 8)
+	publish("a worn domination stone removed", false, remove("bag-12"))
+	world.domination_stones.state.slots = slots
+	publish("the last worn arrows leave the bag", false, func(_staged: Dictionary, _bag: Dictionary) -> void:
+		world.hud.character_state["weapon_ammo"] = "시험 화살")
 	publish("a level", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.level += 1)
 	publish("a stat point", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.stat_points += 1)
 	publish("a pending stat refresh", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.stat_hud_refresh_pending = true)
+	publish("a buff that ended for another of its group", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world._buff_group_changed())
 	publish("changed equipment records", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.equipment_records_dirty = true)
 	publish("equipment that was read again after a change", false, func(_staged: Dictionary, _bag: Dictionary) -> void:
 		world._invalidate_equipment_static()
@@ -137,6 +146,15 @@ func stat_changes() -> void:
 	publish("with the switch off", false, remove("bag-10"))
 	world.bag_change_publish_enabled = true
 
+## A refused blessing publishes nothing (what a paid one publishes needs the
+## original scroll: enhance_results_main_test).
+func refused_blessing() -> void:
+	world.inventory["축복 부여 주문서 (각인)"] = 5
+	world._update_hud()
+	var before: Dictionary = world.hud_publish_counts.duplicate()
+	world._on_blessing_target_requested("축복 부여 주문서 (각인)", "시험 물건 20@@@없는 장비")
+	check(world.hud_publish_counts == before and int(world.inventory["축복 부여 주문서 (각인)"]) == 5, "a refused blessing pays and publishes nothing")
+
 func wear() -> void:
 	world.equipped_items = world.equipped_items.duplicate()
 	var worn: Dictionary = world.item_instances["worn-1"].record.duplicate(true)
@@ -161,6 +179,7 @@ func run() -> void:
 	wear()
 	bag_changes()
 	stat_changes()
+	refused_blessing()
 	finish()
 
 func finish() -> void:
