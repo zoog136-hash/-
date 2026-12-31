@@ -16,6 +16,7 @@ func run(suite) -> void:
 	revenge_rolls()
 	revenge_auto()
 	undead()
+	dimension()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 ## The slowest of the slows on the target, in percent of its speed.
@@ -364,3 +365,39 @@ func undead() -> void:
 			enemy.magic_resistance = 500
 	t.check(kept == [buff_value(54232, "MoveSpeedDecrease"), -5.0, -500.0 * buff_value(54232, "MagicResistDecreasePercent") / 100.0, 2.0, -60.0], "54232: slow 35 %%, stun resistance, MR -20 %% (at least 60), reuse: %s" % [kept])
 	near_rate(laid, rounds, 0.5 * minf(value(88712, "SpellHitProbabilityBase") / 1000000.0 + 0.03 * float(t.world.level - enemy.monster_level), 0.8), "다크 언데드")
+
+## 다크 디멘션 57004: the mark stays SaveLocation 5 s; its second press 89262 goes
+## back free after 1 s (SpellSuccessCooltime); unused, the 12 s reuse is reset.
+func dimension() -> void:
+	var name: String = "다크 디멘션"
+	var world = t.world
+	var held: float = value(57004, "SaveLocation")
+	for aimed: bool in [true, false]:
+		t.arrange([name], "한손검")
+		var id: String = str(t.record(name).id)
+		var enemy = at(Vector2(200, 0)) if aimed else null
+		var from: Vector2 = world.player.global_position
+		t.check(t.cast(name, enemy) and from.distance_to(world.player.global_position) > 60.0 and t.skills.stages[id].mark == from and float(t.skills.stages[id].left) == held, "a mark for 5 s where the dash began")
+		var reuse: float = t.reuse(name)
+		world.skill_global_cooldown = 0.0
+		var mp: int = world.mp
+		var stones: Dictionary = world.inventory.duplicate()
+		t.check(not t.cast(name, null, true), "not within the first second")
+		t.pass_time(1.1)
+		t.check(not t.skills.auto_wants(t.record(name)), "AUTO leaves it to the player")
+		world.selected_monster = null
+		t.check(t.skills.cast(t.record(name), true) and world.player.global_position == from and world.mp == mp and world.inventory == stones and t.reuse(name) == reuse and t.skills.stages.is_empty(), "back to the mark once, free, the reuse runs on")
+	t.check(str(t.resolved(name).desc).contains("적 타겟팅 해제") and str(t.resolved(name).desc).contains("%.0f초 안에 다시 누르면" % held), "the text tells both: %s" % t.resolved(name).desc)
+	# Unused: the mark goes and the skill is ready again.
+	t.arrange([name], "한손검")
+	t.check(t.cast(name) and t.reuse(name) > held, "used again")
+	t.pass_time(held + 0.2)
+	t.check(t.skills.stages.is_empty() and t.reuse(name) == 0.0, "after %.0f s the mark is gone and the reuse is reset, %s left" % [held, t.reuse(name)])
+	# Too far for 89262's own range, or another map: refused, still there.
+	t.check(t.cast(name), "and again")
+	t.pass_time(1.1)
+	world.skill_global_cooldown = 0.0
+	world.player.global_position += Vector2(float(t.SOURCE.row("SpellClass", 89262).CastRange) * 32.0 + 200.0, 0)
+	var there: Vector2 = world.player.global_position
+	t.check(not t.skills.cast(t.record(name), true) and world.player.global_position == there and not t.skills.stages.is_empty(), "beyond 15 cells it refuses")
+	world.player.global_position = t.ground

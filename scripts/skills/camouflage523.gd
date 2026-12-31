@@ -73,7 +73,7 @@ func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
 	buff[MARK] = _view.get_instance_id()
 	_view.begin(service, skill, plan.after, target)
 	world.player.add_child(_view)
-	if plan.release: _release_pursuers(world)
+	if plan.release: release_pursuers(world)
 	if plan.reset:
 		if is_instance_valid(world.world_interactions): world.world_interactions.clear_selection()
 		world.selected_monster = null
@@ -81,7 +81,7 @@ func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
 	return true
 
 ## Everyone who is after the player lets go once.
-static func _release_pursuers(world: Node) -> void:
+static func release_pursuers(world: Node) -> void:
 	for monster: Node in world.monsters_root.get_children():
 		if not monster is TwilightMonster or monster.dead: continue
 		if bool(monster.get_meta("is_player_combatant", false)):

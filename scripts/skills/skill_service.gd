@@ -862,6 +862,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		# skill owners on their own dispatch path.
 		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
 	var skill: Dictionary = resolved.duplicate(true)
+	if str(skill.get("mode", "")) == MARK_RETURN: return _return_to_mark(skill)
 	elf523.prepare_cast(skill)
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
@@ -1065,7 +1066,10 @@ func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
 		stages[id].warm = maxf(0.0, float(stages[id].warm) - delta)
 		stages[id].left = float(stages[id].left) - delta
-		if float(stages[id].left) <= 0.0: stages.erase(id)
+		if float(stages[id].left) > 0.0: continue
+		# ResetMainSpellCooltimeIfLinkedSpellNotUsed: the mark was not gone back to.
+		if bool(stages[id].get("resets", false)): world.skill_cooldowns.erase(str(stages[id].skill.name))
+		stages.erase(id)
 
 func _open_combo(skill: Dictionary) -> void:
 	stages.erase(str(skill.get("id", "")))
@@ -1074,8 +1078,43 @@ func _open_combo(skill: Dictionary) -> void:
 
 func _open_change(skill: Dictionary, success: bool) -> void:
 	var change: Array = skill.get("stages523", {}).get("success" if success else "fail", [])
-	if change.is_empty() or world.rng.randf() >= float(change[1]): return
+	if change.is_empty() or _goes_back(int(change[0])) or world.rng.randf() >= float(change[1]): return
 	_open_stage(skill, int(change[0]), [], not bool(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("IsAuto", false)))
+
+## 다크 디멘션 57004: SaveLocation keeps where the dash began for 5 s, and its
+## change spell 89262 (TargetSpellPositioning) goes back there, free, once.
+const MARK_RETURN: String = "mark_return523"
+func _goes_back(spell: int) -> bool: return catalog.source523._spell_value(spell, "TargetSpellPositioning") == 1
+func _leave_mark(skill: Dictionary, origin: Vector2) -> void:
+	var change: Array = skill.get("stages523", {}).get("success", [])
+	if change.is_empty() or not _goes_back(int(change[0])): return
+	var id: String = str(skill.id)
+	var cast: int = _cast_spell(skill)
+	var next: Dictionary = catalog.resolve(catalog.by_id[id])
+	for field: String in ["approx_child", "approx_transform", "stages523", "reference_dash", "reference_dash_only", "reference_dash_without_target"]: next.erase(field)
+	next.merge({"mode":MARK_RETURN, "mp":0, "hp":0, "items":{}, "stage_spell523":int(change[0]),
+		"range":float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("CastRange", 0)) * 32.0}, true)
+	stages[id] = {"skill":next, "left":float(catalog.source523._spell_value(cast, "SaveLocation")), "warm":catalog.source523.stage_warm_up(int(change[0])),
+		"signature":catalog._projection_signature(), "by_hand":true, "mark":origin, "map":str(world.active_map_id),
+		"resets":catalog.source523._spell_value(cast, "ResetMainSpellCooltimeIfLinkedSpellNotUsed") == 1}
+
+func _return_to_mark(skill: Dictionary) -> bool:
+	var stage: Dictionary = stages[str(skill.id)]
+	var refusal: String = ""
+	if stage.map != str(world.active_map_id): refusal = "공허의 표식이 이 지역에 없습니다"
+	elif world.player.is_held(): refusal = "이동 불가 상태에서는 돌아갈 수 없습니다"
+	elif world.player.global_position.distance_to(stage.mark) > float(skill.range): refusal = "공허의 표식이 너무 멉니다"
+	if not refusal.is_empty():
+		world.hud.show_message(refusal)
+		return false
+	stages.erase(str(skill.id))
+	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
+	world._break_invisibility()
+	end_buffs("break_on_cast", str(skill.name))
+	estimated_nodes.move_to(stage.mark)
+	_let_go(skill)
+	world._update_hud()
+	return true
 
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
@@ -1099,6 +1138,17 @@ func cast_mark(skill: Dictionary) -> String:
 	var id: String = str(skill.get("id", ""))
 	var spell: int = int(catalog.source523.profiles.get(id, {}).get("row", {}).get("ID", 0)) if catalog.source523 != null else 0
 	return str(spell) if spell > 0 else id
+
+## The SpellClass this press runs: the open stage, else the skill's own or the
+## one that replaces it.
+func _cast_spell(skill: Dictionary) -> int:
+	if skill.has("stage_spell523"): return int(skill.stage_spell523)
+	var own: int = int(catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("ID", 0))
+	return int(catalog.spell_swaps().get(own, own))
+
+## "적 타겟팅 해제" of the spell itself, once per cast.
+func _let_go(skill: Dictionary) -> void:
+	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1190,6 +1240,8 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var paid_revision: int = world.ownership_revision if direct else -1
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
+	_let_go(skill)
+	_leave_mark(skill, origin)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
 	# A self recovery shows its rows once the cast's buffs, speed refresh and
@@ -3960,12 +4012,14 @@ func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 		world.hud.show_message(str(prepared.get("reason", "원본 이동 효과를 시작할 수 없습니다")))
 		return false
 	if not spend(skill): return false
+	_leave_mark(skill, world.player.global_position)
 	spell_move.commit(prepared)
 	_spell_move_effect = {"skill":skill, "target":weakref(target)}
 	if skill.has("path_cast523"): _emit_verified_source_effect(skill, "cast", world.player.global_position)
 	set_cooldown(skill, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	world._break_invisibility()
+	_let_go(skill)
 	world.selected_monster = target
 	world.hud.append_log("%s · 원본 이동 %s" % [str(skill.name), {"caster_dash":"돌진","target_pull":"끌어오기","target_knockback":"넉백"}.get(str(move.kind), str(move.kind))])
 	return true

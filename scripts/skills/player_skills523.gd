@@ -2013,6 +2013,22 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 	if forward <= 0 and _spell_value(spell_id, "IgnoreSelectSigleObjectTarget") == 1 and _spell_value(spell_id, "SpellMoveMultiple") > 0: forward = spell_id
 	if forward > 0 and forward != spell_id or forward == spell_id and _spell_value(spell_id, "SpellMoveMultiple") > 0: record["no_target523"] = forward
 
+## RemoveSelectedBySpell ("적 타겟팅 해제"): a cast of this spell makes everyone who
+## is after the caster let go. Its own row, or the row of a spell its bundle runs
+## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 is a condition node: both
+## spells it picks from, 105411 and 105451, have the row.
+const LETS_GO_NODES: Dictionary = {17514:105411}
+var _lets_go: Dictionary = {}
+var _lets_go_generation: int = -1
+func lets_go(spell_id: int, depth: int = 2) -> bool:
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation != _lets_go_generation: _lets_go.clear(); _lets_go_generation = generation
+	if not _lets_go.has(spell_id):
+		var values: Dictionary = _spell_values(int(LETS_GO_NODES.get(spell_id, spell_id)))
+		_lets_go[spell_id] = values.get("RemoveSelectedBySpell",[]) == [1] \
+			or depth > 0 and values.get("SpellClassID",[]).any(func(child: int) -> bool: return lets_go(child, depth - 1))
+	return _lets_go[spell_id]
+
 ## Seconds before a follow-up stage can be used: ComboSpellWarmUpTime (트리니티
 ## 250 ms) or the SpellSuccessCooltime of the stage before it (데몰리션 500 ms).
 func stage_warm_up(spell_id: int) -> float:
@@ -2387,6 +2403,9 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
 	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
+	if lets_go(int(spec.spell_id)): summary += " · 적 타겟팅 해제"
+	var mark: int = _spell_value(int(spec.spell_id), "SaveLocation")
+	if mark > 0: summary += " · %d초 안에 다시 누르면 출발한 자리로 이동, 쓰지 않으면 재사용 대기 초기화" % mark
 	if bool(spec.pvp_only_to_npc): summary += " · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
 	var runtime: Dictionary = {"runtime_blocked":false,"activation":"active","mp":int(spec.mp),"hp":int(spec.hp),"items":spec.get("items",{}).duplicate(),"cooldown":float(spec.cooldown),
 		"minimum_level":int(spec.get("minimum_level",0)),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}
