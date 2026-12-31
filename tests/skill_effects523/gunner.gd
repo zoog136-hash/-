@@ -17,6 +17,9 @@ func run(test) -> void:
 	multi_shot_switch()
 	multi_shot_fires()
 	multi_shot_material()
+	rapid_shot()
+	dash_direction()
+	mana_change()
 
 const MULTI := "멀티 샷"
 const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
@@ -189,3 +192,65 @@ func death_shot_lands() -> void:
 	t.check(rows.cast_until("데스샷", target, func() -> bool: return target.is_stunned()), "it stuns")
 	rows.live(target, 7.2)
 	t.check(rows.free_of_status(target), "and it ends by itself")
+
+const RAPID := "래피드 샷"
+## 17324 runs 104621: SpellAttackMultiple weapon attacks at the scale of
+## InvokeOption 661. With 래피드 샷(트루퍼) it runs 104801 and tries 60144.
+func rapid_shot() -> void:
+	var scale: float = float(t.SOURCE.row("InvokeOption", 661).Param1) / 1000000.0
+	for line: Array in [["라이플", [RAPID], 104621], ["핸드캐넌", [RAPID], 104621], ["라이플", [RAPID, "래피드 샷(트루퍼)"], 104801]]:
+		rows.as_class(JOB, line[1], line[0])
+		var shot: Dictionary = t.resolved(RAPID)
+		var hits: int = int(rows.spell(line[2], "SpellAttackMultiple"))
+		var cells: int = int(t.SOURCE.row("SpellClass", line[2]).CastRange) + int(line[0] == "라이플")
+		t.check(int(shot.hits) == hits and is_equal_approx(float(shot.range), cells * 32.0) and int(shot["items"][STONE]) == 2 and is_equal_approx(float(shot.cooldown), 0.08), "%s: %d shots, %d cells" % [line, hits, cells])
+		t.check(str(shot.desc).contains("%d발" % hits) and str(shot.desc).contains("%d칸" % cells), "its text: %s" % shot.desc)
+		var enemy = t.spawn(Vector2(96, 0))
+		var plain: float = 0.0
+		var dealt: float = 0.0
+		var bled: int = 0
+		var rounds: int = 600
+		for i: int in rounds:
+			enemy.hp = enemy.max_hp
+			enemy.clear_poison()
+			t.skills.status.clear()
+			t.world.mp = 5000
+			t.world.inventory["총알"] = 1000
+			plain += int(t.world._normal_hit_damage_roll(enemy, "ranged", {}, 0).damage)
+			if not t.cast(RAPID, enemy): t.check(false, "래피드 샷 is cast"); return
+			dealt += enemy.max_hp - enemy.hp
+			if enemy.is_poisoned(): bled += 1
+		var wanted: float = plain * scale * hits
+		t.evidence["rapid %d %s" % [line[2], line[0]]] = [snappedf(plain / rounds, 0.1), snappedf(dealt / rounds, 0.1), bled]
+		t.check(absf(dealt - wanted) < 0.08 * wanted, "%d weapon attacks x %.1f: %s" % [hits, scale, t.evidence["rapid %d %s" % [line[2], line[0]]]])
+		var chance: float = rows.spell(60144, "SpellHitProbabilityBase") / 1000000.0 if line[2] == 104801 else 0.0
+		t.check(absf(bled - rounds * chance) <= 5.0 * sqrt(rounds * chance), "bleeding in %d of %d, original %.0f%%" % [bled, rounds, chance * 100.0])
+
+## 대시 17514, TargettingType 34: where the caster looks, whoever is selected.
+func dash_direction() -> void:
+	t.check(int(t.SOURCE.row("SpellClass", 17514).TargettingTypeID) == 34, "17514 has no target")
+	t.check(str(t.record("대시").id) == t.skills.FACING_DASH, "the 대시 of 17514")
+	for line: Array in [[["대시"], 105411], [["대시", "대시(트루퍼)"], 60563]]:
+		rows.as_class(JOB, line[0], "라이플")
+		var world: Node = t.world
+		var cells: int = int(rows.spell(line[1], "SpellMoveMultiple"))
+		for offset: float in [-200.0, -20.0, 0.0]:
+			world.player.global_position = t.ground
+			world.player.motion.direction = Vector2.RIGHT
+			var enemy = t.spawn(Vector2(offset, 0)) if offset != 0.0 else null
+			t.check(t.cast("대시", enemy), "대시 starts")
+			var moved: Vector2 = world.player.global_position - t.ground
+			t.check(moved.x > 60.0 and moved.x <= cells * 32.0 + 0.5 and absf(moved.y) < 0.5, "%d cells ahead with an enemy at %s: %s" % [cells, offset, moved])
+	t.world.player.global_position = t.ground
+
+## 마나 체인지 18304 takes no HP: AUTO does not ask for any (UseLowMpOnly alone).
+func mana_change() -> void:
+	rows.as_class(JOB, ["마나 체인지"], "라이플")
+	var world: Node = t.world
+	world.inventory[STONE] = 100
+	world.mp = int(world._effective_max_mp() * 0.3)
+	for share: float in [1.0, 0.3]:
+		world.hp = int(world._effective_max_hp() * share)
+		t.check(t.skills.auto_wants(t.record("마나 체인지")), "AUTO wants it at %.0f%% HP" % (share * 100.0))
+	world.mp = int(world._effective_max_mp() * 0.9)
+	t.check(not t.skills.auto_wants(t.record("마나 체인지")), "not with MP left")

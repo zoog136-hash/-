@@ -96,21 +96,21 @@ func _warehouse(worn: String, copies: Array) -> void:
 	await shot("warehouse-worn")
 	var before: Array = [world.inventory.duplicate(), world.warehouse.stacks.duplicate(), FileAccess.get_sha256(world.save_path())]
 	if await _hit(_slot(window, "bag", boots + "@@@" + worn), "worn copy"):
-		check(not ui.drop_confirm_is_open() and str(world.hud.message_label.text) == "장착을 해제한 뒤 보관하세요" and [world.inventory, world.warehouse.stacks, FileAccess.get_sha256(world.save_path())] == before, "the worn copy stays and the reason is shown: " + str(world.hud.message_label.text))
+		check(window.cart.lines.is_empty() and str(world.hud.message_label.text) == "장착을 해제한 뒤 보관하세요" and [world.inventory, world.warehouse.stacks, FileAccess.get_sha256(world.save_path())] == before, "the worn copy stays and the reason is shown: " + str(world.hud.message_label.text))
 	if await _hit(_slot(window, "bag", boots + "@@@" + str(copies[1])), "free copy"):
-		check(ui.drop_confirm_is_open() and await _warehouse_confirm() and world.warehouse.instances.has(copies[1]), "a copy that is not worn is stored")
+		check(window.cart.lines.size() == 1 and await _warehouse_confirm() and world.warehouse.instances.has(copies[1]), "a copy that is not worn is stored")
 		await _save_worker()
-	if not await _hit(_button_for(window._scene, "_batch_requested", ["bag"]), "모두 맡기기"): return
+	if not await _hit(_button_for(window._scene, "_batch_requested", ["bag"]), "일괄 보관"): return
 	var review: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
-	if not check(is_instance_valid(review), "모두 맡기기 asks"): return
+	if not check(is_instance_valid(review), "일괄 보관 asks"): return
 	var free: int = window.rows("bag").filter(func(row: Dictionary) -> bool: return not row.get("worn", false)).size()
 	check(str(review._pages[0]).begins_with("%d개" % free), "it counts what moves (%d): %s" % [free, review._pages[0]])
-	await _hit(review.confirm_button, "confirm 모두 맡기기")
+	await _hit(review.confirm_button, "confirm 일괄 보관")
 	await frames(8)
 	await _save_worker()
 	check(world._is_instance_equipped(worn) and world.item_instances.has(worn) and window.rows("bag").all(func(row: Dictionary) -> bool: return row.get("worn", false)), "only worn gear is left on the bag side")
-	if await _hit(_button_for(window._scene, "_batch_requested", ["store"]), "모두 찾기"):
-		await _hit(world.hud.get_node("Root/TwilightConfirmation").confirm_button, "confirm 모두 찾기")
+	if await _hit(_button_for(window._scene, "_batch_requested", ["store"]), "일괄 찾기"):
+		await _hit(world.hud.get_node("Root/TwilightConfirmation").confirm_button, "confirm 일괄 찾기")
 		await frames(8)
 		await _save_worker()
 	check(copies.all(func(id: String) -> bool: return world.item_instances.has(id)), "every copy is back in the bag")

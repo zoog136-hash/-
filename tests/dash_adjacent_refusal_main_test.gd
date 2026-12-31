@@ -1,9 +1,7 @@
 extends SceneTree
-## A movement-only dash (총사 대시, reference_dash_only) pressed with its
-## target already beside the player moved nothing yet paid MP and started
-## its cooldown (skill_effect_cooldown_sweep: "the cast changes the game").
-## It now refuses with a message and pays nothing; a target farther away
-## still pulls the player forward. Real Main, real quick-slot cast owner.
+## 총사 대시 17514 goes where the player looks (TargettingType 34), so a target
+## beside or behind the player changes nothing: it moves and is paid for once.
+## Real Main, real quick-slot cast owner.
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 var checks: int = 0
@@ -36,9 +34,10 @@ func press(record: Dictionary, offset: Vector2) -> Dictionary:
 	world.skill_global_cooldown = 0
 	for m: Node in world.monsters_root.get_children(): m.free()
 	world.player.global_position = origin
+	world.player.motion.direction = Vector2.RIGHT
 	world.selected_monster = spawn(offset)
 	world.mp = world._effective_max_mp()
-	for item: String in ["명예 코인", "스킬 재료 · 명예 코인"]: world.inventory[item] = 999
+	for item: String in ["명예 코인", "스킬 재료 · 명예 코인"]: world.inventory[item] = 20
 	world.hud.message_label.text = ""
 	var before: Dictionary = {"mp":world.mp, "pos":world.player.global_position}
 	var cast: bool = world._cast_job_skill(str(record.id))
@@ -79,10 +78,9 @@ func run() -> void:
 		if not c.owned(record): c.buy_book(str(record.id)); c.learn(str(record.id))
 		check(c.owned(record), "총사 대시 learned through the book owner")
 		var near: Dictionary = press(record, Vector2(world.tile_size*0.3,0))
-		check(not near.cast and near.mp == 0 and near.cooldown <= 0.0 and near.moved < 1.0, "adjacent target: nothing paid, nothing moved " + str(near))
-		check(near.msg == "이미 대상 가까이 있습니다", "adjacent target: the press says why " + str(near))
+		check(near.cast and near.mp > 0 and near.cooldown > 0.0 and near.moved > 60.0, "adjacent target: it still dashes ahead " + str(near))
 		var far: Dictionary = press(record, Vector2(world.tile_size*3,0))
-		check(far.cast and far.mp > 0 and far.cooldown > 0.0 and far.moved > 1.0, "distant target: the dash still moves the player " + str(far))
+		check(far.cast and far.mp > 0 and far.cooldown > 0.0 and far.moved > 60.0, "distant target: the same dash " + str(far))
 	world.queue_free()
 	for i: int in 2: await process_frame
 	print("DASH_ADJACENT_REFUSAL_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))

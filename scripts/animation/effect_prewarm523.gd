@@ -104,6 +104,7 @@ static func prepare(world: Node) -> void:
 	var started: int = FRAME_HITCH.now()
 	clear()
 	last = {}
+	world.original_skills.summons.read_rows()
 	for item: Array in selections(world) + option_selections(world):
 		if not item[1].get("ok", false) or EFFECT.raw_effects_in_play:
 			last[item[0]] = str(item[1].get("reason", "selected"))
