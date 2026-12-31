@@ -9,6 +9,7 @@ extends RefCounted
 ## Owned by player_skills523 (one reader per catalog); everything is kept per
 ## row set, so a hit never reads a table.
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const RUNAWAY = preload("res://scripts/skills/warrior_runaway523.gd")
 const MILLION := 1000000.0
 const DAMAGE_FLAGS := {"IgnoreMagicResistance":"magic_resistance", "IgnoreDamageReductionCalculation":"damage_reduction", "IgnoreCalculateReductionPercent":"reduction_percent"}
 const CHAIN_EFFECTS := ["dash", "pull", "dispel", "cleanse"]
@@ -320,6 +321,7 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 		own.erase("rider")
 		result.append(own)
 		if not rider.is_empty(): result.append(rider.merged(shown.merged({"spell_id":spell, "delay":delay, "area":own.get("area", {})}), true))
+	if buff in RUNAWAY.BUFFS: result.append({"effect":"runaway", "spell_id":spell, "delay":delay})
 	for child: int in children: _walk(child, delay, depth - 1, result)
 	for follow: int in next: _walk(follow, delay + float(values.get("NextSpellDelay", 0)) / 1000.0, depth - 1, result)
 

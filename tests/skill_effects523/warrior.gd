@@ -25,6 +25,8 @@ func run(test) -> void:
 	critical_parry_on_a_boss()
 	heart_seeker()
 	all_awakenings()
+	runaway()
+	runaway_by_asura()
 
 func learn(names: Array) -> void: t.arrange(names, "체인소드")
 
@@ -212,7 +214,7 @@ func asura_and_monsters() -> void:
 	var above: int = hits.filter(func(lost: int) -> bool: return lost > most).size() # criticals
 	t.check(hits.min() >= least and above < hits.size() / 5, "%d~%d on at most four monsters: %d~%d, %d hits, %d above" % [least, most, hits.min(), hits.max(), hits.size(), above])
 	t.check(absf(held - hits.size() * b.spell(123542, "SpellHitProbabilityBase") / 1000000.0) < 5.0 * sqrt(hits.size() * 0.09) + 1.0, "held at 90 %%: %d of %d" % [held, hits.size()])
-	t.check(t.skills.stat("damageReduction") >= 5 and int(t.world.active_skill_buffs[ASURA].skill_stats.get("atk", 0)) == 20, "the caster's own buff is as before")
+	t.check(t.world.active_skill_buffs[ASURA].skill_stats == {"stunResistance":20.0, "fearResistance":20.0}, "the caster's own buff is 97302: %s" % [t.world.active_skill_buffs[ASURA].skill_stats])
 	t.check(str(t.resolved(ASURA).desc).contains("적 4명") and not str(t.resolved(ASURA).desc).contains("추정"), "says whom it holds: %s" % t.resolved(ASURA).desc)
 	for one: TwilightMonster in near: one.free()
 	for size: int in [1000, 20000, 1000000]:
@@ -452,3 +454,90 @@ func all_awakenings() -> void:
 		t.check(enabled.call() == FOUR, "아우라키아 uses all four: %s" % [enabled.call()])
 	conversion.state = kept
 	t.catalog.revision += 1
+
+## 폭주: 87058 by the grade of the chain sword (warrior_runaway523.json, 추정),
+## for its 6 s 포우 슬레이어 87088/87108/123412 and 드래곤 스턴 one cell farther.
+func runaway() -> void:
+	const POUR := "포우 슬레이어"
+	const IMPACTS := "포우 슬레이어(임팩트)"
+	var world = t.world
+	var run: RefCounted = t.skills.runaway
+	var hit: Dictionary = {"attack_type":"melee", "by_spell":false, "main_target":true}
+	for case: Array in [[[POUR], 87058, 122992, 87088], [[POUR, IMPACTS], 87058, 64163, 87108], [[POUR, IMPACTS, "할파스"], 122972, 123142, 123412]]:
+		learn(case[0] + ["드래곤 스턴"])
+		grade("영웅")
+		var record: Dictionary = t.record(POUR)
+		var enemy = foe()
+		var calm: Dictionary = t.skills.progression.repeat_skill(record)
+		var reach: int = world._current_attack_range_cells()
+		var ignored: float = world._damage_reduction_ignore_percent("melee")
+		t.check(int(calm.get("source_transformed_effect_id", 122992)) == case[2], "%s runs %d" % [case[0][-1], case[2]])
+		var far: float = t.skills.auto_range(t.record("드래곤 스턴"))
+		world.skill_cooldowns[POUR] = 2.0
+		var buff: String = run.NAME
+		for i: int in 5000:
+			enemy.hp = enemy.max_hp
+			t.skills.approx_attack_spells(enemy, hit)
+			if world.active_skill_buffs.has(buff): break
+		var held: Dictionary = world.active_skill_buffs.get(buff, {})
+		t.check(int(held.get("source_buff_class_id", 0)) == int(b.spell(case[1], "BuffClassID")) and float(held.get("remaining", 0)) == b.spell(case[1], "SpellBuffDuration"), "%s: %d for 6 s: %s" % [case[0][-1], case[1], held])
+		var icon: Dictionary = preload("res://scripts/ui/source523_skill_buff_images.gd").describe_buff(held, "OnIconID", t.catalog.source523, record)
+		t.check(icon.get("texture") is Texture2D and int(b.SOURCE.row("BuffClass", int(held.get("source_buff_class_id", 0))).OnIconID) > 0, "with its own icon: %s" % icon.get("status"))
+		t.check(not world.skill_cooldowns.has(POUR) and is_equal_approx(float(world.skill_cooldowns.get("invoke_spell:87058", 0)), 5.5), "its reuse is over, and 폭주 waits 5.5 s")
+		var wild: Dictionary = t.skills.progression.repeat_skill(record)
+		t.check(int(wild.source_transformed_effect_id) == case[3] and is_equal_approx(float(wild.cooldown), float(b.SOURCE.row("SpellClass", case[3]).CastDelay) / 1000.0), "now %d, every %s s" % [case[3], wild.cooldown])
+		t.evidence["폭주 " + str(case[0][-1])] = [[calm.cooldown, calm.source523_cast_buff.additional, calm.hits], [wild.cooldown, wild.source523_cast_buff.additional, wild.hits]]
+		t.check(int(wild.source523_cast_buff.additional) > int(calm.source523_cast_buff.additional), "with more damage: %s" % [t.evidence["폭주 " + str(case[0][-1])]])
+		t.check(world._current_attack_range_cells() == reach + 2 and world._damage_reduction_ignore_percent("melee") == ignored + 5.0, "영웅: two cells farther and 5 %% ignored: %d, %s" % [world._current_attack_range_cells(), world._damage_reduction_ignore_percent("melee")])
+		t.check(t.skills.auto_range(t.record("드래곤 스턴")) == far + 32.0, "드래곤 스턴 one cell farther")
+		# Another chain sword, then another weapon, within the 6 s.
+		grade("신화")
+		t.check(world._current_attack_range_cells() == reach + 3, "a 신화 one: three cells")
+		t.held = "한손검"
+		t.catalog.revision += 1
+		world.equipped_items["weapon"] = t.weapon()
+		t.check(world._damage_reduction_ignore_percent("melee") == ignored and run.effect(case[2]) == case[2] and run.farther(t.resolved("드래곤 스턴")) == 0.0, "nothing with a sword")
+		t.held = "체인소드"
+		grade("영웅")
+		world._tick_skill_buffs(6.1)
+		t.check(not run.active() and world._current_attack_range_cells() == reach and int(t.skills.progression.repeat_skill(record).get("source_transformed_effect_id", 122992)) == case[2], "after 6 s all is as before")
+	# How often, by grade; a spell's hit and another weapon never start it.
+	learn([POUR])
+	for name: String in ["일반", "영웅", "유일"]:
+		grade(name)
+		t.skills.invokes.begin("hit", "")
+		var option: Array = t.skills.invokes.peek("spell").filter(func(invoke: Dictionary) -> bool: return int(invoke.option_id) == 15348)
+		t.check(option.size() == 1 and is_equal_approx(float(option[0].chance), float(run.rules()[name].chance)) and not bool(option[0].by_spell), "%s: %s" % [name, option.map(func(invoke: Dictionary) -> float: return invoke.chance)])
+	var started: int = 0
+	var enemy = foe()
+	t.skills.event_counts.erase("runaway523")
+	for i: int in 4000:
+		world.skill_cooldowns.erase("invoke_spell:87058")
+		t.skills.approx_attack_spells(enemy, hit)
+	started = int(t.skills.event_counts.get("runaway523", 0))
+	t.evidence["폭주 starts in 4000 attacks, 유일"] = started
+	t.check(absf(started - 140.0) < 47.0, "3.5 %%: %d of 4000" % started)
+	for id: int in [1587478, 1587488, 1587498, 1587508, 1587518, 1587528, 2341378]:
+		var row: Dictionary = b.SOURCE.row("Bonus", id)
+		var owner: Array = run.rules().values().filter(func(entry: Dictionary) -> bool: return int(entry.bonus[0]) == id)
+		t.check(int(row.BonusApplicationTargetID) == 15348 and is_equal_approx(float(owner[0].chance), float(row.Value) / 1000000.0) and int(owner[0].range_cells) == int(b.SOURCE.row("Bonus", int(owner[0].bonus[1])).Value) and is_equal_approx(float(owner[0].reduction_ignore_percent), float(b.SOURCE.row("Bonus", int(owner[0].bonus[2])).Value) / 10000.0), "the original values of %d" % id)
+	world.active_skill_buffs.clear()
+
+func grade(name: String) -> void:
+	t.world.equipped_items["weapon"] = t.weapon().merged({"grade":name})
+	t.catalog.revision += 1
+
+## 아수라 starts it at once, resets 포우 슬레이어, and holds stun and fear off by 20 %.
+func runaway_by_asura() -> void:
+	learn(["포우 슬레이어", ASURA])
+	grade("전설")
+	var enemy = foe()
+	var behind = t.spawn(Vector2(-300, 0))
+	behind.aggro_remaining = 9.0
+	t.world.skill_cooldowns["포우 슬레이어"] = 2.0
+	var before: Array = [t.skills.stat("stunResistance"), t.skills.stat("fearResistance"), t.skills.stat("atk")]
+	t.check(t.cast(ASURA, enemy, true) and t.skills.runaway.active() and not t.world.skill_cooldowns.has("포우 슬레이어"), "아수라 87888: 폭주 at once")
+	t.check(behind.aggro_remaining == 0.0, "whoever was after the caster lets go")
+	t.check([t.skills.stat("stunResistance"), t.skills.stat("fearResistance"), t.skills.stat("atk")] == [before[0] + 20.0, before[1] + 20.0, before[2]], "97302: stun and fear resistance 20 %")
+	t.check(float(t.world.active_skill_buffs[ASURA].remaining) == b.spell(123762, "SpellBuffDuration"), "for 6 s")
+	t.world.active_skill_buffs.clear()
