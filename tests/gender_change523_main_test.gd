@@ -185,6 +185,7 @@ func _buy(ids: Array) -> void:
 	if not await press("_buy"): return
 	if not check(dialog() != null, "구 매 asks first"): return
 	await shot("question")
+	var unpaid: PackedByteArray = FileAccess.get_file_as_bytes(store.path)
 	var before: Dictionary = _records()
 	var sha: String = FileAccess.get_sha256(store.path)
 	world.equipment_collections.test_save_writer = func(_path: String, _body: Dictionary) -> Error: return ERR_CANT_CREATE
@@ -240,4 +241,23 @@ func _buy(ids: Array) -> void:
 	if not await _enter(ids[0]): return
 	check(world.source_gender_id == 1 and int(world.player.source_visual_context.get("gender_id", 0)) == 1, "after another start too")
 	evidence["myth_after"] = str(world.equipped_catalog.get("변신", {}).get("sourceId", ""))
+	await _leave()
+	# "각 서버별 매월 1회": the account's other characters share this month's one.
+	if not await _enter(ids[2]): return
+	world.inventory[DIAMOND] = 2000
+	quote = world.source_shop.quote(CHANGE.PURCHASE, 1)
+	check(not quote.ok and str(quote.reason).contains("한도") and not world.source_shop.buy_gender_change(1).ok and world.source_gender_id == 2 and int(world.inventory[DIAMOND]) == 2000, "another character of the account cannot buy this month's second: " + str(quote.get("reason")))
+	var card: Dictionary = preload("res://scripts/shop/market_card523.gd").state(world.source_shop, CHANGE.PURCHASE)
+	check(int(card.limit) == 1 and int(card.used) == 1, "and its shop card shows it used: %s" % str(card))
+	world.source_shop.test_clock = func() -> int: return month + 32 * 86400
+	check(world.source_shop.quote(CHANGE.PURCHASE, 1).ok, "a later month is open to it")
+	world.source_shop.test_clock = Callable()
+	world.queue_free()
+	await frames(4)
+	# An account file of before the change put back: 다이아, count and sex agree.
+	var file := FileAccess.open(store.path, FileAccess.WRITE)
+	file.store_buffer(unpaid)
+	file.close()
+	if not await _enter(ids[0]): return
+	check(world.source_gender_id == 1 and int(world.inventory[DIAMOND]) == 2000 and _records()[ids[0]] == [1, 1] and world.source_shop.quote(CHANGE.PURCHASE, 1).ok, "a restored older save has the old sex, its 다이아 and its purchase")
 	await _leave()
