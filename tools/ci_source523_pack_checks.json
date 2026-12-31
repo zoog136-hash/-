@@ -861,6 +861,9 @@
   "bound_waters_store_main_test": {
    "reason": "The bound blessing waters need the original item rows: on actual Main storing, 모두 맡기기, 자동 보관 and dropping are refused, stored and dropped ones come back, and the unbound ones move as before. Without the pack only that nothing is refused runs (partial)."
   },
+  "shop_items_store_main_test": {
+   "reason": "상점이 만든 상자·스킬북·뽑기권이 원본 아이템 표(IsStorable)대로 창고에 거절되거나 들어가는지 실제 Main의 모든 상점 기록으로 확인하고, 예전에 맡긴 것은 그대로 찾아지는지 봅니다. 팩이 없으면 아무것도 거절하지 않는지만 봅니다."
+  },
   "counted_waters_accounts_main_test": {
    "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
   },

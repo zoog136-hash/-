@@ -10,6 +10,9 @@ const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 ## refuses is taken from this enhancement level on. Its second number (250,000
 ## or 500,000) looks like a fee, but no original text says so: nothing is paid.
 const FROM_LEVEL_TYPE:=8712
+## Records the shop makes for original items (cash packages and what they hold,
+## 각인 skill books, draw tickets), each with its exact source_item_class_id.
+const SHOP_SOURCES: Array[String]=["twilight-cash-package","twilight-cash-package-item","twilight-shop523-book","twilight-shop523-ticket"]
 static var _from_level: Dictionary={}
 static var _generation: int=-1
 
