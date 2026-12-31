@@ -733,7 +733,8 @@ func buff_data(buff_id: int) -> Dictionary:
 	if buff.is_empty(): return result
 	if buff.get("TestBuff") is bool and buff.TestBuff: result["excluded"] = true
 	if not SOURCE_ROWS.declared_exclusion("BuffClass", buff).is_empty(): result["excluded"] = true
-	else: result.bonuses = _staged_rows("buff", buff_id, SOURCE_ROWS.related("BuffBonus", "BuffClassID", buff_id).map(_bonus_row))
+	else: result.bonuses = SOURCE_ROWS.related("BuffBonus", "BuffClassID", buff_id).map(_bonus_row)
+	if not result.has("excluded") and not _plain_buff: result.bonuses = _staged_rows("buff", buff_id, result.bonuses)
 	return result
 
 static func _bonus_row(link: Dictionary) -> Dictionary:
@@ -1166,6 +1167,15 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 ## The BuffClassID part of an approximated child spell: a self buff
 ## (SpellBuffDuration) or a target debuff / control status.
 func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: Dictionary, ignored: Array[String]) -> Dictionary:
+	_plain_buff = stages.get("plain", {}).has(spell_id)
+	var child: Dictionary = _read_buff_child(spell_id, buff_id, values, base, ignored)
+	_plain_buff = false
+	return child
+
+## While the buff of a spell in stages.plain is read: 다크 언데드's card raises
+## BuffClass 54232, but not where 카운터 리벤지(다크로드) 65121 lays it.
+var _plain_buff: bool = false
+func _read_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: Dictionary, ignored: Array[String]) -> Dictionary:
 	var buff: Dictionary = buff_data(buff_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {"reason":"버프 %d 없음" % buff_id}
 	if int(values.get("SpellBuffDuration",0)) > 0:
@@ -1587,6 +1597,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			var read: Array = _receiver_rows(entry, receivers) if not bool(receivers.get(name,{}).get("self_only",false)) else []
 			if read.is_empty(): ignored[name] = int(ignored.get(name,0)) + 1
 			rows.append_array(read)
+	if invokes.any(func(invoke: Dictionary) -> bool: return invoke.has("every")): ignored.erase("MaxStackAttackCountForInvokeAttackCountSpell")
 	for sub: Dictionary in children:
 		# A child keeps its own weapon row, prerequisites and BuffGroup: each is
 		# its own part, chosen in approx_parts and skill_catalog._ensure_stat_index.

@@ -3093,7 +3093,8 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 	invokes.begin("hit", "")
 	for invoke: Dictionary in invokes.peek("spell"):
 		if not approx_invoke_matches(invoke, attack): continue
-		if not is_instance_valid(target) or target.dead: return
+		# A killing hit still counts for an option that waits for so many hits.
+		if not is_instance_valid(target) or target.dead and not invoke.has("every"): continue
 		if not landed and not bool(invoke.on_miss): continue
 		var owner: String = str(invoke.get("skill_id",""))
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
@@ -3102,8 +3103,11 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 		if invoke.has("learned") and int(catalog.learned.get(invoke.learned, 0)) <= 0: continue
 		if invoke.has("every"):
 			var count: int = int(reference_hit_counts.get("invoke:%d" % int(invoke.option_id), 0)) + 1
-			reference_hit_counts["invoke:%d" % int(invoke.option_id)] = count % int(invoke.every)
-			if count < int(invoke.every): continue
+			var full: bool = count >= int(invoke.every)
+			# Full on a hit that kills: it waits for the next hit on a living target
+			# (추정: no row says so).
+			reference_hit_counts["invoke:%d" % int(invoke.option_id)] = 0 if full and not target.dead else mini(count, int(invoke.every) - 1)
+			if not full or target.dead: continue
 		# Param3: not again on a target that still has it.
 		if bool(invoke.get("no_stack", false)) and _approx_debuffed(owner, target): continue
 		if not invokes.ready(invoke) or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue

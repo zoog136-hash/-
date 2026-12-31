@@ -175,18 +175,21 @@ func read_ahead(roots: Array, usec: int) -> bool:
 
 func collect(roots: Array, card_stage: Callable, apart: Dictionary) -> Dictionary:
 	_fresh()
-	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}, "lent":{}}
+	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}, "lent":{}, "plain":{}, "laid":{}}
 	var stages: Dictionary = {}
-	for root: int in roots: _walk(root, 0, card_stage, apart, stages, found, {}, DEPTH)
+	for root: int in roots: _walk(root, 0, card_stage, apart, stages, found, {}, DEPTH, root)
 	# A buff laid by a spell that names its card keeps to that card: 카운터 리벤지(다크로드)
 	# 65121 only borrows the 54232 of 다크 언데드, and its card's text has no MR.
 	var owned: Dictionary = {}
 	for spell: int in _parts:
 		if int(_parts[spell].from) > 0:
-			for buff: int in _parts[spell].buffs: owned[buff] = true
+			for buff: int in _parts[spell].buffs: owned.get_or_add(buff, {})[int(_parts[spell].from)] = true
 	for buff: int in found.lent:
 		if not owned.has(buff): found.buff[buff] = maxi(int(found.lent[buff]), int(found.buff.get(buff, 0)))
-	found.erase("lent")
+	# ... and the other way: what 65121 lays stays plain at a stage of 다크 언데드.
+	for spell: int in found.laid:
+		if _parts[spell].buffs.any(func(buff: int) -> bool: return found.buff.has(buff) and owned.has(buff) and not found.laid[spell].keys().any(func(card: int) -> bool: return owned[buff].has(card))): found.plain[spell] = true
+	for part: String in ["lent", "laid"]: found.erase(part)
 	if not found.spell.is_empty() or not found.buff.is_empty():
 		for spell: int in _parts.keys():
 			if _meets(reach(spell), found): found.meets[spell] = true
@@ -197,7 +200,7 @@ func collect(roots: Array, card_stage: Callable, apart: Dictionary) -> Dictionar
 	_reaches.clear()
 	return found
 
-func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, stages: Dictionary, found: Dictionary, seen: Dictionary, depth: int) -> void:
+func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, stages: Dictionary, found: Dictionary, seen: Dictionary, depth: int, under: int) -> void:
 	if depth <= 0 or seen.has(spell): return
 	seen[spell] = true
 	var part: Dictionary = _read(spell)
@@ -206,6 +209,8 @@ func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, 
 		var card: Dictionary = card_of(named)
 		stages[named] = -1 if card.is_empty() else clampi(int(card_stage.call(card)), 0, MAX_STAGE)
 	# A named spell without a card has the stage it got itself (일루전 카운터(레전드) 95612 for 95622).
+	if int(part.from) > 0 or int(stages[named]) >= 0: under = named
+	if not part.buffs.is_empty(): found.laid.get_or_add(spell, {})[under] = true
 	var stage: int = int(stages[named]) if int(stages[named]) >= 0 else (int(found.spell.get(named, 0)) if int(part.from) > 0 else inherited)
 	if named == spell and apart.has(spell) and bool(part.staged):
 		# relic_spell_effects raises this card whole (엑스칼리버 6631; its 87248 is the
@@ -216,7 +221,7 @@ func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, 
 		found.spell[spell] = maxi(stage, int(found.spell.get(spell, 0)))
 		var laid: Dictionary = found.buff if int(stages[named]) >= 0 else found.lent
 		for buff: int in part.buffs: laid[buff] = maxi(stage, int(laid.get(buff, 0)))
-	for next: int in part.spells: _walk(next, stage, card_stage, apart, stages, found, seen, depth - 1)
+	for next: int in part.spells: _walk(next, stage, card_stage, apart, stages, found, seen, depth - 1, under)
 
 ## The reader of `source` with the stage rows of `stages` as base rows. It has
 ## memos of its own; settings and bindings stay shared.
