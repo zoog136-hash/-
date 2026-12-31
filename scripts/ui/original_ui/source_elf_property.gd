@@ -79,7 +79,7 @@ func configure(hud: Node, design: Vector2) -> bool:
 		if not _panel.keys.has(id):return false
 		_labels[id] = str(row.name)
 		var key: String = _panel.keys[id]
-		spec[base+"Apply_"+str(_panel.applied[id])] = {"visible":id == _service.current_group()}
+		spec[base+"Apply_"+str(_panel.applied[id])] = {"visible":_service.current_groups().has(id)}
 		# 미습득: the 마법사 picks among the debuff skills already learned.
 		var learned: bool = not bool(row.CheckSpellLearned) or _service.owns_source(int(row.CheckLearnSpellClassID))
 		if _panel.has("disable"): spec[base+_panel.disable % key] = {"visible":not learned}
@@ -139,7 +139,7 @@ func _refresh() -> void:
 	for item: int in _rows:
 		var amount: int = _service.payment_amount(_selected,item)
 		var held: int = _hud.get_parent().gold if item == 26 else _service.available_candles()
-		var enabled: bool = _selected != 0 and _selected != _service.current_group() and amount >= 0 and held >= amount
+		var enabled: bool = _selected != 0 and not _service.current_groups().has(_selected) and amount >= 0 and held >= amount
 		var line := "%d / %d" % [held,amount]
 		if item == 26: line = Amount.full(held)+" / "+Amount.full(amount)
 		if _service.free_choice(): line = "무료"
@@ -155,6 +155,7 @@ func _pay(item: int) -> Dictionary:
 		return {"ok":false}
 	var cost := Amount.full(plan.amount) if item == 26 else str(plan.amount)
 	var body: String = _panel.ask % _labels[_selected]
+	if _service.owns_dual() and _service.pushed_out() != 0: body += "\n먼저 고른 %s 대신 적용됩니다." % _labels[_service.pushed_out()]
 	if not _service.free_choice(): body += "\n%s × %s" % [Payment.PAYMENTS[item],cost]
 	_review = _hud.confirm_source_action(_panel.title,body,"변경",_accept.bind(plan),true)
 	return {"ok":is_instance_valid(_review)}
