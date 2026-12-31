@@ -14,6 +14,7 @@ class FakeProfiles extends RefCounted:
 
 class FakeCatalog extends RefCounted:
 	var source523 := FakeProfiles.new()
+	var _plain523 := source523
 
 class FakeSkills extends RefCounted:
 	var catalog := FakeCatalog.new()
