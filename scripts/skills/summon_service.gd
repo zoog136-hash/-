@@ -260,7 +260,11 @@ func intercept(amount: int) -> void:
 ## guardian_hp_threshold 0.0 and no guardian_shield_* (no conversion): a lethal
 ## hit used to reach convert_to_shield and abort on record.guardian_shield_base.
 func _converts_to_shield() -> bool:
-	return not bool(skill.get("elemental_guardian",false)) and float(skill.get("guardian_hp_threshold",0.0)) > 0.0 and skill.has("guardian_shield_base")
+	return not bool(skill.get("elemental_guardian",false)) and float(skill.get("guardian_hp_threshold",0.0)) > 0.0 and skill.has("guardian_shield_base") \
+		and float(world.skill_cooldowns.get(SHIELD_REUSE,0)) <= 0.0
+## 가디언 실드 104091 CastDelay 15000: the next guardian turns into a shield only then.
+const SHIELD_REUSE: String = "guardian_shield:104091"
+const SHIELD_REUSE_SECONDS: float = 15.0
 
 func convert_to_shield() -> void:
 	if not active(): return
@@ -269,6 +273,8 @@ func convert_to_shield() -> void:
 	capacity = mini(capacity,int(world._effective_max_hp()*float(record.guardian_shield_hp_cap)))
 	var location := actor.global_position
 	clear()
+	world.skill_cooldowns[SHIELD_REUSE] = SHIELD_REUSE_SECONDS
+	owner_service.Status.cleanse(world.player, ["stun","hold","fear"]) # 104051 "홀드, 스턴, 공포 해제"
 	owner_service.shields[str(record.id)] = {"amount":maxi(1,capacity),"remaining":float(record.guardian_shield_duration)}
 	var shield := record.duplicate(true)
 	shield.duration = float(record.guardian_shield_duration)
