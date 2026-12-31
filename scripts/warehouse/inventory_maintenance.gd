@@ -599,7 +599,7 @@ func _observe_bag() -> void:
 
 const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
 
-## CancelByOverWeight ("행동 불가"): above the original 82% the character can
+## CancelByOverWeight ("행동 불가"): above the 83% limit the character can
 ## neither attack nor cast. `hunting` first gives AUTO the moment it takes to
 ## cast an ended 디크리즈 웨이트 again.
 func schedule_overweight(hunting: bool = false) -> bool:

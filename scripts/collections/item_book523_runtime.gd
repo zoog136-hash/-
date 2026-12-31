@@ -30,13 +30,14 @@ extends RefCounted
 ## the original one before a link was possible (_own_twins).
 ## PvP rows act only between the player and AI users (world._pvp_stat,
 ## 2026-12-07). Every other type uses the code and the reader the card
-## collections have for it (CARD_CODES), AttackAbleOverWeight the 82% weight
+## collections have for it (CARD_CODES), AttackAbleOverWeight the 83% weight
 ## rule (weight_penalty523). A type without a reader is listed as 미적용:
 ## HitSpecialResistanceScale (levels below 96 have no such row).
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const WEIGHT_RULE = preload("res://scripts/combat/weight_penalty523.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const GROWTH96_SOURCE = preload("res://scripts/progression/growth96_source.gd")
 ## 각성서 supplies keep their own owner (no plain-count adoption here).
@@ -429,6 +430,7 @@ func detail(row: Dictionary) -> Dictionary:
 	var lines: Array = []
 	for effect: Dictionary in source.effects_of(str(row.id)):
 		var line: Dictionary = effect.duplicate()
+		if effect.get("type") == WEIGHT_RULE.FREE_BONUS: line.display = WEIGHT_RULE.shown(str(line.display))
 		if stat_key(effect).is_empty(): line.display = str(line.display) + " (미적용)"
 		lines.append(line)
 	out.effects = lines
@@ -477,7 +479,7 @@ static func completion_lines(effects: Array, before: Dictionary, after: Dictiona
 		var delta: float=float(after.get(key,0.0))-float(before.get(key,0.0))
 		if is_zero_approx(delta):continue
 		# A TrueFalse bonus is its whole sentence, without an amount.
-		if key.ends_with(":flag"):lines.append(str(effect.get("display","")));continue
+		if key.ends_with(":flag"):lines.append(WEIGHT_RULE.shown(str(effect.get("display",""))));continue
 		var label: String=str(effect.get("display","")).rsplit(" ",true,1)[0]
 		var number: String=str(int(delta)) if delta == floorf(delta) else str(delta)
 		lines.append(label+" "+("+" if delta>0 else "")+number+("%" if key.ends_with(":percent") else ""))

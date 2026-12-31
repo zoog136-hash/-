@@ -109,7 +109,7 @@ func item_collection_types() -> void:
 			if str(line.display).ends_with("(미적용)"): noted[str(line.type)] = int(noted.get(str(line.type), 0)) + 1
 	evidence["not applied"] = noted
 	check(noted.is_empty() and book.source.active_order.size() == 941, "every type of the 941 collections has a reader: %s of %d" % [noted, book.source.active_order.size()])
-	# AttackAbleOverWeight: the original 82% weight rule reads it.
+	# AttackAbleOverWeight: the 83% weight rule reads it.
 	check(not world.WEIGHT_PENALTY.attacks_freely(world), "without 28172 the weight limit counts")
 	complete([28172])
 	check(world.WEIGHT_PENALTY.attacks_freely(world), "28172: attacks and casts above the weight limit")
