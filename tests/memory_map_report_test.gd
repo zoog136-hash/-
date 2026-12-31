@@ -137,6 +137,21 @@ func kept() -> void:
 	var copy: Dictionary = table.duplicate(true)
 	var real: int = int(Performance.get_monitor(Performance.MEMORY_STATIC)) - before
 	print("KEPT_ESTIMATE_REAL ", real / 1024, " KB, estimated ", int(whole) / 1024, " rows ", copy.size())
+	# A field that only points to another table is not counted in each row again.
+	var catalog: Dictionary = {}
+	for id: int in 2000: catalog["item %d" % id] = {"name": "item %d" % id}
+	var rolls: Dictionary = {}
+	for id: int in 50: rolls[id] = {"index": catalog, "groups": {id: {"item": catalog["item %d" % id], "variants": [id]}}}
+	var fields: Array = KEPT.KEPT["drop_rolls"][2]
+	check(KEPT.estimate(rolls) > 50.0 * KEPT.estimate(catalog) * 0.8 and KEPT.estimate(rolls, 0, KEPT.SAMPLES, fields) < 0.1 * KEPT.estimate(catalog) * 50.0, "a shared index counts in its own table only")
+	check(KEPT.estimate(rolls, 0, KEPT.SAMPLES, fields) > 50.0 * 300.0, "the rows themselves still count")
+	var sources: Array = [{"source": catalog.values(), "size": 2000, "keys": PackedInt64Array(range(2000)), "tail": {}, "misses": {}}]
+	var own: float = KEPT.estimate(sources, 0, KEPT.SAMPLES, KEPT.KEPT["item_sources"][2])
+	check(own > 16000.0 and own < 20000.0 and KEPT.estimate(sources) > 10.0 * own, "the item index counts its keys, not the catalog it points to")
+	var tabs: Dictionary = {}
+	for id: int in 2000: tabs["craft %d" % id] = [1, 2, 3]
+	own = KEPT.estimate([catalog, 2000, tabs], 0, KEPT.SAMPLES, KEPT.KEPT["craft_tabs"][2])
+	check(own > 0.9 * KEPT.estimate(tabs) and own < 1.1 * KEPT.estimate(tabs), "the craft tabs count without the recipe list they point to")
 	for name: String in KEPT.KEPT:
 		var row: Array = KEPT.KEPT[name]
 		check(FileAccess.file_exists(row[0]) and FileAccess.get_file_as_string(row[0]).contains("static var " + str(row[1]) + ":"), name + ": its table exists")
