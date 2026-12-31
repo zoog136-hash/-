@@ -19,6 +19,8 @@ var old_map_relocation523: Dictionary = {}
 var tutorial523: Dictionary = {}
 var character_display_name: String = "황혼의 기사"
 var character_dormant_physical: Dictionary = {}
+## 클래스 성별 변경 bought by the account's other characters, read on entry.
+var gender_change_elsewhere: Array = []
 var returning_to_character_lobby: bool = false
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -11863,6 +11865,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
 		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),value[CHARACTER_ACCOUNT.KEY],loaded_save_sha)
 	character_dormant_physical = CHARACTER_ACCOUNT.dormant_items(value)
+	gender_change_elsewhere = GENDER_CHANGE.bought_elsewhere(value.get(CHARACTER_ACCOUNT.KEY))
 	var data: Dictionary = value as Dictionary
 	var extra_error: String=unconfirmed523.check_load(data)
 	if not extra_error.is_empty():
