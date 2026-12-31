@@ -79,6 +79,7 @@ func configure(owner: Node) -> void:
 	world = owner
 	catalog = Catalog.new()
 	catalog.configure(owner)
+	catalog.dressers = [ORIGINAL_PROCS.dress, ELF523.dress]
 	ORIGINAL_PROCS.install(catalog)
 	ELF523.install(catalog)
 	elf523.configure(self)
@@ -168,9 +169,15 @@ func tick(delta: float) -> void:
 	progression.tick(delta)
 	public_combat.tick_link(self, delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
-	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
+	var staged: String = catalog.stage_step() if catalog != null else ""
+	if not staged.is_empty():
+		if staged == "taken":
+			if world.has_method("_refresh_speed_modifiers"): world._refresh_speed_modifiers()
+			if world.has_method("_update_hud"): world._update_hud()
+		stage = FRAME_HITCH.detail_next("skills.card_stages", stage)
+	elif catalog != null and catalog._plain523 != null and catalog._plain523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
-	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog.source523):
+	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog._plain523):
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
@@ -217,6 +224,11 @@ func tick(delta: float) -> void:
 					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
 					ended = true
 					continue
+		if buff.get("skill_stats", {}).has("hpPerSecond"):
+			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
+			if float(buff.regen_clock) >= 1.0:
+				buff.regen_clock -= 1.0
+				if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(buff.skill_stats.hpPerSecond))
 		var drain := float(buff.get("drain_mp_percent", 0))
 		if drain > 0:
 			buff["drain_clock"] = float(buff.get("drain_clock", 0)) + delta

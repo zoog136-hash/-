@@ -20,6 +20,7 @@ var service: RefCounted:
 var world: Node
 var _owner: WeakRef
 var _children: Dictionary = {}
+var _children_of: RefCounted # the rows they were read from (an enhancement stage has its own)
 
 static var _data: Dictionary = {}
 
@@ -33,21 +34,23 @@ func configure(owner: RefCounted) -> void:
 
 static func install(catalog) -> void:
 	for id: String in data():
-		var record: Dictionary = catalog.by_id.get(id, {})
-		if record.is_empty() or not (bool(record.get("local_design", false)) or bool(record.get("reference_approx523", false))): continue
-		var entry: Dictionary = data()[id]
-		for field: String in entry.get("drop", []): record.erase(field)
-		record.merge(entry.get("set", {}).duplicate(true), true)
-		if entry.has("weapon_types"): record["approx_weapon_types"] = entry.weapon_types.map(func(type: float) -> int: return int(type))
-		if entry.has("summary"):
-			record["desc"] = str(entry.summary)
-			record["runtime_desc"] = record.desc
-		if entry.has("note"): # after the amount; skill_catalog adds it again when the rows write that anew
-			record["heal_note"] = str(entry.note)
-			for field: String in ["desc", "runtime_desc"]: record[field] = (str(record.get(field, "")) + " " + str(entry.note)).strip_edges()
-		if record.has("design_provenance"):
-			for field: String in entry.get("set", {}).keys() + ["local_kind"]:
-				record.design_provenance[field] = {"value":record.get(field), "status":"original523", "basis":str(entry.rows)}
+		if catalog.by_id.has(id): dress(catalog.by_id[id])
+
+static func dress(record: Dictionary) -> void:
+	var entry: Dictionary = data().get(str(record.get("id", "")), {})
+	if entry.is_empty() or not (bool(record.get("local_design", false)) or bool(record.get("reference_approx523", false))): return
+	for field: String in entry.get("drop", []): record.erase(field)
+	record.merge(entry.get("set", {}).duplicate(true), true)
+	if entry.has("weapon_types"): record["approx_weapon_types"] = entry.weapon_types.map(func(type: float) -> int: return int(type))
+	if entry.has("summary"):
+		record["desc"] = str(entry.summary)
+		record["runtime_desc"] = record.desc
+	if entry.has("note"): # after the amount; skill_catalog adds it again when the rows write that anew
+		record["heal_note"] = str(entry.note)
+		for field: String in ["desc", "runtime_desc"]: record[field] = (str(record.get(field, "")) + " " + str(entry.note)).strip_edges()
+	if record.has("design_provenance"):
+		for field: String in entry.get("set", {}).keys() + ["local_kind"]:
+			record.design_provenance[field] = {"value":record.get(field), "status":"original523", "basis":str(entry.rows)}
 
 ## 워터 라이프 is not IsImmuneToDead.
 func clear() -> void:
@@ -179,7 +182,10 @@ func _row(spell: int) -> Dictionary:
 
 func _child(spell: int) -> Dictionary:
 	if ROWS.not_installed(): return {"reason":"no rows"}
-	if not _children.has(spell): _children[spell] = service.catalog.source523.approx_child_spell(spell, 2)
+	if not is_same(_children_of, service.catalog.source523):
+		_children_of = service.catalog.source523
+		_children.clear()
+	if not _children.has(spell): _children[spell] = _children_of.approx_child_spell(spell, 2)
 	return _children[spell]
 
 func show(spell: int, stage: String, point: Vector2) -> void:

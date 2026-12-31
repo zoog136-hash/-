@@ -289,8 +289,9 @@ var _index_key: String = ""
 var _index_pending: Array = []
 var _index_building: Dictionary = {}
 
+## The reader without a stage: the cards stay the same whatever stage is on.
 func _skill_profiles() -> Variant:
-	return world.original_skills.catalog.get("source523") if world != null and world.get("original_skills") != null else null
+	return world.original_skills.catalog.get("_plain523") if world != null and world.get("original_skills") != null else null
 
 func index_ready() -> bool:
 	return _index_generation == SOURCE.cache_generation() and _index_profiles != null \
@@ -348,7 +349,7 @@ var _skill_keys_source: Array = []
 func skill_key(card_id: int) -> String:
 	if world == null or world.get("original_skills") == null: return ""
 	if _index.has(card_id) and index_ready(): return str(_index[card_id].get("skill", ""))
-	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
+	var source: Array = [SOURCE.cache_generation(), _skill_profiles()]
 	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
 		_skill_keys = {}
 		_skill_keys_source = source
