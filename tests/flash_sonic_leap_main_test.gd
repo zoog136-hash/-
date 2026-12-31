@@ -54,7 +54,7 @@ func arrange(job_name: String, type: String, ids: Array, on: Array = []) -> void
 	for id: String in [SONIC, LEAP] + on: skills.toggles[id] = on.has(id)
 	for item: String in ["번개석", "인장석", "에테르 결정체", "명예 코인"]: world.inventory[item] = 1000000
 	world.level = 90
-	world.mp = 1000
+	world.mp = full_mp()
 	catalog.revision += 1
 	free_hands()
 	world.selected_monster = null
@@ -64,6 +64,9 @@ func free_hands() -> void:
 	world.pending_attack.clear()
 	world.hud.message_label.text = ""
 
+## Full, never more: a critical hit cuts MP over the maximum (guardian_combat.gd
+## after_hit), which looked like a cost in one run of eleven.
+func full_mp() -> int: return world._effective_max_mp()
 func said() -> String: return str(world.hud.message_label.text)
 func skill(id: String) -> Dictionary: return catalog._resolved_reference(catalog.by_id[id])
 func reuse(id: String) -> float: return float(world.skill_cooldowns.get(str(catalog.by_id[id].name), 0.0))
@@ -74,7 +77,7 @@ func user(offset: Vector2) -> TwilightMonster:
 
 func use(id: String, target: TwilightMonster, manual: bool = true) -> bool:
 	free_hands()
-	world.mp = 1000
+	world.mp = full_mp()
 	world.selected_monster = target
 	var done: bool = skills.cast(catalog.by_id[id], manual)
 	if done: CLOCK.settle(world)
@@ -144,7 +147,7 @@ func second_dash() -> void:
 	check(int(open.skill.mp) == int(SOURCE.row("SpellClass", 107793).MPCost) and open.skill.get("items", {}).values().all(func(amount: Variant) -> bool: return int(amount) == 0), "and free")
 	world.player.global_position = home
 	var before: float = reuse(FLASH)
-	var mana: int = 1000
+	var mana: int = full_mp()
 	var melee: int = world._melee_damage_stat()
 	var hits: Array = lost([target], func() -> void: check(use(FLASH, target), "the second dash: %s" % said()))
 	check(world.mp == mana and reuse(FLASH) == before and before > 0.0, "no cost, the first one's reuse time runs on")
@@ -382,7 +385,7 @@ func quick_slot() -> void:
 	touch.source = before
 	touch.mode = ""
 	check(skills.attack_forms.is_on(SONIC) and said() == "소닉 블레이드 ON", "pulled up: %s" % said())
-	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == 1000, "it shows ON and cost nothing")
+	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == full_mp(), "it shows ON and cost nothing")
 	pull.call("auto_on")
 	check(world.quickslots[0].auto == true and skills.attack_forms.is_on(SONIC) and world._quickslot_auto_allowed(world.quickslots[0]), "pulled down: AUTO, the form stays")
 	pull.call("auto_off")
