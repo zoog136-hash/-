@@ -29,6 +29,11 @@ const FLAG_PMA: int=1
 const MAX_EDGE: int=2048
 ## Pixels waiting for the worker; a frame over it is cooked another time.
 const MAX_PENDING_BYTES: int=8*1024*1024
+## Every frame of the pack is 196 MB; what a player opens is a few. Over this
+## the oldest files go first, those shown in this session last of all.
+const DEFAULT_MAX_BYTES: int=40*1024*1024
+## A device with less room left than this gets no new files.
+const MIN_FREE_BYTES: int=200*1024*1024
 ## An original page's size and time are read once per burst of frames.
 const STAMP_MSEC: int=500
 
@@ -42,6 +47,12 @@ static var _pending_bytes: int=0
 static var _working: bool=false
 static var _task: int=-1
 static var _swept: String=""
+static var max_bytes: int=DEFAULT_MAX_BYTES
+static var min_free_bytes: int=MIN_FREE_BYTES
+## Frames read or cut in this session (guarded by _lock).
+static var _used: Dictionary={}
+## Bytes of all files; worker only, counted once per session (_sweep).
+static var _stored: int=0
 
 static func enabled() -> bool:
 	return PAGE_COOK.enabled and not _code_key().is_empty()
@@ -107,6 +118,9 @@ static func read(identity: String, page_path: String) -> Image:
 	if image==null or image.is_empty():return _reject(path,"image")
 	image.set_meta("cocos_png_pma",(bytes.decode_u32(12)&FLAG_PMA)!=0)
 	_count("hit")
+	_lock.lock()
+	_used[identity]=true
+	_lock.unlock()
 	return image
 
 static func _reject(path: String, reason: String) -> Image:
@@ -138,6 +152,7 @@ static func submit(identity: String, image: Image, pma: bool, page_path: String)
 	var wanted: bool=not _queued.has(identity) and _pending_bytes+bytes<=MAX_PENDING_BYTES
 	if wanted:
 		_queued[identity]=true
+		_used[identity]=true
 		_pending_bytes+=bytes
 		_queue.append([identity,image.get_data(),image.get_width(),image.get_height(),pma,stamp,path_for(identity)])
 	var start: bool=wanted and not _working
@@ -150,6 +165,7 @@ static func submit(identity: String, image: Image, pma: bool, page_path: String)
 
 static func _drain(frames_root: String, code_key: String) -> void:
 	_sweep(frames_root,code_key)
+	var room: bool=_has_room(frames_root)
 	while true:
 		_lock.lock()
 		if _queue.is_empty():
@@ -158,17 +174,59 @@ static func _drain(frames_root: String, code_key: String) -> void:
 			return
 		var work: Array=_queue.pop_front()
 		_lock.unlock()
-		var file: PackedByteArray=encode(work[0],work[1],work[2],work[3],work[4],work[5])
-		if not file.is_empty():PAGE_COOK.write_file(work[6],file)
+		var file: PackedByteArray=encode(work[0],work[1],work[2],work[3],work[4],work[5]) if room else PackedByteArray()
+		if not file.is_empty():
+			if _stored+file.size()>max_bytes:_evict(frames_root.path_join(code_key),max_bytes*3/4)
+			# Still full: this session alone shows more than the limit.
+			if _stored+file.size()<=max_bytes:
+				var before: int=int(FileAccess.get_size(work[6])) if FileAccess.file_exists(work[6]) else 0
+				# A write that fails (full storage) leaves no file and stops this run.
+				if PAGE_COOK.write_file(work[6],file):_stored+=file.size()-before
+				else:room=false
+			else:room=false
 		_lock.lock()
 		_pending_bytes-=(work[1] as PackedByteArray).size()
 		_queued.erase(work[0])
 		_lock.unlock()
 
-## Frames another version of the cutting code left are never read again.
+## False when the device is short of storage (unknown counts as enough).
+static func _has_room(frames_root: String) -> bool:
+	DirAccess.make_dir_recursive_absolute(frames_root)
+	var dir:=DirAccess.open(frames_root)
+	var free: int=dir.get_space_left() if dir!=null else 0
+	return free<=0 or free>=min_free_bytes
+
+## [time, size, path] of every cooked file; a write cut off by the end of the
+## process is removed on the way.
+static func _files(folder: String) -> Array:
+	var found: Array=[]
+	for part: String in DirAccess.get_directories_at(folder) if DirAccess.dir_exists_absolute(folder) else PackedStringArray():
+		for name: String in DirAccess.get_files_at(folder.path_join(part)):
+			var path: String=folder.path_join(part).path_join(name)
+			if name.get_extension()!="twuf":DirAccess.remove_absolute(path)
+			else:found.append([int(FileAccess.get_modified_time(path)),int(FileAccess.get_size(path)),path])
+	return found
+
+static func _evict(folder: String, target: int) -> void:
+	_lock.lock()
+	var used: Dictionary=_used.duplicate()
+	_lock.unlock()
+	var files: Array=_files(folder)
+	files.sort_custom(func(a: Array, b: Array) -> bool:return a[0]<b[0])
+	_stored=0
+	for file: Array in files:_stored+=int(file[1])
+	for file: Array in files:
+		if _stored<=target:return
+		if used.has(str(file[2]).get_file().get_basename()):continue
+		if DirAccess.remove_absolute(file[2])==OK:_stored-=int(file[1])
+
+## Counts what is stored. Frames another version of the cutting code left are
+## never read again and go.
 static func _sweep(frames_root: String, code_key: String) -> void:
 	if _swept==frames_root:return
 	_swept=frames_root
+	_stored=0
+	for file: Array in _files(frames_root.path_join(code_key)):_stored+=int(file[1])
 	if not DirAccess.dir_exists_absolute(frames_root):return
 	for name: String in DirAccess.get_directories_at(frames_root):
 		if name==code_key or name.length()!=16 or not name.is_valid_hex_number():continue

@@ -99,6 +99,7 @@ func _run() -> void:
 	_page(file, 9)
 	pack = _open(base, sha)
 	check(pack.texture({"path":"plain","plistFile":PLIST,"resourceType":1}, true) == null and int(COOK.counters.get("original_changed", 0)) == 1, "a changed page fails closed")
+	_limits(base)
 	PAGES.enabled = false
 	check(not COOK.enabled() and COOK.read(identity, file) == null, "off with the page cook")
 	PAGES.enabled = true
@@ -108,6 +109,58 @@ func _run() -> void:
 	var partial: Dictionary = {} if not _pack_dir().is_empty() else {"skipped":true,"skip_reason":"partial: pack-only part not run (frames of the real atlases)"}
 	print("ORIGINAL_UI_FRAME_COOK_RESULT ", JSON.stringify({"checks":checks,"failures":failures}.merged(partial)))
 	quit(0 if failures.is_empty() else 1)
+
+## The files stay under the limit, oldest first, this session's last; a device
+## without room gets none, and a write that fails leaves nothing behind.
+func _limits(base: String) -> void:
+	PAGES.root_override = base.path_join("limits")
+	var page: String = base.path_join("originals").path_join(PAGE)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var ids: Array = []
+	COOK._stamps.clear()
+	COOK._used.clear()
+	COOK.max_bytes = 60000
+	var cook: Callable = func(index: int) -> String:
+		var pixels := PackedByteArray()
+		for _i: int in 64 * 40 * 4: pixels.append(rng.randi() & 255) # about 10 KB, not compressible
+		var id: String = ("%d" % index).sha256_text()
+		COOK.submit(id, Image.create_from_data(64, 40, false, Image.FORMAT_RGBA8, pixels), false, page)
+		COOK.finish()
+		return id
+	for index: int in 5: ids.append(cook.call(index))
+	COOK._used.clear() # the next session, which shows only the first one
+	check(COOK.read(ids[0], page) != null and ids.all(func(id: String) -> bool: return COOK.has(id)), "five frames fit")
+	OS.delay_msec(1100)
+	ids.append(cook.call(5))
+	check(COOK.has(ids[0]) and COOK.has(ids[5]) and ids.filter(func(id: String) -> bool: return COOK.has(id)).size() < 6 and _bytes(COOK.root()) <= COOK.max_bytes, "over the limit older files go, not the one in use: %d bytes" % _bytes(COOK.root()))
+	for index: int in range(6, 14): cook.call(index)
+	check(_bytes(COOK.root()) <= COOK.max_bytes and COOK._stored == _bytes(COOK.root()), "a session that shows more than the limit stops at it: %d" % COOK._stored)
+	COOK.max_bytes = COOK.DEFAULT_MAX_BYTES
+	COOK.min_free_bytes = 1 << 60
+	check(not COOK.has(cook.call(20)), "a device short of storage gets no new file")
+	COOK.min_free_bytes = COOK.MIN_FREE_BYTES
+	# The folder of this frame cannot be made: a file stands in its place.
+	var blocked: String = COOK.path_for("21".sha256_text()).get_base_dir()
+	DirAccess.remove_absolute(blocked)
+	for name: String in DirAccess.get_files_at(blocked) if DirAccess.dir_exists_absolute(blocked) else PackedStringArray(): DirAccess.remove_absolute(blocked.path_join(name))
+	DirAccess.remove_absolute(blocked)
+	FileAccess.open(blocked, FileAccess.WRITE).store_string("x")
+	var size: int = _bytes(COOK.root())
+	check(not COOK.has(cook.call(21)) and _bytes(COOK.root()) == size and COOK.read(cook.call(22), page) != null, "a failed write leaves nothing and the next frame is cooked")
+	# A write cut off by the end of the process.
+	var torn: String = COOK.path_for(ids[0]).get_base_dir().path_join("torn.twuf.tmp1_1")
+	_store(torn, PackedByteArray([1, 2, 3]))
+	COOK._swept = ""
+	cook.call(23)
+	check(not FileAccess.file_exists(torn), "a torn file is removed")
+	PAGES.root_override = base.path_join("cooked")
+
+static func _bytes(folder: String) -> int:
+	var total: int = 0
+	for name: String in DirAccess.get_files_at(folder): total += int(FileAccess.get_size(folder.path_join(name))) if name.contains(".twuf") else 0
+	for name: String in DirAccess.get_directories_at(folder): total += _bytes(folder.path_join(name))
+	return total
 
 func _store(path: String, bytes: PackedByteArray) -> void:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
