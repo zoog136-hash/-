@@ -142,6 +142,45 @@ func _overweight(world: TwilightWorld) -> bool:
 	check(world._pickup_weight_room() < 0 and loot._ranked_candidates(true, 8).has(fresh), "only refused drops are held back")
 	loot.map_changed()
 	check(loot.too_heavy.is_empty(), "a map change forgets the refusals")
+	_said_once(world, light, origin)
 	return original
+
+## Refuses every drop for `reason`.
+class Refuse extends RefCounted:
+	var _busy: bool = false
+	var reason: String = "첫 사유"
+	var asked: int = 0
+	func collect(_world: Node, _view: Button, _pending: Dictionary) -> Dictionary:
+		asked += 1
+		return {"handled":true, "ok":false, "reason":reason}
+
+## AUTO goes on asking for a refused drop, and says so once for each reason.
+func _said_once(world: TwilightWorld, entry: Dictionary, at: Vector2) -> void:
+	world._clear_drops()
+	var refuse := Refuse.new()
+	var kept: Variant = world.source_ground_acquisitions
+	world.source_ground_acquisitions = refuse
+	var label: Label = world.hud.message_label
+	var id: String = _drop(world, entry, at)
+	for reason: String in ["첫 사유", "다른 사유"]:
+		refuse.reason = reason
+		var before: int = refuse.asked
+		var shown: int = 0
+		for step: int in 100:
+			label.text = ""
+			_auto(world, 0.1)
+			shown += int(label.text == reason)
+		check(refuse.asked - before >= 5 and shown == 1, "%s: asked %d times in 10 s, said %d" % [reason, refuse.asked - before, shown])
+	world.player.auto_enabled = false
+	for press: int in 2:
+		world.loot_pickup.tick(REFUSED_WAIT)
+		label.text = ""
+		world.loot_pickup.request_nearby()
+		check(label.text == refuse.reason, "a press by hand is always answered")
+	world.loot_pickup.cancel()
+	world._clear_drops()
+	world.loot_pickup.tick(1.0)
+	check(world.loot_pickup._said.is_empty() and not id.is_empty(), "a drop that is gone is forgotten")
+	world.source_ground_acquisitions = kept
 
 const REFUSED_WAIT: float = 1.5

@@ -1042,6 +1042,7 @@ CHECKS = [
     ('coin3252_drop_main_test', []),
     ('reload_drop_map_id_main_test', []),
     ('ground_drop_after_restart_main_test', []),
+    ('ground_drop_new_process_main_test', []),
     ('gacha_craft_graph_cache_test', []),
     ('buff_forbidden_area_removed_main_test', []),
     ('trial_tower_area_switch_main_test', []),
@@ -1725,6 +1726,8 @@ ISOLATED_CHECKS = frozenset({
     'field_hotspots523_beside_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
+    # Makes a character and starts the game again on its save.
+    'ground_drop_new_process_main_test',
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
@@ -4004,6 +4007,7 @@ def main():
                       'coin3252_drop_main_test':'COIN3252_DROP_RESULT',
                       'reload_drop_map_id_main_test':'RELOAD_DROP_MAP_ID_RESULT',
                       'ground_drop_after_restart_main_test':'GROUND_DROP_AFTER_RESTART_RESULT',
+                      'ground_drop_new_process_main_test':'GROUND_DROP_NEW_PROCESS_RESULT',
                       'gacha_craft_graph_cache_test':'GACHA_CRAFT_GRAPH_CACHE_RESULT',
                       'buff_forbidden_area_removed_main_test':'BUFF_FORBIDDEN_AREA_REMOVED_RESULT',
                       'trial_tower_area_switch_main_test':'TRIAL_TOWER_AREA_SWITCH_RESULT',
