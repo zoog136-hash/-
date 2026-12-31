@@ -98,7 +98,11 @@ const GROWTH96_TABS: Array[String]=["Btn_All","Btn_Level"]
 ## skill / clan tabs, Sp_RedDot as in the dungeon tiles).
 const TAB_NOTICE_NODES: Array[String]=["Sp_New","Sp_RedDot"]
 ## Common_Slot nodes hidden as authored that a collection slot never turns on.
-const UNUSED_SLOT_NODES: Array[String]=["Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
+## A replacement list longer than this shows no glints (2 lists of 55 cards);
+## its rows name the blessed ones.
+const REPLACE_GLINTS: int=12
+const UNUSED_SLOT_NODES: Array[String]=["Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 var showing_status: bool=false
 ## 컬렉션 현황 circle (node suffix) -> 0..1, set by _status_spec, drawn by _show_pages.
 var _graphs: Dictionary={}
@@ -670,7 +674,11 @@ func _show_pages(root: Node2D, out: Dictionary) -> Dictionary:
 	if not _detail.is_empty():
 		var id: int=int(_detail.option.item_class_id)
 		_page_icon(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample",id)
-		if not enchant.is_empty():_page_icon(root,out,HELD_ICON,id)
+		var bless: int=int(_detail.option.get("bless",1))
+		_show_bless(_locate(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample"),id,bless)
+		if not enchant.is_empty():
+			_page_icon(root,out,HELD_ICON,id)
+			_show_bless(_locate(root,out,HELD_ICON),id,bless)
 	return {"ok":true}
 
 ## Shows `path` with `spec`, or hides it (an empty spec). "refused": a new
@@ -1178,7 +1186,7 @@ func _cell_spec(line: Dictionary, index: int) -> Dictionary:
 	var possible: bool=not registered and (_tokens()>0 if growth else bool(card.get("possible",false)))
 	var press: Callable=Callable(self,"_slot_pressed").bind(str(card.id),registered) if growth else Callable(self,"_card_pressed").bind(str(row.id),str(card.id),registered,int(card.item_class_id))
 	if not card.get("focus_match",true):press=Callable()
-	return slot_spec(registered,possible,growth,int(card.get("amount",1)),press,0 if growth else int(card.get("progress",0)))
+	return slot_spec(registered,possible,growth,int(card.get("amount",1)),press,0 if growth else int(card.get("progress",0)),0 if growth else int(card.get("enchant",0)))
 
 func _build_cell(line: Dictionary, index: int) -> Dictionary:
 	var spec: Dictionary=_cell_spec(line,index)
@@ -1191,7 +1199,7 @@ func _build_cell(line: Dictionary, index: int) -> Dictionary:
 	_place(line.content,built.scene,line.geometry,Vector2(line.pitch*float(index),line.size.y-line.geometry.size.y))
 	built.scene.set_meta(ROW_LIST_META,line.key)
 	_forward_row_drags(built.scene,alias,_outer_list_key(line.scene))
-	var cell: Dictionary={"scene":built.scene,"mount":MountedSpec.new(built.scene,out,spec),"alias":alias,"item":"","dim":false,"picture":false}
+	var cell: Dictionary={"scene":built.scene,"mount":MountedSpec.new(built.scene,out,spec),"alias":alias,"item":"","dim":false,"bless":0,"picture":false}
 	if index<line.cells.size():line.cells[index]=cell
 	else:line.cells.append(cell)
 	_cell_picture(line,index)
@@ -1221,14 +1229,22 @@ func _cell_picture(line: Dictionary, index: int) -> void:
 	var item: String="growth96:"+str(card.id) if growth else str(int(card.get("item_class_id",0)))
 	# Not yet registered: the icon in gray, softly blurred (shader only).
 	var dim: bool=not bool(card.registered)
-	if cell.item==item and cell.dim==dim:return
+	var bless: int=0 if growth else int(card.get("bless",1))
+	if cell.item==item and cell.dim==dim and cell.bless==bless:return
 	cell.item=item
 	cell.dim=dim
+	cell.bless=bless
 	var raw: Dictionary=_growth_item_row(str(card.id)) if growth else _item_row(int(card.get("item_class_id",0)))
 	cell.picture=_item_picture(cell.scene,cell.mount.out,raw)
 	# An item without a picture leaves its slot empty, not with the last one's.
 	if not cell.picture:_clear_cell_picture(cell.scene,cell.mount.out)
 	if cell.picture and dim:_dim_picture(cell.scene,cell.mount.out)
+	_show_bless(_locate(cell.scene,cell.mount.out,"CommonSlot/Sp_IconSample"),int(card.get("item_class_id",0)),bless if cell.picture else 0)
+
+## The original glint / smoke of a blessed / cursed requirement on its slot.
+func _show_bless(icon: Dictionary, item_class_id: int, bless: int) -> void:
+	var node: Variant=icon.player.source_nodes.get(icon.offset) if icon.get("ok",false) else null
+	if node is Node2D:BLESS_FX.apply(node,BLESS_FX.item_class_record(item_class_id,bless) if bless>1 else {})
 
 func _clear_cell_picture(scene: Node2D, out: Dictionary) -> void:
 	var located: Dictionary=_locate(scene,out,"CommonSlot/Sp_IconSample")
@@ -1367,7 +1383,8 @@ func _item_detail_spec() -> Dictionary:
 		spec[INFO+"Enchant_Info"]={"visible":true}
 		spec[ENHANCE+"Enchant_Off"]={"exclude":true}
 		spec[ENHANCE+"Enchant_On/Button"]={"activate":Callable(self,"_open_enhancement").bind(detail.collection,detail.card,target)}
-		var held: Dictionary=slot_spec(false,false,false,1,Callable())
+		var owned: PackedStringArray=target.split("@@@")
+		var held: Dictionary=slot_spec(false,false,false,1,Callable(),0,int(world()._item_instance_level(owned[-1],owned[0])))
 		# The Common_Slot stands under the ItemBook_Slot's Panel.
 		for key: String in held:spec[ENHANCE+"Slot/"+("Panel/" if key.begins_with("CommonSlot/") else "")+key]=held[key]
 	var show_trade: bool=not detail.registered and supports_local_offer(option) and _trade_members_available()
@@ -1390,6 +1407,7 @@ func _item_detail_spec() -> Dictionary:
 		spec[drop_button]={"exclude":true}
 		spec[craft_button]={"exclude":true}
 	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
+	spec[INFO+"ND_ItemSlot/Slot/Text_Amount"]=enchant_spec(int(option.get("enchant",0)))
 	return spec
 
 ## 거래소 시세 (Node_MarketPrice): today's offers of the local market
@@ -1576,7 +1594,7 @@ func _replacement_rows(authored: bool) -> Array:
 		var id: int=int(option.book_item_id)
 		var chosen: bool=id==_replacement_id
 		var select:=Callable(self,"_select_replacement").bind(id)
-		var slot: Dictionary=slot_spec(false,chosen and ready,false,int(option.amount),select)
+		var slot: Dictionary=slot_spec(false,chosen and ready,false,int(option.amount),select,0,int(option.get("enchant",0)))
 		var label: Dictionary={"role":"source_text","text":_book().source.option_label(option),"visible":true}
 		if authored:
 			slot["Btn_Normal"]={"activate":select}
@@ -1608,7 +1626,10 @@ func _mount_replacement(root: Node2D) -> Dictionary:
 		panel.free()
 		return placed
 	for index: int in placed.scenes.size():
-		_item_picture(placed.scenes[index],placed.outs[index],_item_row(int(_detail.alternatives[index].item_class_id)))
+		var option: Dictionary=_detail.alternatives[index]
+		var pictured: bool=_item_picture(placed.scenes[index],placed.outs[index],_item_row(int(option.item_class_id)))
+		if pictured and placed.scenes.size()<=REPLACE_GLINTS:
+			_show_bless(_locate(placed.scenes[index],placed.outs[index],"CommonSlot/Sp_IconSample"),int(option.item_class_id),int(option.get("bless",1)))
 		if not authored:_name_beside_slot(placed.scenes[index],placed.outs[index])
 	_replacement={"panel":panel,"out":out,"spec":spec,"rows":rows,"scenes":placed.scenes,"outs":placed.outs,"authored":authored,"key":"/ListView"}
 	return {"ok":true}
@@ -1661,18 +1682,24 @@ func _collection_row(row: Dictionary) -> Dictionary:
 ## One card's ItemBook_Slot: Item_Own when registered, Item_Possible when the
 ## bag holds it, the amount above 1, and no name (the original keeps
 ## Text_ItemName hidden: the slot is the icon alone). A card with a 일부 등록
-## shows its progress as "등록/필요" in the amount text.
-static func slot_spec(registered: bool, possible: bool, growth: bool, amount: int, press: Callable, progress: int=0) -> Dictionary:
+## shows its progress as "등록/필요" in the amount text. The required +N stands
+## on the Common_Slot's own number, as on every other item slot.
+static func slot_spec(registered: bool, possible: bool, growth: bool, amount: int, press: Callable, progress: int=0, enchant: int=0) -> Dictionary:
 	var amount_text: String="%s/%s" % [_number(progress),_number(amount)] if not registered and progress>0 and amount>1 else _number(amount)
 	var spec: Dictionary={"Panel/Item_Own":{"visible":registered},"Panel/Item_Possible":{"visible":possible},
 		"Panel/Text_ItemName":{"exclude":true},
 		"Panel/Text_Amount":{"visible":not growth and amount>1,"role":"source_text","text":amount_text},
+		"CommonSlot/Text_Amount":enchant_spec(enchant),
 		"Panel/Fx_Registration":{"exclude":true},"CommonSlot/Btn":{"activate":press,"displaystate":press.is_valid()}}
 	# 사용자 목록 8: the Common_Slot layers a collection slot never shows (all
 	# hidden as authored) are not built; a page of 40-50 slots built each one
 	# with its sprites, materials and back buffers (~10 ms a slot).
 	for name: String in UNUSED_SLOT_NODES:spec["CommonSlot/"+name]={"exclude":true}
 	return spec
+
+## Common_Slot's Text_Amount (gold, bottom right) with "+N"; hidden at +0.
+static func enchant_spec(level: int) -> Dictionary:
+	return {"role":"source_text","text":"+%d" % maxi(level,0),"visible":level>0}
 
 func _card_scroll_key(row: Dictionary) -> String:
 	return "/ItemBookCards/"+_favorite_key(row)

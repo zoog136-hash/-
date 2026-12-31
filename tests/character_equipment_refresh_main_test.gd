@@ -35,6 +35,20 @@ func enhance_shown(view: RefCounted, slot: String) -> String:
 	var node: Node2D=view._live_slots[slot].slot.source_nodes.get(SLOTS.AMOUNT)
 	return str(node.get_meta("source_text").original_options.text) if node!=null and node.visible else ""
 
+## 1SET holds a +8 weapon, 2SET a +3 one: the open page follows the SET buttons.
+func _switch_sets(view: RefCounted, first: String) -> void:
+	check(w.switch_equipment_set(1).get("ok",false),"2SET opens with the worn weapon")
+	w._unequip_item_reference(first)
+	var second: String=await equip_weapon()
+	if not check(not second.is_empty() and second!=first,"another weapon is worn"):return
+	w.item_instances[second.get_slice("@@@",1)]["level"]=3
+	w.mark_ownership_changed()
+	w._update_hud()
+	check(enhance_shown(view,"weapon")=="+3","2SET shows its own weapon's +3: "+enhance_shown(view,"weapon"))
+	for turn: Array in [[0,"+8",first],[1,"+3",second],[0,"+8",first]]:
+		var pressed: Dictionary=view._equipment_set_requested(turn[0])
+		check(pressed.get("ok",false) and w.equipped_items.weapon.instance_id==turn[2].get_slice("@@@",1) and enhance_shown(view,"weapon")==turn[1],"%dSET shows %s: %s" % [turn[0]+1,turn[1],enhance_shown(view,"weapon")])
+
 func probe(controller: Node) -> void:
 	var ref:=await equip_weapon()
 	if not check(not ref.is_empty(),"physical weapon"):return
@@ -158,6 +172,7 @@ func probe(controller: Node) -> void:
 	w._equip_reference_in_slot(ref,"weapon")
 	w._update_hud()
 	check(enhance_shown(view,"weapon")=="+8","and shows it again when worn")
+	await _switch_sets(view,ref)
 	controller.close_character()
 	hud.open_character()
 	check(enhance_shown(view,"weapon")=="+8","a reopened window shows it at once")
