@@ -1036,6 +1036,13 @@ func _tick_ai(delta: float) -> void:
 		sight_clock = .12+float(get_instance_id()%5)*.008
 		sight_cached = world_controller._has_line_of_sight_world(global_position,target_player.global_position) if distance<=maxf(attack_range,620. if is_boss else attack_range) else false
 	var sight: bool = sight_cached and distance<=maxf(attack_range,620. if is_boss else attack_range)
+	# 어쌔신 82731: for 2 s nothing new is begun at the player; the pursuit goes on.
+	var skills: Variant = world_controller.get("original_skills")
+	var untargetable: Variant = skills.get("untargetable") if skills is Object else null
+	if untargetable is float and untargetable > 0.0:
+		if (distance > attack_range or not sight) and not is_held() and not source_host_stationary: _chase_player(delta)
+		else: velocity = Vector2.ZERO
+		return
 	if original_attacks:
 		if source523.try_begin(self,sight):
 			if _boss_foes != null: _boss_foes.attacked(null,int(last_attack_row.get("change_target",0)))

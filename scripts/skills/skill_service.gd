@@ -107,7 +107,13 @@ func configure(owner: Node) -> void:
 	gunner.configure(self)
 	status.on_target_died = _source_target_died
 
+## Seconds no enemy starts a strike at the player (어쌔신 82731 CannotBeTargeted, 2 s
+## after its first dash). They keep their target and go on walking, and what was
+## begun before lands (coordinator decision 2026-12-31).
+var untargetable: float = 0.0
+
 func clear() -> void:
+	untargetable = 0.0
 	elf523.clear()
 	elf_fire.clear()
 	_urakan.clear()
@@ -191,6 +197,7 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
+	if untargetable > 0.0: untargetable = maxf(0.0, untargetable - delta)
 	refresh_relic_buffs()
 	stage = FRAME_HITCH.detail_next("skills.relic", stage)
 	for id: String in shields.keys():
@@ -2666,6 +2673,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 	if skill.has("invoke_buff"): buff["invoke_buff"] = int(skill.invoke_buff)
 	else: _apply_upkeep(buff, str(skill.id), str(skill.name))
 	world.active_skill_buffs[str(skill.name)] = buff
+	if stats.has("cannotBeTargeted"): untargetable = float(skill.duration)
 	hit_stats_dirty = true
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
 	world._refresh_skill_stealth_visual()
@@ -2682,9 +2690,12 @@ func _keep_always_on() -> void:
 	var records: Array[Dictionary] = catalog.possible_owned_records()
 	if not is_same(records, _always_on_source):
 		_always_on_source = records
-		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)))
+		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)) or record.has("reference_extra_use"))
 	for record: Dictionary in _always_on:
 		var name: String = str(record.name)
+		if record.has("reference_extra_use"):
+			_show_extra_use(record, name)
+			continue
 		if world.active_skill_buffs.has(name):
 			# An old save's timed one has no "passive": it showed seconds that stood still.
 			world.active_skill_buffs[name]["remaining"] = float(record.duration)
@@ -4298,6 +4309,21 @@ func extra_use(skill: Dictionary) -> bool:
 	var record: Dictionary = catalog.by_id.get(TIME_CLEAR, {})
 	return str(skill.get("name", "")) in record.get("reference_extra_use", []) and float(world.skill_cooldowns.get(str(record.name), 0.0)) <= 0.0 \
 		and catalog.owned(record) and catalog.enabled(record)
+
+## Its icon (BuffClass 93464, OnIconID 43661) is there while the use is loaded.
+func _show_extra_use(record: Dictionary, name: String) -> void:
+	var loaded: bool = world.hp > 0 and float(world.skill_cooldowns.get(name, 0.0)) <= 0.0 and catalog.owned(record) and catalog.enabled(record)
+	if world.active_skill_buffs.has(name):
+		if loaded and world.active_skill_buffs[name].has("passive"): world.active_skill_buffs[name]["remaining"] = 60.0
+		else:
+			world.active_skill_buffs.erase(name)
+			world._publish_timed_buff_hud()
+	elif loaded:
+		var buff: int = catalog.source523._spell_value(int(catalog.source523.bindings.skills[TIME_CLEAR].spell_id), "BuffClassID")
+		apply_buff({"id":TIME_CLEAR, "name":name, "duration":60.0, "stats":{}, "buff_flags":catalog.source523._self_buff_rows(buff).get("flags", {}), "mode":"approx_proc"}, false, false)
+		if not world.active_skill_buffs.has(name): return
+		world.active_skill_buffs[name]["passive"] = true
+		world._publish_timed_buff_hud()
 
 func _load_extra_use() -> void:
 	world.skill_cooldowns[str(catalog.by_id[TIME_CLEAR].name)] = float(Catalog.SOURCE523.SOURCE_ROWS.row("LoadedSpellBullet", TIME_CLEAR_BULLET).get("ReloadDelay", 16000)) / 1000.0

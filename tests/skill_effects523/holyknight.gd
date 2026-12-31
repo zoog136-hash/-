@@ -40,4 +40,22 @@ func time_clear(t) -> void:
 		t.check(press.call(STUN) and float(world.skill_cooldowns.get(CONFUSE, 0)) > 0.0, "세인트 스턴 holds 세인트 컨퓨즈 too")
 		t.check(press.call(CONFUSE) and world.skill_cooldowns.has(CLEAR), "which follows with the bullet: " + world.hud.message_label.text)
 		t.check(not press.call(CONFUSE) and not press.call(STUN), "then neither")
+	# Its icon (BuffClass 93464) while it is loaded, and AUTO takes the use.
+	world.skill_cooldowns.clear()
+	world.active_skill_buffs.clear()
+	t.pass_time(0.1)
+	var held: Dictionary = world.active_skill_buffs.get(CLEAR, {})
+	t.check(int(held.get("source_buff_class_id", 0)) == 93464 and bool(held.get("passive", false)), "loaded, its icon is shown: %s" % [held])
+	var enemy = t.spawn(Vector2(32, 0))
+	world.selected_monster = enemy
+	world.pending_attack.clear()
+	world.skill_global_cooldown = 0.0
+	world.skill_cooldowns[STUN] = 5.0
+	t.check(t.skills.auto_wants(t.record(STUN), enemy) and t.skills.cast(t.record(STUN), false), "AUTO uses it too")
+	t.pass_time(0.1)
+	t.check(not world.active_skill_buffs.has(CLEAR), "the icon goes with the use")
+	world.skill_cooldowns.erase(CLEAR)
+	t.pass_time(0.1)
+	t.check(world.active_skill_buffs.has(CLEAR), "and is back when the next one is loaded")
+	world.active_skill_buffs.clear()
 	world.skill_cooldowns.clear()

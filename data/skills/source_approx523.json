@@ -108,6 +108,7 @@
     "PoisonDamageReductionPercent": {"stat": "poisonDamageReductionPct", "unit": "Percentage", "scale": 0.0001},
     "IgnoreDamageMotionDelay": {"stat": "ignoreDamageMotion", "unit": "TrueFalse", "scale": 1},
     "CannotLoot": {"stat": "cannotLoot", "unit": "TrueFalse", "scale": 1},
+    "CannotBeTargeted": {"stat": "cannotBeTargeted", "unit": "Value", "scale": 1, "note": "어쌔신 82731. 그동안 새 공격이 시작되지 않는다(skill_service.untargetable, monster.gd, ai_user_actor.gd). 추격은 유지(총괄 결정 2026-12-31)."},
     "MoveAttack": {"stat": "moveAttack", "unit": "TrueFalse", "scale": 1, "note": "걷는 동안에도 일반 공격을 한다(move_attack523.gd). 원본 표에서 이 행을 가진 버프는 우라칸 84823 하나."},
     "IgnorePercentOfMoveSpeedDecrease": {"stat": "slowResistPct", "unit": "Percentage", "scale": 0.0001},
     "CounterBarrierEvadePercent": {"stat": "counterEvadePct", "unit": "Percentage", "scale": 0.0001, "note": "대상의 반격(Defence_CounterBarrier)을 이 확률로 피한다."},
