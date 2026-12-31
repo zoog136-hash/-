@@ -174,7 +174,7 @@ func actual_main() -> void:
 		var used: Variant = book.recipes[id].get("twilight_approx",{}).get("test_item_substitutes",{})
 		if used is Dictionary:
 			for source_id: Variant in used:
-				check(APPROX.USER_KEPT_SUBSTITUTES.has(int(source_id)), "%s substitutes only a kept diamond item (%s)" % [id, str(source_id)])
+				check(APPROX.USER_KEPT_SUBSTITUTES.has(int(source_id)) or APPROX.UNUSED_ITEM_SUBSTITUTES.has(int(source_id)), "%s substitutes only a kept diamond item or an unused stone (%s)" % [id, str(source_id)])
 	# Other-server-only sets (사용자 결정 2026-11-16): computed from the
 	# original ItemCraftView / ServerLimit rows. Since the 523 item removal
 	# (#1463) a craft naming a removed item is counted under

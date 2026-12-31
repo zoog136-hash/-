@@ -456,6 +456,7 @@ CHECKS = [
     ('riposte_original_main_test', []),
     ('original_item_book_effect_market_main_test', []),
     ('original_item_book_controls_main_test', []),
+    ('island_stone_craft_main_test', []),
     ('craft_collection_register_main_test', []),
     ('symbol_option_row_order_test', []),
     ('original_ui_card_collection_search_test', []),
@@ -1664,6 +1665,7 @@ ISOLATED_CHECKS = frozenset({
     'riposte_original_main_test',
     'original_item_book_effect_market_main_test',
     'original_item_book_controls_main_test',
+    'island_stone_craft_main_test',
     'craft_collection_register_main_test',
     'crafted_item_uses_main_test',
     # Requires an empty profile and reloads its own save.
@@ -3294,6 +3296,7 @@ def main():
                       'riposte_original_main_test':'RIPOSTE_ORIGINAL_RESULT',
                       'original_item_book_effect_market_main_test':'ORIGINAL_ITEM_BOOK_EFFECT_MARKET_RESULT',
                       'original_item_book_controls_main_test':'ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT',
+                      'island_stone_craft_main_test':'ISLAND_STONE_CRAFT_MAIN_RESULT',
                       'craft_collection_register_main_test':'CRAFT_COLLECTION_REGISTER_MAIN_RESULT',
                       'symbol_option_row_order_test':'SYMBOL_OPTION_ROW_ORDER_RESULT',
                       'original_ui_card_collection_search_test':'ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT',
