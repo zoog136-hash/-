@@ -358,7 +358,7 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 	var buff_ids: Array=_bonus_values(cast_bonuses,"BuffClassID")
 	if buff_ids.size()!=1:return {}
 	var buff_id: int=int(buff_ids[0])
-	var level: int=int(skill.get("relic_spell_effect",{}).get("effective_level",0))
+	var level: int=maxi(int(skill.get("relic_spell_effect",{}).get("effective_level",0)),int(source().stages.get("buff",{}).get(buff_id,0)))
 	var range_damage: int=0
 	var range_level: int=-1
 	var additional: int=0

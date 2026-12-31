@@ -77,6 +77,7 @@ func configure(owner: Node) -> void:
 	world = owner
 	catalog = Catalog.new()
 	catalog.configure(owner)
+	catalog.dressers = [ORIGINAL_PROCS.dress, ELF523.dress]
 	ORIGINAL_PROCS.install(catalog)
 	ELF523.install(catalog)
 	elf523.configure(self)

@@ -7,7 +7,10 @@ const CURRENT = preload("res://scripts/skills/current_official_skills.gd")
 var current_official = CURRENT.new()
 const SOURCE523 = preload("res://scripts/skills/player_skills523.gd")
 const LEARNING_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+## The original rows of the player's skills. While an enhancement stage is on
+## this is the reader that hands on its rows (_refresh_stages).
 var source523 = SOURCE523.new()
+var _plain523 = source523
 const SOURCE_LEARNING=preload("res://scripts/quests/quest_reference_learning.gd")
 var source_quest_knowledge: Dictionary={}
 const ROOT_PATH := "res://data/skills/"
@@ -84,6 +87,9 @@ var _class_records_key: Array = []
 
 func configure(owner: Node) -> void:
 	world = owner
+	source523 = _plain523
+	_stage_key = 0
+	_staged_records.clear()
 	records.clear();by_id.clear();by_name.clear();source_built_ids.clear()
 	resolved_cache.clear();resolved_signature="";stat_signature=""
 	revision += 1
@@ -156,7 +162,9 @@ func configure(owner: Node) -> void:
 	var prepared: Dictionary = {}
 	var taken: Dictionary = {}
 	source_direct_from = "off" if direct_key.is_empty() else ("baked" if not baked.is_empty() else "built")
+	_unprepared.clear()
 	for record: Dictionary in records:
+		if not source523.profiles.is_empty(): _unprepared[str(record.get("id", ""))] = _packed(record)
 		source523.prepare_estimate(record)
 		var record_id: String = str(record.get("id", ""))
 		if not baked.is_empty() and baked.has(record_id):
@@ -169,29 +177,7 @@ func configure(owner: Node) -> void:
 		else:
 			source523.prepare_source_direct(record)
 			if baked.is_empty(): prepared[record_id] = record.duplicate(true)
-		# TWILIGHT 근사: RequiredSpellClassID = prerequisite skill (learn guard).
-		var required: Array = record.get("source_approx523",{}).get("requires",[])
-		if not required.is_empty():
-			if not relations.has(str(record.id)):relations[str(record.id)]={}
-			relations[str(record.id)]["requires_skill"]=required.duplicate()
-		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
-		drop_replaced_stats(record)
-		# Original 523 only (user rule 2026-12-08): a skill row bound to no
-		# original SpellClass row never runs, whatever profile unblocked it.
-		if not original_spell_bound(record):
-			record["runtime_blocked"] = true
-			record["blocked_reason"] = "원본 523 스킬이 없는 자체 스킬"
-		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
-		preload("res://scripts/skills/archived_rows523.gd").apply(record)
-		source523.prepare_cast_conditions(record)
-		# An official reference row the native 523 route admitted keeps the
-		# roster's unpublished (null) MP / HP / delay / duration; the skill
-		# window and cost checks read them as numbers (the detail view aborted
-		# on float(null), leaving 고스트 아머 ... without buttons).
-		if not bool(record.get("runtime_blocked", false)):
-			for field: String in ["mp", "hp", "cooldown", "duration"]:
-				if record.has(field) and not (record[field] is int or record[field] is float): record[field] = 0
-		record["effect"] = effect_for(record)
+		_finish_record(record, public_profiles)
 	if baked.is_empty() and not direct_key.is_empty() and prepared.size() == records.size():
 		BAKE.write(SOURCE_DIRECT_BAKE, direct_key, {"count": records.size(), "records": prepared})
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
@@ -208,6 +194,32 @@ func configure(owner: Node) -> void:
 		by_name[str(record.name)] = str(record.id)
 	seed_starters()
 
+
+## What follows a record's own original rows, for both readers.
+func _finish_record(record: Dictionary, public_profiles: Dictionary) -> void:
+	# TWILIGHT 근사: RequiredSpellClassID = prerequisite skill (learn guard).
+	var required: Array = record.get("source_approx523",{}).get("requires",[])
+	if not required.is_empty():
+		if not relations.has(str(record.id)):relations[str(record.id)]={}
+		relations[str(record.id)]["requires_skill"]=required.duplicate()
+	REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+	drop_replaced_stats(record)
+	# Original 523 only (user rule 2026-12-08): a skill row bound to no
+	# original SpellClass row never runs, whatever profile unblocked it.
+	if not original_spell_bound(record):
+		record["runtime_blocked"] = true
+		record["blocked_reason"] = "원본 523 스킬이 없는 자체 스킬"
+	# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
+	preload("res://scripts/skills/archived_rows523.gd").apply(record)
+	source523.prepare_cast_conditions(record)
+	# An official reference row the native 523 route admitted keeps the
+	# roster's unpublished (null) MP / HP / delay / duration; the skill
+	# window and cost checks read them as numbers (the detail view aborted
+	# on float(null), leaving 고스트 아머 ... without buttons).
+	if not bool(record.get("runtime_blocked", false)):
+		for field: String in ["mp", "hp", "cooldown", "duration"]:
+			if record.has(field) and not (record[field] is int or record[field] is float): record[field] = 0
+	record["effect"] = effect_for(record)
 
 ## The records the current class may use (permitted(): its classes list
 ## names the job), in catalog order. Every other class's record can never be
@@ -608,6 +620,9 @@ func _projection_signature() -> String:
 func _refresh_resolved_cache() -> String:
 	var signature: String = _projection_signature()
 	if signature != resolved_signature:
+		if _refresh_stages():
+			_stat_read_signature = ""
+			signature = _projection_signature()
 		resolved_signature = signature
 		resolved_cache.clear()
 	return signature
@@ -639,7 +654,98 @@ func resolve(record: Dictionary) -> Dictionary:
 func _relic_signature() -> String:
 	return "|relic:%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools)]
 
+## ---- Enhancement stages (spell_stages523) ----
+var _stages = SOURCE523.STAGES.new()
+var _stage_key: int = 0
+var _unprepared: Dictionary = {} # record id -> _packed() as it was before the original rows were read
+static func _packed(record: Dictionary) -> Array:
+	var bytes: PackedByteArray = var_to_bytes(record)
+	return [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD)]
+var _staged_records: Dictionary = {}
+var dressers: Array[Callable] = [] # what the skill service writes on each record after configure()
+
+## Stage of a skill card: its own enhancement and the worn relic's raise.
+func card_stage(card: Dictionary) -> int:
+	return int(RELIC_LEVELS.level_for(world, int(card.get("GradeID", 0)), RELIC_LEVELS.skill_card_level(world, int(card.get("ID", 0)))).effective_level)
+
+func _any_stage() -> bool:
+	if world == null or _plain523.profiles.is_empty() or LEARNING_SOURCE.not_installed(): return false
+	var cards: Variant = world.get("skill_cards523")
+	if cards != null and cards.get("state") is Dictionary and cards.state.get("cards", {}).values().any(func(card: Dictionary) -> bool: return int(card.get("level", 0)) > 0): return true
+	return world.get("equipped_catalog") is Dictionary and RELIC_LEVELS.ensure_loaded() and bool(RELIC_LEVELS.for_world(world, world.equipped_catalog.get("성물", {})).active)
+
+## Chooses the reader for the stages in force; true when it changed. Runs only
+## after learning, a card, the relic, the class, the level or the weapon changed.
+func _refresh_stages() -> bool:
+	var stages: Dictionary = {}
+	if _any_stage():
+		var roots: Array = []
+		for record: Dictionary in class_records():
+			var spell: int = _spell_of(record)
+			if spell > 0: roots.append(spell)
+		var apart: Dictionary = {}
+		for binding: Dictionary in RELIC_LEVELS.EFFECTS.bindings().get("skills", {}).values(): apart[int(binding.spell_id)] = true
+		if _stages.also.is_empty():
+			for rule: Dictionary in source523.estimated_rules.values():
+				var runs: Array = [int(rule.get("effect_spell", 0)), int(rule.get("runtime", {}).get("effect_spell523", 0))].filter(func(run: int) -> bool: return run > 0)
+				if not runs.is_empty(): _stages.also[int(rule.spell_id)] = runs
+		stages = _stages.collect(roots, card_stage, apart)
+		if stages.spell.is_empty() and stages.buff.is_empty(): stages = {}
+	var key: int = 0 if stages.is_empty() else hash([stages, _plain523.revision, LEARNING_SOURCE.cache_generation()])
+	if key == _stage_key: return false
+	_stage_key = key
+	_staged_records.clear()
+	source523 = _plain523 if stages.is_empty() else SOURCE523.STAGES.staged(_plain523, stages)
+	return true
+
+## The catalog row as it stands with the stage rows: prepared again by the
+## same steps from what it was before them.
+func _stage_record(record: Dictionary) -> Dictionary:
+	var id: String = str(record.get("id", ""))
+	if is_same(source523, _plain523) or not _unprepared.has(id) or not by_id.has(id) or not (is_same(by_id[id], record) or by_id[id] == record): return record
+	if not _staged_records.has(id):
+		var staged: Dictionary = bytes_to_var(_unprepared[id][1].decompress(int(_unprepared[id][0]), FileAccess.COMPRESSION_ZSTD))
+		var spell: int = int(record.get("source_spell_class_id", 0))
+		if spell in SOURCE523.CLAN_BOOK.SPELLS: # built from its rows, not prepared
+			var built: Dictionary = SOURCE523.CLAN_BOOK.record(source523._source_profile(spell).get("profile", {}), source523.bindings.get("class_ids", {}))
+			if not built.is_empty(): staged = built
+		var relation: Variant = relations.get(id)
+		if relation is Dictionary: relations[id] = relation.duplicate(true)
+		source523.prepare_estimate(staged)
+		source523.prepare_source_direct(staged)
+		_finish_record(staged, REFERENCE_PROFILES523.profiles())
+		for dress: Callable in dressers: dress.call(staged)
+		drop_replaced_stats(staged)
+		# Its links to other skills stay as they were.
+		if relation is Dictionary: relations[id] = relation
+		else: relations.erase(id)
+		# A counter written as numbers per weapon: [BuffClass, InvokeOption] of each.
+		for index: int in staged.get("counter_stage", []).size():
+			var option: Array = staged.counter_stage[index]
+			var more: float = source523.stage_add("buff", int(option[0]), "InvokeOption", int(option[1])) / 1000000.0
+			for kind: String in staged.counter_kinds: staged.counter_chances[index][kind] = float(staged.counter_chances[index][kind]) + more
+		# A stage only adds numbers: a passive that keeps a public profile or a
+		# local design goes on with it, and stage_extras adds its rows.
+		if str(staged.get("mode", "")) != str(record.get("mode", "")) or staged.has("source_approx523") != record.has("source_approx523"): staged = record
+		_staged_records[id] = staged
+	return _staged_records[id]
+
+## Skills no stage touches keep reading the plain rows, with their memos.
 func _resolve_uncached(record: Dictionary) -> Dictionary:
+	if is_same(source523, _plain523): return _resolve_with(record)
+	var staged = source523
+	if not _staged_now(record): source523 = _plain523
+	var result: Dictionary = _resolve_with(_stage_record(record))
+	source523 = staged
+	return result
+
+func _staged_now(record: Dictionary) -> bool:
+	return _stages.touches(_spell_of(record), source523.stages, spell_swaps())
+
+func _spell_of(record: Dictionary) -> int:
+	return int(record.get("source_spell_class_id", _plain523.profiles.get(str(record.get("id", "")), {}).get("row", {}).get("ID", 0)))
+
+func _resolve_with(record: Dictionary) -> Dictionary:
 	var result: Dictionary = record.duplicate(true)
 	result["relic_resolved_id"] = str(record.id)
 	var family: Dictionary = {str(record.id):true}
@@ -788,6 +894,7 @@ func _ensure_stat_index() -> void:
 	var job: String = str(world.job_class)
 	var upgrade_ancestors := _static_stat_upgrade_ancestors()
 	var amplifiers: Array = []
+	var stage_parts: Array = []
 	# Prerequisites of single parts: a spirit or awakening skill of another
 	# group is kept but not in use.
 	var in_use: Dictionary = learned.duplicate()
@@ -796,9 +903,12 @@ func _ensure_stat_index() -> void:
 	for record: Dictionary in possible_owned_records():
 		# The passive an active skill brings (ActiveSpellPassiveSpellClassID)
 		# is on while the skill is learned, whatever weapon its cast needs.
+		if record.has("source_active_passive523") and not is_same(source523, _plain523) and _staged_now(record): record = _stage_record(record)
 		if record.has("source_active_passive523") and owned(record) and not level_locked(record) and not school_locked(record) \
 				and record.source_active_passive523.get("requires",[]).all(func(id: String) -> bool: return int(in_use.get(id,0))>0):
 			_group_parts(approx_groups, str(record.id), record.source_active_passive523, approx_weapon, in_use)
+		elif not source523.stages.is_empty() and str(record.get("activation", "")) == "passive" and not record.has("source_approx523") and not record.has("source_direct523") and enabled(record):
+			for part: Dictionary in source523.stage_extras(str(record.id)): stage_parts.append(part)
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
@@ -849,6 +959,7 @@ func _ensure_stat_index() -> void:
 				if not weighted_stat_entries.has(key):weighted_stat_entries[key]=[]
 				weighted_stat_entries[key].append({"minimum":float(condition.weight_min_percent),"value":value})
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
+	_add_stage_parts(approx_groups, stage_parts, approx_weapon, in_use)
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
 		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
@@ -913,6 +1024,15 @@ func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int,
 		var key: String = "%s#%d" % [id, index] if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
 		var rank: Array = [int(group.get("priority",0)), int(group.get("buff_id",0))]
 		if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":{"id":id,"stats":stats,"invokes":invokes}}
+
+## What a stage adds beside the numbers a passive keeps (stage_extras).
+func _add_stage_parts(groups: Dictionary, parts: Array, weapon: int, in_use: Dictionary) -> void:
+	var best: Dictionary = {}
+	for part: Dictionary in parts:
+		if not part.worn.is_empty(): best[int(part.worn.id)] = maxi(int(part.worn.priority), int(best.get(int(part.worn.id), groups.get("group:%d" % int(part.worn.id), {"rank":[0]}).rank[0])))
+	for index: int in parts.size():
+		var part: Dictionary = parts[index]
+		if part.worn.is_empty() or int(part.worn.priority) == int(best[int(part.worn.id)]): _group_parts(groups, "stage:%d" % index, part, weapon, in_use)
 
 ## BuffGroupPriority of the learned passive that gives speed now in this
 ## original BuffGroup, 0 when none does.

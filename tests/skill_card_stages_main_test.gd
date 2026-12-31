@@ -1,0 +1,186 @@
+extends "res://tests/skill_original_effects_main_test.gd"
+## Every skill card (deck 41, 12 of each class) from stage 0 to 3 on actual Main
+## with the original pack. Stage 0 must stay what it was; stage 3 must do what
+## the card's own text (UIBuffCardLevelUpDesc) says.
+##  - without a stage the catalog reads through its one plain reader, and a
+##    record prepared again without a stage is the record it had;
+##  - raised to 3 and back to 0, nothing of the class is left changed;
+##  - a "number" of the text is the change of that stat, chance or time.
+const WEAPONS := {"요정":"활", "총사":"라이플", "투사":"체인소드", "다크엘프":"크로우", "사신":"사이드", "뇌신":"창", "광전사":"도끼", "마법사":"지팡이", "군주":"한손검", "신성검사":"한손검", "암흑기사":"한손검"}
+## Read at the shot, the cast or the kill, not in the resolved skills: 총사's
+## (gunner_spells523_main_test stages()), 트리플 애로우, 오버 히트 (melee weapons) and
+## 데스 리퍼 below.
+const ELSEWHERE: Array[int] = [17274, 17504, 17424, 38071, 350, 64043, 62744]
+## Cards whose stage has no reader in this game yet (reported, not hidden): 래피드
+## 샷, 데스 샷, 썬더 그랩(임팩트), 다크 언데드, 다크 블레이드(어벤져), 세인트 크로스(디바인),
+## 다크 소울(어벤져), 쉐도우 쇼크, 차징 스턴, 베놈 마스터리(데스티니), 체인 라이트닝(미스틱),
+## 스태틱 필드, 라이프 서클(에이스). The test fails when one starts to work, too.
+const NOT_YET: Array[int] = [17324, 44262, 30822, 34982, 36182, 41611, 54734, 6283, 65961, 66291, 69481, 69581, 96022]
+## Text of a card -> [catalog.stat key, sign].
+const STATS := {"AC -":["def", 1], "근거리 명중 +":["meleeHit", 1], "근거리 대미지 +":["meleeDamage", 1], "원거리 회피력 +":["er", 1], "최대 HP +":["hp", 1], "Max HP +":["hp", 1], "최대 MP +":["mp", 1],
+	"Max MP +":["mp", 1], "PVP 대미지 리덕션 +":["pvpDamageReduction", 1], "PVE 대미지 리덕션 +":["pveDamageReduction", 1], "CON +":["con", 1], "MR +":["mr", 1], "공격 속도 +":["attackSpeed", 1],
+	"근거리 치명타 +":["meleeCrit", 1], "대미지 리덕션 +":["damageReduction", 1], "대미지 리덕션 무시 +":["reductionIgnore", 1], "스턴 내성 +":["stunResistance", 1], "물약 회복량 +":["potionFlat", 1], "물약 회복률 +":["potionPct", 1]}
+## Its row 47422 says 50 -> 59 %, the text +8 %: the row counts.
+const ROW_NOT_TEXT := {"셰이프 체인지.status_chance":0.09}
+## Text -> the field of the resolved action that carries it, and its scale.
+const FIELDS := {"스킬 적중 확률 +":[["status_chance", "hit_chance", "reference_hit_chance"], 0.01], "스턴 내성 무시 +":[["resist_ignore"], 1.0]}
+
+func marker() -> String: return "SKILL_CARD_STAGES"
+
+func cases() -> void:
+	ground = world.player.global_position
+	var cards = world.skill_cards523
+	var kept: Dictionary = cards.state.cards.duplicate(true)
+	cards.state.cards.clear()
+	prepared_again()
+	var seen: int = 0
+	var idle: Array = []
+	var slowest: Array = [0, 0, 0]
+	for row: Dictionary in SOURCE.rows("BuffCard"):
+		if int(row.BuffCardDeckID) != 41 or cards.max_stage(int(row.ID)) <= 0: continue
+		seen += 1
+		whole_class(row, cards.skill_key(int(row.ID)))
+		raise(row, 0)
+		var base: Dictionary = shot()
+		check(is_same(catalog.source523, catalog._plain523), "%s: stage 0 reads the plain rows" % row.Name)
+		var plain: int = clocked(row, 0)
+		var raised: int = clocked(row, 3)
+		slowest = [maxi(slowest[0], plain), maxi(slowest[1], raised), maxi(slowest[2], rebuilt())]
+		var up: Dictionary = shot()
+		var changed: Array = up.keys().filter(func(key: String) -> bool: return base.get(key) != up[key])
+		if changed.is_empty(): idle.append(int(row.SpellClassID))
+		else: says(str(row.Name), str(cards.stage_descriptions(int(row.ID)).get(3, "")), base, up)
+		raise(row, 0)
+		var after: Dictionary = shot()
+		check(after == base, "%s: back at 0 the class is as before: %s" % [row.Name, after.keys().filter(func(key: String) -> bool: return base.get(key) != after[key]).slice(0, 5)])
+	idle.sort()
+	var missing: Array = NOT_YET + ELSEWHERE
+	missing.sort()
+	check(seen == 156, "156 cards: %d" % seen)
+	check(idle == missing, "cards without effect: %s, known %s" % [idle, missing])
+	evidence["slowest rebuild usec: stage 0, raised to 3, again at 3"] = slowest
+	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, one: Array) -> int: return sum + one[1].size(), 0)
+	elf()
+	death_reaper()
+	cards.state.cards = kept
+	cards.revision += 1
+
+func prepared_again() -> void:
+	catalog.source523 = catalog.SOURCE523.STAGES.staged(catalog._plain523, {"spell":{}, "buff":{}})
+	var differ: Array = []
+	for id: String in catalog._unprepared:
+		if catalog.by_id.has(id) and catalog._stage_record(catalog.by_id[id]) != catalog.by_id[id]: differ.append(catalog.by_id[id].name)
+	catalog.source523 = catalog._plain523
+	catalog._staged_records.clear()
+	check(differ.is_empty() and catalog._unprepared.size() > 400, "prepared again without a stage, %d records are the same: %s" % [catalog._unprepared.size(), differ])
+
+func whole_class(row: Dictionary, id: String) -> void:
+	var record: Dictionary = catalog.by_id[id]
+	current_job = str(record.get("class", "공용"))
+	for sign: String in {"[정령]":"요정", "[흑정령]":"다크엘프", "단]":"마법사", "단계]":"마법사"}:
+		if str(row.Name).contains(sign) and current_job == "공용": current_job = {"[정령]":"요정", "[흑정령]":"다크엘프"}.get(sign, "마법사")
+	if current_job == "공용": current_job = "마법사"
+	held = WEAPONS.get(current_job, "양손검")
+	arrange([], held, 99)
+	for one: Dictionary in catalog.class_records(): catalog.learned[str(one.id)] = 1
+	catalog.revision += 1
+	catalog.stat_signature = ""
+
+func raise(row: Dictionary, stage: int) -> void:
+	world.skill_cards523.state.cards.clear()
+	if stage > 0: world.skill_cards523.state.cards[str(int(row.ID))] = {"level":stage, "exp":0}
+	world.skill_cards523.revision += 1
+
+func card_row(spell: int) -> Dictionary: return SOURCE.related("BuffCard", "SpellClassID", spell).filter(func(row: Dictionary) -> bool: return int(row.BuffCardDeckID) == 41)[0]
+
+func learned_only(job_name: String, names: Array, weapon_type: String) -> void:
+	current_job = job_name
+	arrange(names, weapon_type, 90)
+
+## 요정: what the shot, the counter and the melee weapon really use.
+func elf() -> void:
+	learned_only("요정", ["트리플 애로우"], "활")
+	for stage: int in [0, 1, 2, 3]:
+		raise(card_row(350), stage)
+		var shot_skill: Dictionary = skills.progression.repeat_skill(record("트리플 애로우"))
+		check(int(shot_skill.get("source523_cast_buff", {}).get("range_damage", 0)) == stage, "트리플 애로우 stage %d: +%d on its shots: %s" % [stage, stage, shot_skill.get("source523_cast_buff", {})])
+		check(int(shot_skill.get("hits", 3)) == int(skills.progression.repeat_skill(record("트리플 애로우")).get("hits", 3)), "and its three arrows")
+	learned_only("요정", ["엘리멘탈 실드", "엘리멘탈 실드(스피릿)"], "활")
+	raise(card_row(37761), 3)
+	var guard: Array = resolved("엘리멘탈 실드(스피릿)").counter_chances
+	check(is_equal_approx(guard[1].ranged, 0.21) and is_equal_approx(guard[1].magic, 0.09) and is_equal_approx(guard[0].melee, 0.33) and is_equal_approx(guard[0].magic, 0.18), "엘리멘탈 실드(스피릿) stage 3: every counter 3 %% more: %s" % [guard])
+	learned_only("요정", ["오버 히트"], "한손검")
+	var school: String = str(catalog.schools.get("요정", "water"))
+	catalog.schools["요정"] = "fire"
+	catalog.revision += 1
+	raise(card_row(64043), 0)
+	var before: float = catalog.stat("reductionIgnorePct")
+	raise(card_row(64043), 3)
+	check(is_equal_approx(catalog.stat("reductionIgnorePct") - before, 5.0), "오버 히트 stage 3 ignores 5 %% more reduction: %s" % (catalog.stat("reductionIgnorePct") - before))
+	catalog.schools["요정"] = school
+	learned_only("요정", ["엘리멘탈 웨폰"], "활")
+	for stage: int in [0, 3]:
+		raise(card_row(77821), stage)
+		catalog.stat("hp")
+		skills.local_runtime._elemental_weapon_key = []
+		var worn: Dictionary = skills.local_runtime.elemental_weapon()
+		check(int(worn["equipment523_element_flat_" + str(worn.element)]) == (20 if stage > 0 else 15), "엘리멘탈 웨폰 stage %d: element damage %s" % [stage, worn])
+	raise(card_row(350), 0)
+
+func death_reaper() -> void:
+	learned_only("사신", ["데스 리퍼"], "사이드")
+	for stage: int in [0, 3]:
+		raise(card_row(62744), stage)
+		catalog.stat("hp")
+		world.hp = 100
+		skills.original_procs.on_kill()
+		check(world.hp - 100 == 2 + stage, "데스 리퍼 stage %d heals %d a kill" % [stage, world.hp - 100])
+	raise(card_row(62744), 0)
+
+## The time of the whole rebuild after a stage changed.
+func clocked(row: Dictionary, stage: int) -> int:
+	raise(row, stage)
+	return rebuilt()
+
+## As after a weapon change.
+func rebuilt() -> int:
+	catalog.resolved_signature = "" # as after any change
+	catalog.stat_signature = ""
+	var from: int = Time.get_ticks_usec()
+	catalog.stat("hp")
+	return Time.get_ticks_usec() - from
+
+func shot() -> Dictionary:
+	var result: Dictionary = {}
+	catalog.stat("hp")
+	skills.hit_stats()
+	for record: Dictionary in catalog.class_records():
+		var one: Dictionary = catalog.resolve(record)
+		one.erase("relic_spell_effect")
+		for key: String in one: result[str(record.name) + "." + key] = one[key]
+		if str(record.get("mode", "")) in ["buff", "counter", "stealth"]:
+			for buff: int in skills.invokes._skill_buffs(str(record.id), str(record.name)): result["worn %s %d" % [record.name, buff]] = skills.invokes.reader.buff_invokes(buff).map(func(invoke: Dictionary) -> Array: return [invoke.option_id, invoke.chance])
+	for key: String in catalog.static_stat_totals: result["stat:" + key] = catalog.static_stat_totals[key]
+	for kind: String in ["spell", "amplify", "counter", "illusion", "aura"]: result["invokes:" + kind] = var_to_str(skills.invokes.of(kind))
+	result["procs"] = skills.original_procs.options().map(func(option: Dictionary) -> Array: return [option.key, option.get("chance"), option.get("waves")])
+	if current_job == "요정":
+		skills.local_runtime._elemental_weapon_key = []
+		result["elemental weapon"] = skills.local_runtime.elemental_weapon().duplicate()
+	return result
+
+## Each number of the text that has a plain place to look at.
+func says(name: String, text: String, base: Dictionary, up: Dictionary) -> void:
+	for line: String in text.split("\n"):
+		line = line.strip_edges()
+		for words: String in STATS:
+			if not line.begins_with(words) or line.ends_with("%") != (words in ["공격 속도 +", "근거리 치명타 +", "스턴 내성 +", "물약 회복률 +"]): continue
+			var key: String = "stat:" + str(STATS[words][0])
+			var more: float = float(up.get(key, 0.0)) - float(base.get(key, 0.0))
+			if not is_zero_approx(more): check(is_equal_approx(more, float(line.trim_prefix(words).trim_suffix("%"))), "%s: %s, %s rose by %s" % [name, line, key, more])
+		for words: String in FIELDS:
+			if not line.begins_with(words): continue
+			var wanted: float = float(line.trim_prefix(words).trim_suffix("%")) * float(FIELDS[words][1])
+			for key: String in up:
+				if not up[key] is Dictionary and str(key).get_slice(".", 1) in FIELDS[words][0]:
+					var more: float = float(up[key]) - float(base.get(key, 0.0))
+					if not is_zero_approx(more): check(absf(more - float(ROW_NOT_TEXT.get(key, wanted))) < 0.0005, "%s: %s, %s rose by %s" % [name, line, key, more])

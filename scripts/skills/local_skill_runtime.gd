@@ -113,6 +113,7 @@ func stat(key: String) -> float:
 ## the worn weapon, {} when it gives nothing. Hits read it several times, so it
 ## is worked out again only when one of its inputs or the frame changes.
 const ELEMENTAL_WEAPON := "lmref_46c10825f5f82a80"
+const STAGE_ELEMENT := 5
 var _elemental_weapon: Dictionary = {}
 var _elemental_weapon_no_flat: Dictionary = {}
 var _elemental_weapon_key: Array = []
@@ -137,6 +138,8 @@ func elemental_weapon() -> Dictionary:
 		_elemental_weapon.element = key[2]
 		_elemental_weapon_no_flat = _elemental_weapon.duplicate()
 		_elemental_weapon["equipment523_element_flat_" + str(key[2])] = int(row.get("element_flat",0))
+		# Stages name another exclusive option group (32, 42); the card says "속성 대미지 +5" at each.
+		if catalog.source523.stage_add("buff",int(part.buff_class_id),"InvokeOptionExclusiveGroupID") != 0.0: _elemental_weapon["equipment523_element_flat_" + str(key[2])] += STAGE_ELEMENT
 		break
 	return _elemental_weapon
 
