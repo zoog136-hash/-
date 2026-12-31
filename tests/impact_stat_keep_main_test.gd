@@ -54,9 +54,18 @@ func strike(seed_value: int, skill: Dictionary, keep: bool, at: int, during: Cal
 	for monster: TwilightMonster in crowd: (monster as HookedMonster).during = Callable()
 	lines = world.hud.log_history.duplicate()
 	var struck: Array = []
+	# One scope of its own: outside the impact nothing is kept.
+	world._stat_memo_begin()
+	var sheet: Array = [world._effective_attribute("INT"), world._magic_damage_stat(), world._effective_max_hp(), world._character_stats_snapshot().duplicate(true)]
+	world._stat_memo_end()
 	for index: int in crowd.size(): struck.append([crowd[index].hp, crowd[index].mp, crowd[index].damage_hit_count - int(hits[index]), crowd[index].last_damage_amount, crowd[index].dead])
 	return [world.rng.state, struck, world.hp, world.mp, world.level, world.experience, world.gold, world.active_skill_buffs.duplicate(true), world.active_item_buffs.duplicate(true),
-		service.stacks.duplicate(true), world.skill_cooldowns.duplicate(true), lines, world._effective_attribute("INT"), world._magic_damage_stat(), world._effective_max_hp(), world._character_stats_snapshot().duplicate(true)]
+		service.stacks.duplicate(true), world.skill_cooldowns.duplicate(true), lines] + sheet
+
+## Both results are written out only when they differ (long texts).
+func equal_result(kept: Array, anew: Array, label: String) -> void:
+	var equal: bool = var_to_bytes(kept) == var_to_bytes(anew)
+	ck(equal, label if equal else "%s\n%s\n%s" % [label, kept, anew])
 
 func behavior() -> void:
 	install_definitions()
@@ -104,11 +113,12 @@ func behavior() -> void:
 	var seen: Dictionary = {}
 	for name: String in cases:
 		for kind: String in skills:
-			for seed_value: int in range(1, 9):
+			# One seed for every place in the crowd the change can come at.
+			for seed_value: int in range(1, MONSTERS):
 				var at: int = seed_value % (MONSTERS - 1)
 				var anew: Array = strike(seed_value, skills[kind], false, at, cases[name])
 				var kept: Array = strike(seed_value, skills[kind], true, at, cases[name])
-				ck(var_to_bytes(kept) == var_to_bytes(anew), "%s, %s, seed %d: the same rolls and result\n%s\n%s" % [name, kind, seed_value, kept, anew])
+				equal_result(kept, anew, "%s, %s, seed %d: the same rolls and result" % [name, kind, seed_value])
 				ck(world._worn_hold_depth == 0 and world._stat_keep_depth == 0 and world._worn_held.is_empty() and world._stat_memo.is_empty() and world._stat_memo_inputs.is_empty(), "%s: nothing is kept after the impact" % name)
 				for row: Array in kept[1]:
 					if int(row[2]) > 0: struck += 1
@@ -122,7 +132,7 @@ func behavior() -> void:
 		for seed_value: int in range(1, 5):
 			var anew: Array = strike(seed_value, storm(), false, 0, Callable(), dying)
 			var kept: Array = strike(seed_value, storm(), true, 0, Callable(), dying)
-			ck(var_to_bytes(kept) == var_to_bytes(anew), "monster %d dies, seed %d: the same rolls, rewards and result\n%s\n%s" % [dying, seed_value, kept, anew])
+			equal_result(kept, anew, "monster %d dies, seed %d: the same rolls, rewards and result" % [dying, seed_value])
 	sharing()
 
 ## The scopes of one impact really share, and what they share is dropped.
