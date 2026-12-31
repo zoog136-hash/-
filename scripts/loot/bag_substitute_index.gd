@@ -38,6 +38,8 @@ static func ensure() -> bool:
 		# Item 0 matches nothing: the call only builds the index.
 		OWNER._substitute_for({"ID":0})
 		if ready(identity) and not key.is_empty() and valid(OWNER._substitutes): BAKE.write(NAME, key, OWNER._substitutes)
+	OWNER._substitute_keys(0) # its groups by item, under the loading screen too
+	OWNER._substitute_keys(0) # its groups by item, under the loading screen too
 	FRAME_HITCH.detail("drop.bag_substitutes", started)
 	return ready(identity)
 
