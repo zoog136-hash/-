@@ -10011,6 +10011,9 @@ func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 		item_id = int(record.get("source_item_class_id", 0))
 	elif record.get("source") == "inven" and str(record.get("sourceId", "")).is_valid_int():
 		item_id = int(record.sourceId)
+	elif record.get("source_original_item") is Dictionary:
+		# Not a native record, but it carries its own original row.
+		item_id = int(record.source_original_item.get("ID", 0))
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
