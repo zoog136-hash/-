@@ -794,6 +794,9 @@
   "counted_waters_main_test": {
    "reason": "Older saves with one entry per 축복의 성수 are loaded, saved, reloaded, used, stored, dropped, deleted and granted on actual Main with the original items. Without the pack only the conversion rules run (partial)."
   },
+  "bound_waters_store_main_test": {
+   "reason": "The bound blessing waters need the original item rows: on actual Main storing, 모두 맡기기, 자동 보관 and dropping are refused, stored and dropped ones come back, and the unbound ones move as before. Without the pack only that nothing is refused runs (partial)."
+  },
   "counted_waters_accounts_main_test": {
    "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
   },
