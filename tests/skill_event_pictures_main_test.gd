@@ -15,6 +15,7 @@ const WAVE := "헤라클레스"
 const STONE := "인장석"
 var who: String = "요정" # the body drawn: a cast with another class's would bind it anew
 var parry_group: Array = [] # sprites in their Order
+var critical_group: Array = [] # those of a critical parry
 var wave_group: Array = []
 
 func job() -> String: return who
@@ -68,7 +69,7 @@ func pref(on: bool) -> void:
 
 ## One received hit: [evaded, pictures of the parry].
 func struck(foe: TwilightMonster, kind: String = "melee") -> Array:
-	var shown: Array = of(started(func() -> void: skills.incoming_damage(foe, kind, 50)), parry_group)
+	var shown: Array = of(started(func() -> void: skills.incoming_damage(foe, kind, 50)), parry_group + critical_group)
 	return [skills.last_evaded, shown]
 
 func parrying(offset: Vector2 = Vector2(60, 0)) -> TwilightMonster:
@@ -90,6 +91,9 @@ func rows() -> void:
 	var parry: Array = group_of(int(groups.keys()[0]))
 	parry_group = parry.map(func(row: Dictionary) -> int: return int(row.SpriteID))
 	check(parry.size() == 3 and parry.all(func(row: Dictionary) -> bool: return int(row.Order) == int(parry[0].Order) and int(row.Probability) == int(parry[0].Probability)), "three pictures of the same Order and Probability: %s" % [parry_group])
+	var critical: Array = [15378, 15428, 15478, 15488].map(func(id: int) -> int: return int(SOURCE.row("InvokeOption", id).TargetEffectSpriteGroupID))
+	critical_group = group_of(critical[0]).map(func(row: Dictionary) -> int: return int(row.SpriteID))
+	check(critical.all(func(id: int) -> bool: return id == critical[0]) and critical_group.size() == 3 and not critical_group.any(func(id: int) -> bool: return id in parry_group), "three others of a critical parry: %s" % [critical_group])
 	var spell: Dictionary = SOURCE.row("SpellClass", 113902)
 	var wave: Array = group_of(int(spell.AdditionalEffectSpriteGroupID))
 	wave_group = wave.map(func(row: Dictionary) -> int: return int(row.SpriteID))
@@ -114,7 +118,20 @@ func parries() -> void:
 			if not node.global_position.is_equal_approx(world.player.global_position) or not node.top_level: wrong += 1
 	evidence["parries"] = [parried, drawn]
 	check(parried > 40 and wrong == 0, "one picture for each parry, on the player, none without: %d of 400, %d wrong" % [parried, wrong])
-	check(parry_group.all(func(id: int) -> bool: return absf(float(drawn.get(id, 0)) - parried / 3.0) < 5.0 * sqrt(parried * 2.0 / 9.0)), "each of the three about as often: %s" % [drawn])
+	var criticals: int = critical_group.reduce(func(sum: int, id: int) -> int: return sum + int(drawn.get(id, 0)), 0)
+	var plain: int = parried - criticals
+	check(criticals == int(skills.event_counts.get("invoke:15378", 0)) + int(skills.event_counts.get("invoke:15428", 0)) and criticals > 0, "the critical picture for each critical parry: %d" % criticals)
+	check(parry_group.all(func(id: int) -> bool: return absf(float(drawn.get(id, 0)) - plain / 3.0) < 5.0 * sqrt(plain * 2.0 / 9.0)), "each of the three about as often: %s" % [drawn])
+	# The hit of a critical one shows its own explosion on the attacker.
+	var burst: int = int(SOURCE.row("SpellClass", 87898).EffectExplosionSpriteID)
+	var hits: Array = []
+	for i: int in 2000:
+		var before: int = int(skills.event_counts.get("invoke:15378", 0))
+		var nodes: Array = started(func() -> void: skills.incoming_damage(foe, "melee", 50))
+		if int(skills.event_counts.get("invoke:15378", 0)) == before: continue
+		hits.append(of(nodes, [burst]).size())
+		if hits.size() == 5: break
+	check(hits == [1, 1, 1, 1, 1], "%d once for each critical hit: %s" % [burst, hits])
 	# Turned to the attacker.
 	for way: Array in [[Vector2(60, 0), 0], [Vector2(0, 60), 2], [Vector2(-60, 0), 4], [Vector2(0, -60), 6]]:
 		foe.global_position = world.player.global_position + way[0]
@@ -268,7 +285,7 @@ func not_in_the_pack() -> void:
 	var whole: Dictionary = EFFECT.cooked_domain_index
 	var lacking: Dictionary = whole.duplicate()
 	lacking["domains"] = whole.domains.duplicate()
-	for id: int in parry_group + wave_group: lacking.domains.erase("sprite:%d" % id)
+	for id: int in parry_group + critical_group + wave_group: lacking.domains.erase("sprite:%d" % id)
 	EFFECT.cooked_domain_index = lacking
 	if "_groups" in PICTURES: PICTURES._groups.clear()
 	EFFECT.raw_effects_in_play = false
@@ -366,6 +383,6 @@ func cost() -> void:
 	catalog.learned[str(catalog.record_for(PARRY).id)] = 1
 	var names: Array = PREWARM.selections(world).filter(func(entry: Array) -> bool: return str(entry[0]).begins_with("group_") and entry[1].get("ok", false)).map(func(entry: Array) -> int: return int(entry[1].sprite_id))
 	names.sort()
-	var wanted: Array = parry_group + wave_group
+	var wanted: Array = parry_group + critical_group + wave_group
 	wanted.sort()
 	check(names == wanted, "prepared ahead: %s" % [names])

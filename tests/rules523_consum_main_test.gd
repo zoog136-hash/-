@@ -602,6 +602,14 @@ func merchant() -> void:
 	var hidden: Dictionary = world.source_shop.catalog.record("MerchantGoods", 51991)
 	check(int(hidden.get("ItemClassID", 0)) == 344221 and not world.source_shop.merchant_class_problem(hidden, {}).is_empty() and not world.source_shop.quote_merchant(51991, 1).get("ok", false), "벨크 does not list or sell 마리엘라의 축복, which does nothing here")
 	check(str(world.source_shop.quote_merchant(51991, 1).get("reason", "")) == world.source_shop.RETIRED_ITEMS.REASON, "for that reason")
+	# MerchantGoods -> ItemClass of the other goods that do nothing here.
+	var useless: Dictionary = {3681:1128, 10563:1128, 17094:1128, 45432:1128, 3691:762, 10573:762, 17104:762, 45442:762, 19292:142772, 35832:223832, 10971:30551, 18124:133074}
+	for goods: int in useless:
+		var row: Dictionary = world.source_shop.catalog.record("MerchantGoods", goods)
+		check(int(row.get("ItemClassID", 0)) == useless[goods] and int(row.get("DialogActionTypeID", 0)) == 1 and world.source_shop.merchant_class_problem(row, {}) == world.source_shop.RETIRED_ITEMS.REASON, "goods %d is off the shelf" % goods)
+		check(str(world.source_shop.quote_merchant(goods, 1).get("reason", "")) == world.source_shop.RETIRED_ITEMS.REASON, "and is not sold: %d" % goods)
+	for goods: int in [9771, 10061]:
+		check(world.source_shop.merchant_class_problem(world.source_shop.catalog.record("MerchantGoods", goods), {}).is_empty(), "the merchant still buys %d back" % goods)
 	for goods: int in [52001, 52061]:
 		var quote: Dictionary = world.source_shop.quote_merchant(goods, 1)
 		check(quote.get("ok", false), "벨크 sells %d: %s" % [goods, quote.get("reason", "")])

@@ -25,7 +25,6 @@ const ONCE_PER_CHARACTER: Dictionary = {110853:true}
 const HIDDEN_UNBUYABLE: Dictionary = {
 	1471:"paid with TestItem 6171, a tutorial currency nothing gives",
 	95441:"MarketRestrictionType 12 and AdditionalService 101 (Unit 281) have no owner",
-	85582:"MarketRestrictionType 12 and AdditionalService 82 (Unit 281) have no owner",
 }
 ## The local shop lifts the original daily counts (source523_shop_catalog
 ## market_purchase_restrictions). User decision 2026-12-24 "하루 3개": 54204

@@ -201,8 +201,8 @@ static func tabs_for(job: String) -> Array[String]:
 ## The 계열 전환 button the job shows: 속성 변경 (요정), 디버프 (마법사) or none.
 ## User decision 2026-12-11 ("원본처럼"): the original Skill_All 속성 변경
 ## (Btn_Property) is back for the 요정, replacing the 2026-11-21 removal for
-## it. 디버프 (마법사) stays hidden (not asked).
-const GROUP_CONVERSION_JOBS: Array[String]=["요정"]
+## it. 디버프 (마법사, Btn_MagicMaster) is back too (user decision 2026-12-31).
+const GROUP_CONVERSION_JOBS: Array[String]=["요정","마법사"]
 
 static func group_button(job: String) -> String:
 	return {"요정":"Btn_Property","마법사":"Btn_MagicMaster"}.get(job,"")
@@ -371,7 +371,7 @@ func _amount_text(record: Dictionary) -> String:
 func _group_conversion_ready(hud: Node) -> bool:
 	var world: Node=hud.get_parent()
 	var conversion: Variant=world.get("spell_group_conversion") if world!=null else null
-	return conversion is Object and str((conversion as Object).get("problem"))=="" and hud.has_method("_navigate")
+	return conversion is Object and str((conversion as Object).call("opening_problem"))=="" and hud.has_method("_navigate")
 
 ## 스킬 카드: the 스킬 카드 window (the menu's own entry).
 func _skill_cards_requested() -> Dictionary:
@@ -388,7 +388,7 @@ func _group_requested() -> Dictionary:
 	if not _group_conversion_ready(hud):
 		var world: Node=hud.get_parent()
 		var conversion: Variant=world.get("spell_group_conversion") if world!=null else null
-		var problem: String=str((conversion as Object).get("problem")) if conversion is Object else "계열 전환을 사용할 수 없습니다"
+		var problem: String=str((conversion as Object).call("opening_problem")) if conversion is Object else "계열 전환을 사용할 수 없습니다"
 		if hud.has_method("show_message"):hud.call("show_message",problem)
 		return {"ok":false,"handled":true,"code":"source_skill_window_group_conversion_unavailable","reason":problem}
 	close()

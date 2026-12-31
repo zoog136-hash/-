@@ -22,6 +22,7 @@ const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const CashMarket=preload("res://scripts/shop/source523_cash_market.gd")
+const GenderChange=preload("res://scripts/characters/gender_change523.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Tickets=preload("res://scripts/shop/source523_inventory_tickets.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -715,6 +716,8 @@ func _buy(id: int) -> Dictionary:
 	if _purchased(id):
 		hud.call("show_message",CashMarket.PURCHASED_REASON)
 		return {"ok":true,"refused":CashMarket.PURCHASED_REASON}
+	# 클래스 성별 변경 is bought in its own window, also shown to a short wallet.
+	if id==GenderChange.PURCHASE:return {"ok":true,"gender_change":hud.call("open_gender_change")}
 	var quote: Dictionary=runtime.call("quote",id,1)
 	if not quote.get("ok",false):
 		var reason: String=str(quote.get("reason","구매할 수 없는 상품입니다"))

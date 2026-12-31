@@ -19,6 +19,7 @@ const TEXT_TABLE := "UITextData_Korean"
 
 ## [original table, ID, the same sentence when the definition archive is absent]
 const SHORTAGE := [TEXT_TABLE, 45721, "%param%(이)(가) 부족합니다."]
+const LOCKED := [TEXT_TABLE, 42121, "{0} 아이템이 잠겨있어 진행 되지 않습니다. 잠금을 풀고 재시도 해주세요."]
 const SKILL_MATERIAL := [ERROR_TABLE, 1541, "마법재료가 부족합니다."]
 const ITEM_MATERIAL := [ERROR_TABLE, 441, "아이템 사용에 필요한 재료가 부족합니다."]
 const ITEM_COUNT := [ERROR_TABLE, 421, "사용할 아이템 개수가 부족합니다."]
@@ -102,6 +103,13 @@ static func material(name: String) -> String:
 	var plain: String = IDENTITY.plain_text(name).replace(" (각인)", "").strip_edges()
 	if plain.is_empty(): return original(SKILL_MATERIAL)
 	return IDENTITY.particles(original(SHORTAGE).replace("%param%", plain), plain)
+
+## A material that is there, but behind the bag's lock.
+static func locked(name: String) -> String:
+	return original(LOCKED).replace("{0}", IDENTITY.plain_text(name).replace(" (각인)", "").strip_edges())
+
+static func says_locked(text: String) -> bool:
+	return text.ends_with(original(LOCKED).get_slice("{0}", 1))
 
 static func developer(text: String) -> bool:
 	text = text.replace("결정체", "") # 흑마법 결정체, 에테르 결정체 are materials, not an owner's "정체"

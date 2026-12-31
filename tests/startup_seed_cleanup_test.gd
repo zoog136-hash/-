@@ -1,12 +1,14 @@
 extends SceneTree
 ## startup_seed_cleanup.gd: seeds of older add-ons are removed only after a
 ## sealed build loaded with its own, the newest earlier one always stays, and
-## a cleanup cut short at any file resumes. The installs have the shape of the
+## a cleanup cut short at any file resumes. Once a start of the same build
+## missed nothing and stored a save, the next one removes that one too. The installs have the shape of the
 ## phone's: a game pack with two seed folders and add-ons a3 to a8 with two
 ## each, recorded in source523_addons.json in install order.
 const CLEANUP := preload("res://scripts/boot/startup_seed_cleanup.gd")
 const SEEDS := preload("res://scripts/boot/startup_bake_pack.gd")
 const CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
+const LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const GC := preload("res://scripts/boot/user_data_gc.gd")
 var KEY := "a".repeat(64)
 var SOURCE := "1".repeat(64)
@@ -84,6 +86,9 @@ func boot(made: Dictionary, name: String) -> void:
 	SEEDS.select(made.base, "", SOURCE)
 	SEEDS._published = {"source": SOURCE, "tag": "startup-523.1", "pins": pins, "indexes": indexes}
 	SEEDS.refresh_published(made.base)
+	# A new process: nothing missed yet, nothing proven here.
+	LOG.reset_for_test("user://seed_cleanup_log")
+	CLEANUP._proved_here = false
 
 ## Runs a cleanup to its end, or until `stop` says the app closed there.
 func clean(made: Dictionary, stop: Callable = Callable()) -> Node:
@@ -100,7 +105,15 @@ func clean(made: Dictionary, stop: Callable = Callable()) -> Node:
 		await process_frame
 	check(Time.get_ticks_msec() - began < 60000, "the cleanup ends")
 	await process_frame
+	# Without a world nothing will be saved: this start closes here.
+	if current_scene == null: close()
 	return node if is_instance_valid(node) else null
+
+func close() -> void:
+	var node: Node = root.get_node_or_null(CLEANUP.NODE_NAME)
+	if node == null: return
+	root.remove_child(node)
+	node.free()
 
 func untouched(made: Dictionary, label: String) -> void:
 	var base: String = made.base
@@ -110,11 +123,20 @@ func untouched(made: Dictionary, label: String) -> void:
 
 func _initialize() -> void: run.call_deferred()
 
+func version(number: int) -> void:
+	CLEANUP.build_info = "user://seed_cleanup_build_info.json"
+	put(ProjectSettings.globalize_path(CLEANUP.build_info), JSON.stringify({"version_code": number}))
+
 func run() -> void:
+	version(1)
 	await all_installed()
 	await only_up_to_a7()
 	await reinstalled_older()
 	await cut_short()
+	await proven_build()
+	await proven_cut_short()
+	await not_proven()
+	changes_only_add_on()
 	ahead_of_its_update()
 	await refusals()
 	await real_start_and_installer()
@@ -212,6 +234,142 @@ func cut_short() -> void:
 		if alive(made, "a5") + alive(made, "a6") != 0 or alive(made, "a7") != 2 or alive(made, "a8") != 2 or recorded(made) != made.a7 + made.a8:
 			check(false, "resumed after %d frames: a5 %d a6 %d a7 %d a8 %d" % [limit, alive(made, "a5"), alive(made, "a6"), alive(made, "a7"), alive(made, "a8")])
 	check(worst > 0, "some closings fell between two folders")
+
+## A world whose save runtime counts stored saves, as the game scene.
+func world() -> Node:
+	var runtime := GDScript.new()
+	runtime.source_code = "extends RefCounted\nvar save_writes: int = 4\nvar _last_payload_hash: String = \"\"\n"
+	runtime.reload()
+	var script := GDScript.new()
+	script.source_code = "extends Node\nvar equipment_collections: RefCounted\n"
+	script.reload()
+	var node: Node = script.new()
+	node.equipment_collections = runtime.new()
+	root.add_child(node)
+	current_scene = node
+	return node
+
+func leave(node: Node) -> void:
+	close()
+	current_scene = null
+	root.remove_child(node)
+	node.free()
+
+func save(node: Node) -> void:
+	node.equipment_collections.save_writes += 1
+	node.equipment_collections._last_payload_hash = KEY
+
+func proof(made: Dictionary) -> Dictionary:
+	return CLEANUP._json(str(made.base).path_join(CLEANUP.PROOF))
+
+## One start of `name`'s build that stores a save when `saves`, then closes.
+func start(made: Dictionary, name: String, saves: bool, missed: String = "") -> void:
+	boot(made, name)
+	if not missed.is_empty(): LOG.cache(missed, "missing")
+	var scene: Node = world()
+	await clean(made)
+	for frame: int in 3: await process_frame
+	if saves: save(scene)
+	for frame: int in 3: await process_frame
+	leave(scene)
+
+func proven_build() -> void:
+	var made: Dictionary = phone(["a6", "a7", "a8"])
+	await start(made, "a8", false)
+	check(proof(made).is_empty() and alive(made, "a6") == 0 and alive(made, "a7") == 2, "without a stored save the build is not proven and the earlier seed stays")
+	await start(made, "a8", true)
+	check(proof(made).get("startup") == made.a8 and alive(made, "a7") == 2, "the start that stores a save records it and removes nothing more")
+	# The same process loading the game again is not the next start.
+	var scene: Node = world()
+	await clean(made)
+	check(alive(made, "a7") == 2, "a second load in the same process does not use its own proof")
+	leave(scene)
+	version(2)
+	await start(made, "a8", false)
+	check(alive(made, "a7") == 2, "an update with the same seeds is a build of its own")
+	version(1)
+	await start(made, "a8", false)
+	check(alive(made, "a7") == 0 and alive(made, "a8") == 2 and recorded(made) == made.a8, "the next start removes the earlier seed and its record")
+	untouched(made, "proven a8")
+	check(not FileAccess.file_exists(str(made.base).path_join(CLEANUP.PROOF + ".pending")), "no unfinished file is left")
+	GC.run(made.base, "install")
+	boot(made, "a8")
+	check(CARRY.sealed_complete() and alive(made, "pack") == 2, "the build still has all of its own data")
+	# An add-on installed ahead stays through a proven cleanup.
+	made = phone(["a7", "a8", "a9"])
+	await start(made, "a8", true)
+	await start(made, "a8", false)
+	check(alive(made, "a7") == 0 and alive(made, "a8") == 2 and alive(made, "a9") == 2, "an add-on installed ahead of its update stays")
+	# a9's update: a8 is kept again until a9 is proven.
+	await start(made, "a9", false)
+	check(alive(made, "a8") == 2 and alive(made, "a9") == 2, "a proof of the last build says nothing about the next")
+
+func proven_cut_short() -> void:
+	var partial := 0
+	for limit: int in range(1, 24, 2):
+		var made: Dictionary = phone(["a7", "a8"])
+		await start(made, "a8", true)
+		boot(made, "a8")
+		var frames := [0]
+		await clean(made, func(_node: Node) -> bool:
+			frames[0] += 1
+			return frames[0] > limit)
+		if recorded(made).size() == 3 or alive(made, "a7") == 1: partial += 1
+		GC.run(made.base, "install")
+		boot(made, "a8")
+		if not check(CARRY.sealed_complete(), "closed after %d frames: the next start has all of its own data" % limit): return
+		await clean(made)
+		if alive(made, "a7") != 0 or alive(made, "a8") != 2 or recorded(made) != made.a8: check(false, "a proven cleanup resumes after %d frames" % limit)
+		untouched(made, "cut short")
+	check(partial > 0, "some closings fell inside the earlier seed")
+
+func not_proven() -> void:
+	var made: Dictionary = phone(["a7", "a8"])
+	await start(made, "a8", true, BIG[0])
+	check(proof(made).is_empty(), "a start that missed one of its own bakes proves nothing")
+	await start(made, "a8", true, "not_in_any_seed")
+	check(proof(made).get("startup") == made.a8, "a bake no seed holds does not count")
+	await start(made, "a8", false, SMALL[0])
+	check(alive(made, "a7") == 2, "a start that missed one removes nothing even when proven")
+	for wrong: Dictionary in [{"build": "0".repeat(64), "startup": made.a8}, {"build": CLEANUP.build_id(), "startup": made.a7}, {"build": CLEANUP.build_id()}]:
+		put(str(made.base).path_join(CLEANUP.PROOF), JSON.stringify(wrong))
+		await start(made, "a8", false)
+		check(alive(made, "a7") == 2, "another build's or other seeds' proof does not count: %s" % ",".join(wrong.keys()))
+	put(str(made.base).path_join(CLEANUP.PROOF), "[]")
+	check(not CLEANUP.proven(made.base, PackedStringArray(made.a8), CLEANUP.build_id()), "a damaged proof is none")
+	put(str(made.base).path_join(CLEANUP.PROOF), JSON.stringify({"build": "", "startup": made.a8}))
+	check(not CLEANUP.proven(made.base, PackedStringArray(made.a8), ""), "a build without a version stamp is never proven")
+	# A save whose file did not match its bytes is not a stored one.
+	DirAccess.remove_absolute(str(made.base).path_join(CLEANUP.PROOF))
+	boot(made, "a8")
+	var scene: Node = world()
+	await clean(made)
+	scene.equipment_collections.save_writes += 1
+	for frame: int in 3: await process_frame
+	check(proof(made).is_empty(), "an unverified save proves nothing")
+	save(scene)
+	for frame: int in 3: await process_frame
+	check(not proof(made).is_empty() and not root.has_node(CLEANUP.NODE_NAME), "a verified one does, and the watch ends")
+	leave(scene)
+
+## a15 and a17 hold only what changed since a14.
+func changes_only_add_on() -> void:
+	var made: Dictionary = phone(["a13", "a14"])
+	made["a17"] = [shard(made.base, [BIG[0], SMALL[0]], "a17")]
+	made["a18"] = [shard(made.base, BIG, "a18"), shard(made.base, SMALL, "a18")]
+	var record: Dictionary = CLEANUP._json(str(made.base).path_join("source523_addons.json"))
+	record.startup = made.a13 + made.a14 + made.a17 + made.a18
+	put(str(made.base).path_join("source523_addons.json"), JSON.stringify(record))
+	stamp(made, {"a13": "10", "a14": "20", "a17": "30", "a18": "40"})
+	made["a17 whole"] = made.a14 + made.a17
+	boot(made, "a18")
+	var plan: Dictionary = CLEANUP.plan(made.base, CLEANUP.sealed_pins())
+	check(plan.previous.size() == 3 and has_all(plan.previous, made["a17 whole"]) and has_all(plan.remove, made.a13), "an earlier add-on of changes stays with the seed it changes")
+	plan = CLEANUP.plan(made.base, CLEANUP.sealed_pins(), true)
+	check(plan.previous.is_empty() and plan.remove.size() == 5 and Array(plan.own) == made.a18, "proven: both go")
+	boot(made, "a17 whole")
+	plan = CLEANUP.plan(made.base, CLEANUP.sealed_pins(), true)
+	check(has_all(plan.own, made["a17 whole"]) and has_all(plan.ahead, made.a18) and Array(plan.remove).size() == 2 and has_all(plan.remove, made.a13), "the seed the running add-on changes is its own and never goes")
 
 func refusals() -> void:
 	var made: Dictionary = phone(["a6", "a7", "a8"])

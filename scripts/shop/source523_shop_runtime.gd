@@ -7,6 +7,7 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
+const GenderChange = preload("res://scripts/characters/gender_change523.gd")
 const MARKET = preload("res://scripts/shop/market_removal_policy523.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
 const Economy = preload("res://scripts/shop/source523_shop_economy.gd")
@@ -679,6 +680,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
 		if castle and CastleShop.met(id,row): continue
+		if counter_key.is_empty() and GenderChange.is_service_rule(id,row): continue
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
 			if int(world.level) < int(row.Value): return fail("구매 레벨이 부족합니다")
@@ -687,7 +689,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var unit: int = int(row.DurationUnitId)
 			# Converted cash offers use TWILIGHT's offline default (05:00 KST) unless
 			# an explicit policy supplies the reset; other offers stay fail-closed.
-			var cash: bool = counter_key.is_empty() and CashMarket.listed(id)
+			var cash: bool = counter_key.is_empty() and (CashMarket.listed(id) or id == GenderChange.PURCHASE)
 			var reset: int = int(period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0))
 			var offset: Variant = calendar_offset_minutes if calendar_offset_minutes != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES
 			if castle:
@@ -778,6 +780,8 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 		var product: Dictionary = link.product.definition
 		# User decision: diamonds inside a converted cash offer are not granted.
 		if cash and CashMarket.strip(int(offer.purchase.ID), product): continue
+		# The change itself is stored by the paying save (_purchase), not given.
+		if GenderChange.is_service(int(offer.purchase.get("ID", 0)), product): continue
 		if product.is_empty() or not link.product.additional.is_empty() or product.get("ClassChangeDiscount", false): return fail("지급 상품의 추가 조건 미해석")
 		var multiplied: Dictionary = Catalog._checked_product([product.get("Amount", -1), quantity])
 		if not multiplied.ok or int(multiplied.value) < 1: return fail("상품 지급 수량 오류")
@@ -880,6 +884,9 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 		for row: Dictionary in offer.server_limits: sets.append(int(row.ServerLimitSetID))
 		var server: Dictionary = _server(sets)
 		if not server.ok: return server
+	if id == GenderChange.PURCHASE:
+		var refusal: String = GenderChange.refusal(world)
+		if not refusal.is_empty(): return fail(refusal)
 	var restrictions: Dictionary = _restrictions(id, catalog.market_purchase_restrictions(offer), quantity)
 	if not restrictions.ok: return restrictions
 	var price: Dictionary = catalog.payment_quote(id, quantity)
@@ -920,13 +927,13 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var error: String = validate(next)
 	if not error.is_empty(): _busy = false; return fail(error)
 	for key: String in extra:
-		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
+		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state","source_visual_context"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
 	var result: Error
 	if extra.has("quest_state"):
 		result = world.quest_item_provider.commit_held_save(world, overrides)
-	elif (durable or extra.has("card_draw_fusion")) and world.has_method("_save_game_durable"):
+	elif (durable or extra.has("card_draw_fusion") or extra.has("source_visual_context")) and world.has_method("_save_game_durable"):
 		# Report multi-item settlement and rolled cards only after the write.
 		result = world._save_game_durable(true, overrides)
 	else:
@@ -970,6 +977,24 @@ func buy(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary
 	if not prepared.ok: _busy = false; return prepared
 	return _purchase(prepared, "market", str(id), delivery)
 
+## 클래스 성별 변경 to sex `gender`: the 다이아, the month's count, the points and
+## the character's new sex are one save; a refused save leaves all of them.
+func buy_gender_change(gender: int) -> Dictionary:
+	var prepared: Dictionary = quote(GenderChange.PURCHASE, 1)
+	if not prepared.ok: return prepared
+	if gender != GenderChange.other(world): return fail(GenderChange.failed())
+	var started: Dictionary = _start()
+	if not started.ok: return started
+	prepared = _quote(GenderChange.PURCHASE, 1, true)
+	if not prepared.ok: _busy = false; return prepared
+	var from: int = int(world.source_gender_id)
+	if not GenderChange.begin(str(world.CHARACTER_ACCOUNT.session.get("id", "")), from, gender): _busy = false; return fail(GenderChange.failed())
+	prepared["gender_id"] = gender
+	var result: Dictionary = _purchase(prepared, "market", str(GenderChange.PURCHASE), Delivery.BAG)
+	GenderChange.end()
+	if result.ok: world.source_gender_id = gender
+	return result
+
 func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter_key: String) -> Dictionary:
 	var id: int=int(prepared.offer_id)
 	var quantity: int=int(prepared.quantity)
@@ -1007,6 +1032,9 @@ const PASS_DRAW_DECK: Dictionary = {"변신":1}
 func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
 	var id: int = int(prepared.offer_id)
 	var quantity: int = int(prepared.quantity)
+	if id == GenderChange.PURCHASE and kind == "market" and not prepared.has("gender_id"):
+		_busy = false
+		return fail("변경할 성별을 선택하세요")
 	var inventory: Dictionary = world.inventory.duplicate(true)
 	var gold: int = int(world.gold)
 	var binding: Dictionary = prepared.payment_binding
@@ -1035,6 +1063,8 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var granted_units: int=-1
 	var plan: Dictionary = prepared.get("draw", {})
 	var extra: Dictionary = paid_extra
+	if prepared.has("gender_id"):
+		extra["source_visual_context"] = {"snapshot":"base508","gender_id":int(prepared.gender_id),"active_card_options":world.source_card_visual_options.duplicate(true)}
 	var drawn: Dictionary = {}
 	# A draw is never left in the 보관함 (its result is drawn now, in this save).
 	if not plan.is_empty() and delivery == Delivery.BOX: delivery = Delivery.BAG
@@ -1235,11 +1265,20 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
-## Goods not listed or sold: the item does nothing in this game (decision
-## 2026-12-24). MerchantGoods ID → why. An item already owned stays.
+## Goods not listed or sold: the item does nothing in this game (decisions
+## 2026-12-24 and 2026-12-31). MerchantGoods ID → why. An item already owned
+## stays, and the merchant who buys the item back (DialogActionTypeID 2) still does.
 const HIDDEN_USELESS_GOODS: Dictionary = {
 	51991:"마리엘라의 축복 #344221: underwater breathing, and there is no drowning rule",
+	3681:NO_DROWNING, 10563:NO_DROWNING, 17094:NO_DROWNING, 45432:NO_DROWNING,
+	3691:NO_CLAN_HOUSE, 10573:NO_CLAN_HOUSE, 17104:NO_CLAN_HOUSE, 45442:NO_CLAN_HOUSE,
+	19292:"동물 소환 주머니 #142772: the original names no animal, odds or effect (NpcSummonSet 1972 is not in the client)",
+	35832:"수호자의 성수 #223832: frees a unicorn that does not appear, with no result in the tables",
+	10971:"라이트닝 블레이즈 주문서 #30551: only works inside a siege",
+	18124:"전장의 신화 #133074: only works on the world siege's Land",
 }
+const NO_DROWNING: String = "에바의 축복 #1128: underwater breathing, and there is no drowning rule"
+const NO_CLAN_HOUSE: String = "혈맹 귀환 주문서 #762: leads to a clan house, and no clan owns one"
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
 	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON
