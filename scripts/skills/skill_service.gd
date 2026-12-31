@@ -361,6 +361,7 @@ func stat(key: String) -> float:
 		if key in ["attackSpeed", "castSpeed", "moveSpeedPct"] and haste_outranked(buff): continue
 		if buff.has("skill_id"): result += float(buff.get("skill_stats", {}).get(key, 0))
 	for entry: Dictionary in stacks.values(): result += float(entry.get("stats", {}).get(key, 0)) * float(entry.get("count", 0))
+	if not class_extras.guard.is_empty(): result += class_extras.guard_stat(key)
 	# ConstantData 52701 MaxLifeAttribute.
 	return minf(result, float(ORIGINAL_DEFENSE.max_life())) if key == "lfe" else result
 
@@ -1663,7 +1664,9 @@ func _emit_hit_effect(skill: Dictionary, row: Dictionary, point: Vector2) -> boo
 	var key: String = "%s|%d|%d|%d|%d" % [str(skill.get("id","")),int(row.get("ID",0)),Engine.get_process_frames(),roundi(point.x),roundi(point.y)]
 	if key == _hit_effect_key: return _hit_effect_shown
 	_hit_effect_key = key
-	_hit_effect_shown = world.player.original_source_preview.notify_current_source_spell_event(row,"effect",point,world.player.motion.facing8)
+	# The picture a charge puts in this one's place (골든 플레이트), when the bank has it.
+	_hit_effect_shown = skill.has("charge_picture523") and world.player.original_source_preview.notify_current_source_table_effect("Bonus",skill.charge_picture523,"Value",point,world.player.motion.facing8) \
+		or world.player.original_source_preview.notify_current_source_spell_event(row,"effect",point,world.player.motion.facing8)
 	return _hit_effect_shown
 
 ## Whether a "success" event shows the row's EffectExplosionSpriteID: the
