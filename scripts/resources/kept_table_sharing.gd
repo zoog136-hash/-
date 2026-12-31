@@ -23,6 +23,11 @@ const TABLES: Array = [
 	["monsterbook523/_indexes", false],
 	["equipment_collections/_rows", false],
 	["option_awakening/core/native_conditions/profiles", false],
+	# Not `pack` itself: its indexes and set cache are written there.
+	["equipment523/store/pack/tables", true],
+	["equipment523/store/pack/bonuses", true],
+	["equipment523/store/pack/items", true],
+	["equipment523/store/pack/bindings", true],
 ]
 ## Containers still to visit, and the texts in use.
 static var _stack: Array = []
@@ -32,7 +37,6 @@ static var _world: int = 0
 ## it is the table itself].
 static var _rows: Array = []
 static var _equal: Dictionary = {}
-static var _equal_keys: Array = []
 ## Lands and condition files done: key -> the reader object that holds it.
 static var _read: Dictionary = {}
 
@@ -126,9 +130,12 @@ static func _visit_later(values: Array) -> void:
 
 ## The index of equal rows goes piece by piece as well.
 static func _drop_equal() -> void:
-	if _equal_keys.is_empty(): _equal_keys = _equal.keys()
-	for turn: int in mini(LARGE, _equal_keys.size()): _equal.erase(_equal_keys.pop_back())
+	var part: Array = []
+	for key: Variant in _equal:
+		part.append(key)
+		if part.size() >= LARGE: break
+	for key: Variant in part: _equal.erase(key)
 
 static func reset() -> void:
-	_stack = []; _names = {}; _rows = []; _equal = {}; _equal_keys = []; _read = {}
+	_stack = []; _names = {}; _rows = []; _equal = {}; _read = {}
 	_world = 0
