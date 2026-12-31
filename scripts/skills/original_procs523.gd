@@ -418,13 +418,15 @@ func on_player_kill(victim: TwilightMonster) -> void:
 ## the coalesced background save writes them. A cast skill's payment saves at
 ## once, which every few attacks would stall the phone. Quest stacks keep that
 ## way: their ledger is part of the same save.
-func _pay(id: String, items: Dictionary) -> bool:
+## `upkeep`: the seconds of a buff that is already on are no use of an item, so
+## 석화 (CannotUseItem) does not refuse them.
+func _pay(id: String, items: Dictionary, upkeep: bool = false) -> bool:
 	var world: Node = service.world
 	var cost: Dictionary = {"id":id, "mp":0, "hp":0, "items":items}
 	var plan: Dictionary = service.material_plan(cost)
 	if not str(plan.reason).is_empty(): return false
 	if plan.physical_materials.is_empty() or not plan.physical_ammo.is_empty() or plan.physical_materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt")): return service.spend(cost)
-	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp <= 0 or not world._patch523_item_allowed(): return false
+	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp <= 0 or not upkeep and not world._patch523_item_allowed(): return false
 	var paid: Dictionary = STACK.stage_owned_debits(world, plan.physical_materials)
 	if not paid.get("ok", false): return false
 	var payload: Dictionary = paid.overrides
@@ -586,13 +588,15 @@ func _weakened(option: Dictionary, target: TwilightMonster) -> bool:
 ## 체인소드 마스터리(임팩트) ON 97092 -> 123962 -> 123942 -> 123952: the nearest
 ## monsters outside the inner radius, "3칸 초과 6칸 내 NPC 최대 4인", are drawn to
 ## the caster for the one point of damage of the row. A boss does not move, as
-## in every pull here. 추정: which four (the node 1172 is not in the tables).
+## in every pull here, nor does one that cannot leave its place (123952 has no
+## IgnoreCannotMoveTarget). SiegeTargetKind 434 NoOne: not in a siege. 추정: which four (the node 1172 is not in the tables).
 func _pull_in(pull: Dictionary) -> void:
 	var world: Node = service.world
+	if world.ai_users.battle() != null: return
 	var from: Vector2 = world.player.global_position
 	var near: Array[TwilightMonster] = []
 	for child: Node in world.monsters_root.get_children():
-		if not child is TwilightMonster or child.dead or child.is_boss or child.is_queued_for_deletion() or bool(child.get_meta("is_player_combatant", false)): continue
+		if not child is TwilightMonster or child.dead or child.shows_boss_marker() or child.source_host_stationary or child.walkless_body() or child.is_queued_for_deletion() or bool(child.get_meta("is_player_combatant", false)): continue
 		var away: float = child.global_position.distance_to(from)
 		if away > float(pull.beyond) * CELL and away <= float(pull.cells) * CELL and world._has_line_of_sight_world(from, child.global_position): near.append(child)
 	near.sort_custom(func(a: TwilightMonster, b: TwilightMonster) -> bool: return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from))

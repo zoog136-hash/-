@@ -224,12 +224,15 @@ func tick(delta: float) -> void:
 			buff["upkeep_clock"] = float(buff.get("upkeep_clock", 0.0)) + delta
 			if float(buff.upkeep_clock) >= 1.0:
 				buff.upkeep_clock -= 1.0
-				if not original_procs._pay(id, buff.upkeep_items):
+				if not original_procs._pay(id, buff.upkeep_items, true):
+					# Only a missing material ends it: BuffClass 76802 / 74442 name no
+					# stun, hold or 석화 that does. A save on its way pays next second.
 					var short: String = str(material_plan({"id":id, "mp":0, "hp":0, "items":buff.upkeep_items}).reason)
-					dispel_active_buff(name)
-					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
-					ended = true
-					continue
+					if not short.is_empty():
+						dispel_active_buff(name)
+						original_procs.tell("%s OFF · %s" % [name, short])
+						ended = true
+						continue
 		if buff.get("skill_stats", {}).has("hpPerSecond"):
 			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
 			if float(buff.regen_clock) >= 1.0:
@@ -916,7 +919,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if str(skill.get("id", "")) == FACING_DASH: dash_only = true
 	elif mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
-			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
+			target = world._skill_target(float(skill.get("range", 240)), range_cells(skill))
 		if not is_instance_valid(target) or target.dead:
 			# An explicit unreachable selection never redirects into a dash.
 			var unselected: bool = not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty()
@@ -939,6 +942,10 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	WEAK_ELEMENTAL.dress(skill, target)
 	if attack_forms.refuses(skill):
 		if manual: world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
+		return false
+	# Only a pull (체인 그랩, pressed again): nothing is paid for one that stays.
+	if is_instance_valid(target) and target.shows_boss_marker() and str(skill.get("approx_child", {}).get("effect", "")) == "pull" and not skill.approx_child.has("next"):
+		if manual: world.hud.show_message("보스는 끌어올 수 없습니다")
 		return false
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
@@ -1322,7 +1329,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			elif not area:
 				world.pending_attack["original_skill"] = skill
 				world.pending_attack["original_target_life_id"] = target.life_id
-				if skill.has("range_cells"): world.pending_attack["range_cells"] = int(skill.range_cells)
+				if range_cells(skill) > 0: world.pending_attack["range_cells"] = range_cells(skill)
 		"buff", "counter", "stealth":
 			apply_buff(skill,false,false)
 			var shield: int = int(skill.get("reference_shield", 0))
@@ -2674,7 +2681,10 @@ func _keep_always_on() -> void:
 		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)))
 	for record: Dictionary in _always_on:
 		var name: String = str(record.name)
-		if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["remaining"] = float(record.duration)
+		if world.active_skill_buffs.has(name):
+			# An old save's timed one has no "passive": it showed seconds that stood still.
+			world.active_skill_buffs[name]["remaining"] = float(record.duration)
+			world.active_skill_buffs[name]["passive"] = true
 		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
 			apply_buff(catalog.resolve(record), false, false)
 			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
@@ -3486,8 +3496,8 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			_approx_target_effect(record, "success", target)
 		"pull":
-			# The existing pull rule: a boss does not move.
-			if not is_instance_valid(target) or target.dead or target.is_boss: return
+			# The existing pull rule: a boss does not move, a field boss included.
+			if not is_instance_valid(target) or target.dead or target.shows_boss_marker(): return
 			PUBLIC_COMBAT._pull(world, target, 1024.0, 32.0 * int(child.get("stop_cells",1)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"lost_hp":
@@ -3725,12 +3735,23 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 	if kind == "stun": return target.stun_remaining > 0.0 or target.sleep_remaining > 0.0
 	return kind in ["hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0.0
 
-## How far AUTO casts this now: the open stage, else the skill as it is learned
-## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
+## The reach of a skill counted in map cells like the weapon's, 0 for the others.
+## 래피드 샷 (104621: 9 cells, 10 with a rifle) is one: AUTO stands still where the
+## gun reaches, sideways more pixels than 32 a cell.
+static func range_cells(skill: Dictionary) -> int:
+	if skill.has("range_cells"): return int(skill.range_cells)
+	return roundi(float(skill.range) / 32.0) if skill.has("after_reduction_scale") and str(skill.get("progression523", {}).get("kind", "")) == "rapid" else 0
+
+## How far AUTO casts this at its target now: the open stage, else the skill as
+## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6). A skill
+## counted in map cells like the weapon's (래피드 샷) reaches wherever AUTO stands
+## still to shoot. Cached rows only.
 func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
 	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
+	var cells: int = range_cells(skill)
+	if cells > 0 and is_instance_valid(world.selected_monster) and world._weapon_cell_distance(world.selected_monster) <= cells: return INF
 	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)

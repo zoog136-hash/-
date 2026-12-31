@@ -80,7 +80,7 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 		world.patch523_npc_spells.extensions.dispel_reference_target(target)
 	if skill.get("reference_taunt", false):
 		target.aggro_remaining = maxf(target.aggro_remaining, duration)
-	if skill.get("reference_pull", false) and not target.is_boss:
+	if skill.get("reference_pull", false) and not target.shows_boss_marker():
 		_pull(world, target)
 	var mana: int = int(target.mp * float(skill.mana_drain523)) if skill.has("mana_drain523") else mini(target.mp, int(skill.get("reference_mana_gain", 0)))
 	if mana > 0:

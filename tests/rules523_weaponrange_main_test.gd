@@ -42,6 +42,7 @@ func run() -> void:
 		walls()
 		for row: Array in [["투사", CHAIN_SWORD], ["투사", GAUNTLET], ["요정", BOW], ["총사", RIFLE]]:
 			for heading: int in [0, 2, 3, 5]: await walk(row[0], row[1], HEADINGS[heading])
+		await rapid_auto()
 		await old_save()
 	print("RULES523_WEAPONRANGE_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
 	world.queue_free()
@@ -374,6 +375,40 @@ func old_save() -> void:
 		check(world._current_weapon_type() == "창" and reach() == 2, "an older save's %s: %d cells" % [world.equipped_items["weapon"].get("name", ""), reach()])
 
 ## Kill time of the same character against ordinary monsters of this field.
+## AUTO stands still where the gun reaches and shoots 래피드 샷 from there: sideways
+## 6 to 9 cells are more pixels than 9 x 32 (it was never cast there after #2620).
+func rapid_auto() -> void:
+	for gun: int in [RIFLE, 96374]:
+		for heading: int in [0, 1, 3]:
+			var ground: Vector2 = open_line(HEADINGS[heading], 13)
+			be("총사", gun, ["래피드 샷"])
+			world.inventory["정제석"] = 100
+			place(ground)
+			var foe: TwilightMonster = spawn_at(world._world_to_cell(ground) + HEADINGS[heading] * 12)
+			var id: String = str(catalog.record_for("래피드 샷").id)
+			var slots: Array = world.quickslots.duplicate(true)
+			for i: int in world.quickslots.size(): world.quickslots[i] = {}
+			world.quickslots[0] = {"kind":"skill", "id":"래피드 샷", "skill_id":id, "auto":true}
+			skills.event_counts.clear()
+			world.player.set_physics_process(true)
+			world.set_process(true)
+			await physics_frame
+			world.player.set_auto_enabled(true)
+			var frames: int = 0
+			while frames < 1500 and int(skills.event_counts.get(id, 0)) < 3:
+				world.hp = world._effective_max_hp()
+				world.mp = world._effective_max_mp()
+				await physics_frame
+				frames += 1
+			world.player.set_auto_enabled(false)
+			world.set_process(false)
+			world.player.set_physics_process(false)
+			var label: String = "AUTO 래피드 샷 %s %s" % [world._current_weapon_type(), HEADINGS[heading]]
+			evidence[label] = {"casts":int(skills.event_counts.get(id, 0)), "cells":world._weapon_cell_distance(foe), "px":roundi(foe.global_position.distance_to(world.player.global_position))}
+			check(evidence[label].casts >= 3, "%s: %s" % [label, evidence[label]])
+			world.quickslots = slots
+			world._clear_monsters()
+
 func kill_times(count: int) -> void:
 	var chosen: Array = []
 	for key: String in ["lineagem_base508:npc:355:spawn:1785:territory:774", "lineagem_base508:npc:720:spawn:423781:territory:1257", "lineagem_base508:npc:733:spawn:3230:territory:1257"]:

@@ -656,6 +656,13 @@ func upkeep() -> void:
 	var stones: int = int(t.world.inventory["흑마법 결정체"])
 	t.pass_time(3.05)
 	t.check(stones - int(t.world.inventory["흑마법 결정체"]) == 3 * 4, "4 흑마법 결정체 a second: %d" % (stones - int(t.world.inventory["흑마법 결정체"])))
+	# 석화 / 기절: no item is used by hand, the seconds go on and the buff stays.
+	t.world.patch523_npc_spells.player_buffs[-1] = {"id":-1, "remaining":60.0, "values":{"CannotUseItem":1}, "kind":""}
+	t.check(t.world.patch523_npc_spells.blocks("CannotUseItem"), "no item can be used")
+	stones = int(t.world.inventory["흑마법 결정체"])
+	t.pass_time(2.0)
+	t.world.patch523_npc_spells.player_buffs.erase(-1)
+	t.check(t.world.active_skill_buffs.has("도펠겡어 킹") and stones - int(t.world.inventory["흑마법 결정체"]) == 2 * 4, "도펠겡어 킹 stays on while no item can be used: %d" % (stones - int(t.world.inventory["흑마법 결정체"])))
 	t.world.inventory["흑마법 결정체"] = 3
 	t.world.hud.message_label.text = ""
 	t.pass_time(1.0)
