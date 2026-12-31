@@ -37,6 +37,8 @@ const TEXTS=preload("res://scripts/ui/use_refusal_text.gd")
 const MODE_NAME={"bag":["UITextData_Korean",107,"맡기기"],"store":["UITextData_Korean",108,"찾기"]}
 const MODE_CHANGED={"bag":["UITextData_Korean",18511,"맡기기 모드로 변경되었습니다."],"store":["UITextData_Korean",18521,"찾기 모드로 변경되었습니다."]}
 const ROOT="UI/Storage/Storage_All.csb"
+## The two large pages of the window, decoded beside the first reading of the rows.
+const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Texture2.png","UI/UI_Resource/Atlas_Texture4.png"]
 const BAG="UI/Storage/Storage_Inventory.csb"
 const STORE="UI/Storage/Storage_AccountInvGridMode.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
@@ -85,6 +87,7 @@ var last_result: Dictionary={}
 var cart: RefCounted=Cart.new()
 var calculator: RefCounted=Calculator.new()
 var _cart_ready: bool=false
+var _first_opening: bool=true
 var _cart_ticket: int=0
 ## All rows of each side, whatever tab is shown: what the cart may still hold.
 var _whole: Dictionary={"bag":[],"store":[]}
@@ -258,11 +261,16 @@ func _count_text(side: String) -> String:
 
 ## --- Stage ------------------------------------------------------------------
 
+func _load_rows() -> void:
+	_rows={"bag":_side_rows("bag"),"store":_side_rows("store")}
+
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null or _screen==null or _screen.get_ref()==null:return _fail("source_storage_window_host_unavailable")
-	_rows={"bag":_side_rows("bag"),"store":_side_rows("store")}
+	if _first_opening and _pack.has_method("with_required_pages"):_pack.with_required_pages(ROOT_PAGES,_load_rows)
+	else:_load_rows()
+	_first_opening=false
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
