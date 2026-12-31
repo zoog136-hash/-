@@ -919,7 +919,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if str(skill.get("id", "")) == FACING_DASH: dash_only = true
 	elif mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
-			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
+			target = world._skill_target(float(skill.get("range", 240)), range_cells(skill))
 		if not is_instance_valid(target) or target.dead:
 			# An explicit unreachable selection never redirects into a dash.
 			var unselected: bool = not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty()
@@ -1325,7 +1325,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			elif not area:
 				world.pending_attack["original_skill"] = skill
 				world.pending_attack["original_target_life_id"] = target.life_id
-				if skill.has("range_cells"): world.pending_attack["range_cells"] = int(skill.range_cells)
+				if range_cells(skill) > 0: world.pending_attack["range_cells"] = range_cells(skill)
 		"buff", "counter", "stealth":
 			apply_buff(skill,false,false)
 			var shield: int = int(skill.get("reference_shield", 0))
@@ -3720,6 +3720,13 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 	if kind == "stun": return target.stun_remaining > 0.0 or target.sleep_remaining > 0.0
 	return kind in ["hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0.0
 
+## The reach of a skill counted in map cells like the weapon's, 0 for the others.
+## 래피드 샷 (104621: 9 cells, 10 with a rifle) is one: AUTO stands still where the
+## gun reaches, sideways more pixels than 32 a cell.
+static func range_cells(skill: Dictionary) -> int:
+	if skill.has("range_cells"): return int(skill.range_cells)
+	return roundi(float(skill.range) / 32.0) if skill.has("after_reduction_scale") and str(skill.get("progression523", {}).get("kind", "")) == "rapid" else 0
+
 ## How far AUTO casts this at its target now: the open stage, else the skill as
 ## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6). A skill
 ## counted in map cells like the weapon's (래피드 샷) reaches wherever AUTO stands
@@ -3728,7 +3735,7 @@ func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
 	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
-	var cells: int = int(skill.get("range_cells", 0))
+	var cells: int = range_cells(skill)
 	if cells > 0 and is_instance_valid(world.selected_monster) and world._weapon_cell_distance(world.selected_monster) <= cells: return INF
 	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
