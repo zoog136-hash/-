@@ -57,7 +57,7 @@
 | P2 | 10182 | JudgementCalculateHit | 43 | BuffBonus | 판정 명중 계산 방식 | 명중 판정 |
 | P2 | 12341 | DecreaseCasterSpellBuffGroupProb | 52 | BuffBonus | 특정 버프 그룹 스킬의 성공 확률을 낮춘다 | 스킬 성공 판정 |
 | P2 | 7111 | SpellRangeByWeapon | 63 | SpellBonus | 무기에 따른 스킬 사거리 | 스킬 사거리 |
-| P2 | 6081 | RemoveSelectedBySpell | 61 | SpellBonus | 스킬이 선택한 버프를 제거한다 | 버프 상태 제거 |
+| P2 | 6081 | RemoveSelectedBySpell | 61 | SpellBonus | "적 타겟팅 해제": 시전자를 쫓던 적이 놓아준다(player_skills523.lets_go) | 스킬 시전 |
 | P2 | 8322 | TargetClassID | 1461 | SpellBonus | 스킬이 적용되는 대상 클래스 | 스킬 대상 선택(스킬 정의 투영) |
 | P2 | 13632 | TargetLimitCountOrder | 76 | SpellBonus | 다중 대상 순서와 제한 | 범위 스킬 대상 선택 |
 | P2 | 7921 | SampleTargetMinCount | 48 | SpellBonus 47, ChargeEffectBonus 1 | 표본 대상 최소 수 | 범위 스킬 대상 선택 |

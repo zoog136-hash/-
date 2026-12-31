@@ -153,6 +153,8 @@ var _moved: float=0.0
 var tabs: Array=[]
 var tab: int=0
 var _tab_content: Node2D
+## Tab index -> its built button, for a tab change in the open window.
+var _tab_buttons: Dictionary={}
 var _tab_scroll: float=0.0
 var _tab_scroll_min: float=0.0
 var _tab_moved: float=0.0
@@ -167,6 +169,10 @@ var _clock: Timer
 var products: Array[Dictionary]=[]
 var _cards: Dictionary={}
 var card_builds: int=0
+## A tab change builds the columns in view; those beyond follow card by card.
+var _filling: bool=false
+## The card's record while cards are built, read once for all of them.
+var _card_tree: Dictionary={}
 var last_purchase: Dictionary={}
 var _receipt_cache: Dictionary={}
 ## AssetView.AssetId -> resolved currency picture of this opening.
@@ -247,6 +253,8 @@ func close() -> void:
 	_scene=null
 	_content=null
 	_tab_content=null
+	_tab_buttons.clear()
+	_stop_filling()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -352,13 +360,13 @@ func _stage() -> Dictionary:
 	if not content is Node2D:next.free();return _fail("source_shop_window_list_content_missing")
 	var tab_node: Variant=page.player.get("source_nodes").get(TAB_BAR)
 	var tab_content: Variant=(tab_node.get_meta("source_list_content") if tab_node.has_meta("source_list_content") else null) if is_instance_valid(tab_node) else null
-	var tabs_built: int=0
+	var tab_buttons: Dictionary={}
 	if tab_content is Node2D:
 		for index: int in range(tabs.size()):
 			var button: Dictionary=_tab_button(index,page_tree)
 			if not button.get("ok",false):continue
 			tab_content.add_child(button.scene)
-			tabs_built+=1
+			tab_buttons[index]=button.scene
 	products=_products()
 	var previous: Node2D=_scene
 	next.position=Vector2(600.0,-337.5)
@@ -368,15 +376,14 @@ func _stage() -> Dictionary:
 	_scene=next
 	_content=content
 	_tab_content=tab_content if tab_content is Node2D else null
+	_tab_buttons=tab_buttons
+	_stop_filling()
 	orders=[]
 	if _tab_content!=null:
 		_tab_scroll_min=minf(0.0,fit_list(_tab_content,TAB_BAR_WIDTH)-TAB_PITCH*float(tabs.size()))
 		_tab_scroll=clampf(_tab_scroll,_tab_scroll_min,0.0)
 		_tab_content.position.x=_tab_scroll
-	var columns: int=ceili(float(products.size())/2.0)
-	_scroll_min=minf(0.0,fit_list(content,LIST_SIZE.x)-COLUMN_WIDTH*float(columns))
-	_scroll=clampf(_scroll,_scroll_min,0.0)
-	content.position.x=_scroll
+	_fit_cards()
 	_cards.clear()
 	_shown_facts.clear()
 	_sync_cards()
@@ -384,8 +391,52 @@ func _stage() -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	last_result={"ok":true,"handled":true,"member":ROOT,"cards":products.size(),"built_cards":_cards.size(),"tabs":tabs.size(),"tabs_built":tabs_built,"tab":tab,"tab_name":str(tabs[tab].name) if tab<tabs.size() else ""}
+	return _report()
+
+func _report() -> Dictionary:
+	last_result={"ok":true,"handled":true,"member":ROOT,"cards":products.size(),"built_cards":_cards.size(),"tabs":tabs.size(),"tabs_built":_tab_buttons.size(),"tab":tab,"tab_name":str(tabs[tab].name) if tab<tabs.size() else ""}
 	return last_result
+
+func _fit_cards() -> void:
+	var content: Node2D=_content
+	var columns: int=ceili(float(products.size())/2.0)
+	_scroll_min=minf(0.0,fit_list(content,LIST_SIZE.x)-COLUMN_WIDTH*float(columns))
+	_scroll=clampf(_scroll,_scroll_min,0.0)
+	content.position.x=_scroll
+
+## Another tab in the open window: the frame and the tab bar stay, only the two
+## tab marks and the cards change. False when the open window cannot do it.
+func _switch_tab(before: int) -> bool:
+	if storage or not is_instance_valid(_content) or not is_instance_valid(_tab_buttons.get(before)) or not is_instance_valid(_tab_buttons.get(tab)):return false
+	var world: Object=_hud.get_ref().get_parent()
+	for index: int in [before,tab]:
+		var on: bool=index==tab
+		_tab_buttons[index].set_bound_visible(TAB_NORMAL,not on)
+		_tab_buttons[index].set_bound_visible(TAB_PRESSED,on)
+	_scene.set_bound_text(MILEAGE_TEXT,str(int(world.get("inventory").get("마일리지",0))))
+	_scene.set_bound_visible(STORAGE_NEW,_pending_orders(world).size()>0)
+	products=_products()
+	for card: Variant in _cards.values():
+		if is_instance_valid(card):
+			card.hide()
+			card.queue_free()
+	_cards.clear()
+	_shown_facts.clear()
+	_fit_cards()
+	_sync_cards(0)
+	_stop_filling()
+	_filling=true
+	Engine.get_main_loop().process_frame.connect(_fill)
+	return true
+
+## One card a frame until the columns beyond the view stand too.
+func _fill() -> void:
+	if not is_open() or storage or _sync_cards(BUILD_COLUMNS,1)==0:_stop_filling()
+
+func _stop_filling() -> void:
+	if _filling:Engine.get_main_loop().process_frame.disconnect(_fill)
+	_filling=false
+	_card_tree={}
 
 ## A clipped original list (Tab_1 tab bar, the card ListView) ends at the
 ## screen's edge when the 16:9 layout is wider than what the screen shows
@@ -412,11 +463,12 @@ func card_columns(margin: int) -> Vector2i:
 	var last: int=ceili((-_scroll+LIST_SIZE.x)/COLUMN_WIDTH)-1+margin
 	return Vector2i(maxi(0,first),mini(columns-1,last))
 
-## Builds the cards of columns that came near the view; frees far ones.
-func _sync_cards() -> void:
-	if not is_instance_valid(_content) or storage:return
+## Builds the cards of columns within `margin` of the view, at most `limit`;
+## frees far ones. Returns how many were built.
+func _sync_cards(margin: int=BUILD_COLUMNS, limit: int=1000) -> int:
+	if not is_instance_valid(_content) or storage:return 0
 	var panel: Object=_panel.get_ref() if _panel!=null else null
-	if panel==null:return
+	if panel==null:return 0
 	var keep: Vector2i=card_columns(KEEP_COLUMNS)
 	for index: Variant in _cards.keys():
 		var column: int=int(index)/2
@@ -427,12 +479,17 @@ func _sync_cards() -> void:
 		if is_instance_valid(old):
 			old.hide()
 			old.queue_free()
-	var wanted: Vector2i=card_columns(BUILD_COLUMNS)
+	var wanted: Vector2i=card_columns(margin)
+	var built: int=0
 	for column: int in range(wanted.x,wanted.y+1):
 		for row: int in 2:
 			var index: int=column*2+row
 			if index>=products.size() or _cards.has(index):continue
-			_place_card(index,panel)
+			if built>=limit:return built
+			if _card_tree.is_empty() and _pack!=null:_card_tree=_pack.scene(CARD).get("nodeTree",{})
+			if _place_card(index,panel):built+=1
+	if not _filling:_card_tree={}
+	return built
 
 func _place_card(index: int, panel: Object) -> bool:
 	var card: Dictionary=_card(products[index],panel)
@@ -555,9 +612,10 @@ func select_tab(index: int) -> Dictionary:
 	if absf(_tab_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=tabs.size():return {"ok":true,"empty":true}
 	if index==tab:return {"ok":true,"tab":tab}
+	var before: int=tab
 	tab=index
 	_scroll=0.0
-	return _stage()
+	return _report() if _switch_tab(before) else _stage()
 
 func _tab_input(event: InputEvent) -> void:
 	if not is_instance_valid(_tab_content):return
@@ -619,7 +677,7 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	# Hidden until the currency's own picture is assigned: never another coin.
 	if PAYMENT_ICON in _pack.manifest.get("externally_bound_texture_nodes",{}).get(CARD,[]):bindings[PAYMENT_ICON]={"role":"source_asset_slot","visible":false}
 	else:bindings[PAYMENT_ICON]={"visible":false}
-	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
+	var tree: Dictionary=_card_tree if not _card_tree.is_empty() else _pack.scene(CARD).get("nodeTree",{})
 	var roots: Array[int]=CARD_SCOPE.duplicate()
 	var facts: Dictionary=_card_facts(id) if order.is_empty() else {}
 	if not facts.is_empty():

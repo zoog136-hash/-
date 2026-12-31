@@ -122,6 +122,35 @@ static func _add(into: Dictionary, bonus_id: int) -> void:
 	if not into.has(name): into[name] = []
 	into[name].append(int(bonus.Value))
 
+## 래피드 샷 17324 is a condition node; the shot it runs is 104621, with 래피드
+## 샷(트루퍼) 38061 it is 104801: SpellAttackMultiple attacks of the weapon, each at
+## the scale of the BuffClass it puts on (InvokeOption 661, after the reduction),
+## one cell farther with a rifle. The trooper form then tries the bleeding 60144.
+## The bullets are one a shot (추정); "MP 소모량 증가" has no number in a row in use.
+const RAPID := 17324
+const RAPID_SHOTS: Array[int] = [104621, 104801]
+const RAPID_TROOPER := 38061
+const RAPID_BLEED := 60144
+static func rapid_shot(result: Dictionary, source523, weapon: int, trooper: bool) -> void:
+	var spell: int = RAPID_SHOTS[int(trooper)]
+	var row: Dictionary = SOURCE.row("SpellClass", spell)
+	var hits: int = number(spell, "SpellAttackMultiple")
+	if row.is_empty() or hits <= 0: return
+	var scale: float = 1.0
+	for entry: Dictionary in source523.buff_data(number(spell, "BuffClassID")).get("bonuses", []):
+		if str(entry.type.get("Name", "")) == "InvokeOption" and int(entry.link.get("MinSpellLevel", 0)) == 0:
+			scale = float(SOURCE.row("InvokeOption", int(entry.bonus.BonusApplicationTargetID)).get("Param1", 1000000)) / 1000000.0
+	var cells: int = int(row.CastRange) + number(spell, "SpellRangeByWeapon@%d" % weapon)
+	result.merge({"hits":hits, "power":0, "source523_weapon_based":true, "after_reduction_scale":scale, "range":cells * 32.0, "source523_effect_row":row}, true)
+	if result.get("items", {}).has("총알"): result.items["총알"] = hits
+	var text: String = "무기 공격 %d발을 연사합니다. 한 발의 피해는 무기 공격의 %.0f%%, 사거리는 %d칸입니다." % [hits, scale * 100.0, cells]
+	if trooper:
+		var bleed: Dictionary = source523.follow_chain(RAPID_BLEED, 0, {})
+		if not str(bleed.get("status", "")).is_empty():
+			result.merge({"approx_tail523":bleed.merged({"quiet_miss":true}, true), "tail_on_last_hit":true}, true)
+			text += " %.0f%% 확률로 %.0f초 동안 출혈을 일으킵니다." % [float(bleed.hit_chance) * 100.0, float(bleed.duration[1])]
+	for field: String in ["desc", "runtime_desc"]: result[field] = text
+
 static func number(id: int, name: String, buff: bool = false) -> int:
 	var found: Array = values(id, buff).get(name, [])
 	return int(found[0]) if not found.is_empty() else 0

@@ -13757,7 +13757,8 @@ func _passive_skill_names_uncached() -> PackedStringArray:
 ## -1 for a skill without an ON/OFF state, else 0 (OFF) / 1 (ON).
 func _quickslot_toggle_state(skill: Dictionary) -> int:
 	if original_skills == null or skill.is_empty(): return -1
-	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
+	# Only read: the bar asks for every slot on every cast, no copy each time.
+	var resolved: Dictionary = original_skills.catalog._resolved_reference(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
 		"toggle_proc": return 1 if original_skills.original_procs.is_on(str(resolved.get("id", skill.get("id","")))) else 0
@@ -14083,7 +14084,7 @@ func _refresh_skill_stealth_visual() -> void:
 ## 플라즈마 다이브: only drawn like the hidden player, nobody loses sight of it.
 func _is_player_translucent() -> bool:
 	for value: Variant in active_skill_buffs.values():
-		if value is Dictionary and int(value.get("skill_stats", {}).get("translucent", 0)) > 0: return true
+		if value is Dictionary and int(value.get("translucent", value.get("skill_stats", {}).get("translucent", 0))) > 0: return true
 	return false
 
 func _break_invisibility() -> void:
@@ -18935,6 +18936,15 @@ func _regional_return_land() -> int:
 	return REGIONAL_RETURN.land_for(active_map_id, active_map, context)
 
 func effective_quickslots() -> Array:
+	# Reads only: what the skills resolve to is checked once for the whole bar.
+	var catalog: RefCounted = original_skills.catalog if original_skills != null else null
+	if catalog == null or catalog._stat_reads_active: return _effective_quickslots()
+	catalog.begin_stat_reads()
+	var result: Array = _effective_quickslots()
+	catalog.end_stat_reads()
+	return result
+
+func _effective_quickslots() -> Array:
 	var result: Array = []
 	var land: int = _regional_return_land()
 	for value: Variant in quickslots:

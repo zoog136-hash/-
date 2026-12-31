@@ -13,6 +13,7 @@ func run(test) -> void:
 	disintegrate_rows()
 	disintegrate_fear()
 	chosen_debuff()
+	guardian()
 
 ## 37901 puts the node row 37921 in the place of 63; its fear is 67054.
 func disintegrate_rows() -> void:
@@ -116,3 +117,39 @@ func chosen_debuff() -> void:
 	t.catalog.revision += 1
 	t.catalog.stat_signature = ""
 	t.skills.status.clear()
+
+## 서먼 가디언 38021: an hour; at 15 % HP (BuffClass 55711) it turns into 가디언
+## 실드 104091: stun, hold and fear end, a shield of 5 s, not again within 15 s.
+func guardian() -> void:
+	const NAME := "서먼 가디언"
+	var world: Node = t.world
+	var summons = t.skills.summons
+	rows.as_class(JOB, [NAME], "지팡이")
+	t.check(is_equal_approx(float(t.resolved(NAME).duration), rows.spell(38021, "SpellBuffDuration")), "it stays %s s" % t.resolved(NAME).duration)
+	var maximum: int = world._effective_max_hp()
+	for turn: int in 2:
+		world.active_skill_buffs.clear()
+		world.hp = maximum
+		var reuse: float = float(world.skill_cooldowns.get("guardian_shield:104091", 0.0))
+		world.mp = 5000
+		t.check(t.cast(NAME, null, turn == 1) and summons.active(), "the guardian comes: %s" % world.hud.message_label.text)
+		world.skill_cooldowns["guardian_shield:104091"] = reuse
+		world.player.apply_stun(5.0)
+		world.player.apply_hold(5.0)
+		world.hp = int(maximum * 0.2)
+		summons.tick(0.05)
+		t.check(summons.active() and world.player.is_stunned(), "20 % HP: still a guardian")
+		world.hp = int(maximum * 0.14)
+		summons.tick(0.05)
+		var shield: Dictionary = t.skills.shields.get(str(t.record(NAME).id), {})
+		if turn == 0:
+			t.check(not summons.active() and is_equal_approx(float(shield.get("remaining", 0)), rows.spell(77931, "SpellBuffDuration")) and not world.player.is_stunned() and not world.player.is_held(), "14 %% HP: a shield of %s s, the caster is free" % shield.get("remaining"))
+			t.check(is_equal_approx(float(world.skill_cooldowns["guardian_shield:104091"]), float(t.SOURCE.row("SpellClass", 104091).CastDelay) / 1000.0), "again after 15 s")
+			t.skills.shields.clear()
+			world.skill_cooldowns.erase(NAME)
+			world.skill_global_cooldown = 0.0
+		else: t.check(summons.active() and shield.is_empty(), "within 15 s the next one stays a guardian")
+		world.player.clear_status_effects()
+	summons.clear()
+	world.active_skill_buffs.clear()
+	world.hp = maximum

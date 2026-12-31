@@ -23,6 +23,8 @@ func run(test) -> void:
 	asura_and_users()
 	critical_parry()
 	critical_parry_on_a_boss()
+	heart_seeker()
+	all_awakenings()
 
 func learn(names: Array) -> void: t.arrange(names, "체인소드")
 
@@ -92,6 +94,15 @@ func grab() -> void:
 	b.live(target, 7.0)
 	t.check(not target.is_held() and t.skills.received_damage(1000, target, "melee") == 1000, "the hold and its damage rows end together")
 	for child: Node in t.world.monsters_root.get_children(): child.free()
+	# At a target it strikes from where the caster stands.
+	target = t.spawn(Vector2(150, 0))
+	t.world.player.global_position = t.ground
+	t.check(b.cast_until(GRAB, target, func() -> bool: return target.is_held()) and t.world.player.global_position == t.ground, "held from afar, nobody moves")
+	target.free()
+	# Without one: "'체인소드 마스터리' 습득 시 ... '체인 액션' 이동" (RequiredBuffClassID 63583).
+	t.world.selected_monster = null
+	t.check(not t.cast(GRAB) and t.world.player.global_position == t.ground, "without a target and the mastery it is not used")
+	learn([GRAB, IMPACT, "체인소드 마스터리"])
 	var moved: float = 0.0
 	for way: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		t.world.player.global_position = t.ground
@@ -404,3 +415,40 @@ func critical_parry_on_a_boss() -> void:
 		held[0] += int(immune.is_stunned())
 		held[1] += int(critical and slowed(immune)))
 	t.check(held[0] == 0 and seen[1] > 20 and held[1] > 0, "an immune one never, it is only slowed: %s of %s" % [held, seen])
+
+## 하트 시커 86758 (AmmoClassID, no damage row): one hit of the worn chain sword.
+func heart_seeker() -> void:
+	learn(["하트 시커"])
+	var target: TwilightMonster = t.spawn(Vector2(100, 0))
+	var plain: float = 0.0
+	var dealt: float = 0.0
+	var landed: int = 0
+	var rounds: int = 400
+	for i: int in rounds:
+		target.hp = target.max_hp
+		target.global_position = t.ground + Vector2(100, 0)
+		plain += int(t.world._normal_hit_damage_roll(target, "melee", {}, -1).damage)
+		t.cast("하트 시커", target)
+		if target.hp < target.max_hp: landed += 1
+		dealt += target.max_hp - target.hp
+	t.evidence["heart seeker"] = [snappedf(plain / rounds, 0.1), snappedf(dealt / maxi(1, landed), 0.1), landed]
+	t.check(landed > rounds * 0.5 and absf(dealt / maxi(1, landed) - plain / rounds) < 0.12 * plain / rounds, "하트 시커 deals one weapon hit: %s" % [t.evidence["heart seeker"]])
+	target.free()
+
+## ActivateAllMasterSpellGroup of 아우라키아 (BuffClass 67651): the four awakenings
+## at once; without it only the chosen dragon's.
+func all_awakenings() -> void:
+	const FOUR: Array = ["각성(안타라스)", "각성(파푸리온)", "각성(린드비오르)", "각성(발라카스)"]
+	var conversion = t.world.spell_group_conversion
+	var kept: Dictionary = conversion.state.duplicate(true)
+	var enabled := func() -> Array: return FOUR.filter(func(name: String) -> bool: return t.catalog.enabled(t.record(name)))
+	for chosen: String in ["", FOUR[1]]:
+		var group: int = int(conversion.members[conversion._resolve_source_id(t.record(chosen), true)].SpellGroupID) if not chosen.is_empty() else 0
+		conversion.state.classes.erase(JOB)
+		if group > 0: conversion.state.classes[JOB] = {"group":group, "count":0}
+		learn(FOUR)
+		t.check(enabled.call() == ([] if chosen.is_empty() else [chosen]), "only the chosen one: %s" % [enabled.call()])
+		learn(FOUR + ["아우라키아"])
+		t.check(enabled.call() == FOUR, "아우라키아 uses all four: %s" % [enabled.call()])
+	conversion.state = kept
+	t.catalog.revision += 1

@@ -401,7 +401,17 @@ func chosen_passive_buffs()->Array[int]:
 func allows(record:Dictionary)->bool:
  var id:int=_resolve_source_id(record,true)
  if not members.has(id) or not bool(members[id].IsRequireSpellGroupMastery):return true
- return int(members[id].SpellGroupID)==current_group()
+ return int(members[id].SpellGroupID)==current_group() or _all_groups()
+## 아우라키아 64661 (BuffClass 67651 ActivateAllMasterSpellGroup): "4대 드래곤 각성
+## 효과 동시 적용".
+const ALL_GROUPS:Dictionary={'투사':64661}
+func _all_groups()->bool:
+ if not ALL_GROUPS.has(str(world.job_class)):return false
+ var catalog:RefCounted=world.original_skills.catalog
+ var source523:Variant=catalog.get('source523')
+ if source523==null:return false
+ var id:String=source523.record_for_spell(int(ALL_GROUPS[str(world.job_class)]))
+ return not id.is_empty() and int(catalog.learned.get(id,0))>0 and not catalog.level_locked(catalog.by_id[id])
 func candidates()->Array:
  var result:Array=[]
  for row:Dictionary in settings:

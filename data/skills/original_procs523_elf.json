@@ -68,6 +68,12 @@
     {"chance": 0.0125, "weapons": [3], "attack_type": "ranged", "cells": 12, "reuse": 0.01, "imprison": {"spell": 77361, "hit": 1.0, "resistance": "ice", "seconds": [2, 2], "slow_seconds": 2, "slow_percent": 30}, "with": {"lmref_dcfd85bd0772499d": {"chance": 0.015, "link": 385242, "option": 12961, "imprison": {"spell": 77371, "hit": 1.0, "resistance": "ice", "seconds": [2, 3], "slow_seconds": 2, "slow_percent": 60}}}, "link": 228851, "option": 12951},
     {"chance": 0.02, "weapons": [1, 2, 4, 6], "attack_type": "melee", "cells": 12, "reuse": 0.01, "imprison": {"spell": 77361, "hit": 1.0, "resistance": "ice", "seconds": [2, 2], "slow_seconds": 2, "slow_percent": 30}, "with": {"lmref_dcfd85bd0772499d": {"chance": 0.025, "link": 385252, "option": 24542, "imprison": {"spell": 77371, "hit": 1.0, "resistance": "ice", "seconds": [2, 3], "slow_seconds": 2, "slow_percent": 60}}}, "link": 385232, "option": 24532}
    ]
+  },
+  "lmref_f4cf0dc773d37307": {
+   "name": "버닝 웨폰",
+   "rows": "88 ON / 120202 OFF (AttackChangeSpellToggleOff). ON 120242 (TargetKind 3, monsters) -> 120252 (CasterMoveLimitMaxRange 2); OFF without a move. Neither form has a damage row: the body damage stays TWILIGHT's own",
+   "set": {"desc": "대상을 공격합니다. 맞은 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터 곁으로 돌진합니다.", "runtime_desc": "대상을 공격합니다. 맞은 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터 곁으로 돌진합니다."},
+   "forms": {"on": 88, "off": 120202, "move": 120252, "monsters_only": true, "stop_cells": 2}
   }
  }
 }
