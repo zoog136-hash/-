@@ -198,9 +198,9 @@ func _cast(coins: int) -> void:
 	world.hp = 1
 	world.mp = 0
 	if world.over_attack_weight():
-		# The suite's bag is above 82% of the weight: refused, nothing spent.
+		# The suite's bag is above 83% of the weight: refused, nothing spent.
 		await _tap_slot()
-		check(int(world.inventory[COINS]) == coins and float(world.skill_cooldowns.get(KEY,0.0)) <= 0.0 and "82%" in str(hud.message_label.text),"over the weight limit the slot refuses and spends nothing: "+str(hud.message_label.text))
+		check(int(world.inventory[COINS]) == coins and float(world.skill_cooldowns.get(KEY,0.0)) <= 0.0 and "83%" in str(hud.message_label.text),"over the weight limit the slot refuses and spends nothing: "+str(hud.message_label.text))
 	preload("res://tests/weightless_bag.gd").apply(world)
 	world.hp = 1
 	world.mp = 0

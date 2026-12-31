@@ -23,7 +23,7 @@ func marker() -> String: return ""
 func weapon() -> Dictionary: return {}
 func skill_ids() -> Array: return []
 func cases() -> void: pass
-## Suites carry more material than the original 82% weight allows.
+## Suites carry more material than the 83% weight allows.
 func weightless() -> bool: return true
 
 func _initialize() -> void: run.call_deferred()

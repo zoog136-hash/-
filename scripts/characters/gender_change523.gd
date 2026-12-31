@@ -81,6 +81,22 @@ static func is_service(purchase_id: int, product: Dictionary) -> bool:
 static func is_service_rule(purchase_id: int, row: Dictionary) -> bool:
 	return purchase_id == PURCHASE and int(row.get("MarketRestrictionTypeId", 0)) == SERVICE_RULE and int(row.get("Value", 0)) == 1
 
+## "각 서버별 매월 1회" (DescData 1556742): once a month for all characters of
+## the account together. The others cannot play meanwhile, so their purchases
+## are read once, on entry. `account`: the save's account part, if any.
+static func bought_elsewhere(account: Variant) -> Array:
+	var result: Array = []
+	if not account is Dictionary: return result
+	for record: Variant in account.get("characters", []):
+		if not record is Dictionary or record.get("id") == account.get("selected") or not record.get("state") is Dictionary: continue
+		var shop: Variant = record.state.get("source_shop")
+		var purchases: Variant = shop.get("purchases") if shop is Dictionary else null
+		var rows: Variant = purchases.get(str(PURCHASE)) if purchases is Dictionary else null
+		if not rows is Array: continue
+		for row: Variant in rows:
+			if row is Dictionary and row.has_all(["at", "quantity"]): result.append({"at":int(row.at), "quantity":int(row.quantity)})
+	return result
+
 ## --- The one save that stores another sex ---------------------------------------
 
 static func begin(character: String, from: int, to: int) -> bool:

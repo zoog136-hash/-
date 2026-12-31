@@ -1196,7 +1196,7 @@ func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> v
 	var world: Node=hud.get_parent()
 	last_sale=SaleBatch.sell(world,lines,payment,_diamonds)
 	# The client's sentence names no amount: the log keeps it.
-	hud.show_message(Texts.original(SOLD) if last_sale.ok else str(last_sale.reason))
+	hud.show_message(Texts.original(SOLD) if last_sale.ok and not last_sale.get("sold_less",false) else str(last_sale.reason))
 	if not last_sale.ok:return
 	hud.append_log(last_sale.reason)
 	sell_list.clear()
@@ -1233,6 +1233,10 @@ func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) ->
 	hud.refresh_inventory(world.inventory)
 	if is_open():_refresh_grid(world)
 
+## A stack drunk from meanwhile (AUTO potions) sells what is left of the count.
+static func _still_held(world: Object, amount: int, name: String, id: String) -> int:
+	return maxi(1,mini(amount,SaleBatch.held(world,name,id)))
+
 func _sale_quote(world: Object, amount: int, name: String, id: String, original_sale: bool) -> Dictionary:
 	if original_sale:return world.get("source_shop").call("sale_quote",name,amount,id)
 	return world.get("inventory_automation").call("sale_quote",name,amount,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
@@ -1244,6 +1248,7 @@ func _sale_review(amount: int, name: String, id: String, original_sale: bool, ti
 	var hud: Node=_hud.get_ref()
 	if hud==null:return
 	var world: Object=hud.get_parent()
+	amount=_still_held(world,amount,name,id)
 	var quote: Dictionary=_sale_quote(world,amount,name,id,original_sale)
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
@@ -1259,8 +1264,11 @@ func _sale_confirmed(_count: int, amount: int, payment: int, name: String, id: S
 	_sale_ticket+=1
 	var hud: Node=_hud.get_ref()
 	if hud==null:return
+	var asked: int=amount
+	amount=_still_held(hud.get_parent(),amount,name,id)
 	var quote: Dictionary=_sale_quote(hud.get_parent(),amount,name,id,original_sale)
-	if quote.get("ok",false) and int(quote.payment)!=payment:
+	# The price of one is what may not change.
+	if quote.get("ok",false) and int(quote.payment)*asked!=payment*amount:
 		hud.show_message("판매 조건이 변경되었습니다. 다시 선택하세요")
 		return
 	sell(amount,name,id,original_sale)
@@ -1332,7 +1340,7 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 		return {"ok":true,"refused":"NPC 구매 재화 부족"}
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var stage: Callable=Callable(self,"_stage_order").bind(id) if _manual else Callable()
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits,stage) if parent!=null else _fail("source_store_window_host_unavailable")
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"_count_purchase").bind(id,limit),190,limits,stage) if parent!=null else _fail("source_store_window_host_unavailable")
 	if opened.get("handled",false):
 		calculator.editing_cart=_manual and order.lines.has(id)
 		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
@@ -1370,25 +1378,30 @@ static func affordable(quote: Dictionary, world: Object) -> int:
 	@warning_ignore("integer_division")
 	return clampi(balance/unit,0,int(quote.get("max_quantity",1000)))
 
+## The keypad's plain count. The whole limit is its MAX: as many as still fit.
+func _count_purchase(amount: int, id: int, limit: int) -> Dictionary:
+	return purchase(amount,id,0,{},amount>=limit and limit>1)
+
 ## Pays `amount` of merchant row `id` and puts the goods into the bag.
 func _percent_purchase(amount: int, target: int, preview: Dictionary, id: int) -> Dictionary:
 	return purchase(amount,id,target,preview)
 
-func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}) -> Dictionary:
+func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}, most: bool=false) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var runtime: Object=world.get("source_shop")
 	var result: Dictionary
-	if _manual and not preview.is_empty():result=runtime.buy_cart_order(id,amount,target,preview)
+	if _manual and not preview.is_empty():result=runtime.buy_cart_order(id,amount,target,preview,most)
 	elif target!=0:result=runtime.call("buy_merchant_at_weight",id,amount,target,preview)
-	else:result=runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG)
+	else:result=runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG,most)
 	return _finish_purchase(hud,world,result)
 
 func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictionary={}) -> Dictionary:
 	last_purchase=result
-	# A purchase left in the 보관함 keeps the owner's line that says so.
-	hud.show_message(Texts.original(PURCHASED) if result.get("ok",false) and result.get("delivered",true) else str(result.get("reason","거래를 완료했습니다")))
+	# A purchase left in the 보관함, or a MAX that bought less than it showed,
+	# keeps the owner's line that says so.
+	hud.show_message(Texts.original(PURCHASED) if result.get("ok",false) and result.get("delivered",true) and not result.get("bought_less",false) else str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
@@ -1405,7 +1418,7 @@ func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictio
 			var received: Dictionary={}
 			for line: Dictionary in cart.values():
 				var raw: Dictionary=line.raw
-				received[Vector2i(raw.class_id,raw.bless)]=int(raw.owned)+int(line.count)*int(raw.bundle)
+				received[Vector2i(raw.class_id,raw.bless)]=int(raw.owned)+int(result.get("counts",{}).get(line.id,line.count))*int(raw.bundle)
 			for row: Dictionary in _catalog_rows:
 				var key:=Vector2i(row.class_id,row.bless)
 				if received.has(key):row.owned_count=received[key]
