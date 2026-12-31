@@ -14460,9 +14460,9 @@
         "note": "TWILIGHT offline fallback; original number unconfirmed"
       },
       "duration": {
-        "value": 360,
-        "status": "CUSTOM_BALANCE",
-        "note": "TWILIGHT offline fallback; original number unconfirmed"
+        "value": 3600,
+        "status": "VERIFIED",
+        "note": "523 SpellClass 38021 SpellBuffDuration"
       },
       "cooldown": {
         "value": 180,
@@ -14595,9 +14595,9 @@
         "note": "TWILIGHT offline fallback; original number unconfirmed"
       },
       "guardian_hp_threshold": {
-        "value": 0.25,
-        "status": "CUSTOM_BALANCE",
-        "note": "TWILIGHT offline fallback; original number unconfirmed"
+        "value": 0.15,
+        "status": "VERIFIED",
+        "note": "523 BuffClass 55711 HPIntervalBonus 321"
       },
       "guardian_shield_base": {
         "value": 100,
@@ -14615,9 +14615,9 @@
         "note": "TWILIGHT offline fallback; original number unconfirmed"
       },
       "guardian_shield_duration": {
-        "value": 12,
-        "status": "CUSTOM_BALANCE",
-        "note": "TWILIGHT offline fallback; original number unconfirmed"
+        "value": 5,
+        "status": "VERIFIED",
+        "note": "523 SpellClass 77931 SpellBuffDuration"
       },
       "minimum_level": {
         "value": 80,

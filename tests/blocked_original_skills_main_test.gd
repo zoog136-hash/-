@@ -293,16 +293,18 @@ func real_casts(upgrades: Array) -> void:
 	world.equipped_ammo = "총알"
 	var at: Array = []
 	var before: int = fired(SNIPE + ":snipe")
+	var landed: int = 0
 	for shot: int in range(1, 21):
 		world.skill_cooldowns.clear()
 		world.skill_global_cooldown = 0.0
 		var hp: int = target.hp
 		if not check(skills.cast(catalog.record_for(RAPID)), "래피드 샷 %d: %s" % [shot, world.hud.message_label.text]): break
 		CLOCK.settle(world)
-		check(target.hp < hp, "래피드 샷 %d lands" % shot)
+		landed += int(target.hp < hp) # 95 % each: a miss is a real cast too
 		if fired(SNIPE + ":snipe") > before:
 			before = fired(SNIPE + ":snipe")
 			at.append(shot)
+	check(landed >= 14, "래피드 샷 lands %d of 20" % landed)
 	check(at == [10, 20], "on the tenth real cast, %s: %s" % [upgrades, at])
 	for item: String in ["정제석", "총알"]: world.inventory.erase(item)
 	world.equipped_ammo = ""
