@@ -89,6 +89,8 @@ func tiles() -> void:
 	evidence["extra_tiles"]=extras
 	check(extras.size()==KEPT.size() and KEPT.all(func(id: String) -> bool: return extras.has(id)),"the original menu keeps exactly the 14 extra tiles (%s)" % str(extras))
 	for id: String in hud.ORIGINAL_ROUTE_TILES:check(not shown.has(id),"no tile beside its original route: "+id)
+	var stone: Control=hud.workspace.find_child("MenuTile_domination_stone",true,false)
+	check(stone!=null and stone.has_meta("source_menu_face") and controller._domination_window==null,"the original 지배석 tile is drawn without its window")
 
 func card_change() -> void:
 	await reset()

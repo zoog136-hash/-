@@ -399,7 +399,8 @@ func set_back_available(enabled: bool) -> void:
 	if is_instance_valid(back_button):
 		back_button.visible = enabled
 
-func clear() -> void:
+## Empties the window. `keep` is a mounted control that is opened again.
+func clear(keep: Node=null) -> void:
 	_restore_header_filters()
 	active_scroll = null
 	active_scroll_touch = -1
@@ -409,11 +410,14 @@ func clear() -> void:
 	title_drag_mouse = false
 	scroll_gestures.clear()
 	for child: Node in content.get_children():
+		if child == keep: continue
 		content.remove_child(child)
 		child.queue_free()
 
 func mount(control: Control) -> void:
-	if control.get_parent() != null:
+	if control.get_parent() == content:
+		pass
+	elif control.get_parent() != null:
 		control.reparent(content)
 	else:
 		content.add_child(control)
