@@ -13,6 +13,12 @@ const Common = preload("res://scripts/equipment523/common.gd")
 const PackStore = preload("res://scripts/equipment523/pack_store.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const RELOAD: String = "--equipment523-reload-proof"
+## The phone's game pack carries the processing rules; the original pack of CI
+## does not. They are built from its tables by the tool the game pack is built
+## with (the last three files are its parts).
+const BUILDERS: Array[String] = ["res://tools/equipment/build_five_systems.py", "res://tools/equipment/build_five_effects.py",
+	"res://tools/equipment/five_smith_smelt.py", "res://tools/equipment/five_alchemy.py", "res://tools/equipment/five_set_invoke.py"]
+const BUILT: String = "user://equipment523-built-rules"
 var checks: int = 0
 var failures: Array[String] = []
 var chosen_source: int = 0
@@ -60,11 +66,9 @@ func unchanged(world: Node, before: Variant, before_rng: int, before_disk: Strin
 	return changed.is_empty() and rng_same and disk_same
 
 func run() -> void:
+	if PRESENCE.absent(self,"EQUIPMENT523_MAIN_RESULT","equipment processing on actual Main"): return
+	if OS.get_environment(PackStore.GAME_PACK_ENV).is_empty(): build_rules()
 	var bundled: String = OS.get_environment(PackStore.GAME_PACK_ENV)
-	if bundled.is_empty():
-		print("EQUIPMENT523_MAIN_RESULT "+JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},false,"equipment processing on actual Main")))
-		quit(0)
-		return
 	var scene: PackedScene = load("res://Main.tscn")
 	check(scene != null,"actual Main loads")
 	if scene == null:
@@ -189,6 +193,17 @@ func run() -> void:
 	await process_frame
 	separate_process()
 	finish()
+
+## pack_store.gd takes these files only with the SHA it pins.
+func build_rules() -> void:
+	var folder: String = ProjectSettings.globalize_path(BUILT)
+	DirAccess.make_dir_recursive_absolute(folder)
+	var tables: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	var output: Array = []
+	var code: int = OS.execute("python3",[ProjectSettings.globalize_path(BUILDERS[0]),"--source-zip",tables,"--output",folder.path_join("rules.json")],output,true)
+	if code == 0: code = OS.execute("python3",[ProjectSettings.globalize_path(BUILDERS[1]),"--base-cache",folder.path_join("rules.json"),"--source-zip",tables,"--output",folder.path_join("effects.json")],output,true)
+	check(code == 0,"the processing rules are built from the original tables: "+"".join(output).right(400))
+	OS.set_environment(PackStore.GAME_PACK_ENV,folder)
 
 ## The same profile read by a new process, as after an app restart.
 func separate_process() -> void:

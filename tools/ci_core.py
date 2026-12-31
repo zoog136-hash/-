@@ -24,6 +24,8 @@ import time
 
 TEXT = {'.gd', '.tscn', '.tres', '.json', '.godot', '.cfg', '.gdshader'}
 REFERENCE = re.compile(r'["\']((?:res://)?(?:assets|data|scripts|scenes|tests|docs|addons|shaders)/[^"\'\n]+)["\']')
+EQUIPMENT_RULE_BUILDERS = ['tools/equipment/' + name + '.py' for name in (
+    'build_five_systems', 'build_five_effects', 'five_smith_smelt', 'five_alchemy', 'five_set_invoke')]
 CHECKS = [
     ('shop_skill_book_contract_cache_test', []),
     ('general_store_class_filter_test', []),
@@ -1462,6 +1464,9 @@ def stage(root: Path, destination: Path, extra_tests=()) -> dict:
     # bag_substitute_index_test checks the seed build's own store step.
     if exists('tools/boot/benchmark_full_startup.gd'):
         selected.add('tools/boot/benchmark_full_startup.gd')
+    # equipment523_main_test builds the processing rules from the original
+    # tables when the pack does not carry them (CI's does not).
+    selected.update(path for path in EQUIPMENT_RULE_BUILDERS if exists(path))
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
