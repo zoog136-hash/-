@@ -9,13 +9,12 @@ extends "res://tests/skill_original_effects_main_test.gd"
 const WEAPONS := {"요정":"활", "총사":"라이플", "투사":"체인소드", "다크엘프":"크로우", "사신":"사이드", "뇌신":"창", "광전사":"도끼", "마법사":"지팡이", "군주":"한손검", "신성검사":"한손검", "암흑기사":"한손검"}
 ## Read at the shot, the cast or the kill, not in the resolved skills: 총사's
 ## (gunner_spells523_main_test stages()), 트리플 애로우, 오버 히트 (melee weapons) and
-## 데스 리퍼 below.
-const ELSEWHERE: Array[int] = [17274, 17504, 17424, 38071, 350, 64043, 62744]
-## Cards whose stage has no reader in this game yet (reported, not hidden): 래피드
-## 샷, 데스 샷, 썬더 그랩(임팩트), 다크 언데드, 다크 블레이드(어벤져), 세인트 크로스(디바인),
-## 다크 소울(어벤져), 카운터 리벤지(다크로드), 쉐도우 쇼크, 차징 스턴, 베놈 마스터리(데스티니), 체인 라이트닝(미스틱),
-## 스태틱 필드, 라이프 서클(에이스). The test fails when one starts to work, too.
-const NOT_YET: Array[int] = [17324, 44262, 30822, 34982, 36182, 41611, 54734, 35032, 6283, 65961, 66291, 69481, 69581, 96022]
+## 데스 리퍼 below, 스태틱 필드 and 카운터 리벤지(다크로드) in picked().
+const ELSEWHERE: Array[int] = [17274, 17504, 17424, 38071, 350, 64043, 62744, 69581, 35032]
+## Cards whose stage has no reader in this game yet (reported, not hidden): 다크 언데드
+## and 쉐도우 쇼크 (public estimates), 차징 스턴 (there is no charging). The test fails
+## when one starts to work, too.
+const NOT_YET: Array[int] = [34982, 6283, 65961]
 ## Text of a card -> [catalog.stat key, sign].
 const STATS := {"AC -":["def", 1], "근거리 명중 +":["meleeHit", 1], "근거리 대미지 +":["meleeDamage", 1], "원거리 회피력 +":["er", 1], "최대 HP +":["hp", 1], "Max HP +":["hp", 1], "최대 MP +":["mp", 1],
 	"Max MP +":["mp", 1], "PVP 대미지 리덕션 +":["pvpDamageReduction", 1], "PVE 대미지 리덕션 +":["pveDamageReduction", 1], "CON +":["con", 1], "MR +":["mr", 1], "공격 속도 +":["attackSpeed", 1],
@@ -61,6 +60,7 @@ func cases() -> void:
 	evidence["slowest rebuild usec: stage 0, raised to 3, again at 3"] = slowest
 	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, packed: Array) -> int: return sum + packed[1].size(), 0)
 	elf()
+	picked()
 	saved_card()
 	in_play()
 	death_reaper()
@@ -150,6 +150,51 @@ func saved_card() -> void:
 
 ## While the game runs the next stage is prepared one skill a frame, the former
 ## one counting until all of it is ready.
+## Cards whose rows are reached by a node or a name only (spell_stages523.PICKED):
+## [class, learned, weapon, card's spell, what to read, stage 0, stage 3].
+## 다크 블레이드(어벤져) stops at its SpellHitProbabilityMax, 8 %.
+func picked() -> void:
+	for line: Array in [
+		["총사", ["래피드 샷"], "라이플", 17324, func() -> Array: return [resolved("래피드 샷").power], [38], [41]],
+		["총사", ["데스샷"], "라이플", 44262, func() -> Array: return [resolved("데스샷").status_chance, resolved("데스샷").duration_bounds, resolved("데스샷").get("resist_ignore", 0.0)], [0.75, [2.0, 7.0], 0.0], [0.81, [3.0, 7.0], 9.0]],
+		["투사", ["썬더 그랩", "썬더 그랩(임팩트)"], "체인소드", 30822, func() -> Array: return [resolved("썬더 그랩").status_chance], [0.7], [0.79]],
+		["암흑기사", ["다크 블레이드", "다크 블레이드(어벤져)"], "양손검", 36182, func() -> Array: return [resolved("다크 블레이드").attack_change523.on.approx_tail523.hit_chance], [0.03], [0.08]],
+		["암흑기사", ["다크 소울", "다크 소울(어벤져)"], "양손검", 54734, func() -> Array: return [float(resolved("다크 소울").heal), catalog.stat("criticalDrainHp"), skills.hit_stats().get("criticalDrainHp", 0.0)], [10.0, 1.0, 1.0], [16.0, 4.0, 4.0]],
+		["신성검사", ["세인트 크로스", "세인트 크로스(디바인)"], "한손검", 41611, func() -> Array: return [int(resolved("세인트 크로스").power)], [72], [83]],
+		["다크엘프", ["베놈 마스터리", "베놈 마스터리(데스티니)"], "이도류", 66291, func() -> Array: return [int(resolved("베놈 마스터리").tick_damage)], [60], [90]],
+		["뇌신", ["체인 라이트닝", "체인 라이트닝(미스틱)"], "창", 69481, func() -> Array: return skills.original_procs.options().map(func(option: Dictionary) -> Variant: return int(option.waves[0].base)), [90, 90], [111, 111]],
+		["뇌신", ["스태틱 필드"], "창", 69581, func() -> Array:
+			var progression = skills.progression
+			return progression.RECOVERY.values(progression.RULES.node_for(progression.spec(record("스태틱 필드")).graph, 107963), "SpellDamageBase", "Value"), [123.0], [146.0]],
+		["마검사", ["라이프 서클", "라이프 서클(에이스)"], "한손검", 96022, func() -> Array: return [int(resolved("라이프 서클").heal)], [20], [23]],
+		["암흑기사", ["카운터 리벤지", "카운터 리벤지(다크로드)"], "양손검", 35032, func() -> Array:
+			skills._open_stage(record("카운터 리벤지"), 88902, [], false, 5.0)
+			var part: Dictionary = skills.stages[str(record("카운터 리벤지").id)].skill.approx_child
+			while int(part.get("spell_id", 0)) != 39831 and part.has("next"): part = part.next
+			skills.stages.clear()
+			return [part.hit_chance, part.duration, part.get("resist_ignore", 0.0)], [0.85, [2.0, 6.0], 3.0], [0.91, [3.0, 6.0], 12.0]]]:
+		learned_only(line[0], line[1], line[2])
+		for stage: int in [0, 3, 0]:
+			raise(card_row(line[3]), stage)
+			catalog.stat("hp")
+			var got: Array = line[4].call()
+			check(str(got) == str(line[6] if stage > 0 else line[5]), "%s stage %d: %s" % [line[1][-1], stage, got])
+	# 다크 소울(어벤져): another user's kill heals 60 + 9 % of the maximum.
+	learned_only("암흑기사", ["다크 소울", "다크 소울(어벤져)"], "양손검")
+	var victim: TwilightMonster = spawn(Vector2(64, 0))
+	for stage: int in [0, 3]:
+		raise(card_row(54734), stage)
+		world.hp = 1
+		skills.original_procs.on_player_kill(victim)
+		check(world.hp == 1 + int(world._effective_max_hp() * (0.6 + 0.03 * stage)), "다크 소울(어벤져) stage %d: a user's kill heals to %d of %d" % [stage, world.hp, world._effective_max_hp()])
+		var gained: Array = []
+		for critical: bool in [false, true]:
+			world.hp = 1
+			world._deal_successful_player_hit(victim, 10, critical, "melee")
+			gained.append(world.hp)
+		check(gained[1] - gained[0] == 1 + stage, "다크 소울(어벤져) stage %d: a critical hit takes %d HP more" % [stage, gained[1] - gained[0]])
+	raise(card_row(54734), 0)
+
 func in_play() -> void:
 	learned_only("요정", ["엘리멘탈 웨폰", "트리플 애로우", "트리플 애로우(스피릿)", "피어스 애로우"], "활")
 	raise(card_row(350), 0)
@@ -181,6 +226,7 @@ func death_reaper() -> void:
 		world.hp = 100
 		skills.original_procs.on_kill()
 		check(world.hp - 100 == 2 + stage, "데스 리퍼 stage %d heals %d a kill" % [stage, world.hp - 100])
+		check(catalog.source523.stage_add("buff", 65794, "KillPCDrainHPProbability") == 10000.0 * stage, "and by %d %% more of the users killed" % stage)
 	raise(card_row(62744), 0)
 
 ## The time of the whole rebuild after a stage changed.

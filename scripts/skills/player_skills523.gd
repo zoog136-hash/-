@@ -765,6 +765,13 @@ func stage_link(link_id: int, value: float) -> float:
 	var own: Dictionary = _bonus_row(link)
 	return value + stage_add("buff", buff, str(own.type.get("Name", "")), int(own.bonus.get("BonusApplicationTargetID", 0)))
 
+## Writes what the stage of `id` adds to the numbers of its resolved skill.
+func stage_fields(result: Dictionary, id: String) -> void:
+	for field: Array in STAGES.FIELDS.get(_source_spell(id), []):
+		var more: float = stage_add(field[1], field[2], field[3])
+		if more == 0.0 or not result.has(field[0]): continue
+		result[field[0]] = roundi(float(result[field[0]]) * (1.0 + more / float(field[4])) if int(field[4]) > 0 else float(result[field[0]]) + more)
+
 ## The stat rows a stage adds to a passive that does not read its own rows (a
 ## public profile, a local design): {rows, weapons} as source_approx_passive
 ## writes them, each value over the base row's. Child passives included; `worn`
@@ -784,6 +791,7 @@ func _source_spell(id: String) -> int:
 func _stage_extra(spell: int, parts: Array, weapons: Array, depth: int) -> void:
 	if spell <= 0 or depth <= 0 or int(SOURCE_ROWS.row("SpellClass", spell).get("SpellTypeID", 0)) != 3: return
 	var receivers: Dictionary = approx_rules().get("receivers", {}).merged(approx_rules().get("basic_passives", {}).get("receivers", {}))
+	receivers["CriticalDrainHP"] = {"stat":"criticalDrainHp", "unit":"Value", "scale":1} # 다크 소울(어벤져), its base row in original_procs523
 	var own: Array = weapons + cast_weapon_types(spell, {}, 0)
 	var values: Dictionary = _spell_values(spell)
 	for buff: int in values.get("BuffClassID", []):
@@ -795,7 +803,7 @@ func _stage_extra(spell: int, parts: Array, weapons: Array, depth: int) -> void:
 				row.value *= raise / float(entry.bonus.Value)
 				if not is_zero_approx(row.value): rows.append(row)
 		if not rows.is_empty(): parts.append({"rows":rows, "invokes":[], "weapons":own, "group":{}, "worn":_exclusive_group(SOURCE_ROWS.row("BuffClass", buff))})
-	for child: int in values.get("SpellClassID", []): _stage_extra(child, parts, own, depth - 1)
+	for child: int in values.get("SpellClassID", []) + STAGES.PICKED.get(spell, []): _stage_extra(child, parts, own, depth - 1)
 
 ## Statuses the original buff groups of a cleanse (SpellBuffGroup) stand for,
 ## read from their own buffs: 4 stun, 17/1342 hold, 1862 fear.

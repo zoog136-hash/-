@@ -23,7 +23,13 @@
    "set": {"heal": 5, "mana": 1},
    "upgrades_add": {"lmref_5ca5e8fc8ccf6f11": {"heal": 10, "mana": 2}},
    "keeps_proc": true,
-   "kill_player": {"hp_percent": 50, "mp_percent": 10, "with": {"lmref_5ca5e8fc8ccf6f11": {"hp_percent": 60, "mp_percent": 15}}}
+   "kill_player": {"hp_percent": 50, "mp_percent": 10, "with": {"lmref_5ca5e8fc8ccf6f11": {"hp_percent": 60, "mp_percent": 15, "buff_class": 62704}}}
+  },
+  "lmref_5ca5e8fc8ccf6f11": {
+   "name": "다크 소울(어벤져)",
+   "rows": "54734 -> 89072 -> BuffClass 62704: CriticalDrainHP 1. Its kill rows are the upgrade above",
+   "keeps_proc": true,
+   "set": {"stats": {"criticalDrainHp": 1}}
   }
  }
 }

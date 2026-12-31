@@ -356,7 +356,7 @@ func haste_outranked(buff: Dictionary) -> bool:
 const HIT_STATS: Array[String] = ["reductionIgnore","meleeReductionIgnore","rangedReductionIgnore","magicReductionIgnore",
 	"reductionIgnorePct","meleeReductionIgnorePct","rangedReductionIgnorePct","magicReductionIgnorePct",
 	"meleeCritDamage","rangedCritDamage","magicCritDamage","elementFlat_fire","elementFlat_water","elementFlat_wind","elementFlat_earth",
-	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
+	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","criticalDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
 	"moveAttack","cannotLoot",
 	"poisonDamageReductionPct","hitHealPct","counterEvadePct","ignoreCounterDamage","voidEvasion_melee","voidEvasion_ranged","weaponRangeAll"]
 const HIT_STAT_FAMILIES: Array[String] = ["weaponRange","scytheDistanceDamage","counterIgnore"]

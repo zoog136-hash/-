@@ -2115,6 +2115,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	if ordinary_attack and active_skill_buffs.has("파워 블러드"):
 		drain += mini(100, int(normal_damage * float(active_skill_buffs["파워 블러드"].get("skill_stats", {}).get("referenceLifesteal", 0))))
 	if ordinary_attack: drain += int(hit_stats.get("attackDrainHp", 0))
+	if critical: drain += int(hit_stats.get("criticalDrainHp", 0))
 	if drain>0:
 		# Extra damage and healing represent the exact same amount of
 		# HP stolen from the target, capped by its remaining HP.
