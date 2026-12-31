@@ -936,6 +936,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			if sub.has("reason"): return {"reason":"%d 하위 주문 %s" % [spell_id, str(sub.reason)]}
 			if not values.has("_children"): values["_children"] = []
 			values._children.append(sub)
+		# At the end of the depth read, a next spell without any row (아머 브레이크
+		# 77142, a mark) runs nothing: it holds up no effect.
+		elif name == "NextSpellClassID" and SOURCE_ROWS.related("SpellBonus", "SpellClassID", int(entry.bonus.Value)).is_empty(): ignored.append(name)
 		elif name in rule.get("blocking",[]): return {"reason":"%d %s" % [spell_id, name]}
 		elif name in WEAPON_DAMAGE_FLAGS:
 			if int(entry.bonus.Value) == 1: values["_weapon"] = true
@@ -943,7 +946,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# The spell's own original hit count (SpellAttackMultiple: 나이트메어
 		# #발동 4, 썬더 플릭 #발동 2, 디그니티 #공격 #단일 2 ...). Each hit is
 		# its own damage roll (approx_cast_child); it was dropped as ignored.
-		elif name in ["SpellAttackMultiple","NextSpellDelay","CasterMoveLimitMaxRange","TargetMove","TargetMoveLimitCellCount"]: values[name] = int(entry.bonus.Value)
+		elif name in ["SpellAttackMultiple","NextSpellDelay","CasterMoveLimitMaxRange","TargetMove","TargetMoveLimitCellCount","BackwardMovementOfTarget"]: values[name] = int(entry.bonus.Value)
 		elif APPROX_EXTRA_EFFECTS and name == "HPRestorationPercent":
 			# Several level rows: the lowest (가장 보수적인 값).
 			values["HPRestorationPercent"] = mini(int(values.get("HPRestorationPercent", int(entry.bonus.Value))), int(entry.bonus.Value))
@@ -964,8 +967,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# follow-up spell; it stops CasterMoveLimitMaxRange cells before it.
 		base["dash"] = true
 		if int(values.get("CasterMoveLimitMaxRange",1)) > 1: base["stop_cells"] = int(values.CasterMoveLimitMaxRange)
+		if int(values.get("BackwardMovementOfTarget",0)) == 1: base["behind"] = true # 쉐도우 그랩 66251
 	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
-	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage)
+	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage and spell_id not in AFTER_STATUS)
 	if on_landing:
 		for next: Dictionary in follow_plain: _after_landing(next, spell_id)
 	# The follow-up: the bundle's children in order, then its own next spell. A
@@ -990,6 +994,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		if base.get("dash",false):
 			only["dash"] = true
 			if base.has("stop_cells"): only["stop_cells"] = base.stop_cells
+			if base.has("behind"): only["behind"] = true
 		if not ignored.is_empty(): only["ignored"] = (only.get("ignored",[]) as Array) + ignored
 		# The bundle's own condition holds for everything it runs.
 		var cursor: Dictionary = only
@@ -1066,6 +1071,10 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	riders[0]["ignored"] = ignored
 	if base.get("dash",false): riders[0]["dash"] = true
 	return _join_chains(riders + ([base.next] if base.has("next") else []))
+
+## Damage rows whose next spell the original names as after their status, not
+## after the hit: 쉐도우 그랩 66261 -> 104101 "#홀드 이후".
+const AFTER_STATUS: Array[int] = [66261]
 
 ## TWILIGHT 해석: a 0/0 NextSpellClassID of a spell whose status is rolled runs
 ## only on a target that status landed on. The tables name no condition; 쉐도우
@@ -3272,7 +3281,9 @@ func spell_flag_values(spell_id: int) -> Dictionary:
 ## Weapon attack of an attack/status record from its original rows (audit
 ## 2026-12-11): the damage spell's SpellWeaponBasedDamage / UseAmmoDamage adds
 ## the weapon attack to its base + dice; a spell with SpellAttackType 1/2 and
-## no damage rows at all is a plain weapon attack (as 트리플 애로우 #1680).
+## no damage rows at all is a plain weapon attack (as 트리플 애로우 #1680), and so
+## is one that only names what it shoots (AmmoClassID: 저지먼트 41541, 소닉 블레이드
+## 95072, 쉐도우 스텝 101491, 버닝 웨폰 88, 제노사이드 62624; as 다크 블레이드).
 func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: int) -> void:
 	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
 	var dice: Variant = record.get("source_damage_dice")
@@ -3287,9 +3298,10 @@ func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: i
 	if int(flags.attack_type) == 42: record["source_dark_attack"] = true
 	if dice is Dictionary and bool(flags.weapon):
 		record["source523_weapon_based"] = true
-	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
+	elif not dice is Dictionary and mode == "attack" and (int(flags.attack_type) in [1, 2] or _spell_values(spell_id).has("AmmoClassID")) and original_damage_values(spell_id).is_empty():
 		record["source523_weapon_attack"] = true
 		record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
+		_state_element(record, SOURCE_ROWS.row("SpellClass", spell_id), record.get("source523", {}).get("applied", []))
 	else: return
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("weapon_attack")
 func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
@@ -3681,6 +3693,11 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	record.source523["reference_row_values"] = applied
 	if record.source523.get("applied") is Array: record.source523.applied.append_array(applied)
 
+func _state_element(record: Dictionary, hit: Dictionary, applied: Array) -> void:
+	if str(record.get("element", "")) not in SOURCE_ELEMENT_CHANNELS.values() or not hit.has("ElementalTypeID"): return
+	var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
+	if element != str(record.element): record["element"] = element; applied.append("element")
+
 ## TargettingType 2 is cast at a target: the TargetAreaRadius lies around that
 ## target (파이어 볼 51, 프로즌 클라우드 1133, 미티어 스트라이크), and without any
 ## radius it is that target alone (콘 오브 콜드 59). The damage spell states the
@@ -3689,9 +3706,7 @@ func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	var dice: Variant = record.get("source_damage_dice")
 	if str(record.get("mode", "")) != "attack" or not dice is Dictionary: return
 	var hit: Dictionary = SOURCE_ROWS.row("SpellClass", int(dice.get("damage_spell_id", row.ID)))
-	if str(record.get("element", "")) in SOURCE_ELEMENT_CHANNELS.values() and hit.has("ElementalTypeID"):
-		var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
-		if element != str(record.element): record["element"] = element; applied.append("element")
+	_state_element(record, hit, applied)
 	if int(row.get("TargettingTypeID", 0)) != 2: return
 	var shape: String = str(record.get("shape", "single"))
 	if int(row.get("TargetAreaRadius", 0)) > 0:
