@@ -10,6 +10,7 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const RAID=preload("res://scripts/dungeons/girtas_raid523.gd")
 const DUNGEON=preload("res://scripts/dungeons/competition_dungeon523.gd")
 const TOWN=preload("res://scripts/npc/source523_town_npcs.gd")
+const REQUIRED=preload("res://scripts/monsters/required_buff523.gd")
 const FORMS=preload("res://scripts/monsters/npc_second_form523.gd")
 var world: Node
 var checks: int=0
@@ -74,6 +75,7 @@ func play() -> void:
 	world.save_timer=-1000000.0
 	if not check(QA.enter_game(world,"기사"),"actual Main starts"):return
 	await QA.wait_for_aden_source(self,world)
+	check(REQUIRED.needed(RAID.GIRTAS)==0 and REQUIRED.needed(RAID.TRUE_GIRTAS)==0 and REQUIRED.needed(53064)==55261,"기르타스 asks for no buff this game never gives; 에이션트 가디언 keeps his")
 	world.set_process(false)
 	world.player.set_physics_process(false)
 	world.level=84

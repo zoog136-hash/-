@@ -7,6 +7,7 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
+const GenderChange = preload("res://scripts/characters/gender_change523.gd")
 const MARKET = preload("res://scripts/shop/market_removal_policy523.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
 const Economy = preload("res://scripts/shop/source523_shop_economy.gd")
@@ -675,10 +676,19 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 		81: return "%04d-%02d" % [date.year,date.month]
 	return ""
 
+## The purchases the limit of `key` counts: this character's, and for 클래스
+## 성별 변경 those of the account's other characters too.
+func counted(key: String) -> Array:
+	var own: Array = state.purchases.get(key, [])
+	if key != str(GenderChange.PURCHASE): return own
+	var others: Variant = world.get("gender_change_elsewhere")
+	return own + others if others is Array else own
+
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
 	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
 		if castle and CastleShop.met(id,row): continue
+		if counter_key.is_empty() and GenderChange.is_service_rule(id,row): continue
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
 			if int(world.level) < int(row.Value): return fail("구매 레벨이 부족합니다")
@@ -687,7 +697,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var unit: int = int(row.DurationUnitId)
 			# Converted cash offers use TWILIGHT's offline default (05:00 KST) unless
 			# an explicit policy supplies the reset; other offers stay fail-closed.
-			var cash: bool = counter_key.is_empty() and CashMarket.listed(id)
+			var cash: bool = counter_key.is_empty() and (CashMarket.listed(id) or id == GenderChange.PURCHASE)
 			var reset: int = int(period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0))
 			var offset: Variant = calendar_offset_minutes if calendar_offset_minutes != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES
 			if castle:
@@ -697,7 +707,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var bucket: String = _period(unit, _now(), reset, offset)
 			if bucket.is_empty(): return fail("구매 한도 시간 기준 미확정")
 			var count: int = 0
-			for purchase: Dictionary in state.purchases.get(counter_key if not counter_key.is_empty() else str(id), []):
+			for purchase: Dictionary in counted(counter_key if not counter_key.is_empty() else str(id)):
 				if _period(unit, int(purchase.at), reset, offset) == bucket: count += int(purchase.quantity)
 			if count + quantity > int(row.Value): return fail("계정 구매 한도를 초과합니다")
 		else:
@@ -744,6 +754,11 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int,
 			# receipts (current523_native_stack.stage_debit) or issued by the
 			# shared 523 supplier, as the NPC 상점 already issued native books.
 			var native: Dictionary = _native_supply_binding(int(token.class_id), 1)
+			if native.get("symbol_material", false):
+				# A water has no receipt to pay with. The supplier refuses more
+				# than one stack at once: say so before anything is paid.
+				if not giving: native = {}
+				elif int(token.amount) > int(native.stack_limit): return fail("한 번에 %d개까지 구매할 수 있습니다" % int(native.stack_limit))
 			if not native.is_empty() and not (not giving and native.get("native_equipment", false)):
 				if not giving: native["native_debit"] = true
 				return {"ok":true,"binding":native}
@@ -778,6 +793,8 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 		var product: Dictionary = link.product.definition
 		# User decision: diamonds inside a converted cash offer are not granted.
 		if cash and CashMarket.strip(int(offer.purchase.ID), product): continue
+		# The change itself is stored by the paying save (_purchase), not given.
+		if GenderChange.is_service(int(offer.purchase.get("ID", 0)), product): continue
 		if product.is_empty() or not link.product.additional.is_empty() or product.get("ClassChangeDiscount", false): return fail("지급 상품의 추가 조건 미해석")
 		var multiplied: Dictionary = Catalog._checked_product([product.get("Amount", -1), quantity])
 		if not multiplied.ok or int(multiplied.value) < 1: return fail("상품 지급 수량 오류")
@@ -882,6 +899,9 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 		if not server.ok: return server
 	var restrictions: Dictionary = _restrictions(id, catalog.market_purchase_restrictions(offer), quantity)
 	if not restrictions.ok: return restrictions
+	if id == GenderChange.PURCHASE:
+		var refusal: String = GenderChange.refusal(world)
+		if not refusal.is_empty(): return fail(refusal)
 	var price: Dictionary = catalog.payment_quote(id, quantity)
 	if not price.get("ok", false) or int(price.get("total", 0)) <= 0: return fail(str(price.get("reason", "외부 결제·쿠폰 상품은 구매할 수 없습니다")))
 	var payment: Dictionary = _token(int(price.unit_id),int(price.class_id),int(price.total))
@@ -920,13 +940,13 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var error: String = validate(next)
 	if not error.is_empty(): _busy = false; return fail(error)
 	for key: String in extra:
-		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
+		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state","source_visual_context"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
 	var result: Error
 	if extra.has("quest_state"):
 		result = world.quest_item_provider.commit_held_save(world, overrides)
-	elif (durable or extra.has("card_draw_fusion")) and world.has_method("_save_game_durable"):
+	elif (durable or extra.has("card_draw_fusion") or extra.has("source_visual_context")) and world.has_method("_save_game_durable"):
 		# Report multi-item settlement and rolled cards only after the write.
 		result = world._save_game_durable(true, overrides)
 	else:
@@ -970,6 +990,24 @@ func buy(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary
 	if not prepared.ok: _busy = false; return prepared
 	return _purchase(prepared, "market", str(id), delivery)
 
+## 클래스 성별 변경 to sex `gender`: the 다이아, the month's count, the points and
+## the character's new sex are one save; a refused save leaves all of them.
+func buy_gender_change(gender: int) -> Dictionary:
+	var prepared: Dictionary = quote(GenderChange.PURCHASE, 1)
+	if not prepared.ok: return prepared
+	if gender != GenderChange.other(world): return fail(GenderChange.failed())
+	var started: Dictionary = _start()
+	if not started.ok: return started
+	prepared = _quote(GenderChange.PURCHASE, 1, true)
+	if not prepared.ok: _busy = false; return prepared
+	var from: int = int(world.source_gender_id)
+	if not GenderChange.begin(str(world.CHARACTER_ACCOUNT.session.get("id", "")), from, gender): _busy = false; return fail(GenderChange.failed())
+	prepared["gender_id"] = gender
+	var result: Dictionary = _purchase(prepared, "market", str(GenderChange.PURCHASE), Delivery.BAG)
+	GenderChange.end()
+	if result.ok: world.source_gender_id = gender
+	return result
+
 func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter_key: String) -> Dictionary:
 	var id: int=int(prepared.offer_id)
 	var quantity: int=int(prepared.quantity)
@@ -1007,6 +1045,9 @@ const PASS_DRAW_DECK: Dictionary = {"변신":1}
 func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
 	var id: int = int(prepared.offer_id)
 	var quantity: int = int(prepared.quantity)
+	if id == GenderChange.PURCHASE and kind == "market" and not prepared.has("gender_id"):
+		_busy = false
+		return fail("변경할 성별을 선택하세요")
 	var inventory: Dictionary = world.inventory.duplicate(true)
 	var gold: int = int(world.gold)
 	var binding: Dictionary = prepared.payment_binding
@@ -1035,6 +1076,8 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var granted_units: int=-1
 	var plan: Dictionary = prepared.get("draw", {})
 	var extra: Dictionary = paid_extra
+	if prepared.has("gender_id"):
+		extra["source_visual_context"] = {"snapshot":"base508","gender_id":int(prepared.gender_id),"active_card_options":world.source_card_visual_options.duplicate(true)}
 	var drawn: Dictionary = {}
 	# A draw is never left in the 보관함 (its result is drawn now, in this save).
 	if not plan.is_empty() and delivery == Delivery.BOX: delivery = Delivery.BAG
@@ -1235,15 +1278,26 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
-## Goods not listed or sold: the item does nothing in this game (decision
-## 2026-12-24). MerchantGoods ID → why. An item already owned stays.
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
+## Goods not listed or sold: the item does nothing in this game (decisions
+## 2026-12-24 and 2026-12-31). MerchantGoods ID → why. An item already owned
+## stays, and the merchant who buys the item back (DialogActionTypeID 2) still does.
 const HIDDEN_USELESS_GOODS: Dictionary = {
 	51991:"마리엘라의 축복 #344221: underwater breathing, and there is no drowning rule",
+	3681:NO_DROWNING, 10563:NO_DROWNING, 17094:NO_DROWNING, 45432:NO_DROWNING,
+	3691:NO_CLAN_HOUSE, 10573:NO_CLAN_HOUSE, 17104:NO_CLAN_HOUSE, 45442:NO_CLAN_HOUSE,
+	19292:"동물 소환 주머니 #142772: the original names no animal, odds or effect (NpcSummonSet 1972 is not in the client)",
+	35832:"수호자의 성수 #223832: frees a unicorn that does not appear, with no result in the tables",
+	10971:"라이트닝 블레이즈 주문서 #30551: only works inside a siege",
+	18124:"전장의 신화 #133074: only works on the world siege's Land",
 }
+const NO_DROWNING: String = "에바의 축복 #1128: underwater breathing, and there is no drowning rule"
+const NO_CLAN_HOUSE: String = "혈맹 귀환 주문서 #762: leads to a clan house, and no clan owns one"
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
 	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
+	if merchant_id in FISHING.MERCHANT_IDS: return RETIRED_ITEMS.REASON
 	var item_id: int = int(sale.get("ItemClassID", 0))
 	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID
 	# Original 523 only (user rule 2026-12-08; decision 2026-12-10): a book
@@ -1600,6 +1654,7 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 		if slots>=0:
 			slots-=count*int(item.bundle) if item.physical else int(item.new_stack)
 			if slots<0:return fail("가방 공간 부족")
+	result.maximum_money=money
 	result.maximum=mini(int(raw.maximum),money/int(raw.cost))
 	if slots>=0:
 		if raw.physical:result.maximum=mini(result.maximum,slots/int(raw.bundle))
@@ -1609,61 +1664,85 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 	result.raw=raw
 	return result
 
-## The preview never authorizes either capacity or stock. Compare only
-## fields that were displayed. Payment uses live limits and reservations.
+## What the buyer agreed to: the product, its bundle, its price and its
+## currency. Weight, wallet and bag slots move by themselves while hunting
+## (AUTO potions, picked up adena, a buff that ends), so they are never
+## compared: checkout asks the live bag for them.
+const TERMS: Array[String]=["name","class_id","bless","bundle","cost","currency","currency_id"]
 static func matches_preview(live: Dictionary, shown: Dictionary) -> bool:
-	if not shown.get("manual_preview",false):return live==shown
-	var accepted:=live.duplicate()
-	var requested:=shown.duplicate()
-	requested.erase("manual_preview")
-	for key: String in ["owned","slots","new_stack","maximum"]:
-		accepted.erase(key)
-		requested.erase(key)
-	return accepted==requested
+	return TERMS.all(func(key: String) -> bool:return live.get(key)==shown.get(key)) and live.get("rules","")==shown.get("rules",live.get("rules",""))
+
+## The lots of a count chosen as MAX or as a weight share that the bag takes
+## now, never more than the count shown.
+static func settled_lots(limits: Dictionary, count: int, target: int) -> int:
+	return mini(count,weight_lots(limits,target) if target!=0 else int(limits.maximum))
+
+## Why `count` lots no longer fit into `limits`.
+@warning_ignore("integer_division")
+static func _short_reason(limits: Dictionary, count: int) -> String:
+	if count>int(limits.balance)/int(limits.cost):return "아데나 부족" if limits.get("cash",true) else "NPC 구매 재화 부족"
+	if int(limits.net)>0 and count>maxi(0,int(limits.capacity)-int(limits.current))/int(limits.net):return "무게 한도 초과"
+	return "가방 공간 부족"
+
+static func _bought_less(names: PackedStringArray) -> Dictionary:
+	return {"bought_less":true,"reason":"구매 완료 · 지금 살 수 있는 만큼만 샀습니다 · "+", ".join(names)}
+
+static func _less_text(limits: Dictionary, count: int, shown: int) -> String:
+	return "%s %d개 (고른 수량 %d개)" % [str(limits.name).get_slice(" · 원본#",0),count*int(limits.bundle),shown*int(limits.bundle)]
 
 func buy_merchant_cart(lines: Dictionary) -> Dictionary:
 	if lines.is_empty() or lines.size()>CART_SLOTS:return fail("장바구니를 다시 확인하세요")
 	if lines.size()==1:
 		var line: Dictionary=lines.values()[0]
-		return buy_cart_order(line.id,line.count,line.target,line.raw)
+		return buy_cart_order(line.id,line.count,line.target,line.raw,line.get("most",false))
 	var started: Dictionary=_start()
 	if not started.ok:return started
 	var result: Dictionary=_settle_cart(lines)
 	_busy=false
 	return result
 
+const CHANGED="구매 조건이 바뀌었습니다. 다시 확인하세요"
+
+## A row whose count was MAX or a weight share, not a typed number.
+static func _flexible(line: Dictionary) -> bool:
+	return int(line.get("target",0))!=0 or line.get("most",false)==true
+
 func _settle_cart(lines: Dictionary) -> Dictionary:
 	var snapshot: Dictionary={}
-	var checked: Dictionary={}
-	var quotes: Array[Dictionary]=[]
+	var raws: Dictionary={}
+	var quotes: Dictionary={}
+	var settled: Dictionary={}
+	var less: PackedStringArray=[]
 	var gold: int=world.gold
-	var changed: Dictionary=fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
 	for id: int in lines:
 		var line: Dictionary=lines[id]
 		# _start already checked the clock, save and full bag once.
-		var quote: Dictionary=_quote_merchant_ready(id,int(line.count))
+		var quote: Dictionary=_quote_merchant_ready(id,1 if _flexible(line) else int(line.count))
 		if not quote.ok:return quote
-		quotes.append(quote)
-	for quote: Dictionary in quotes:
-		var id: int=quote.offer_id
-		var line: Dictionary=lines[id]
 		var raw: Dictionary=bag_limits(quote,snapshot)
 		if not raw.ok:return raw
-		if not raw.cash or not matches_preview(raw,line.raw) or int(line.count)>int(raw.maximum):return changed
-		var limits: Dictionary=cart_limits(raw,checked,id)
-		if not limits.ok:return limits
-		if int(line.count)>int(limits.maximum):return changed
-		checked[id]={"raw":raw,"count":line.count}
-		gold-=int(quote.payment.amount)
-	for id: int in lines:
-		var line: Dictionary=lines[id]
-		if line.target!=0:
-			var limits: Dictionary=cart_limits(checked[id].raw,checked,id)
-			if not limits.ok or line.count!=weight_lots(limits,line.target):return changed
+		if not raw.cash or not matches_preview(raw,line.raw):return fail(CHANGED)
+		quotes[id]=quote
+		raws[id]=raw
+	# Counts the buyer typed first; a MAX or weight share row takes what is left.
+	for flexible: bool in [false,true]:
+		for id: int in lines:
+			var line: Dictionary=lines[id]
+			if _flexible(line)!=flexible:continue
+			var limits: Dictionary=cart_limits(raws[id],settled,id)
+			if not limits.ok:return limits
+			var count: int=settled_lots(limits,line.count,line.target) if flexible else int(line.count)
+			if count<1 or count>int(limits.maximum):return fail(_short_reason(limits.merged({"balance":limits.maximum_money},true),maxi(1,count)))
+			if flexible:
+				quotes[id]=_quote_merchant_ready(id,count)
+				if not quotes[id].ok:return quotes[id]
+			if count<int(line.count):less.append(_less_text(raws[id],count,line.count))
+			settled[id]={"raw":raws[id],"count":count}
+			gold-=int(quotes[id].payment.amount)
 	var next: Dictionary=export_state()
 	var ids: Array[String]=[]
 	var goods: Array=[]
-	for quote: Dictionary in quotes:
+	for quote: Dictionary in quotes.values():
 		var key: String="merchant:"+str(quote.source_reference.goods.get("MerchantGoodGUID",quote.offer_id))
 		var added: Dictionary=_append_order(next,quote,"merchant",key)
 		if not added.ok:return added
@@ -1677,6 +1756,10 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 	if result.ok:
 		_publish_granted_weight(granted.weight_units)
 		result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
+		result["counts"]=settled.keys().reduce(func(counts: Dictionary, id: int) -> Dictionary:
+			counts[id]=settled[id].count
+			return counts,{})
+		if not less.is_empty():result.merge(_bought_less(less),true)
 	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
@@ -1691,31 +1774,42 @@ static func weight_lots(limits: Dictionary, target: int) -> int:
 
 func buy_merchant_at_weight(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
 	if target not in [499,829]:return fail("무게 비율을 다시 선택하세요")
-	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview,false)
 
-func buy_cart_order(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
+func buy_cart_order(id: int, quantity: int, target: int, preview: Dictionary, most: bool=false) -> Dictionary:
 	if preview.is_empty() or target not in [0,499,829]:return fail("구매 조건을 다시 확인하세요")
-	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview,most)
 
-func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary:
-	return _checkout_merchant(id,quantity,delivery,0,{})
+## `most`: the count was the keypad's MAX, so a bag that takes a little less
+## by now buys what still fits.
+func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX, most: bool = false) -> Dictionary:
+	return _checkout_merchant(id,quantity,delivery,0,{},most)
 
-func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary) -> Dictionary:
+func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary, most: bool) -> Dictionary:
 	var started: Dictionary=_start()
 	if not started.ok:return started
+	var shown: int=quantity
+	var limits: Dictionary={}
+	if delivery==Delivery.BAG and quantity>0 and (most or target!=0):
+		var single: Dictionary=_quote_merchant_ready(id,1)
+		if single.ok:limits=bag_limits(single,{} if preview.has("slots") else null)
+		if not single.ok or not limits.ok:
+			_busy=false
+			return limits if single.ok else single
+		quantity=settled_lots(limits,quantity,target)
+		if quantity<1:
+			_busy=false
+			return fail("무게 한도 초과 · 구매하지 않았습니다")
 	var prepared: Dictionary=_quote_merchant_ready(id,quantity)
 	if not prepared.ok:_busy=false;return prepared
 	if delivery==Delivery.BAG:
-		var limits: Dictionary=bag_limits(prepared,{} if preview.has("slots") else null)
+		limits=bag_limits(prepared,{} if preview.has("slots") else null)
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
-			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
+			return fail(str(limits.get("reason","")) if not limits.ok else _short_reason(limits,quantity)+" · 구매하지 않았습니다")
 		if not preview.is_empty() and not matches_preview(limits,preview):
 			_busy=false
-			return fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
-		if target!=0 and (preview.is_empty() or quantity!=weight_lots(limits,target)):
-			_busy=false
-			return fail("구매 조건이 바뀌었습니다. 무게 비율을 다시 선택하세요")
+			return fail(CHANGED)
 	var grant: Dictionary=prepared.goods[0]
 	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
 		if delivery!=Delivery.BAG:
@@ -1724,7 +1818,11 @@ func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, prev
 			if not check.ok:
 				_busy=false
 				return fail(str(check.get("error","원본 지급 실패"))+" · 구매하지 않았습니다")
-	return _purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
+	var result: Dictionary=_purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
+	if result.get("ok",false) and delivery==Delivery.BAG:
+		result["counts"]={id:quantity}
+		if quantity<shown:result.merge(_bought_less([_less_text(limits,quantity,shown)]),true)
+	return result
 
 ## --- Selling to a merchant (original BuyList) -------------------------------
 ## The client's 아이템 매입 상인 rows: MerchantGoods with DialogActionTypeID 2
@@ -1927,6 +2025,12 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	if catalog_row.is_empty() and bless in [2,3] and not record.is_empty() and not D.equipment(record):
 		var base_row: Dictionary=world._catalog_item_from_source_id(str(base.get("sourceId","")))
 		if D.matches(base_row,base):catalog_row=D.variant_item(base_row,bless)
+	# The symbol owner's material (축복의 성수) is registered under its own row:
+	# the 523 supplier gives it as that owner keeps it (counted_waters523.gd). A
+	# dated or event water is refused by the owner, as every other grant is.
+	if catalog_row.get("type")=="문양 재료" and world.has_method("source_symbol_reward_record"):
+		var unit: Dictionary=world.source_symbol_reward_record(item_class_id,catalog_row,summary.original_item) if bless==1 else {}
+		return {"name":str(unit.name),"record":unit,"native_supply":true,"symbol_material":true,"stack_limit":mini(10000,int(summary.original_item.get("MaxStackAmount",0)))} if not unit.is_empty() else {}
 	if record.is_empty() or not D.matches(catalog_row,record):return {}
 	# Original equipment (e.g. 무관의 장검, 몽둥이) is issued as +0 physical
 	# instances by the same 523 supplier; other items need a stack owner.

@@ -85,3 +85,5 @@ func import_state(value: Variant) -> void:
 			"hp":maxi(-1,int(state.get("hp",-1))),"position":position if position is Array and position.size()==2 else [],
 			"home":home if home is Array and home.size()==2 else []}
 		if phase == "alive" and int(state.get("form", 0)) > 0: states[str(id)]["form"] = int(state.form)
+		# When a summoned boss leaves (dungeons/summoned_boss523.gd).
+		if phase == "alive" and float(state.get("until", 0.0)) > 0.0: states[str(id)]["until"] = float(state.until)

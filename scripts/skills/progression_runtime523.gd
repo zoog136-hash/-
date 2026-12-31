@@ -1,5 +1,6 @@
 extends RefCounted
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const HITCH_DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 ## Existing skills only: persisted ON/OFF, explicit native execution and host timing.
 const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
@@ -96,10 +97,11 @@ func tick(delta: float) -> void:
 		var aura:=RULES.node_for(detail.graph,99231)
 		var seconds:=RECOVERY.values(aura,"SpellBuffDuration","Seconds")
 		if seconds.size()!=1:continue
+		var reach: float=RULES.aura_radius(aura,config.value(id,"radius"))
 		var count:=0
 		for child: Node in world.monsters_root.get_children():
 			if not child is TwilightMonster or child.dead or child.is_boss or child.concealed523:continue
-			if child.global_position.distance_to(world.player.global_position)>maxf(24,config.value(id,"radius")) or not world._has_line_of_sight_world(world.player.global_position,child.global_position):continue
+			if child.global_position.distance_to(world.player.global_position)>reach or not world._has_line_of_sight_world(world.player.global_position,child.global_position):continue
 			child.aggro_remaining=maxf(child.aggro_remaining,float(seconds[0]));count+=1
 			if count>=int(aura.row.TargetLimitCount):break
 		clocks[id]=maxf(.1,config.value(id,"interval"))
@@ -574,8 +576,11 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
 		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
-			FRAME_HITCH.count_untrailed("repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost"))
+			var why: String="repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost")
+			var started: int=FRAME_HITCH.now()
+			FRAME_HITCH.count_untrailed(why)
 			service.world._update_hud()
+			HITCH_DRAWS.ran(why,started)
 		FRAME_HITCH.count_untrailed("repeat." + service.cast_mark(skill))
 		return true
 	return false

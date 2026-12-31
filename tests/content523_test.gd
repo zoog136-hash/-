@@ -167,6 +167,8 @@ class FakeWorld extends Object:
 		if fail_save: return ERR_UNAVAILABLE
 		saves += 1; return OK
 	func orim_current_land() -> Dictionary: return land
+	var published: int = 0
+	func _update_hud() -> void: published += 1
 	var alive: int = 3
 	func content523_spawn_metrics() -> Dictionary: return {"ok":true,"alive":alive}
 	func content523_enter_land(land_id: int, bounds: Array, waive: Array) -> Dictionary:
@@ -201,11 +203,20 @@ func runtime_rules(m: Dictionary) -> void:
 	# Touchdown: inside ActivationRange for TouchdownDelaySec.
 	w.land = {"land_id":47964,"cell":[32890,32864]}
 	service._artifact_since["4"] = Time.get_ticks_msec()-11000
+	w.published = 0
 	service._artifact_tick(w.land)
+	check(w.published==1,"the artifact's buff starts: the stats are published")
 	check(int(service.touchdowns().get("4",0))==1,"touchdown after 10 s inside 15 cells")
 	check(int(service.state.escaros.buffs.get("65894",0))==900 and service.buff_value("xp")==5,"decision: BuffDuration 15 = 15 min, ExperienceAdditionPercent 5%")
 	service._buff_tick(600.0)
 	check(int(service.state.escaros.buffs.get("65894",0))==300 and service.buff_value("xp")==5,"buff counts down in game time")
+	# Standing there: every wait and cooldown another touchdown (phone: a boss
+	# fight at an artifact rebuilt the whole HUD each time, 170-250 ms).
+	service._artifact_since["4"] = Time.get_ticks_msec()-11000; service._artifact_ready_ms.erase("4")
+	service._artifact_tick(w.land)
+	check(int(service.touchdowns().get("4",0))==2 and int(service.state.escaros.buffs.get("65894",0))==900 and service.last_note.contains("(2회)"),"a touchdown under the running buff counts and renews its time")
+	check(w.published==1 and service.buff_value("xp")==5,"and publishes nothing: no stat moved")
+	service.state.escaros.touchdowns["4"] = 1; service._buff_tick(600.0)
 	var mid: Variant = JSON.parse_string(JSON.stringify(service.export_state()))
 	var reloaded = CONTENT.new(); reloaded.import_state(mid)
 	CONTENT._cache = {"sha":str(SOURCE.identity().get("source_sha256","")),"data":m}

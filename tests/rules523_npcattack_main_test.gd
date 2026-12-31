@@ -86,6 +86,7 @@ func run() -> void:
 			fixed_bosses()
 			areas_and_ratio()
 			field_spells()
+			forced_form()
 			world.field_map = land
 			death_and_reload()
 			await prison_counter()
@@ -579,6 +580,13 @@ func death_and_reload() -> void:
 	world._load_game(true)
 	world.field_population.set_process(false)
 	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked and not world.player.source_523_attack_blocked, "loading a save starts without it")
+	# Saved and loaded while turned into a 스파토이.
+	var before: Array = [world.equipped_catalog.duplicate(true), world.player.original_source_preview.source_selection_status.get("request_key")]
+	service.apply_player_buff(95473, 5.0, service.buff_values(95473).merged(service.extensions.transform_spec(DEF.row("SpellClass", 5132))[95473]))
+	check(world.forced_form523 == 3552 and world._save_game(true) == OK and not FileAccess.get_file_as_string(world.save_path()).contains("m523:polymorph"), "the form is not part of the save")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	check(world.forced_form523 == 0 and not service.blocks("CannotCastSkill") and [world.equipped_catalog, world.player.original_source_preview.source_selection_status.get("request_key")] == before, "a load starts with the worn look: %s" % [world.player.original_source_preview.source_selection_status.get("request_key")])
 	service.apply_player_buff(115, 600.0, service.buff_values(115))
 	world.hp = 0
 	world._respawn_player("검증 사망")
@@ -854,6 +862,78 @@ func field_spells() -> void:
 
 ## Where a pull puts the player on a real map: never in a wall, always with a way
 ## back, or nowhere.
+## A monster's spell turns the player into a 스파토이 for 5 s: another look, no
+## spell and no skill, then the worn look again.
+func forced_form() -> void:
+	var ext: Object = service.extensions
+	var spells: Array = []
+	for npc: int in [17172, 18221, 49093, 53703, 60963]:
+		check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "%d is known" % npc)
+		for row: Dictionary in rows(npc):
+			var id: int = int(row.SpellID)
+			if bool(row.IsSpell) and not spells.has(id) and not ext.transform_spec(DEF.row("SpellClass", id)).is_empty(): spells.append(id)
+	spells.sort()
+	check(spells == [5132, 6461, 32472, 37411, 44493], "the five monsters' transforming spells: %s" % [spells])
+	service.clear()
+	var look: Callable = func() -> Array: return [world.player.transform_active, str(world.player.original_source_preview.source_selection_status.get("request_key", "")), int(world.player.original_source_preview.source_selection_status.get("sprite_id", 0))]
+	var worn: Array = look.call()
+	var catalog: Dictionary = world.equipped_catalog.duplicate(true)
+	var kept: Array = [world._character_stats_snapshot(), world.max_hp]
+	var actor: TwilightMonster = spawn(WEREWOLF)
+	actor.magic_accuracy = 100000
+	for npc: int in [17172, 18221, 49093, 53703, 60963]:
+		var plan: Dictionary = service.attack_rows.plan(service, npc)
+		var own: Array = rows(npc).filter(func(row: Dictionary) -> bool: return int(row.SpellID) in spells)
+		check(not own.is_empty() and own.all(func(row: Dictionary) -> bool: return bool(plan.by_id.get(int(row.ID), {}).get("runs", false))), "%d casts it" % npc)
+	for spell: int in spells:
+		service.clear()
+		var landed: bool = false
+		for i: int in 200:
+			landed = ext.release(actor, DEF.row("SpellClass", spell), true)
+			if landed: break
+		if not check(landed and is_equal_approx(float(service.player_buffs.get(95473, {}).get("remaining", 0)), 5.0), "%d lands for 5 s" % spell): continue
+		check(look.call() == [true, "transform:m523:polymorph:3552", 27783], "the player looks like a 스파토이: %s" % [look.call()])
+		check(service.blocks("CannotCastSpell") and service.blocks("CannotCastSkill") and not service.blocks("CannotAttack") and not service.blocks("CannotMove"), "no spell or skill; walking and striking go on")
+		check(world.equipped_catalog == catalog and world._character_stats_snapshot() == kept[0], "the worn 변신 and its numbers stay")
+		world._apply_transform_visual(world.worn_transform_record())
+		check(look.call()[2] == 27783, "changing gear meanwhile keeps the form")
+		service.tick(5.1)
+		check(service.player_buffs.is_empty() and not service.blocks("CannotCastSkill") and look.call() == worn, "then the worn look is back: %s, was %s" % [look.call(), worn])
+	var form: Dictionary = service.buff_values(95473).merged(ext.transform_spec(DEF.row("SpellClass", 5132))[95473])
+	service.apply_player_buff(95473, 5.0, form)
+	check(look.call()[2] == 27783, "turned once more")
+	check(service.extensions.FORCED_FORM.visual_context(3552, {"source_weapon_type":74}).source_weapon_type == 0 and service.extensions.FORCED_FORM.visual_context(3552, {"source_weapon_type":2}).source_weapon_type == 2, "bare hands for a weapon the form cannot hold")
+	service.clear()
+	check(look.call() == worn, "a map change or death ends it")
+	# Over a worn 변신 card, with AUTO on.
+	var cards: Array = world.catalog_db.get("변신", []).filter(func(card: Dictionary) -> bool: return card.get("source") in ["lineagem_base508", "lineagem_patch523"])
+	for card: Dictionary in cards.slice(0, 40):
+		world.equipped_catalog["변신"] = card.duplicate(true)
+		world._apply_transform_visual(world.worn_transform_record())
+		if look.call()[0]: break
+	var carded: Array = look.call()
+	var auto: bool = world.player.auto_enabled
+	world.player.auto_enabled = true
+	check(carded[0] and carded[2] > 0 and carded[2] != 27783, "a 변신 card is worn: %s" % [carded])
+	service.apply_player_buff(95473, 5.0, form)
+	check(look.call()[2] == 27783, "the form covers it")
+	service.tick(5.1)
+	check(look.call() == carded and world.player.auto_enabled, "the card's look is back and AUTO goes on: %s" % [look.call()])
+	# A phone whose picture pack lacks the body: the look stays, the block holds.
+	var store: Script = service.extensions.FORCED_FORM.STORE
+	var phone: bool = store.phone_required
+	store.phone_required = true
+	service.apply_player_buff(95473, 5.0, form)
+	check(look.call() == carded and world.player.original_source_preview.installed() and service.blocks("CannotCastSkill"), "without its picture the player stays visible and cannot cast: %s" % [look.call()])
+	service.tick(5.1)
+	store.phone_required = phone
+	check(look.call() == carded and not service.blocks("CannotCastSkill"), "and nothing is left of it")
+	world.player.auto_enabled = auto
+	world.equipped_catalog = catalog
+	world._apply_transform_visual(world.worn_transform_record())
+	check(look.call() == worn, "as before")
+	actor.free()
+
 func pulled_places() -> void:
 	var fields: Object = service.fields
 	var field: Object = world.field_map

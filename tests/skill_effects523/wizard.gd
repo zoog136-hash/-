@@ -1,4 +1,118 @@
 extends RefCounted
+## 마법사 skills on their original 523 rows. The numbers are read from the rows.
 const JOB := "마법사"
+const HELP = preload("res://tests/skill_effects523/engine_b.gd")
+const FEAR := 67054 # 디스인티그레이트(에이션트) (공포 효과)
+var t
+var rows # engine_b: row values and level rows
 
-func run(_t) -> void: pass
+func run(test) -> void:
+	t = test
+	rows = HELP.new()
+	rows.t = test
+	disintegrate_rows()
+	disintegrate_fear()
+	chosen_debuff()
+
+## 37901 puts the node row 37921 in the place of 63; its fear is 67054.
+func disintegrate_rows() -> void:
+	rows.as_class(JOB, ["디스인트그레이트"], "지팡이")
+	t.check(not t.resolved("디스인트그레이트").has("status"), "no fear without the higher tier")
+	rows.as_class(JOB, ["디스인트그레이트", "디스인트그레이트(에이션트)"], "지팡이")
+	var skill: Dictionary = t.resolved("디스인트그레이트")
+	t.check(str(skill.status) == "fear" and int(skill.power) == 300 and not skill.has("source_damage_dice"), "the fear, with the damage it had")
+	rows.near(float(skill.status_chance), rows.spell(FEAR, "SpellHitProbabilityBase") / 1000000.0, "fear base chance")
+	t.check(skill.get("duration_bounds", []) == [rows.spell(FEAR, "SpellDebuffMinDuration"), rows.spell(FEAR, "SpellDebuffMaxDuration")], "fear time %s" % [skill.get("duration_bounds", [])])
+	t.check(int(skill.get("source_debuff", {}).get("buff_id", 0)) == int(rows.spell(FEAR, "BuffClassID")), "its own BuffClass")
+	t.check(t.catalog.source523.detail_text(skill, false).contains("공포 지속: %.1f~%.1f초" % skill.duration_bounds), "the detail names the fear: " + t.catalog.source523.detail_text(skill, false).strip_edges())
+	# The values kept for a game without the pack are the same rows.
+	for file: String in ["relations.json", "balance.json"]:
+		var data: Dictionary = t.catalog.read_json(file)
+		var patch: Dictionary = data.skills["lm_19a961b42a074ce1"].patch.value if file == "balance.json" else t.catalog.relations["lm_19a961b42a074ce1"].patch
+		t.check(is_equal_approx(float(patch.status_chance), rows.spell(FEAR, "SpellHitProbabilityBase") / 1000000.0) and patch.get("duration_bounds", []) == skill.get("duration_bounds", []) and float(patch.duration) == rows.spell(FEAR, "SpellDebuffMaxDuration"), file + " states the same fear")
+	var target: TwilightMonster = rows.monster()
+	for difference: int in [-15, -4, 0, 4, 10, 30]: rows.near(rows.chance_at(skill, target, 80, 80 - difference), rows.by_level(FEAR, difference), "fear at %+d levels" % difference)
+	target.fear_resistance = 50
+	rows.near(rows.chance_at(skill, target, 80, 80), rows.by_level(FEAR, 0) * 0.5, "the fear resistance takes its share")
+	target.status_immunities.append("fear")
+	t.check(not t.skills.status.can_affect(skill, target), "an immune boss stays immune")
+
+func disintegrate_fear() -> void:
+	rows.as_class(JOB, ["디스인트그레이트", "디스인트그레이트(에이션트)"], "지팡이")
+	t.world.level = 80
+	var target: TwilightMonster = rows.monster()
+	target.monster_level = 80
+	var skill: Dictionary = t.resolved("디스인트그레이트")
+	t.success_rate("디스인트그레이트 fear", rows.by_level(FEAR, 0), 1000, func() -> bool:
+		t.skills.status.clear()
+		return t.skills.status.apply(skill, target, t.world))
+	t.skills.status.clear()
+	target.fear_remaining = 0.0
+	var plain: int = rows.hit(target, "magic", false)
+	if not t.check(rows.cast_until("디스인트그레이트", target, func() -> bool: return target.is_feared(), 200), "a cast frightens the target"): return
+	var buff_id: int = int(rows.spell(FEAR, "BuffClassID"))
+	t.check(target.fear_remaining >= rows.spell(FEAR, "SpellDebuffMinDuration") - 0.001 and target.fear_remaining <= rows.spell(FEAR, "SpellDebuffMaxDuration") + 0.001, "for 2 to 3 s: %.2f" % target.fear_remaining)
+	rows.near(target.source_523_speed_factor(), 1.0 - rows.buff(buff_id, "MoveSpeedDecrease") / 1000000.0, "it moves at half speed")
+	rows.near(rows.hit(target, "magic", false), plain * (1.0 + rows.buff(buff_id, "AttackedMagicDamageScale") / 1000000.0), "and takes half more magic damage", 0.01)
+	rows.live(target, 3.2)
+	t.check(rows.free_of_status(target) and rows.hit(target, "magic", false) == plain, "all of it ends with the fear")
+
+## 매직 마스터(에이션트) 47402: the passive of the chosen SpellGroup casts its
+## debuff at the original odds of a normal attack; no choice, no debuff.
+func chosen_debuff() -> void:
+	const BASE := ["매직 마스터", "매직 마스터(에이션트)"]
+	var groups = t.world.spell_group_conversion
+	var kept: Dictionary = groups.state.duplicate(true)
+	var bonus: Callable = func(spell: int, kind: String) -> int: return int(t.catalog.source523.spell_rows(spell).filter(func(row: Dictionary) -> bool: return str(row.type.Name) == kind)[0].bonus.Value)
+	var children: Array = t.catalog.source523.spell_rows(groups.MAGIC_MASTER).filter(func(row: Dictionary) -> bool: return str(row.type.Name) == "ChildPassiveSpellClassID").map(func(row: Dictionary) -> int: return int(row.bonus.Value))
+	t.check(children.size() == 4, "four debuffs to choose from: %s" % [children])
+	var shown: Dictionary = {}
+	for child: int in children:
+		var group: int = int(t.SOURCE.row("SpellClass", child).SpellGroupID)
+		var needed: String = str(t.catalog.source523.record_for_spell(bonus.call(child, "SpellLearnCheckByID")))
+		var needed_name: String = str(t.catalog.by_id[needed].name)
+		var name: String = str(t.SOURCE.row("SpellClass", child).Name).get_slice("_", 1)
+		rows.as_class(JOB, BASE + [needed_name], "지팡이")
+		groups.state.classes.erase(JOB)
+		t.catalog.revision += 1
+		t.catalog.stat_signature = ""
+		t.check(t.skills.invokes.of("spell").is_empty(), "%s: nothing before the choice" % name)
+		groups.state.classes[JOB] = {"group":group, "count":1}
+		t.catalog.revision += 1
+		t.catalog.stat_signature = ""
+		var found: Array = t.skills.invokes.of("spell")
+		if not t.check(found.size() == 1, "%s: one option after it, %d" % [name, found.size()]): continue
+		var option: Dictionary = t.catalog.source523.buff_data(bonus.call(child, "BuffClassID")).bonuses.filter(func(entry: Dictionary) -> bool: return str(entry.type.Name) == "InvokeOption")[0].bonus
+		var cast_spell: int = int(t.SOURCE.row("InvokeOption", int(option.BonusApplicationTargetID)).Param1)
+		rows.near(float(found[0].chance), float(option.Value) / 1000000.0, "%s: the original chance" % name)
+		t.check(int(found[0].cast_spell) == cast_spell and is_equal_approx(float(found[0].reuse), float(t.SOURCE.row("SpellClass", cast_spell).CastDelay) / 1000.0), "%s: %d every %s s" % [name, cast_spell, found[0].reuse])
+		var target: TwilightMonster = rows.monster()
+		target.monster_level = t.world.level
+		var hits: int = 0
+		var total: int = 3000
+		var longest: float = 0.0
+		var shortest: float = INF
+		var changed: Dictionary = {}
+		for i: int in total:
+			t.skills.status.clear()
+			t.attack(target, "magic")
+			var entry: Dictionary = t.skills.status.debuffs.get(target.get_instance_id(), {})
+			if entry.is_empty() or entry.sources.is_empty(): continue
+			hits += 1
+			for key: String in entry.sources:
+				longest = maxf(longest, float(entry.sources[key].remaining))
+				shortest = minf(shortest, float(entry.sources[key].remaining))
+				changed = entry.sources[key]
+		var odds: float = float(option.Value) / 1000000.0 * rows.by_level(cast_spell, 0)
+		t.check(absf(hits - odds * total) <= 5.0 * sqrt(total * odds * (1.0 - odds)), "%s: %d of %d hits, original %.3f" % [name, hits, total, odds])
+		t.check(hits > 0 and shortest >= rows.spell(cast_spell, "SpellDebuffMinDuration") - 0.05 and longest <= rows.spell(cast_spell, "SpellDebuffMaxDuration") + 0.05, "%s: %.1f to %.1f s" % [name, shortest, longest])
+		shown[name] = {"hits":hits, "of":total, "changed":str(changed).left(400)}
+		# Without its own debuff skill, or below 에이션트, the choice does nothing.
+		for lost: Array in [BASE, ["매직 마스터", needed_name]]:
+			rows.as_class(JOB, lost, "지팡이")
+			t.check(t.skills.invokes.of("spell").is_empty(), "%s: nothing with only %s" % [name, lost])
+	t.evidence["매직 마스터(에이션트)"] = shown
+	groups.state = kept
+	t.catalog.revision += 1
+	t.catalog.stat_signature = ""
+	t.skills.status.clear()

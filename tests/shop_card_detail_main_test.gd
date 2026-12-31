@@ -30,8 +30,8 @@ const KNOWN = {
 	110132:[["good"], SPELLING], 53984:[["good"], SPELLING], 92902:[["good"], SPELLING],
 	89754:[["good"], "our bag calls 상급 룬 변환석 #226368 룬 변환석"],
 	110993:[["content"], "the text repeats the item under itself"],
-	84211:[["refused"], "축복의 성수(대) has no shop delivery"], 89634:[["refused"], "축복의 성수(대) has no shop delivery"],
 }
+const ACCOUNT_WIDE = 85582 # 클래스 성별 변경: once a month for the account, shown with its original text
 const PURCHASE = 111424 # 세계수의 주간 성장 재화 패키지, once a week, with 마일리지
 var checks: int = 0
 var failures: Array[String] = []
@@ -87,10 +87,11 @@ func rules(ids: Array) -> void:
 			seen.count += 1
 			var limit: int = int(state.limit)
 			shop.state.purchases[str(id)] = [{"at":NOW, "quantity":limit - 1}] if limit > 1 else []
-			check(window._card_facts(id).number == "캐릭한정%d/%d" % [limit - 1, limit] and window._card_facts(id).off.is_empty() and reason(id) != Window523.LIMIT_REASON, "%d has one purchase left" % id)
+			var counted: String = ("계정한정" if id == ACCOUNT_WIDE else "캐릭한정") + "%d/%d"
+			check(window._card_facts(id).number == counted % [limit - 1, limit] and window._card_facts(id).off.is_empty() and reason(id) != Window523.LIMIT_REASON, "%d has one purchase left" % id)
 			shop.state.purchases[str(id)] = [{"at":NOW, "quantity":limit}]
 			state = Card.state(shop, id)
-			check(window._card_facts(id).number == "캐릭한정%d/%d" % [limit, limit] and not window._card_facts(id).off.is_empty() and reason(id) == Window523.LIMIT_REASON, "%d is used up" % id)
+			check(window._card_facts(id).number == counted % [limit, limit] and not window._card_facts(id).off.is_empty() and reason(id) == Window523.LIMIT_REASON, "%d is used up" % id)
 			if int(state.unit) == Card.LIFETIME: check(int(state.again) < 0, "%d never starts over" % id)
 			else:
 				clock = NOW + int(state.again) - 1
@@ -178,6 +179,10 @@ func texts(ids: Array) -> void:
 	var gone: Array = []
 	for id: int in ids:
 		var made: Dictionary = popup.contents(shop, id)
+		if id == ACCOUNT_WIDE:
+			var own: String = "\n".join(popup.lines_of(made, Card.state(shop, id)))
+			check(own == str(shop.catalog.market_offer(id).description).replace("\r", "") and own.contains("각 서버별 매월 1회") and own.contains("마검사 제외"), "클래스 성별 변경 shows its original text")
+			continue
 		var found: Array = differences(id, made)
 		var known: Array = KNOWN[id][0] if KNOWN.has(id) else []
 		check(found.all(func(kind: String) -> bool: return kind in known), "%d %s: the goods are those of the original text (%s; %s)" % [id, str(shop.catalog.market_offer(id).name), str(found), str(made.goods)])

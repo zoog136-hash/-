@@ -27,9 +27,14 @@ extends RefCounted
 ##    무시): Percentage, 200000 = 20%. Summed by world._worn_totals when the
 ##    equipped records are rebuilt; read through world.worn_bonus or as the
 ##    record fields their owners already sum.
+##  - HitSpecialResistanceScale (상태 이상 적중 증폭): Percentage, 50000 = 5%. Its
+##    target is SpecialResistanceTypeGroup 14 (글루딘의 환희 #328364), whose members
+##    no table lists: stun, silence, hold and fear (user decision 2026-12-31), as
+##    the level-96 collection's row of the same type (growth96_runtime.status_scale).
 ## Only direct rows (IsPossession false, BonusApplicationType 0 "Character",
 ## target 0) with a positive whole value are read; anything else reads 0. The
-## Adena row may also name its item (type 5 "ItemClass", target 26 아데나).
+## Adena row may also name its item (type 5 "ItemClass", target 26 아데나), the
+## status row names its group (type 252 "SpecialResistanceTypeGroup", target 14).
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## BonusType name -> [stat key, Unit name]
@@ -44,6 +49,7 @@ const TYPES := {
 	"IncreaseNpcItemDropAmount":["worn_adena_drop_pct","ValuePercent"],
 	"MPRegenOverWeightProbability":["mp_regen_over_weight_pct","Percentage"],
 	"IgnorePercentOfMoveSpeedDecrease":["slow_ignore_pct","Percentage"],
+	"HitSpecialResistanceScale":["status_hit_scale_pct","Percentage"],
 }
 ## SpecialResistance rows (Unit 3 "Percentage", UIUnit Denominator 10000;
 ## application type 2 "SpecialResistanceType", the status as target) for the
@@ -101,6 +107,7 @@ static func _row_value(link: Dictionary, type_name: String, unit_name: String) -
 static func _bonus_value(bonus: Dictionary, type_name: String, unit_name: String) -> float:
 	var direct: bool = bonus.get("BonusApplicationTypeID")==0 and bonus.get("BonusApplicationTargetID")==0
 	if type_name=="IncreaseNpcItemDropAmount" and bonus.get("BonusApplicationTypeID")==5 and bonus.get("BonusApplicationTargetID")==26: direct = true
+	if type_name=="HitSpecialResistanceScale": direct = bonus.get("BonusApplicationTypeID")==252 and bonus.get("BonusApplicationTargetID")==14
 	if not direct or not _integer(bonus.get("Value")) or int(bonus.Value)<=0 or not _integer(bonus.get("BonusTypeID")): return 0.0
 	var kind: Dictionary = SOURCE.row("BonusType", int(bonus.BonusTypeID))
 	if kind.get("Name")!=type_name or not _integer(kind.get("UnitID")): return 0.0

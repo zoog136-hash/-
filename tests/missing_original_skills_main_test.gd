@@ -520,7 +520,7 @@ func _barrier_hits(heard: Heard) -> void:
 	path.call("썬더 플릭 (기가 드라이브)", cast.bind(named.call("썬더 플릭")), [107403])
 	learn_all("총사", "라이플")
 	fresh.call()
-	path.call("데스 샷", cast.bind(catalog.resolve(catalog.by_id["lmref_22200cabe52e4206"])), [44262])
+	path.call("데스 샷", cast.bind(catalog.resolve(catalog.by_id["lmref_22200cabe52e4206"])), [44292])
 	path.call("빙결 폭발", func() -> void: skills.gunner._strike(catalog.by_id[skills.gunner.SPELLS.skill_id(skills.gunner.SPELLS.ZERO)], 104781, held_target[0], "ranged", true), [104781])
 	# A proc's wave, not the passive that starts it.
 	learn([])

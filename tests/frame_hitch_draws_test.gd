@@ -91,6 +91,17 @@ func run() -> void:
 	var told: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":{"draws":{"totals":totals + [["/sdcard/secret", 1, 1, 1, 1]]}}}).hitch_log.draws
 	check(told.totals == totals and not JSON.stringify(told).contains("secret"), "in the report, alone too")
 
+	# So is a named call: who published the whole HUD, and why.
+	reset()
+	DRAWS.ran("hud.full.load", HITCH.now() - 3000)
+	for i: int in 2: DRAWS.ran("hud.full.outside", HITCH.now() - 5000)
+	totals = DRAWS.summary().totals
+	check(totals.map(func(row: Array) -> Array: return row.slice(0, 3)) == [["hud.full.outside", 2, 2], ["hud.full.load", 1, 1]] and totals[0][3] >= 10000 and totals[0][4] >= 5000 and totals[0][4] < totals[0][3], "calls by name, the longest first: %s" % [totals])
+	DRAWS.ran(DRAWS.REFUSED + "pending", HITCH.now())
+	for i: int in 200: DRAWS.ran("hud.full.name%d" % i, HITCH.now())
+	check(DRAWS._watched.size() == DRAWS.TOTAL_NAMES and DRAWS.summary().totals.size() == DRAWS.TOTALS and DRAWS.summary().totals[0][0] == DRAWS.REFUSED + "pending" and DRAWS.summary().totals[1][0] == "hud.full.outside", "a bounded number of names, the refusals always")
+	check(REPORT.clean_snapshot({"session":"x", "hitch_log":{"draws":DRAWS.summary()}}).hitch_log.draws.totals == DRAWS.summary().totals, "all of them in the report")
+
 	# A fight.
 	reset()
 	var world := World.new()

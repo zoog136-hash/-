@@ -48,6 +48,11 @@ const KEY_NAMES := {"damageReduction":"대미지 리덕션", "reduction":"대미
 	"attackSpeed":"공격 속도", "source_attack_speed_pct":"공격 속도", "castSpeed":"시전 속도", "speed":"이동 속도", "potionFlat":"물약 회복량", "potionPct":"물약 회복량", "source_potion_heal_decrease_raw":"물약 회복량", "source_hp_heal_decrease_raw":"HP 회복량",
 	"taken":"받는 대미지", "receivedReductionPct":"받는 대미지 감소", "receivedPveReductionPct":"받는 대미지 감소", "receivedMeleeReductionPct":"근거리 대미지 감소", "source_melee_reduction_pct":"근거리 대미지 감소", "receivedRangedReductionPct":"원거리 대미지 감소", "source_ranged_reduction_pct":"원거리 대미지 감소", "source_ranged_reduction":"원거리 대미지 감소", "receivedMagicReductionPct":"마법 대미지 감소", "source_magic_reduction_pct":"마법 대미지 감소",
 	"stunResistance":"스턴 내성", "holdResistance":"홀드 내성", "fearResistance":"공포 내성", "silenceResistance":"침묵 내성", "poisonResistance":"독 내성", "xpBonus":"경험치"}
+## Table names left in those summaries (2026-12-25): [what to look for, pattern].
+## LightRadius, SpellCost and the two range columns say nothing to a player; the
+## number after CastDelay is the seconds and stays.
+const TABLE_NOTES := [["LightRadius", " · LightRadius \\d+"], ["SpellCost", "^자기 대상 비용: SpellCost.*$"], ["IsAttackRange", " · 거리는 칸\\(CastRange / IsAttackRange\\)"], ["CastDelay", "CastDelay (?=\\d)"], ["연사로 교체", "효과\\d+의 (?=\\d연사)"]]
+static var _table_notes: Dictionary = {}
 static var _decision: RegEx = null
 static var _key_list: RegEx = null
 
@@ -57,6 +62,10 @@ static func _skill_words(text: String) -> String:
 	if text.contains("사용자 결정"):
 		if _decision == null: _decision = RegEx.create_from_string(DECISION_NOTE)
 		text = _decision.sub(text, "", true).replace("PC 전용 대상 → 몬스터에 적용", "몬스터에게 적용")
+	for note: Array in TABLE_NOTES:
+		if not text.contains(note[0]): continue
+		if not _table_notes.has(note[0]): _table_notes[note[0]] = RegEx.create_from_string(note[1])
+		text = _table_notes[note[0]].sub(text, "", true)
 	if text.contains("[\"") or text.contains("[&\"") or text.contains("[lb]"):
 		if _key_list == null: _key_list = RegEx.create_from_string(KEY_LIST)
 		for found: RegExMatch in _key_list.search_all(text):

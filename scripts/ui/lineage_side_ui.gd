@@ -367,6 +367,15 @@ func _build_stats_page() -> Control:
 func _emit_stat_increase(stat_name: String) -> void:
 	stat_increase_requested.emit(stat_name)
 
+## Texts of the menu's buttons, set when it is first shown. The game's font has
+## none of these symbols: shaping them loads whole system fonts (31 MB on a PC)
+## that stay for the run, and the original menu is shown instead of this one.
+var _menu_texts: Array = []
+
+func _fill_menu_texts() -> void:
+	for row: Array in _menu_texts: row[0].text = row[1]
+	_menu_texts.clear()
+
 func _build_menu_panel() -> void:
 	menu_panel = _panel_base()
 	menu_panel.name = "RightMenuPanel"
@@ -417,7 +426,7 @@ func _build_menu_panel() -> void:
 		var glyph := str(menu_data[2])
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(102, 90)
-		button.text = "%s\n%s" % [glyph, label_text]
+		_menu_texts.append([button, "%s\n%s" % [glyph, label_text]])
 		button.add_theme_font_size_override("font_size", 14)
 		button.add_theme_color_override("font_color", TEXT)
 		button.add_theme_color_override("font_hover_color", Color.WHITE)
@@ -451,12 +460,14 @@ func toggle_menu() -> void:
 		return
 	var target := not menu_panel.visible
 	character_panel.visible = false
+	if target: _fill_menu_texts()
 	menu_panel.visible = target
 
 func show_menu() -> void:
 	if character_panel != null:
 		character_panel.visible = false
 	if menu_panel != null:
+		_fill_menu_texts()
 		menu_panel.visible = true
 
 func show_character(state: Dictionary = {}) -> void:

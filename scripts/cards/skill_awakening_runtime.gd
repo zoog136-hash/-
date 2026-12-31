@@ -14,6 +14,8 @@ const SAVE_KEY: String="card_skill_awakening"
 var core=Core.new()
 var world: Node
 var progress: Dictionary=Core.fresh_state()
+## The state the last kill left, validated then.
+var _hunted: Dictionary={}
 var save_blocked: bool=false
 var problem: String=""
 var proc_counts: Dictionary={}
@@ -126,12 +128,17 @@ func request_experience_feed(identity: String,material_id: String,expected_revis
 func on_hunt_experience(amount: int) -> Dictionary:
 	if _reroll_busy or save_blocked or not problem.is_empty():return Core.fail("save_blocked","스킬 각성 성장 보호 중")
 	_context()
-	var prepared: Dictionary=Growth.prepare_hunt(core,progress,world.card_draw_fusion.owned,world.equipped_catalog,amount)
+	var prepared: Dictionary=Growth.prepare_hunt(core,progress,world.card_draw_fusion.owned,world.equipped_catalog,amount,not _hunted.is_empty() and is_same(_hunted,progress))
 	if not prepared.ok or not bool(prepared.get("changed",false)):return prepared
 	var error: String=core.validate_state(prepared.state)
 	if not error.is_empty():return Core.fail("invalid_state",error)
 	# Earned hunt EXP shares the player's existing deferred save transaction.
-	progress=prepared.state;_has_cache=false;world.set("equipment_records_dirty",true)
+	progress=prepared.state;_hunted=progress
+	# The bonus records read an awakened skill's level, never its experience.
+	# Marked on every kill, all worn, card and collection values were added up
+	# again there and at the next hit (phone 2026-12-28: 0.2-0.5 s a kill).
+	if prepared.grants.any(func(grant: Dictionary) -> bool:return int(grant.levels_gained)>0):
+		_has_cache=false;world.set("equipment_records_dirty",true)
 	return prepared
 
 ## The original 각성서 ItemClass IDs (one per deck / grade pool).
