@@ -83,7 +83,12 @@ func _initialize() -> void:
 	check(JSON.stringify([world.inventory,world.item_instances,world.gold,world.next_item_instance_id]) == before and world.rng.state == random_before,"failed write preserves inventory, physical state, wallet, ID counter and RNG")
 	world.fail_save = false
 	q = service.quote(world,action)
+	# Hunting goes on under the question: adena and a potion come in.
+	world.gold += 5
+	world.inventory["물약"] = 1
 	var committed: Dictionary = service.commit(world,action)
+	world.gold -= 5
+	world.inventory.erase("물약")
 	check(committed.get("ok",false),"confirmed transaction commits")
 	check(world.inventory["주문서"] == 2 and world.item_instances.ticket.source_reward_quantity == 2 and world.item_instances.ticket.record.source_reward_quantity == 2,"partial physical stack updates both existing quantity locations")
 	check(world.item_instances.t.equipment523.foreign.keep and world.item_instances.t.custom.keep == 3,"unrelated per-instance options survive processing")
@@ -91,9 +96,11 @@ func _initialize() -> void:
 	check(world.rng.state != random_before,"only committed outcome advances live RNG")
 	check(world.item_instances.t.equipment523_last_processing.consumer_data_sha256 == service.store.sha256,"committed effect provenance records this consumer's data digest without relabelling the quest owner's journal")
 	q = service.quote(world,action)
-	world.gold -= 1
+	world.item_instances.t.level = 1
 	random_before = world.rng.state
 	check(not service.commit(world,action).get("ok",false) and world.rng.state == random_before,"stale quote cannot spend or reroll")
+	world.item_instances.t.level = 0
+	world.gold -= 1
 	world.item_instances.ticket.expires_unix = 1
 	check(not service.quote(world,action).get("ok",false),"expired material is rejected before RNG or consumption")
 	world.item_instances.ticket.erase("expires_unix")

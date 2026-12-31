@@ -259,7 +259,7 @@ func _commit_choice(selection: Variant, count: int=0) -> bool:
 			tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 			queue_free()
 			return true
-		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),selection)
+		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),preload("res://scripts/loot/box_open_quantity.gd").current_request(world,pending.get("ownership_request",{})),selection)
 		world.hud.show_message(str(last_claim.get("message",last_claim.get("reason","원본 선택 보상 연결 대기"))))
 		if last_claim.get("ok",false) and last_claim.get("saved",false) and last_claim.get("consumed")==1:
 			queue_free()

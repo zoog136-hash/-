@@ -96,6 +96,9 @@ func run() -> void:
 	before = host.snapshot()
 	check(not service.execute(config,plan.stamp).ok and host.snapshot() == before,"final combined writer failure preserves items wallet and category metadata")
 	host.fail_write = false
+	# Hunting goes on under the question: adena and a potion come in.
+	host.gold += 137
+	host.inventory["물약"] = 1
 	var wallet: int = host.gold
 	check(service.execute(config,plan.stamp).ok and not host.item_instances.has("b") and host.item_instances.has("a") and host.item_instances.has("new") and host.gold == wallet+200 and not auto.maintenance.automatic_enabled(),"only selected exact ID sold durably; scope change disables prior automatic approval")
 	check(auto.state.equipment_category.targets.is_empty() and auto.state.equipment_category.enabled and auto.state.sell.size() == 1 and auto.state.sell[0].keep == 1,"consumed category IDs cleared; manual keep preserved")

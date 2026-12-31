@@ -294,7 +294,7 @@ func _gacha_execute() -> void:
 	var quote: Dictionary = world.patch523_gacha_craft_quote(id,selected_uid)
 	if not quote.get("ok",false): hud.show_message(str(quote.get("reason","제작 불가"))); return
 	hud.confirm_crafting_action("비법서 제작 확인","%s 1개, %s ×%d, 아데나 %s를 소모하고 원본 확률로 1개를 얻습니다." % [str(quote.item.name),str(quote.item.material_name),int(quote.item.material_amount),UI.money_text(int(quote.gold_cost))],"제작",func(_amount: int) -> void:
-		var result: Dictionary = world.patch523_gacha_craft_execute(id,selected_uid,int(quote.books_owned))
+		var result: Dictionary = world.patch523_gacha_craft_execute(id,selected_uid,-1)
 		hud.show_message(str(result.get("detail","")) if result.get("ok",false) else str(result.get("reason","비법서 제작 실패")))
 		_reload_gacha())
 
@@ -624,6 +624,11 @@ func _craft() -> void:
 		return
 	confirm_craft(hud,world,current_id,int(amount.value))
 
+## What a craft spends: the chosen materials, their rows, the exact pieces and
+## the fee. How many more the bag holds changes while hunting and is no term.
+static func spent_terms(report: Dictionary) -> Array:
+	return [report.get("material_choices"),report.get("material_rows"),report.get("consumed_ids"),report.get("cost")]
+
 ## The existing 제작 확인 (shared with the original Production window): the
 ## world's quote must admit `count`, then 제작 emits craft_requested.
 static func confirm_craft(controller: Node, game: Node, id: String, count: int, execute: Callable = Callable()) -> bool:
@@ -652,7 +657,10 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 	if report.has("material_choices"):
 		confirmed = func(amount_value: int) -> void:
 			var fresh: Dictionary = game._craft_quote(id,count)
-			if not fresh.get("ok",false) or fresh.get("material_choices") != report.material_choices or fresh.get("material_rows") != report.material_rows or fresh.get("consumed_ids") != report.consumed_ids or fresh.get("auto_native_material_review",{}) != report.get("auto_native_material_review",{}) or fresh.get("cost") != report.cost:
+			if fresh.get("ok",false)!=true:
+				controller.show_message(str(fresh.get("reason","제작 재료가 바뀌었습니다 · 다시 확인하세요")))
+				return
+			if spent_terms(fresh)!=spent_terms(report):
 				controller.show_message("제작 재료가 바뀌었습니다 · 다시 확인하세요")
 				return
 			send.call(amount_value)
