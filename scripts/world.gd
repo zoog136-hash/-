@@ -337,6 +337,7 @@ var auto_hunting_local: RefCounted = AUTO_HUNTING_LOCAL.new()
 var auto_hunting_move_in_progress: bool = false
 ## Original 523 town NPCs and their original talk (no TWILIGHT dialogue data).
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const REQUIRED_BUFF523 = preload("res://scripts/monsters/required_buff523.gd")
 const LOCAL_CRAFTING = preload("res://scripts/crafting/local_crafting.gd")
 const EXPANDED_CRAFTING = preload("res://scripts/crafting/expanded_crafting.gd")
 var crafting = EXPANDED_CRAFTING.new()
@@ -3388,6 +3389,8 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		hud.show_message(refusal)
 		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	var boss_buff: int = REQUIRED_BUFF523.given_by(npc) if function.is_empty() else 0
+	if boss_buff > 0 and TOWN_NPCS.nearby(self,npc) and REQUIRED_BUFF523.take(self,npc,boss_buff): return
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
 		return
