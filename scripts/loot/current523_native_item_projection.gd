@@ -1691,9 +1691,8 @@ static func _substitute_for(item: Dictionary) -> Dictionary:
 			if test:_substitutes[key].test[int(row.ItemClassID)]=true
 			else:_substitutes[key].items.append(int(row.ItemClassID))
 		for key: String in _substitutes:_substitutes[key].items.sort()
-	for key: String in _substitutes:
+	for key: String in _substitute_keys(int(item.ID)):
 		var entry: Dictionary=_substitutes[key]
-		if not entry.test.has(int(item.ID)):continue
 		# A removed item (event label, deletion date) would keep the whole box
 		# closed; the original pool names an ordinary card, not that item.
 		for id: int in entry.items:
@@ -1704,6 +1703,18 @@ static func _substitute_for(item: Dictionary) -> Dictionary:
 			if CARD_DECKS.has(deck) and SOURCE.declared_exclusion("BuffCard",card).is_empty():return {"card_id":int(card.ID),"card_kind":CARD_DECKS[deck][1],"deck_id":deck,"by":key}
 		if not entry.items.is_empty():return {"item_class_id":int(entry.items[0]),"by":key}
 	return {}
+
+## The groups that name a test item, in their order. A box asks for each of its
+## entries: looking through every group each time took most of the reading of a
+## world boss box (97 of 138 ms on a PC).
+static var _substitute_groups: Dictionary = {} # test item ID -> [group keys]
+static var _substitute_groups_of: Dictionary = {} # the index they were read from
+static func _substitute_keys(item_id: int) -> Array:
+	if not is_same(_substitute_groups_of,_substitutes):
+		_substitute_groups={};_substitute_groups_of=_substitutes
+		for key: String in _substitutes:
+			for id: int in _substitutes[key].test:_substitute_groups.get_or_add(id,[]).append(key)
+	return _substitute_groups.get(item_id,[])
 
 ## How many entries the item's own original description says are chosen
 ## ("다음 아이템 중 1종 선택 획득"): the one count it states, or 0 when it states
