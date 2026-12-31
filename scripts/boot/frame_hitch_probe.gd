@@ -51,6 +51,9 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	FRAME_HITCH.start()
+	# Set softly: an update can run beside the APK's earlier boot log.
+	var boot_log: Script = BOOT_LOG
+	boot_log.set("memory_listener", MEMORY_MAP.note_heap)
 	REPORT.ensure(get_tree())
 	# Priority orders this process group only; deferred work, physics and
 	# other groups are not bounded by this marker. Keep the child on re-entry.
@@ -147,8 +150,15 @@ func _process(_delta: float) -> void:
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
 		fields.merge(MEMORY_MAP.take_slow(), true)
-		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0)
+		# Only for the heartbeat that writes a sample's row.
+		var counts: Dictionary = fields.merged({"tex_mb": int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576,
+			"save_kb": maxi(FileAccess.get_size(str(host.save_path())), 0) / 1024 if host != null and host.has_method("save_path") else 0}) if MEMORY_MAP._task >= 0 else {}
+		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0, "/proc/self/smaps", counts)
 		if not memory.is_empty(): BOOT_LOG.mark("memory_map", memory)
+		MEMORY_MAP.KEPT_DATA.step()
+		# The heap's change since the last heartbeat goes to the window opened in it.
+		var opened: String = REPORT.UI_ACTIONS.take_window()
+		MEMORY_MAP.note_heap("window." + opened if not opened.is_empty() else "play." + map_id)
 		var marked: String = BOOT_LOG.mark("alive", fields)
 		var report_fields: Dictionary = fields
 		if host != null and host.has_method("critical_report_rows"):
@@ -157,6 +167,7 @@ func _process(_delta: float) -> void:
 		REPORT.sample(report_fields, marked)
 		BANDS.close_window(BOOT_LOG.marked_number(marked, "majflt"), OS.get_name() == "Android")
 		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
+		MEMORY_MAP.note_available(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
 
