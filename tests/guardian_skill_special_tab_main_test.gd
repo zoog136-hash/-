@@ -87,7 +87,18 @@ func _open_window(ctl: Object) -> bool:
 	metrics["open_%d" % metrics.size()] = {"ms":snappedf((Time.get_ticks_usec()-started)/1000.0,0.1),"nodes_added":get_node_count()-nodes,"guardians":world.growth.state.nodes.size()}
 	await frames(6)
 	window = ctl.skill_window()
-	return check(window != null and window.is_open(),"HUD 스킬 opens the original skill window")
+	if not check(window != null and window.is_open(),"HUD 스킬 opens the original skill window"): return false
+	await _filled()
+	return true
+
+## The slots come in over the next frames, the visible rows first.
+func _filled() -> void:
+	for i: int in 120:
+		if not window.filling(): break
+		await process_frame
+	var range_shown: Vector2i = window.visible_row_range()
+	var last: int = mini(window.records().size(),(range_shown.y+1)*window.COLUMNS)
+	check(not window.filling() and range(range_shown.x*window.COLUMNS,last).all(func(index: int) -> bool: return window._slots.has(index)) and window.last_result.built_slots == window._slots.size(),"every slot in view is built within 120 frames: %d of %d" % [window._slots.size(),last])
 
 func _tab(name: String) -> void:
 	for node: Node in window._scene.find_children("*","Node2D",true,false):
@@ -98,6 +109,7 @@ func _tab(name: String) -> void:
 			await tap(center(button._input_area))
 			break
 	await frames(3)
+	await _filled()
 	check(window.tab == name,"touching the "+name+" tab shows it")
 
 func _ids() -> Array:

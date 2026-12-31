@@ -101,6 +101,7 @@ func run() -> void:
 		await finish(true)
 		return
 	evidence["nodes"]=w._scene.find_children("*","",true,false).size()
+	while w.filling():await process_frame
 	captions_are(w,["전체","전용","특수","스킬카드","상세 보기"],["정령","착용","스킬 카드","속성 변경"],"기사 captions")
 	var missing: Array=[]
 	var counted: Array=[]

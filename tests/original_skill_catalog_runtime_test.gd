@@ -67,6 +67,7 @@ func run() -> void:
 		var w: Object = controller.get("_skill_window") if controller != null else null
 		if w == null or not opened.get("ok", false): continue
 		mounted = true
+		while w.filling(): await process_frame
 		var missing: Array = []
 		var quick: Array = []
 		# The window builds only the rows near its scroll position: scroll down
