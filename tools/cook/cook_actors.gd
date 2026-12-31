@@ -332,6 +332,9 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 					else: _filtered("class_selection:" + str(selected.get("reason", "")))
 	if "transform" in kinds:
 		var sprites: Dictionary = transform_sprites()
+		# An add-on cook names a body no card has, too: a forced change (강제 변신).
+		# Every named actor of a run is asked for as each of its --kinds.
+		for id: String in argument("--actors=", "").split(",", false): sprites[int(id)] = true
 		var ids: Array = sprites.keys()
 		ids.sort()
 		_effect_index_stats["transform_bodies_reachable"] = ids.size()
