@@ -1266,7 +1266,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	_let_go(skill)
 	if weak and _cast_spell(skill) == SHADOW_RECOVERY:
 		Status.cleanse(world.player, ["stun", "hold", "fear"])
-		camouflage.release_pursuers(world)
+		camouflage.release_pursuers(world, false)
 	_leave_mark(skill, origin)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
