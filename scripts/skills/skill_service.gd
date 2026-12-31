@@ -861,6 +861,12 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	skill["cast_time"] = float(skill.get("cast_time", .42))
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill, manual)
+	if mode == "teleport":
+		# The same rule as the 순간이동 scroll, before anything is paid.
+		var refusal: String = world.consumable_service.teleport_refusal()
+		if not refusal.is_empty():
+			world.hud.show_message(refusal)
+			return false
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"original","id":str(record.id)})
 		return false # Selection has not cast or spent anything yet.
@@ -952,6 +958,11 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if not camouflage.rule(skill).is_empty(): return camouflage.cast(skill, manual, func() -> bool: return _commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing))
 	if loading and mode == "teleport" and world.has_method("travel_map_point"):
 		var commit: Callable = func() -> Dictionary:
+			# The map was read meanwhile: held or stunned since then, nothing is paid.
+			var late: String = world.consumable_service.teleport_refusal()
+			if not late.is_empty():
+				world.hud.show_message(late)
+				return {"ok":false}
 			return {"ok":_commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing)}
 		var outcome: Dictionary = await world.travel_map_point(teleport_landing,commit)
 		return outcome.get("ok",false)

@@ -14544,7 +14544,10 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
-	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var refusal: String = consumable_service.teleport_refusal()
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false

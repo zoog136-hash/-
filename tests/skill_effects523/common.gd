@@ -3,6 +3,10 @@ extends RefCounted
 ## a heal adds for SP, how far 텔레포트 and 타운트 reach. Expectations come from
 ## the rows.
 const JOB := "요정"
+## [name, Land, X, Y]
+const PLACES: Array = [["오만의 탑 2층", 22802, 32730, 32803, 32730, 32803], ["기르타스 레이드", 47242, 32860, 32844, 32881, 32864],
+	["켄트 내성", 22803, 32719, 32781, 32754, 32813], ["기란 마을", 4, 33436, 32808, 33446, 32818]]
+const ENTRY: Array = ["NoTeleport", "NoTeleportCome", "TurnOffAutoForTeleport", "LandPlayerSocketTimeoutSecond", "ObjectLazyLoad", "IdleTime", "UsableCallClan", "LandCondition", "CompetitionDungeonLand", "BlockLoginEnter", "InnerCastle", "NoBookmark", "NpcBuff", "NoPurplePushOnDie", "MinLevel", "CloseTime", "NoDropItem", "NoLoseExperience", "Underground", "NoSpell", "RemoveBuffOnLeave", "NoHellVirtuePoint", "NoHellKillCount", "AlwaysWakeNpc"]
 var t
 
 func run(suite) -> void:
@@ -12,11 +16,11 @@ func run(suite) -> void:
 	elements()
 	heals()
 	detection()
-	teleport()
 	taunt()
 	turn_undead()
 	mana_drain()
 	remove_curse()
+	teleport()
 
 func row(id: int) -> Dictionary: return t.SOURCE.row("SpellClass", id)
 
@@ -103,6 +107,72 @@ func teleport() -> void:
 		far += int(there.is_finite() and there.distance_to(from) > 600.0)
 	t.world.player.global_position = from
 	t.check(far >= 4, "an 순간이동 scroll lands farther than 600 px: %d of 6" % far)
+
+	teleport_refusals()
+	teleport_places()
+
+const SCROLL := 313 # 순간이동 주문서
+const SCROLL_USE = preload("res://scripts/loot/source523_item_effects.gd")
+
+## What the skill's press and the scroll's use say here and now: [moved or
+## would move, MP paid, reuse left].
+func skill_moves() -> Array:
+	var world = t.world
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0
+	world.mp = world._effective_max_mp()
+	var mp: int = world.mp
+	var from: Vector2 = world.player.global_position
+	world.hud.message_label.text = ""
+	var cast: bool = t.skills.cast(t.record("텔레포트"), true)
+	return [cast and world.player.global_position != from, mp - world.mp, world.skill_cooldowns.size()]
+
+func scroll_moves() -> bool:
+	return SCROLL_USE.prepare(t.world, t.CASH.native_record(t.world, SCROLL), "teleport").get("ok", false)
+
+## One rule with the scroll: held, stunned, feared or under CannotTeleport it
+## goes nowhere and costs nothing.
+func teleport_refusals() -> void:
+	job("요정", ["텔레포트"], "활")
+	var world = t.world
+	var from: Vector2 = world.player.global_position
+	var free: Array = skill_moves()
+	t.check(free[0] and free[1] > 0 and scroll_moves(), "both move from an open field: %s" % [free])
+	var states: Dictionary = {
+		"CannotTeleport": func(on: bool) -> void:
+			if on: world.patch523_npc_spells.player_buffs[-80] = {"values":{"CannotTeleport":1}}
+			else: world.patch523_npc_spells.player_buffs.erase(-80),
+		"hold": func(on: bool) -> void: world.player.hold_remaining = 5.0 if on else 0.0,
+		"stun": func(on: bool) -> void: world.player.stun_remaining = 5.0 if on else 0.0,
+		"fear": func(on: bool) -> void: world.player.fear_remaining = 5.0 if on else 0.0}
+	for name: String in states:
+		world.player.global_position = from
+		states[name].call(true)
+		var told: Array = skill_moves()
+		t.check(told == [false, 0, 0] and not str(world.hud.message_label.text).is_empty() and not scroll_moves(), "%s stops both, nothing paid: %s, %s" % [name, told, world.hud.message_label.text])
+		states[name].call(false)
+		t.check(world.consumable_service.teleport_refusal().is_empty(), "%s is over" % name)
+	world.player.global_position = from
+
+## Places: a NoTeleport Land asks neither (user decision 2026-12-03, #1184), and
+## both stay on that Land; a village lets the skill go too (2026-12-19).
+func teleport_places() -> void:
+	var world = t.world
+	for place: Array in PLACES:
+		world.level = 90
+		var entered: Dictionary = world.content523_enter_land(place[1], place.slice(2), ENTRY)
+		if not t.check(entered.get("ok", false), "test setup, %s: %s" % [place[0], entered.get("reason", "")]): continue
+		world._clear_monsters()
+		var land: int = int(world.field_map.data.source_land_id)
+		var rules: Array = world._current523_aden_play_controller.area_declarations(world.player.global_position)
+		var from: Vector2 = world.player.global_position
+		job("요정", ["텔레포트"], "활") # puts the player on the suite's own ground
+		world.player.global_position = from
+		var scroll: bool = scroll_moves()
+		var skill: Array = skill_moves()
+		t.evidence["teleport " + str(place[0])] = {"rules":rules, "scroll":scroll, "skill":skill, "safe":world.field_map.is_safe(from), "land":land, "px":from.distance_to(world.player.global_position)}
+		t.check(skill[0] == scroll and int(world.field_map.data.source_land_id) == land and world._is_walkable_world(world.player.global_position), "%s: the skill does as the scroll, on the same Land: %s, %s" % [place[0], skill, scroll])
+		t.check(skill[0] and rules.has("NoTeleport") == (place[1] in [22802, 47242]), "%s lets both go: %s" % [place[0], rules])
 
 ## 99231: ten cells.
 func taunt() -> void:
