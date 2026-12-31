@@ -8106,6 +8106,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 	# One list asks with one scroll and nothing changes between its rows: what
 	# depends on the scroll alone is looked up for the first row only.
 	var scroll_facts: Dictionary={}
+	var refused: Dictionary={} if not seal_id.is_empty() else _enhancement_refused_rows([kind,mode,scroll_name,stock.get("proof",{}).has("receipt")],physical_scroll,scroll_facts)
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -8115,6 +8116,8 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			continue
 		var pinned: Variant = (item_instances[instance_id] as Dictionary).get("record", {})
 		var record: Dictionary = pinned as Dictionary if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
+		var known: Variant=refused.get(instance_id)
+		if known is Array and is_same(known[0],record) and known[1]==_enhancement_refusal_state(item_instances[instance_id]):continue
 		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
@@ -8135,6 +8138,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			continue
 		var chance: Dictionary = source_rule if not source_rule.is_empty() else _enhancement_chance(kind, level_value, mode, record)
 		if float(chance.get("success",0.0))+float(chance.get("decrease",0.0))<=0.0:
+			if seal_id.is_empty() and not source_rule.is_empty() and is_same(scroll_facts.get("settled"),record) and is_same(scroll_facts.get("inputs"),_enhancement_refused[1]):refused[instance_id]=[record,_enhancement_refusal_state(receipt)]
 			continue
 		var max_gain: int = 3 if mode == "blessed" and level_value <= 2 else (2 if mode == "blessed" and level_value <= 5 else 1)
 		if not source_rule.is_empty():
@@ -8166,6 +8170,23 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			candidate.merge({"stats_now":shown.stats_now,"stats_next":shown.stats_next})
 		result.append(candidate)
 	return result
+
+## The items the shown scroll can never enhance: item -> [locked record, state].
+## A 강화 list asks the original rule of the whole bag after every roll, and most
+## of the bag (materials, boxes, other equipment) is refused each time. A refusal
+## that came from the record and the scroll alone holds while the item's record,
+## level and blessing are the same; another scroll or rule drops them all.
+var _enhancement_refused: Array=[[],null,{}]
+
+func _enhancement_refused_rows(key: Array, scroll: Dictionary, scroll_facts: Dictionary) -> Dictionary:
+	if scroll.is_empty() or key[0]=="elemental":return {} # an element step has its own rules
+	var same: bool=_same_enhancement_rule_inputs(scroll,scroll_facts)
+	if not same or not is_same(_enhancement_refused[1],_enhancement_rule_inputs) or _enhancement_refused[0]!=key or _enhancement_refused[2].size()>=ENHANCEMENT_RULES_MAX:
+		_enhancement_refused=[key,_enhancement_rule_inputs,{}]
+	return _enhancement_refused[2]
+
+func _enhancement_refusal_state(entry: Dictionary) -> Array:
+	return [entry.get("level"),entry.get("sourceId"),entry.get("source_bless_code"),entry.get("bless_state"),entry.get("blessed"),entry.get(PATCH523_TOKEN_STOCK.TOKEN_RANK),entry.has(PATCH523_TOKEN_STOCK.RECEIPT)]
 
 ## item -> [locked record, [level, gain, blessing, prepared, rules, archive],
 ## policy, shown values]: the option text and numbers of one list row. They
@@ -8286,6 +8307,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		# declared equip slot. Their physical storage receipts are not
 		# equipment instances and must not be mutated by the equipment owner.
 		if not token and record.get("source_m_native_item",false) and not LOOT_DROP.PATCH523_DROPS.equipment(record):
+			if scroll_facts is Dictionary and not kept_key.is_empty() and record.is_read_only():scroll_facts["settled"]=record
 			return {"source_rule":true,"success":0.0,"reason":"원본 착용 슬롯 없는 강화용 아이템 · 전용 수량/강화 소유자 필요 · 주문서 보존"}
 		var native: RefCounted=PATCH523_ENHANCE_SOURCE.new()
 		if not native.bind(record,target_id,scroll,source_id,patch523_equipment,legacy_equip):
@@ -8300,6 +8322,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	if not kept_key.is_empty() and record.is_read_only():
 		if _enhancement_rules.size()>=ENHANCEMENT_RULES_MAX:_enhancement_rules.clear()
 		_enhancement_rules[kept_key]=[record,rule.duplicate(true),dated]
+		if scroll_facts is Dictionary and dated.is_empty():scroll_facts["settled"]=record
 	return rule
 
 ## Rules of the last scroll by target item, level and blessing. The enchant
@@ -8313,6 +8336,18 @@ var _enhancement_rules: Dictionary={}
 var _enhancement_rule_inputs: Array=[]
 
 func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary, scroll_facts: Variant=null) -> Dictionary:
+	if not _same_enhancement_rule_inputs(scroll,scroll_facts):return {}
+	var kept: Variant=_enhancement_rules.get(key)
+	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
+	for original: Dictionary in kept[2]:
+		var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+		if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
+	if scroll_facts is Dictionary and record.is_read_only() and kept[2].is_empty():scroll_facts["settled"]=record
+	return (kept[1] as Dictionary).duplicate(true)
+
+## Whether the rules in hand are of this scroll, rule book and archive; if not,
+## they are dropped and the next answers belong to these.
+func _same_enhancement_rule_inputs(scroll: Dictionary, scroll_facts: Variant) -> bool:
 	# The same scroll object, already compared by an earlier row of this list
 	# with these very inputs (a call for another scroll replaces them).
 	var compared: bool=scroll_facts is Dictionary and is_same(scroll_facts.get("compared"),scroll) and is_same(scroll_facts.get("inputs"),_enhancement_rule_inputs)
@@ -8325,13 +8360,7 @@ func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary,
 		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
 			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
 	if scroll_facts is Dictionary:scroll_facts.merge({"compared":scroll,"inputs":_enhancement_rule_inputs},true)
-	if not same:return {}
-	var kept: Variant=_enhancement_rules.get(key)
-	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
-	for original: Dictionary in kept[2]:
-		var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
-		if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
-	return (kept[1] as Dictionary).duplicate(true)
+	return same
 
 static func _enhancement_dated(item: Dictionary) -> bool:
 	if item.get("source_delete_time_unresolved",false):return true
