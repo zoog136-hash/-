@@ -1159,7 +1159,7 @@ func _cast_spell(skill: Dictionary) -> int:
 
 ## "적 타겟팅 해제" of the spell itself, once per cast.
 func _let_go(skill: Dictionary) -> void:
-	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
+	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world, false)
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
