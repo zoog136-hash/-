@@ -660,7 +660,7 @@ func resolve(record: Dictionary) -> Dictionary:
 	return _resolved_reference(record).duplicate(true)
 
 func _relic_signature() -> String:
-	return "|relic:%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools)]
+	return "|relic:%d|%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools), _stages_seen]
 
 ## ---- Enhancement stages (spell_stages523) ----
 var _stages = SOURCE523.STAGES.new()
@@ -786,7 +786,11 @@ func stage_step() -> String:
 	_next = {}
 	return _stages_taken()
 
+## Part of the signature: what was read between the change and this (procs,
+## worn buffs) still has the former stage and is read again.
+var _stages_seen: int = 0
 func _stages_taken() -> String:
+	_stages_seen += 1
 	resolved_signature = ""
 	stat_signature = ""
 	return "taken"
