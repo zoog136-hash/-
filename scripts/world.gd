@@ -6581,7 +6581,7 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		# save held HP beside an open death and could not be loaded again.
 		if not death_recovery.blocked():
 			hp = _effective_max_hp()
-			mp = max_mp
+			mp = _effective_max_mp()
 		attack_power += 2
 		defense += 1
 		var awarded_points: int = _stat_points_for_level_up(level)
@@ -12844,12 +12844,17 @@ func _prune_active_skill_buffs_for_current_job() -> bool:
 	var remove_names: Array[String] = []
 	for key_value: Variant in active_skill_buffs.keys():
 		var skill_name: String = str(key_value)
-		var skill: Dictionary = _skill_record(skill_name)
+		# By its ID first: classes can have skills of one name.
+		var buff: Variant = active_skill_buffs[key_value]
+		var skill: Dictionary = _skill_record(str(buff.get("skill_id", ""))) if buff is Dictionary and not str(buff.get("skill_id", "")).is_empty() else {}
+		if skill.is_empty(): skill = _skill_record(skill_name)
 		if skill.is_empty() or _is_passive_skill(skill):
 			remove_names.append(skill_name)
 			continue
 		var skill_class: String = str(skill.get("class", "공용"))
-		if skill_class != "공용" and skill_class != job_class:
+		# `class` is only the first of the classes that share the skill: a 요정's
+		# 블레스드 아머 names 마법사.
+		if skill_class != "공용" and not skill.get("classes", [skill_class]).has(job_class):
 			remove_names.append(skill_name)
 	for skill_name: String in remove_names:
 		active_skill_buffs.erase(skill_name)
