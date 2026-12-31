@@ -50,7 +50,9 @@ var _roster_lookup: Callable = SOURCE_M_ROSTER.for_spawn_lookup
 var boss_director: TwilightBossDirector = DIRECTOR.new()
 var wake_clock: float = 0.0
 var generation: int = 0
-var available: Array[TwilightMonster] = []
+## Every monster here is a TwilightMonster. Members and function heads name its
+## native type on purpose: see monster_visual.gd `actor`.
+var available: Array[CharacterBody2D] = []
 var available_since: Dictionary = {}
 var pool_root: Node2D
 var boss_hud: CanvasLayer
@@ -1252,7 +1254,7 @@ static func teleport_body(body: CollisionObject2D, point: Vector2) -> void:
 	PhysicsServer2D.body_set_mode(rid, PhysicsServer2D.BODY_MODE_KINEMATIC)
 	PhysicsServer2D.body_set_state(rid, PhysicsServer2D.BODY_STATE_TRANSFORM, body.global_transform)
 
-func destination_allowed(monster: TwilightMonster, point: Vector2) -> bool:
+func destination_allowed(monster: CharacterBody2D, point: Vector2) -> bool:
 	var id: int = int(monster.get_meta("field_slot",-1))
 	if id < 0 or id >= slots.size(): return true
 	var region: Dictionary = slots[id].region
@@ -1263,7 +1265,7 @@ func destination_allowed(monster: TwilightMonster, point: Vector2) -> bool:
 	var patrol: Dictionary = region.get("patrol_region",{})
 	return patrol.is_empty() or field.REGION_GEOMETRY.contains(patrol,point)
 
-func release(monster: TwilightMonster) -> void:
+func release(monster: CharacterBody2D) -> void:
 	var id: int = int(monster.get_meta("field_slot",-1))
 	if id<0 or id>=slots.size() or slots[id].monster!=monster: return
 	var slot: Dictionary = slots[id]
@@ -1303,7 +1305,7 @@ func release(monster: TwilightMonster) -> void:
 ## slot place it again later. This is no death: no reward, no kill count and no
 ## boss timer; a boss keeps its saved life (HP, form) and a later form its form.
 const PUT_AWAY_SECONDS: float = 60.0
-func put_away(monster: TwilightMonster) -> bool:
+func put_away(monster: CharacterBody2D) -> bool:
 	var id: int = int(monster.get_meta("field_slot",-1))
 	if field == null or monster.dead or int(monster.get_meta("population_generation",-1)) != generation: return false
 	if id < 0 or id >= slots.size() or not is_same(slots[id].monster, monster): return false
@@ -1332,7 +1334,7 @@ const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0
-func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
+func _change_form(slot: Dictionary, monster: CharacterBody2D) -> bool:
 	var first: String = str(slot.region.get("source_m_key", ""))
 	var form: int = FORMS.next_form(monster.source_m_npc_id) if not first.is_empty() else 0
 	if form == 0 or not FORMS.follows(FORMS.npc_of(first), form): return false
@@ -1441,7 +1443,7 @@ func _queue_due_hunts() -> void:
 		slot.remaining = 0.0
 		pending_initial_spawns.append(slot)
 
-func recycle(monster: TwilightMonster) -> bool:
+func recycle(monster: CharacterBody2D) -> bool:
 	if not is_instance_valid(monster) or monster.is_queued_for_deletion(): return false
 	if not monster.dead or int(monster.get_meta("population_generation",-1))!=generation: return false
 	if available.has(monster): return true
@@ -1467,7 +1469,7 @@ func _trim_pool(target: int, force: bool) -> void:
 		available_since.erase(candidate.get_instance_id())
 		candidate.queue_free()
 
-func alert_social(source: TwilightMonster) -> void:
+func alert_social(source: CharacterBody2D) -> void:
 	# Bound pack assistance and reject retired, returning, unsafe or unrelated
 	# helpers. A wall blocks local aggro propagation just like movement.
 	if field==null or not is_instance_valid(source) or source.dead or source.returning_home:
@@ -1482,7 +1484,7 @@ func alert_social(source: TwilightMonster) -> void:
 	var hidden: bool = world.has_method("is_player_concealed") and world.is_player_concealed()
 	if safe or hidden:
 		return
-	var candidates: Array[TwilightMonster] = []
+	var candidates: Array[CharacterBody2D] = []
 	for slot: Dictionary in _wake_list():
 		var other: TwilightMonster = slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null
 		if not is_instance_valid(other) or other.dead or other==source or not other.is_physics_processing():
@@ -1505,7 +1507,7 @@ func alert_social(source: TwilightMonster) -> void:
 		ally.aggro_remaining = maxf(ally.aggro_remaining,8.0)
 		ally.repath_cooldown = 0.0
 
-func restore_boss_hp(monster: TwilightMonster, state: Dictionary) -> void:
+func restore_boss_hp(monster: CharacterBody2D, state: Dictionary) -> void:
 	# Resolve regional maximum at the final validated restored position.
 	if int(state.get("hp",-1)) > 0:
 		monster.hp = mini(monster.max_hp,int(state.hp))
@@ -1519,8 +1521,8 @@ const SUMMON_WAIT_SECONDS: float = 5.0
 var _summon_waits: Array[Dictionary] = []
 
 ## arrived is called with each helper that comes after this call has returned.
-func summon_for(owner: TwilightMonster, requested: int = 2, arrived: Callable = Callable()) -> Array[TwilightMonster]:
-	var spawned: Array[TwilightMonster] = []
+func summon_for(owner: CharacterBody2D, requested: int = 2, arrived: Callable = Callable()) -> Array[CharacterBody2D]:
+	var spawned: Array[CharacterBody2D] = []
 	var owned: int = 0
 	for value: Dictionary in summons:
 		if int(value.owner)==owner.get_instance_id() and is_instance_valid(value.monster): owned += 1
@@ -1546,7 +1548,7 @@ func summon_for(owner: TwilightMonster, requested: int = 2, arrived: Callable = 
 ## Whether the last _place_summon() failed only because the picture is not read yet.
 var _summon_deferred: bool = false
 
-func _place_summon(owner: TwilightMonster, record: Dictionary, p: Vector2) -> TwilightMonster:
+func _place_summon(owner: CharacterBody2D, record: Dictionary, p: Vector2) -> CharacterBody2D:
 	var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
 	monster.position = world.monsters_root.to_local(p)
 	world.monsters_root.add_child(monster)
@@ -1584,7 +1586,7 @@ func _drain_summon_waits(delta: float) -> void:
 		_summon_waits.erase(entry)
 		if monster!=null and (entry.arrived as Callable).is_valid(): entry.arrived.call(monster)
 
-func retire_summoned(monster: TwilightMonster) -> void:
+func retire_summoned(monster: CharacterBody2D) -> void:
 	for entry: Dictionary in summons.duplicate():
 		if entry.monster == monster: summons.erase(entry)
 	if is_instance_valid(monster): monster.queue_free()
@@ -1658,7 +1660,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 	FRAME_HITCH.detail("population.wake_trim", trim_started)
 	var search_spent: int = 0
 	var activity_spent: int = 0
-	var woken: Array[TwilightMonster] = []
+	var woken: Array[CharacterBody2D] = []
 	_unpark_near()
 	var to_park: Array = []
 	for slot: Dictionary in _wake_list():
@@ -1737,7 +1739,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 const MAX_AWAKE: int = 12
 const AWAKE_VIEW_MARGIN: float = 240.0
 
-static func awake_busy(monster: TwilightMonster) -> bool:
+static func awake_busy(monster: CharacterBody2D) -> bool:
 	return monster.dead or monster.is_boss or monster.motion.active or monster.aggro_remaining>0 or monster.returning_home or monster.poison_remaining>0 or monster.bleed_remaining>0 or monster.slow_remaining>0 or monster.is_stunned() or monster.is_held() or monster.is_feared() or monster.is_silenced()
 
 ## The world rect the camera shows, grown by AWAKE_VIEW_MARGIN; empty without a camera.
@@ -1748,7 +1750,7 @@ func awake_view() -> Rect2:
 	var extent: Vector2 = get_viewport().get_visible_rect().size/camera.zoom
 	return Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(AWAKE_VIEW_MARGIN)
 
-func _cap_awake(woken: Array[TwilightMonster]) -> void:
+func _cap_awake(woken: Array[CharacterBody2D]) -> void:
 	FRAME_HITCH.count("population.awake_candidates", woken.size())
 	if woken.size() <= MAX_AWAKE: return
 	var view: Rect2 = awake_view()
@@ -1789,7 +1791,7 @@ func _drain_initial_spawns() -> void:
 			else:pending.spawn_failures=0
 		initial_count+=1
 
-func _update_activity(monster: TwilightMonster) -> void:
+func _update_activity(monster: CharacterBody2D) -> void:
 	var distance: float=monster.global_position.distance_to(world.player.global_position)
 	var awake: bool=distance<float(field.data.streaming.monster_sleep_distance)
 	if awake:monster.restore_visual()

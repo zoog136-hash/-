@@ -12,6 +12,7 @@ const Transfer=preload("res://scripts/loot/inventory_ground_transfer.gd")
 const Supply=preload("res://scripts/cards/source_awakening_items.gd")
 const Identity=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
+const ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELD="source_ground_acquisitions" ## retired save field (removed on load)
 const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
 var _busy: bool=false
@@ -37,6 +38,22 @@ static func _source(pending: Dictionary) -> Dictionary:
 	var proof: Variant=item.get("source_m_drop_proof")
 	return {"item":item,"proof":proof if proof is Dictionary else {}} if item.has("source_m_item_id") else {}
 
+## data() holds a monster only once it has appeared since the start of the app.
+## What a boss left on the floor before a restart is asked of the original rows
+## themselves, by the same conditions; the boss may be away for days.
+static func _unread_source(npc_id: int,rows: Variant) -> Dictionary:
+	var npc: Dictionary=ROWS.row("NpcClass",npc_id)
+	if npc.is_empty() or not ROWS.declared_exclusion("NpcClass",npc).is_empty() or _integer(npc.get("Category"))<0 or not rows is Array or not D._current_source_positions():return {}
+	var found: Array[Dictionary]=[]
+	for row: Variant in rows:
+		var position: int=D._current_drop_position(_integer(row.get("ID"),1)) if row is Dictionary else 0
+		if position<1:continue
+		var raw: Dictionary=ROWS.row_at("NpcItemDropView",position-1)
+		var bless: Dictionary=ROWS.row("ItemBlessCode",_integer(raw.get("Bless")))
+		if _integer(raw.get("NpcClassID"))!=npc_id or bless.is_empty() or not ROWS.declared_exclusion("ItemBlessCode",bless).is_empty() or not ROWS.declared_exclusion("NpcItemDropView",raw).is_empty():continue
+		found.append(raw.merged({"source_row_1based":position}))
+	return {"npcs":{str(npc_id):{"source_name":npc.get("Name",""),"test_npc":npc.get("TestNPC",true),"attackable":ROWS.row("NpcCategory",int(npc.Category)).get("IsAttackable",false)}},"drops":{str(npc_id):found}}
+
 static func _proof_problem(item: Dictionary,proof: Dictionary,quantity: int) -> String:
 	if RETIRED_ITEMS.record(item):return RETIRED_ITEMS.REASON
 	var id: int=_integer(item.get("source_item_class_id"),1)
@@ -49,6 +66,7 @@ static func _proof_problem(item: Dictionary,proof: Dictionary,quantity: int) -> 
 	if definition.is_empty() or raw.get("TestItem")!=false or not Dummy.item_evidence(raw).is_empty():return "시험·더미 또는 미확인 원본 아이템은 신규 습득 연결에서 제외"
 	var document: Dictionary=D.data()
 	var npc_id: int=_integer(proof.get("source_npc_id"),1)
+	if npc_id>0 and not document.get("npcs",{}).has(str(npc_id)):document=_unread_source(npc_id,proof.get("source_rows"))
 	var npc: Dictionary=document.get("npcs",{}).get(str(npc_id),{})
 	if npc_id<1 or npc.get("test_npc",true) or not npc.get("attackable",false):return "원본 드랍 몬스터 제공 조건 확인 필요"
 	if not Dummy.evidence("NpcClass",{"ID":npc_id,"Name":npc.get("source_name","")}).is_empty():return "원본 더미 선언 몬스터의 신규 습득 연결 제외"

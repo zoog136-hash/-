@@ -131,11 +131,22 @@ func active_card(category: String) -> Dictionary:
 	if DECKS.get(int(original.BuffCardDeckID),"") != category: return {}
 	return {"identity":identity,"deck_id":int(original.BuffCardDeckID),"grade_id":int(original.GradeID),"card_id":int(original.ID),"name":str(record.get("name",""))}
 
+const SCOPE_MARK := "card_deck_bonus_checked"
+## Full comparisons (test counter).
+var checks: int = 0
+
 func _rebuild() -> void:
 	if world == null or not problem.is_empty():
 		_records.clear(); _totals.clear(); _signature = 0
 		return
+	# Every owned card is in the hash: once in a stat scope (world._stat_memo_begin:
+	# one hit, one HUD publish), in which neither the cards nor the worn ones change.
+	var depth: Variant = world.get("_stat_memo_depth")
+	var scoped: bool = depth is int and depth > 0
+	if scoped and _signature != 0 and world._stat_memo.get(SCOPE_MARK) == _signature: return
+	checks += 1
 	var signature: int = hash([world.equipped_catalog,world.card_draw_fusion.owned])
+	if scoped: world._stat_memo[SCOPE_MARK] = signature
 	if signature == _signature and _signature != 0: return
 	_signature = signature; _records.clear(); _totals.clear()
 	for category: String in DECKS.values():

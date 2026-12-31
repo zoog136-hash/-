@@ -1870,13 +1870,13 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	# One cast reaches its targets and hits in one call: the worn items are
 	# checked once for all of them.
 	var holds: bool = world.has_method("_worn_hold_begin")
-	if holds: world._worn_hold_begin()
+	if holds: world._worn_hold_begin(true)
 	var outer: Dictionary = _repeat_attack
 	_repeat_attack = skill.get(REPEAT_ATTACK, {})
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
 	_repeat_attack = outer
 	if is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
-	if holds: world._worn_hold_end()
+	if holds: world._worn_hold_end(true)
 
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
@@ -2822,17 +2822,22 @@ var _pass_map_spells: Array = []
 ## the projection signature and the worn and map spells are the same; an
 ## equipment change drops it with everything else that is held.
 var _pass_denied: Dictionary = {}
+## [the records that can amplify], once a walk of this hit has read them all.
+var _pass_amplify: Array = []
 
 func begin_pass() -> void:
 	catalog._refresh_resolved_cache()
 	_pass_equipment_spells = catalog.equipment_spells()
 	_pass_map_spells = catalog.map_spells()
 	_pass_denied = {}
+	_pass_amplify = []
 	var depth: Variant = world.get("_worn_hold_depth")
 	if not depth is int or int(depth) <= 0: return
 	var held: Variant = world._worn_held.get("skill_pass")
-	if held is Array and held[0] == catalog.resolved_signature and held[1] == _pass_equipment_spells and held[2] == _pass_map_spells: _pass_denied = held[3]
-	else: world._worn_held["skill_pass"] = [catalog.resolved_signature, _pass_equipment_spells.duplicate(), _pass_map_spells.duplicate(), _pass_denied]
+	if held is Array and held[0] == catalog.resolved_signature and held[1] == _pass_equipment_spells and held[2] == _pass_map_spells:
+		_pass_denied = held[3]
+		_pass_amplify = held[4]
+	else: world._worn_held["skill_pass"] = [catalog.resolved_signature, _pass_equipment_spells.duplicate(), _pass_map_spells.duplicate(), _pass_denied, _pass_amplify]
 
 func owned_in_pass(record: Dictionary) -> bool:
 	if record.has("equipment_spell523"): return _pass_equipment_spells.has(int(record.equipment_spell523)) and catalog.permitted(record)
@@ -3204,11 +3209,17 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	# projection is checked once, not again for every learned skill, and only
 	# amplify records go through the full enabled() check (no side effects).
 	begin_pass()
-	for record: Dictionary in catalog.possible_owned_records():
-		if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
+	if _pass_amplify.is_empty():
+		var found: Array[Dictionary] = []
+		for record: Dictionary in catalog.possible_owned_records():
+			if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
+			var projection: Dictionary = reference_in_pass(record)
+			_note_hit_role(record, projection)
+			if projection.mode == "amplify": found.append(record)
+		_pass_amplify.append(found)
+	for record: Dictionary in _pass_amplify[0]:
 		var skill: Dictionary = reference_in_pass(record)
-		_note_hit_role(record, skill)
-		if skill.mode != "amplify" or catalog.superseded.has(str(record.id)) or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
+		if catalog.superseded.has(str(record.id)) or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1) and float(skill.get("multiplier", 1)) > multiplier:

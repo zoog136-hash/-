@@ -22,7 +22,7 @@ class Pop extends OriginalSourcePopulation:
 		for slot: Dictionary in slots:
 			if _parked.has(int(slot.slot_id)) and _zone_active(slot.region):return slot.region.id
 		return null
-	func _update_activity(_monster: TwilightMonster) -> void:pass
+	func _update_activity(_monster: CharacterBody2D) -> void:pass
 	func _entry_work_step() -> void:pass
 	## Paced by the real clock; this fixture steps faster than that.
 	func _take_build_token(_slot: Dictionary) -> bool:return true
