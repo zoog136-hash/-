@@ -29,6 +29,7 @@ var _version: int = -1
 ## a proc's buff that comes and goes in a fight finds its list again.
 var _lists: Dictionary = {}
 var _lists_of: Array = []
+var _chosen: Array = [] # _chosen_debuff of that state
 const LISTS_KEPT := 16
 ## Lists made from the rows (test counter).
 var list_builds: int = 0
@@ -109,6 +110,7 @@ func _refresh() -> void:
 	if known < 0 or state != _lists_of:
 		_lists_of = state
 		_lists.clear()
+		_chosen = _chosen_debuff(weapon)
 	if not _lists.has(worn):
 		if _lists.size() >= LISTS_KEPT: _lists.clear()
 		_lists[worn] = _make_lists(passive, worn, weapon)
@@ -133,6 +135,7 @@ func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
 			var opened: Dictionary = reader.evade_stage(int(catalog.spell_swaps().get(own, own)))
 			if not opened.is_empty(): evade_stages[row[0]] = opened
 	entries.append_array(_switched_auras())
+	entries.append_array(_chosen)
 	# A non-overlap BuffGroup keeps its highest priority, buffs and passives together.
 	var best: Dictionary = {}
 	for invoke: Dictionary in entries:
@@ -152,6 +155,16 @@ func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
 		var invoke: Dictionary = by_kind.spell[index]
 		if kinds[str(invoke.skill_id)].size() == 2: by_kind.spell[index] = invoke.merged({"against_player":int(invoke.target_kind) == PLAYERS_ONLY})
 	return [kinds_of, by_kind, evade_stages]
+
+## The debuff a 마법사 chose for 매직 마스터(에이션트) (skill window 디버프).
+func _chosen_debuff(weapon: int) -> Array:
+	var conversion: Variant = service.world.get("spell_group_conversion")
+	if not conversion is RefCounted: return []
+	var result: Array = []
+	for buff_id: int in conversion.chosen_passive_buffs():
+		for invoke: Dictionary in service.catalog.source523.approx_level_rows(reader.buff_invokes(buff_id), int(world.level), weapon, []):
+			result.append(invoke.merged({"skill_id":service.catalog.source523.record_for_spell(conversion.MAGIC_MASTER)}))
+	return result
 
 ## The auras of learned ON/OFF skills (original_procs523 "aura"). They are listed
 ## while OFF too, so a switch rebuilds nothing; _tick_switched asks for it.

@@ -1538,17 +1538,17 @@ const MONSTERBOOK_RUNTIME := preload("res://scripts/monsterbook/monsterbook523_r
 const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523","아이템"]
 
 ## The 요정's original Skill_All 속성 변경 (Btn_Property, user decision
-## 2026-12-11 "원본처럼"): the spell group conversion over the original
+## 2026-12-11 "원본처럼") and the 마법사's 디버프 (Btn_MagicMaster, 2026-12-31): the spell group conversion over the original
 ## GameClassSpellGroup / GameClassSpellGroupCostView rows. Its 전체 메뉴 tile
 ## stays retired (RETIRED_SECTIONS), so this is its only entry.
 func open_spell_group_conversion() -> void:
-	if get_parent().get("job_class") != "요정" or $Root.has_node("SpellGroupConversionView") or $Root.has_node("TwilightConfirmation"): return
+	if get_parent().get("job_class") not in ["요정","마법사"] or $Root.has_node("SpellGroupConversionView") or $Root.has_node("TwilightConfirmation"): return
 	if is_instance_valid(original_main_ui_controller):
 		var source = load("res://scripts/ui/original_ui/source_elf_property.gd").new()
 		$Root.add_child(source)
 		if source.configure(self,original_main_ui_controller._design_size): return
 		source.free()
-	_open_window("spell_groups","속성 변경", "")
+	_open_window("spell_groups","속성 변경" if get_parent().get("job_class") == "요정" else "디버프 변경", "")
 	var view=load("res://scripts/ui/spell_group_conversion_view.gd").new()
 	view.configure(get_parent());workspace.mount(view)
 

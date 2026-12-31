@@ -54,6 +54,7 @@ class FakeBase extends RefCounted:
 
 class FakeConversion extends RefCounted:
 	var problem: String=""
+	func opening_problem() -> String: return problem
 
 class FakeWorld extends Node:
 	var original_skills:=FakeSkills.new()
