@@ -1176,7 +1176,7 @@ const SHADOW_RECOVERY: int = 57982
 
 ## "적 타겟팅 해제" of the spell itself, once per cast.
 func _let_go(skill: Dictionary) -> void:
-	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
+	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world, false)
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1269,7 +1269,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	_let_go(skill)
 	if weak and _cast_spell(skill) == SHADOW_RECOVERY:
 		Status.cleanse(world.player, ["stun", "hold", "fear"])
-		camouflage.release_pursuers(world)
+		camouflage.release_pursuers(world, false)
 	_leave_mark(skill, origin)
 	if _cast_spell(skill) == runaway.ASURA: runaway.start(runaway.ASURA_START)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
@@ -3866,7 +3866,8 @@ func import_state(data: Dictionary) -> void:
 			# refresh_relic_buffs() gives the numbers back for the right weapon.
 			if catalog.owned(base) and not buff.has("source_buff_class_id"): buff.merge(catalog.resolve(base).get("buff_flags", {}).duplicate(true), true)
 			continue
-		if str(base.mode) == "summon":
+		if str(base.mode) != "summon": buff.erase("summon_stage") # 고스트 마리오네트 called a creature once
+		else:
 			var stage := str(buff.get("summon_stage",""))
 			if (stage == "creature" and not summons.active(str(base.id))) or (stage == "shield" and not shields.has(str(base.id))):
 				world.active_skill_buffs.erase(name)
