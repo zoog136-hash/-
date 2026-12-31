@@ -478,6 +478,7 @@ func states() -> void:
 	t.current_job = "군주"
 	t.arrange(["임페리얼 배리어"], "한손검")
 	foe = t.spawn(Vector2(world.tile_size, 0))
+	world.patch523_npc_spells.tick(0.0) # a new map generation clears them once, before anything is on
 	world.patch523_npc_spells.player_buffs[-523] = {"id":-523, "remaining":9.0, "values":{"CannotTeleport":1}, "kind":""}
 	t.check(t.cast("임페리얼 배리어") and t.skills.incoming_damage(foe, "melee", 500) == 0, "임페리얼 배리어 takes no damage")
 	# 87928 -> 76588: for 4 s nothing the player does ends it.
@@ -485,7 +486,9 @@ func states() -> void:
 	t.check(spells.blocks("CannotAttack") and spells.blocks("CannotCastSkill") and spells.blocks("CannotUseItem") and spells.blocks("CannotLoot"), "its hands are held")
 	world.selected_monster = foe
 	t.check(not world._queue_player_attack(foe, "melee", Callable(), 0.3) and world.active_skill_buffs.has("임페리얼 배리어"), "an attack is refused and the barrier stays")
-	spells.tick(4.05)
+	spells.tick(3.9)
+	t.check(spells.blocks("CannotAttack"), "still held at 3.9 s")
+	spells.tick(0.15)
 	t.check(t.read_value(87928, "SpellBuffDuration") == 4.0 and not spells.blocks("CannotAttack") and t.skills.incoming_damage(foe, "melee", 500) == 0, "after 4 s it can act again, still in the barrier")
 	t.check(spells.blocks("CannotTeleport") and spells.player_buffs.keys() == [-523] and is_equal_approx(float(spells.player_buffs[-523].remaining), 4.95), "a monster's debuff beside it keeps its own time: %s" % [spells.player_buffs])
 	spells.player_buffs.clear()
