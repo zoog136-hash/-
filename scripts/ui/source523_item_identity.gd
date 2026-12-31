@@ -21,10 +21,17 @@ static var _cache: Dictionary = {}
 static func _integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) > 0.0
 
+## 수호석: its IdentifiedDescID is the description "수호성 슬롯 개방 재료", which
+## read as a second item beside the 수호석 the guardian window counts (user
+## 2026-12-31). Players see its DescID name; the record's own name is unchanged.
+const GUARDIAN_STONE: int = 147672
+const GUARDIAN_STONE_KEY := "수호성 슬롯 개방 재료 · 원본#147672"
+const GUARDIAN_STONE_NAME := "수호석"
+
 ## " · 원본#N" / " · 축복" / "@@@instance" / "[원본 보상] " stripped: the
 ## text a player should read for an inventory key.
 static func plain_text(text: String) -> String:
-	var value: String = text.get_slice("@@@", 0)
+	var value: String = text.get_slice("@@@", 0).replace(GUARDIAN_STONE_KEY, GUARDIAN_STONE_NAME)
 	if value.begins_with(HELD_PREFIX): value = value.trim_prefix(HELD_PREFIX)
 	var regex := RegEx.create_from_string(" · 원본#\\d+")
 	value = regex.sub(value, "", true)
@@ -33,7 +40,7 @@ static func plain_text(text: String) -> String:
 ## Strip internal identity markers inside free text (logs, messages).
 static func clean_message(text: String) -> String:
 	if not text.contains(NATIVE_SUFFIX) and not text.contains(HELD_PREFIX) and not text.contains("@@@"): return text
-	var value: String = RegEx.create_from_string(" · 원본#\\d+").sub(text, "", true)
+	var value: String = RegEx.create_from_string(" · 원본#\\d+").sub(text.replace(GUARDIAN_STONE_KEY, GUARDIAN_STONE_NAME), "", true)
 	value = RegEx.create_from_string("@@@[0-9a-f]+").sub(value, "", true)
 	return value.replace(HELD_PREFIX, "")
 
@@ -162,7 +169,7 @@ static func row(id: int) -> Dictionary:
 static func original_name(id: int) -> String:
 	var source: Dictionary = row(id)
 	if source.is_empty(): return ""
-	var text: String = _label(int(source.get("IdentifiedDescID", 0))) if _integer(source.get("IdentifiedDescID")) else ""
+	var text: String = _label(int(source.get("IdentifiedDescID", 0))) if _integer(source.get("IdentifiedDescID")) and id != GUARDIAN_STONE else ""
 	if text.is_empty() and _integer(source.get("DescID")): text = _label(int(source.DescID))
 	return text
 

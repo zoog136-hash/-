@@ -646,6 +646,8 @@ static func _run_legacy(world: Node, marker: Variant, loaded_path: String, loade
 		_retarget_owner(world, grant, moves, inventory, instances, "bag", renamed, retargeted, report)
 		_retarget_owner(world, grant, moves, stacks, stored_instances, "warehouse", renamed, retargeted, report)
 	var emptied: Dictionary = _tidy_keys(world, inventory, instances, renamed, report)
+	_join_guardian_stones(world, inventory, inventory, instances, "bag", renamed, report)
+	_join_guardian_stones(world, inventory, stacks, stored_instances, "warehouse", renamed, report)
 	var result_marker: Dictionary
 	if twins_only:
 		result_marker = (marker as Dictionary).duplicate(true)
@@ -819,6 +821,35 @@ static func _coin_wallet(world: Node, key: String) -> String:
 	var wallet: String = str(PATCH523_ITEMS.COIN_WALLETS.get(id, ""))
 	return wallet if record.get("source") == "lineagem_patch523" and str(record.get("slot", "")) == "currency" and wallet == key.trim_prefix(COIN_PREFIX) else ""
 
+## 수호석 (#147672) made in the craft window, or given before 2026-12-10, stood
+## as a stack named after its description ("수호성 슬롯 개방 재료 · 원본#147672")
+## that the guardian window never counts and nothing uses (user 2026-12-31). It
+## joins the 수호석 wallet, one for one, from the bag and the warehouse.
+const GUARDIAN_STONE: int = 147672
+static func _guardian_stone_key(world: Node) -> String:
+	return str(world._catalog_item_from_source_id("m523:item:%d" % GUARDIAN_STONE).get("name", ""))
+
+## The stones under `key`, or 0 when anything under it is not that stone.
+static func _loose_guardian_stones(key: String, counts: Dictionary, instances: Dictionary) -> int:
+	var amount: Variant = counts.get(key, 0)
+	if key.is_empty() or typeof(amount) not in [TYPE_INT, TYPE_FLOAT] or float(amount) != floorf(float(amount)) or int(amount) < 1: return 0
+	for uid: String in _ids_named(instances, key):
+		var record: Variant = instances[uid].get("record")
+		if not record is Dictionary or int(record.get("source_item_class_id", 0)) != GUARDIAN_STONE: return 0
+	return int(amount)
+
+static func _join_guardian_stones(world: Node, bag: Dictionary, counts: Dictionary, instances: Dictionary, where: String, renamed: Dictionary, report: Dictionary) -> void:
+	var key: String = _guardian_stone_key(world)
+	var amount: int = _loose_guardian_stones(key, counts, instances)
+	var wallet: String = PATCH523_ITEMS.coin_wallet(GUARDIAN_STONE) if amount > 0 else ""
+	if wallet.is_empty() or int(bag.get(wallet, 0)) > PATCH523_ITEMS.MAX_EXACT_JSON_INTEGER - amount: return
+	var entries: Array[String] = _ids_named(instances, key)
+	for uid: String in entries: instances.erase(uid)
+	counts.erase(key)
+	bag[wallet] = int(bag.get(wallet, 0)) + amount
+	renamed[key] = wallet
+	_note(report.migrated, {"from":key, "to":wallet, "amount":amount, "where":where, "rule":"guardian_stone_wallet", "physical_entries":entries.size()})
+
 const COIN_QUANTITY: String = "source_card_currency_quantity"
 ## The physical coin entries under a "[화폐] <coin>" bag key, or [] when any
 ## entry under that key is not exactly a quantity entry of that coin's
@@ -839,6 +870,8 @@ static func _coin_physicals(world: Node, key: String, instances: Dictionary, amo
 	return ids if not ids.is_empty() and total <= amount else []
 
 static func _needs_tidy(world: Node) -> bool:
+	var stone: String = _guardian_stone_key(world)
+	if world.inventory.has(stone) or (world.get("warehouse") != null and world.warehouse.stacks.has(stone)): return true
 	var named: Dictionary = {}
 	for uid: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[uid]

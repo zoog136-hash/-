@@ -2130,6 +2130,16 @@ static func join_craft_output(world: Node,book: RefCounted,transaction: Dictiona
 	# A coin craft (변신·성물 제작 코인, 명예 코인) has already paid the coin wallet
 	# (patch523_rules.ownership_key): there is no stack to give a receipt to.
 	if output.has("inventory_key") and not str(book.ownership_key(output)).is_empty():return transaction
+	# 수호석 #147672 has a wallet but no wallet binding in the recipe row: it was
+	# made as a stack the guardian window never counts (user 2026-12-31).
+	if int(output.get("source_id",0))==book.GUARDIAN_STONE:
+		var wallet: String=load("res://scripts/loot/patch523_item_inventory.gd").call("coin_wallet",book.GUARDIAN_STONE)
+		var held: Variant=transaction.inventory.get(wallet,0);var left: int=int(transaction.inventory.get(str(record.name),0))-int(quantity)
+		if wallet.is_empty() or left<0 or not integer(held) or int(held)>9007199254740991-int(quantity):return _failure("수호석 수량 확인 필요 · 재료 보존")
+		transaction.inventory[wallet]=int(held)+int(quantity)
+		if left>0:transaction.inventory[str(record.name)]=left
+		else:transaction.inventory.erase(str(record.name))
+		return transaction
 	if PERIOD.MAP.has(int(output.get("source_id",0))) and record.get("type")=="문양 재료":
 		var balances: Dictionary=transaction.inventory.duplicate()
 		var key: String=str(record.name)
