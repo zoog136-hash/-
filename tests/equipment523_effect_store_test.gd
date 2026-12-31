@@ -63,6 +63,10 @@ func run() -> void:
 	var digest: String = FileAccess.get_sha256(path)
 	check(store.install(path,digest).get("ok",false),"the existing installation API recognizes an effect extension")
 	check(store.sha256 == live_sha and store.effects_sha256 == digest and JSON.stringify(base) == before,"install preserves the existing cache identity and raw base")
+	check(store._base.is_empty() and store._base_file == Store.ROOT+"/"+live_sha+"/rules.json","the rules without the extension do not stay in memory a second time")
+	check(JSON.stringify(store.base_pack) == JSON.stringify(JSON.parse_string(JSON.stringify(base))),"and are read again, equal, from their verified file")
+	var kept: Dictionary = store.pack
+	check(store.install(path,digest).get("ok",false) and not is_same(store.pack,kept) and Store._same_source(store.pack,kept),"installing the extension again gives the same rules")
 	var saved: String = FileAccess.get_sha256(Store.ROOT+"/"+live_sha+"/effects-active.json")
 	var reopened = Store.new()
 	reopened.base_pack = base
