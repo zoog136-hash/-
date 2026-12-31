@@ -141,6 +141,11 @@ static func reset(world: Node) -> void:
 	_state.erase(world.get_instance_id())
 	_publish_immunity(world)
 
+## Changes with any running aura self buff.
+static func signature(world: Node) -> int:
+	var state: Variant = _state.get(world.get_instance_id())
+	return hash(state.buffs) if state is Dictionary else 0
+
 ## Sum of the running aura self buffs for one item-buff key.
 static func buff_value(world: Node, key: String) -> int:
 	var state: Variant = _state.get(world.get_instance_id())
