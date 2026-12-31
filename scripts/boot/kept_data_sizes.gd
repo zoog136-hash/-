@@ -35,7 +35,11 @@ static func step() -> void:
 	var script: Script = ResourceLoader.get_cached_ref(KEPT[name][0]) as Script
 	var value: Variant = script.get(KEPT[name][1]) if script != null else null
 	if not (value is Dictionary or value is Array): return
+	# The save worker may be filling this table (save_json.gd): next time then.
+	var guard: Variant = script.get("_lock")
+	if guard is Mutex and not (guard as Mutex).try_lock(): return
 	var bytes: float = estimate(value, turn)
+	if guard is Mutex: (guard as Mutex).unlock()
 	var row: Array = _sizes.get_or_add(name, [0.0, 0])
 	# The last few visits count: tables grow while the game runs.
 	row[1] = mini(row[1] + 1, 8)
