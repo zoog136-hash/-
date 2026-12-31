@@ -148,6 +148,7 @@ func exercise_auto() -> void:
 	check(world.hud.log_history.has("인챈트 스테이터스 효과가 끝났습니다 · 마법 주문서 (인챈트 스테이터스)(각인) 적용"), "the ended buff is told: %s" % [world.hud.log_history.slice(-4)])
 	refused_write()
 	old_save_with_both()
+	old_save_times()
 
 ## A use whose write fails leaves the skill's buff and the potion.
 func refused_write() -> void:
@@ -193,6 +194,28 @@ func old_save_with_both() -> void:
 		reload_save()
 		check(world.active_item_buffs.keys() == both.keys() and not world.active_skill_buffs.has(enchant.name), "after load %d one is left: %s %s" % [again, world.active_item_buffs.keys(), world.active_skill_buffs.keys()])
 		check([world.hp, world.mp] == full and full == [world._effective_max_hp(), world._effective_max_mp()], "and HP and MP are full: %s of %s" % [[world.hp, world.mp], full])
+
+## Both on in an older save, of one priority: the one with more time left stays.
+func old_save_times() -> void:
+	var skills = world.original_skills
+	var scroll: Dictionary = {}
+	for pair: Array in [[3022, "lmref_531b89e46aafd18c"], [SCROLL, "lmref_5c50edd01eb6541f"]]:
+		var record: Dictionary = skills.catalog.record_for(pair[1])
+		if not check(INV.commit(world, [{"item_class_id": pair[0], "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "a scroll for the times"): return
+		world.active_skill_buffs.clear()
+		world.active_item_buffs.clear()
+		world.item_use_cooldowns.clear()
+		world._on_inventory_item_activated(ref_for(pair[0]))
+		scroll = world.active_item_buffs.duplicate(true)
+		check(scroll.size() == 1, "%s: its scroll is on" % record.name)
+		for longer: String in ["skill", "scroll"]:
+			world.active_item_buffs = scroll.duplicate(true)
+			for key: String in scroll: world.active_item_buffs[key]["remaining"] = 5.0 if longer == "skill" else 12.0
+			# As a version before the shared rule wrote it: no buff row named.
+			world.active_skill_buffs = {record.name:{"skill_id":pair[1], "remaining":12.0 if longer == "skill" else 5.0, "skill_stats":{}}}
+			world._request_play_save()
+			reload_save()
+			check(world.active_skill_buffs.has(record.name) == (longer == "skill") and world.active_item_buffs.is_empty() == (longer == "skill"), "%s: the %s with more time left stays: %s %s" % [record.name, longer, world.active_skill_buffs.keys(), world.active_item_buffs.keys()])
 
 func stats() -> Array:
 	return [world._effective_ac(), world._effective_attribute("STR"), world._effective_attribute("DEX"), world._effective_attribute("INT"), world._carrying_capacity()]

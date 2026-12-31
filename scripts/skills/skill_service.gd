@@ -4045,7 +4045,7 @@ func import_state(data: Dictionary) -> void:
 		if not second:
 			buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
 			buff["speed"] = float(buff.skill_stats.get("speed", 1)) # 고스트 셰이프 of an older save
-		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
+		if not buff.has("source_buff_class_id"): buff.merge(_group_flags(skill).duplicate(true), true)
 		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):
 			buff["reference_pulse"] = skill.reference_pulse
