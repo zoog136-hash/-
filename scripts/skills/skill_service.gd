@@ -155,6 +155,7 @@ func tick(delta: float) -> void:
 	if not stages.is_empty(): _tick_stages(delta)
 	if not _waiting_chains.is_empty(): _tick_waiting_chains(delta)
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
+	_keep_always_on()
 	stackable.tick(delta)
 	elf_fire.tick(delta)
 	original_procs.tick(delta)
@@ -736,6 +737,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif not catalog.owned(skill): reason = "미습득 또는 직업 제한"
 	elif str(skill.activation) == "passive" and not stackable.handles(skill): reason = "패시브 기술"
 	elif catalog.level_locked(skill): reason = "Lv.%d 필요" % catalog.minimum_level_for(skill)
+	elif stage.is_empty() and bool(skill.get("reference_always_on", false)): reason = "항상 적용되는 기술 · 회피한 뒤에 사용할 수 있습니다"
 	elif not catalog.enabled(skill) and not original_procs.switches_anyway(skill): reason = "속성 계열 제한" if catalog.school_locked(skill) else "속성 계열 또는 사용 무기 제한"
 	elif world.has_method("skill_weight_refusal") and not world.skill_weight_refusal(skill).is_empty(): reason = world.skill_weight_refusal(skill)
 	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
@@ -2579,6 +2581,23 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 	world._refresh_speed_modifiers()
 	if world.player != null: world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
 	if present: _present_skill_buff(skill)
+
+## An original passive (SpellTypeID 3) that runs as a worn buff, 카운터 리벤지 34862:
+## on while it can be used, without a cast or a time of its own. Its slot is
+## for the strike an evasion opens.
+var _always_on: Array[Dictionary] = []
+var _always_on_source: Array[Dictionary] = []
+func _keep_always_on() -> void:
+	var records: Array[Dictionary] = catalog.possible_owned_records()
+	if not is_same(records, _always_on_source):
+		_always_on_source = records
+		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)))
+	for record: Dictionary in _always_on:
+		var name: String = str(record.name)
+		if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["remaining"] = float(record.duration)
+		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
+			apply_buff(catalog.resolve(record), false, false)
+			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
 
 ## The original cost of each second replaces the local ones, on a cast and on a
 ## load; the MP part is the buff's own drain (tick), whether its stat rows were
