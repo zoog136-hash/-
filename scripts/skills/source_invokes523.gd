@@ -61,7 +61,6 @@ func clear() -> void:
 	evade_left = 0
 	evade_seconds = 0.0
 	contract = {}
-	received_spell = {}
 
 # --- the active options ---------------------------------------------------
 
@@ -309,15 +308,7 @@ func contract_damage(attacker: TwilightMonster, amount: int) -> int:
 	if not attacker.dead: attacker.take_damage(clampi(int(amount * float(contract.send)), int(contract.least), int(contract.most)), false, "skill_reflected")
 	return amount - int(amount * float(contract.reduction))
 
-## The received attack's SpellClass row; {} for an ordinary one.
-var received_spell: Dictionary = {}
 const COUNTER_MAGIC := "lmref_5c50edd01eb6541f"
-
-## 카운터 매직 lets a spell marked IsPierceCounterMagic through, unspent.
-func pierces_counter_magic(id: String) -> bool:
-	if id != COUNTER_MAGIC or received_spell.get("IsPierceCounterMagic") != true: return false
-	world.option_awakening.combat.emit_sprite(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, world.player)
-	return true
 
 ## Rows whose sprites a self recovery shows: the spell's own and those of the
 ## self spells it bundles (클리어 66431, 66692; 드래곤 포스 69163).

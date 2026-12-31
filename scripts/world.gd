@@ -6338,9 +6338,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		player.show_status_text("GUARD")
 		_refresh_combat_hud()
 		return false
-	if active_item_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY) and damage_value > 0 and guard_attack == "magic" and not attacker_is_pc \
-			and _try_counter_magic523(original_spell, attacker.symbol_hit_context.get("ordinary_magic_damage") == true):
-		return false
+	if damage_value > 0 and normalized_type == "magic" and _try_counter_magic523(original_spell): return false
 	# One original weapon block for every source (card collections + titles).
 	var block: Dictionary=BLOCK_FINAL.weapon_block(damage_value,normalized_type,card_collections.weapon_block_chance()+titles.weapon_block_chance(),rng)
 	if block.blocked:
@@ -6397,7 +6395,6 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	reduced = growth.incoming_damage(reduced,critical,player.is_stunned(),hp,growth_max_hp,symbol_context)
 	if growth.combat.veil_fired:hud.append_log("실렌의 장막 · 피격 리덕션 300")
 	if original_skills != null:
-		original_skills.invokes.received_spell = original_spell
 		reduced = original_skills.incoming_damage(attacker, normalized_type, reduced)
 		if original_skills.last_evaded:
 			PATCH523_EQUIPMENT_COMBAT.fixed_counter(self,attacker,normalized_type,0,true)
@@ -18849,28 +18846,28 @@ func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 		_respawn_player(label+" 피해로 사망 후 부활했습니다"); _update_hud("apply_patch523_secondary_damage")
 	else: _refresh_combat_hud()
 
-func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
+## 카운터 매직, the learned skill and the scroll alike (both give BuffClass 331,
+## IsEraseOnSpellCastAndShieldIt): the next spell cast on the player does nothing
+## and ends it, an AI user's magic and a debuff without damage included. A spell
+## marked IsPierceCounterMagic goes through and leaves it; magic without an
+## original row (`spell` is {}) has no such mark.
+func _try_counter_magic523(spell: Dictionary) -> bool:
 	var key: String = NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY
-	var buff: Variant = active_item_buffs.get(key)
-	if not buff is Dictionary or buff.get("source_counter_magic") != true \
-			or buff.get("source_item_class_id") != NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC or float(buff.get("remaining", 0.0)) <= 0.0:
+	if not active_item_buffs.has(key) and not active_skill_buffs.has(key): return false
+	var held: bool = false
+	for buff: Variant in [active_item_buffs.get(key), active_skill_buffs.get(key)]:
+		held = held or (buff is Dictionary and float(buff.get("remaining", 0.0)) > 0.0)
+	if not held: return false
+	if spell.get("IsPierceCounterMagic") == true:
+		option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player, {}, "BuffPierceShieldEffectSpriteID")
+		hud.append_log("카운터 매직: 무효화할 수 없는 마법")
 		return false
-	if not spell.is_empty():
-		var id: int = int(spell.get("ID", 0))
-		var piercing: Variant = spell.get("IsPierceCounterMagic")
-		if id <= 0 or spell.get("TestSpell") != false or not piercing is bool \
-				or patch523_npc_spells.catalog.row("SpellClass", id) != spell:
-			return false
-		if piercing:
-			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player, {}, "BuffPierceShieldEffectSpriteID")
-			return false
-	elif not ordinary_magic:
-		# The ordinary host projectile has a magic damage channel. An untyped
-		# special or boss attack has no such release tag or piercing evidence.
-		return false
+	# One buff in the original, so both are gone when both were on.
 	active_item_buffs.erase(key)
+	if original_skills != null: original_skills.dispel_active_buff(key)
 	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player, {}, "BuffShieldEffectSpriteID")
-	hud.append_log("카운터 매직 · 피해 마법 무효화")
+	player.show_debuff_name(key)
+	hud.append_log("카운터 매직: 마법 1회 무효화") # DescData 107262
 	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
 	return true

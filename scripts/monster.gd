@@ -2303,12 +2303,11 @@ func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., c
 	var raw: int = maxi(1,int(attack_power*ratio))
 	if not _source_basic_dice.is_empty() and context.is_empty() and is_equal_approx(ratio,1.0) and kind in ["melee","ranged"]:
 		raw = hunt_physical_roll(SOURCE_NPC_CATALOG.roll_damage(_source_basic_dice,world_controller.rng))
-	_emit_symbol_hit(raw,kind,context,kind=="magic" and context.is_empty())
+	_emit_symbol_hit(raw,kind,context)
 
-func _emit_symbol_hit(amount: int, kind: String, context: Dictionary, ordinary_magic: bool = false) -> void:
+func _emit_symbol_hit(amount: int, kind: String, context: Dictionary) -> void:
 	var previous: Dictionary=symbol_hit_context
 	symbol_hit_context=context.duplicate(true)
-	if ordinary_magic: symbol_hit_context["ordinary_magic_damage"] = true
 	player_hit.emit(self,amount,kind)
 	symbol_hit_context=previous
 

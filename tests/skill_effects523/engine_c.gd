@@ -614,10 +614,18 @@ func counter_magic() -> void:
 	job("요정", ["카운터 매직"], "활")
 	var enemy = t.spawn(Vector2(64, 0))
 	t.check(t.cast("카운터 매직"), "카운터 매직 starts")
-	t.skills.invokes.received_spell = {"ID":1, "IsPierceCounterMagic":true}
-	t.check(t.skills.incoming_damage(enemy, "magic", 100) == 100 and t.world.active_skill_buffs.has("카운터 매직"), "a piercing spell passes and leaves it")
-	t.skills.invokes.received_spell = {}
-	t.check(t.skills.incoming_damage(enemy, "magic", 100) == 0 and not t.world.active_skill_buffs.has("카운터 매직"), "any other is cancelled once")
+	var hit: Callable = func(spell: Dictionary) -> bool:
+		t.world.hp = t.world._effective_max_hp()
+		var held: bool = t.world.active_skill_buffs.has("카운터 매직")
+		for i: int in 200:
+			t.world._on_player_hit(enemy, 50, "magic", not spell.is_empty(), "", spell)
+			if t.world.hp < t.world._effective_max_hp(): return true
+			if held and not t.world.active_skill_buffs.has("카운터 매직"): return false
+		return false
+	t.check(hit.call({"ID":1, "IsPierceCounterMagic":true}) and t.world.active_skill_buffs.has("카운터 매직"), "a piercing spell passes and leaves it")
+	t.check(not hit.call({}) and not t.world.active_skill_buffs.has("카운터 매직"), "any other is cancelled once")
+	t.check(t.world.hud.log_history.has("카운터 매직: 마법 1회 무효화"), "and the player is told")
+	t.check(hit.call({}), "the next one hurts")
 
 func enemy_counters() -> void:
 	job("기사", ["블로우 어택"], "양손검")

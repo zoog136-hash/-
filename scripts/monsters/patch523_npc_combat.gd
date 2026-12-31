@@ -523,7 +523,7 @@ func queue_next_attack(actor: Node, action: Dictionary) -> void:
 
 ## 카운터 매직 also stops a spell that deals no damage (a debuff or a cancel).
 func countered(spell: Dictionary) -> bool:
-	return world.get("active_item_buffs") is Dictionary and world.active_item_buffs.has("카운터 매직") and world._try_counter_magic523(spell,false)
+	return world.has_method("_try_counter_magic523") and world._try_counter_magic523(spell)
 
 ## IgnoreMagicResistance (BonusType 3451) of a monster's spell.
 func ignores_mr(spell: Dictionary) -> bool:
