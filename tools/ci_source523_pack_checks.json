@@ -280,6 +280,9 @@
   "reconnect_vitals_main_test": {
    "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
   },
+  "card_awakening_hunt_exp_main_test": {
+   "reason": "a kill's experience on worn cards with an awakened skill recounts no worn, card or collection value until a level is gained, on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
