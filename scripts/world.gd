@@ -13578,6 +13578,9 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	for effect: Variant in active_item_buffs.values():
 		if effect is Dictionary and float(effect.get("remaining",0)) > float(AUTO_BUFF_OVERLAP_SECONDS.get(int(effect.get("source_item_class_id",0)),0.0)):
 			active_source_items[int(effect.get("source_item_class_id",0))] = true
+	# The learned 카운터 매직 is the scroll's own buff (BuffClass 331, BuffGroup 162
+	# without overlap): AUTO reads no scroll while it is on.
+	if active_skill_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY): active_source_items[NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC] = true
 	# Candidate collection does not consume items or change buffs. Reuse these
 	# expensive derived stats for this poll; the next poll reads fresh values.
 	var maximum_hp: int = _auto_potion_limit(settings)

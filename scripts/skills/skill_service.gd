@@ -3798,6 +3798,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
+			# The scroll's 카운터 매직 is the same buff: AUTO does not cast over it.
+			if str(skill.id) == invokes.COUNTER_MAGIC and world.active_item_buffs.has(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY): return false
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":

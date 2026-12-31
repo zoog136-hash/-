@@ -100,6 +100,38 @@ func exercise_scroll() -> void:
 	world._tick_item_buffs(16.0, false)
 	check(ward().is_empty(), "an untouched shield expires after sixteen seconds")
 	completed = await exercise_physical()
+	exercise_auto()
+
+## The scroll and the learned skill are one buff: while either is on, AUTO
+## starts neither.
+func exercise_auto() -> void:
+	leave_arena()
+	if not check(INV.commit(world, [{"item_class_id": SCROLL, "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "a scroll for AUTO"): return
+	var reference: String = ref_for(SCROLL)
+	var held: int = quantity(reference)
+	var slot: int = world.hud.quickslot_index(5)
+	world.hud.quickslot_assignment_requested.emit(slot, "item", reference)
+	world._on_quickslot_edit_requested("auto_on", slot, -1)
+	var skills = world.original_skills
+	var id: String = skills.invokes.COUNTER_MAGIC
+	world.job_class = "마법사"
+	skills.catalog.learned[id] = 1
+	skills.catalog.revision += 1
+	world.mp = 1000
+	world.inventory["마력의 돌"] = 10
+	world.active_skill_buffs[BUFF_KEY] = {"skill_id":id, "remaining":16.0, "skill_stats":{}}
+	auto_items()
+	check(quantity(reference) == held and ward().is_empty(), "AUTO reads no scroll while the skill is on")
+	world.active_skill_buffs.erase(BUFF_KEY)
+	check(skills.auto_wants(skills.catalog.record_for(id)), "AUTO casts the skill when neither is on")
+	auto_items()
+	check(quantity(reference) == held - 1 and ward().get("remaining") == 16, "AUTO reads a scroll when neither is on")
+	check(not skills.auto_wants(skills.catalog.record_for(id)), "AUTO does not cast the skill over the scroll")
+
+func auto_items() -> void:
+	world.item_use_cooldowns.clear()
+	world.auto_item_clock = 0.0
+	world._run_auto_item_quickslots(0.3)
 
 func exercise_incoming(target: TwilightMonster) -> bool:
 	var catalog: RefCounted = world.patch523_npc_spells.catalog
