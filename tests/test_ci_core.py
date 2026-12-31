@@ -552,7 +552,7 @@ class CoreShardTest(unittest.TestCase):
         self.assertEqual(plan[0][0], core[0][0])
         self.assertEqual(plan[-1], core[-1])
         weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
-        self.assertFalse(set(weights) - {name for name, _ in CORE.CHECKS})
+        self.assertFalse(set(weights) - CORE.pack_check_names())
         default = CORE.unmeasured_seconds(weights)
         loads = [sum(weights.get(entry[1], default) for entry in lane['checks'])
                  for shard in plan[:-1] for lane in shard if not lane['shared_profile']]
@@ -636,7 +636,7 @@ class CoreShardTest(unittest.TestCase):
         cold = CORE.load_cold_checks()
         self.assertTrue(CORE.SOLO_TIMING_CHECKS <= cold)
         root = Path(__file__).parents[1]
-        missing = sorted(name for name in {name for name, _ in CORE.CHECKS} - cold
+        missing = sorted(name for name in CORE.pack_check_names() - cold
                          if self.COLD_WORDS.search((root / 'tests' / (name + '.gd')).read_text(encoding='utf-8', errors='replace')))
         self.assertEqual(missing, [], 'add these to tools/ci_source523_cold_checks.json (with their reason group)')
 
@@ -682,6 +682,37 @@ class CoreShardTest(unittest.TestCase):
         self.assertFalse(CORE.starts_empty(name, [], cold))
         # The required gate runs each once: its workflow never asks for fresh profiles.
         self.assertIs(CORE.core_plan(CORE.CHECKS, 5, 3)[0], CORE.CHECKS)
+
+    def test_pack_only_checks_run_in_the_pack_run_and_never_in_the_required_gate(self):
+        root = Path(__file__).parents[1]
+        markers = CORE.load_pack_only_checks()
+        self.assertTrue(markers)
+        self.assertFalse(set(markers) & {name for name, _ in CORE.CHECKS})
+        for name, marker in markers.items():
+            source = (root / 'tests' / (name + '.gd')).read_text(encoding='utf-8')
+            parent = re.search(r'^extends "res://(tests/[^"]+)"', source, re.M)
+            while marker not in source and parent:
+                source = (root / parent[1]).read_text(encoding='utf-8')
+                parent = re.search(r'^extends "res://(tests/[^"]+)"', source, re.M)
+            self.assertIn(marker, source, name)
+        checks = CORE.pack_run_checks()
+        self.assertEqual(checks[:len(CORE.CHECKS)], CORE.CHECKS)
+        _, plan, coverage = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, fresh=True)
+        planned = [name for shard in plan for lane in shard for _, name, _ in lane['checks']]
+        self.assertEqual({planned.count(name) for name in markers}, {1})
+        self.assertEqual(coverage['planned'], len(checks))
+        # The required gate asks for no fresh profiles, so it plans CHECKS alone.
+        gate = [name for shard in CORE.core_plan(CORE.CHECKS, 5, 3)[1] for lane in shard for _, name, _ in lane['checks']]
+        self.assertFalse(set(gate) & set(markers))
+
+    def test_pack_only_list_rejects_core_checks_and_missing_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'c.json'
+            for name, entry in ((CORE.CHECKS[0][0], {'marker': 'X_RESULT', 'reason': 'x'}),
+                                ('new_test', {'reason': 'x'}), ('new_test', {'marker': 'X_RESULT'})):
+                path.write_text(json.dumps({'checks': {name: entry}}))
+                with self.subTest(name=name, entry=entry), self.assertRaises(ValueError):
+                    CORE.load_pack_only_checks(path)
 
     def test_an_empty_profile_entry_gets_no_prepared_tables(self):
         with tempfile.TemporaryDirectory() as directory:

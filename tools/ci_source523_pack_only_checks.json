@@ -1,0 +1,233 @@
+{
+ "_comment": "Checks of the optional original-pack run only (core-source523-pack.yml); the required core gate never reads, stages or starts them. Each boots the actual Main with the originals and means nothing without them, so there it would only cost time. `marker` is the completion line the check prints, `reason` what it protects. Switches a check needs are in ci_source523_pack_checks.json. A check whose own part also runs without the pack belongs in CHECKS of tools/ci_core.py instead.",
+ "checks": {
+  "aden_bonfire_main_test": {
+   "marker": "BONFIRE_RESULT",
+   "reason": "아덴 모닥불 둘레의 통행 칸이 검토한 칸만 열리고 길찾기와 같은지"
+  },
+  "android_critical_effect_main_test": {
+   "marker": "ANDROID_CRITICAL_EFFECT_MAIN_RESULT",
+   "reason": "휴대폰 경로(실행 중 원본 해독 없음)에서 치명타 그림이 나오는지 (사용자 신고 2026-12-07)"
+  },
+  "auto_cart_native_main_test": {
+   "marker": "AUTO_CART_NATIVE_RESULT",
+   "reason": "자동 정리 장바구니의 판매·보관 확인 창과 영수증 보존"
+  },
+  "awakening_invoke_label_main_test": {
+   "marker": "AWAKENING_INVOKE_LABEL_RESULT",
+   "reason": "각성 창의 발동 확률 글자가 원본 값과 저장된 스킬을 따르는지"
+  },
+  "bag_new_mark_new_stacks_main_test": {
+   "marker": "BAG_NEW_MARK_RESULT",
+   "reason": "가방 새 물건 표시는 없던 묶음에만 켜지는지 (사용자 규칙 2026-12-08)"
+  },
+  "box_reward_slots_main_test": {
+   "marker": "BAG_BOX_QUANTITY_RESULT",
+   "reason": "가방 칸이 모자랄 때 상자 여러 개 열기: 들어갈 자리가 없으면 아무것도 소모하지 않음"
+  },
+  "card_gacha_fusion_shortcut_main_test": {
+   "marker": "GACHA_SHORTCUT_RESULT",
+   "reason": "카드 뽑기 결과에서 합성 바로가기와 다시 뽑기"
+  },
+  "chaos_menu_main_test": {
+   "marker": "CHAOS_MENU_RESULT",
+   "reason": "혼돈 메뉴와 교환 창: 원본 장면·안내 네 쪽·가방에 있는 재료만 표시"
+  },
+  "character_equipment_slots_main_test": {
+   "marker": "EQUIPMENT_PAGES_RESULT",
+   "reason": "캐릭터 창 장비 칸과 장비 세트 전환을 실제 터치로 확인"
+  },
+  "character_third_page_main_test": {
+   "marker": "EQUIPMENT_PAGES_RESULT",
+   "reason": "캐릭터 창 세 번째 장비 쪽(귀걸이·룬)과 재접속 뒤 유지"
+  },
+  "dispatch_item_capacity_main_test": {
+   "marker": "STORAGE_UI_RESULT",
+   "reason": "파견 보상: 가방이 꽉 찼을 때 새 칸이 필요한 것과 기존 묶음에 들어가는 것"
+  },
+  "dispatch_storage_touch_main_test": {
+   "marker": "STORAGE_UI_RESULT",
+   "reason": "파견 보관함의 전부 받기 또는 그대로 두기와 오래된 순서"
+  },
+  "domination_reward_touch_main_test": {
+   "marker": "DOMINATION_REWARD_TOUCH_RESULT",
+   "reason": "지배 의뢰 보상 그림을 누르면 원본 설명이 뜨고 의뢰 화면에 머무는지"
+  },
+  "dragon_pearl_stack_main_test": {
+   "marker": "DRAGON_PEARL_STACK_MAIN_RESULT",
+   "reason": "드래곤의 진주 묶음·상자 지급·퀵슬롯이 잠긴 묶음을 건드리지 않는지"
+  },
+  "equipment_pages_effects_main_test": {
+   "marker": "EQUIPMENT_PAGES_RESULT",
+   "reason": "착용 장비 상세의 효과 줄과 강화 단계가 재접속 뒤에도 같은지"
+  },
+  "expedition_storage_touch_main_test": {
+   "marker": "STORAGE_UI_RESULT",
+   "reason": "탐험 보관함: 받을 수 있는 만큼만 오래된 순서로, 다시 열어도 중복 없음"
+  },
+  "field_memory_order_main_test": {
+   "marker": "ORIGINAL_UI_MINIMAP_MEMORY_MAIN_RESULT",
+   "reason": "기억장소 순서 바꾸기: 취소·저장 거절·재접속, 요금과 이동 없음"
+  },
+  "field_skill_lock_main_test": {
+   "marker": "FIELD_UI52_RESULT",
+   "reason": "스킬 카드 잠금: 다른 카드 불변, 저장 거절 때 불변, 자동 등록에서 잠긴 재료 제외"
+  },
+  "ground_original_item_links_main_test": {
+   "marker": "GROUND_ORIGINAL_ITEM_LINKS_RESULT",
+   "reason": "바닥 아이템의 원본 그림 교체와 터치 선택, 줍기 단추"
+  },
+  "market_purchase_result_main_test": {
+   "marker": "MARKET_REVIEW_RESULT",
+   "reason": "상점 구매 결과: 상자 수, 재화 차감 한 번씩, 재접속 뒤 물건과 재화 유지"
+  },
+  "market_storage_inbox_main_test": {
+   "marker": "MARKET_STORAGE_RESULT",
+   "reason": "상점 보관함: 결제한 주문을 받을 때 추가 구매 창 없이 한 번만 지급"
+  },
+  "mastery523_effects_main_test": {
+   "marker": "MASTERY_EFFECT_MAIN_RESULT",
+   "reason": "숙련 효과 적용과 일부만 저장된 숙련 기록 복구·취소"
+  },
+  "mastery523_staff_review_main_test": {
+   "marker": "STAFF_REVIEW_RESULT",
+   "reason": "숙련 지팡이의 잠금·초기화·구매가 비용을 한 번만 받는지"
+  },
+  "original_growth_touch_main_test": {
+   "marker": "ORIGINAL_GROWTH_TOUCH_MAIN_RESULT",
+   "reason": "문양·성장 창의 강화 연출과 즉시 터치가 원본 강화 순서와 저장을 지키는지"
+  },
+  "original_guardian_enchant_main_test": {
+   "marker": "ORIGINAL_GUARDIAN_ENCHANT_MAIN_RESULT",
+   "reason": "수호석 강화 창의 견적·미리보기·확정이 원본 수호석 기록과 같은지"
+  },
+  "original_item_book_enhance_main_test": {
+   "marker": "COLLECTION_ENHANCE_RESULT",
+   "reason": "아이템 도감 상세의 강화 단추: 등록 단계가 모자란 보유 장비를 원본 강화 창으로 열고, 잠긴 장비는 열지도 소모하지도 않음"
+  },
+  "original_item_book_shortcuts_main_test": {
+   "marker": "ORIGINAL_ITEM_BOOK_SHORTCUTS_RESULT",
+   "reason": "아이템 도감에서 획득처·제작 창으로 갔다가 고른 항목으로 돌아오기"
+  },
+  "original_production_lookup_main_test": {
+   "marker": "ORIGINAL_PRODUCTION_LOOKUP_RESULT",
+   "reason": "제작 창 검색: 이름이 같은 결과의 제작법을 따로 보여 주는지"
+  },
+  "original_shared_chrome_main_test": {
+   "marker": "ORIGINAL_SHARED_CHROME_RESULT",
+   "reason": "공용 확인 창·수량 창·전투 기록 창이 저장을 바꾸지 않고 열리고 닫히는지"
+  },
+  "original_ui_doll_explore_settlement_main_test": {
+   "marker": "DOLL_CONDITIONS_MAIN_RESULT",
+   "reason": "인형 탐험의 조건·선택·요금(1만)과 정산"
+  },
+  "original_ui_map_favorites_main_test": {
+   "marker": "ORIGINAL_UI_MAP_FAVORITES_MAIN_RESULT",
+   "reason": "세계 지도 즐겨찾기 저장과 재접속 뒤 표시"
+  },
+  "original_ui_minimap_memory_main_test": {
+   "marker": "ORIGINAL_UI_MINIMAP_MEMORY_MAIN_RESULT",
+   "reason": "미니맵 길게 누르기와 메뉴에서 원본 기억장소 창 열기와 선택"
+  },
+  "original_ui_quickslot_release_main_test": {
+   "marker": "ORIGINAL_UI_QUICKSLOT_RELEASE_MAIN_RESULT",
+   "reason": "퀵슬롯에서 손을 뗄 때의 사용·자동 전환을 60 FPS 실제 터치로 확인"
+  },
+  "orim_source_entry_main_test": {
+   "marker": "ORIM_ENTRY_PINNED_MAIN_RESULT",
+   "reason": "오림 던전 입장: 거절된 이동은 요금·소개 화면이 없고, 성공한 입장만 기본 요금을 한 번 받음"
+  },
+  "patch523_conditional_effects_main_test": {
+   "marker": "PATCH523_CONDITIONAL_MAIN_RESULT",
+   "reason": "조건부 장비 효과가 원본 조건에서만 적용되고 재접속 뒤 난수 상태가 이어지는지"
+  },
+  "patch523_local_status_main_test": {
+   "marker": "PATCH523_LOCAL_STATUS22_RESULT",
+   "reason": "원본 상태 이상 확률·저항 능력치가 정수 단위와 PvP 전용 규칙대로 적용되는지"
+  },
+  "production_reopen_reuse_main_test": {
+   "marker": "PRODUCTION_REOPEN_RESULT",
+   "reason": "제작 창을 다시 열 때 재사용한 화면이 새로 만든 화면과 같은지"
+  },
+  "quickslot_auto_active_skills_main_test": {
+   "marker": "QUICKSLOT_AUTO_ACTIVE_RESULT",
+   "reason": "배운 액티브 스킬을 퀵슬롯에서 내려 자동 사용으로 켤 수 있는지 (사용자 요청 2026-12-11)"
+  },
+  "schedule_presets_main_test": {
+   "marker": "SCHEDULE_PRESETS_MAIN_RESULT",
+   "reason": "스케줄 프리셋의 저장·취소·저장 거절·전환"
+  },
+  "schedule_report_main_test": {
+   "marker": "SCHEDULE_PRESETS_MAIN_RESULT",
+   "reason": "스케줄 보고서가 원본 화면과 실제 아데나로 표시되고 잘못된 짝은 거절하는지"
+  },
+  "schedule_supply_notice_main_test": {
+   "marker": "SCHEDULE_PRESETS_MAIN_RESULT",
+   "reason": "스케줄 시작 전 부족한 물약 안내와 원본 확인 창, 다시 눌러야 출발"
+  },
+  "skill_profile_sharing_main_test": {
+   "marker": "SKILL_PROFILE_SHARING_RESULT",
+   "reason": "월드 입장 뒤 스킬 정보의 같은 값을 공유해도 값이 그대로인지 (메모리 회귀)"
+  },
+  "skill_record_sharing_main_test": {
+   "marker": "SKILL_RECORD_SHARING_RESULT",
+   "reason": "스킬 목록 한 벌을 공유해도 모든 스킬 조회와 시전이 그대로인지 (메모리 회귀)"
+  },
+  "source523_enchant_powder_main_test": {
+   "marker": "SOURCE523_ENCHANT_POWDER_RESULT",
+   "reason": "강화 실패 때 등급별 가루 지급이 원본 표와 같고 한 번만 지급되는지"
+  },
+  "source523_floor_bag_notice_main_test": {
+   "marker": "FLOOR_ACQUISITION_NOTICE_RESULT",
+   "reason": "이름이 같은 두 원본 검을 바닥에서 주울 때 획득 알림과 가방 표시"
+  },
+  "source523_skill_merchant_main_test": {
+   "marker": "SOURCE523_SKILL_MERCHANT_RESULT",
+   "reason": "직업 8종의 스킬 상인 목록과 구매가 원본 행과 같은지"
+  },
+  "source_accessory_enchant_effects_main_test": {
+   "marker": "SOURCE_ACCESSORY_ENCHANT_EFFECTS_RESULT",
+   "reason": "장신구 강화 단계별 원본 치명타·대미지 효과와 장착·저장"
+  },
+  "source_card_effects_main_test": {
+   "marker": "CARD_KEYPAD_MAIN_RESULT",
+   "reason": "카드 효과 필터와 즐겨찾기: 원본 줄 수와 빈 목록"
+  },
+  "source_card_keypad_main_test": {
+   "marker": "CARD_KEYPAD_MAIN_RESULT",
+   "reason": "카드 창 검색 입력과 걸러진 결과"
+  },
+  "source_field_recovery_main_test": {
+   "marker": "FIELD_INPUT_RESULT",
+   "reason": "원본 글자 입력 칸(검색 등)이 다시 열어도 동작하는지"
+  },
+  "source_inventory_sort_main_test": {
+   "marker": "SOURCE_INVENTORY_SORT_MAIN_RESULT",
+   "reason": "가방 정렬: 등급·삭제 기한 순서와 저장"
+  },
+  "source_quickslot_bless_fx_main_test": {
+   "marker": "SOURCE_QUICKSLOT_BLESS_FX_RESULT",
+   "reason": "축복받은 아이템의 반짝임이 퀵슬롯에서도 원본대로 나오는지"
+  },
+  "symbol_unit_bag_stack_main_test": {
+   "marker": "SYMBOL_UNIT_BAG_RESULT",
+   "reason": "같은 문양 재료가 원본 묶음 한도대로 가방 한 칸에 모이는지 (사용자 신고 2026-12-10)"
+  },
+  "system_loot_card_reveal_main_test": {
+   "marker": "GACHA_SHORTCUT_RESULT",
+   "reason": "원본 변신 카드 묶음을 뽑는 동안 다른 획득이 들어와도 결과와 획득 알림이 맞고, 카드 등록은 획득으로 알리지 않는지"
+  },
+  "system_loot_chat_main_test": {
+   "marker": "PLAY_SYSTEM_RESULT",
+   "reason": "희귀 획득 시스템 알림: 저장에 실패하면 알리지 않고, 재접속 때 다시 울리지 않음"
+  },
+  "title523_main_test": {
+   "marker": "TITLE523_MAIN_RESULT",
+   "reason": "칭호 창·장착·조건 달성과 재접속을 원본 칭호 정의로 확인"
+  },
+  "village_support_main_test": {
+   "marker": "FIELD_UI52_RESULT",
+   "reason": "마을에서 자기 버프 사용과 자동 버프"
+  }
+ }
+}

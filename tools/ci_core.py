@@ -1418,7 +1418,7 @@ def is_preload_reference(text: str, end: int) -> bool:
     return end >= 7 and text[end - 7:end] == 'preload'
 
 
-def stage(root: Path, destination: Path) -> dict:
+def stage(root: Path, destination: Path, extra_tests=()) -> dict:
     if destination.exists() and {p.name for p in destination.iterdir()} != {'.godot'}:
         raise ValueError('stage must be new; refusing to overwrite an existing project')
     tree = {}
@@ -1439,6 +1439,7 @@ def stage(root: Path, destination: Path) -> dict:
     selected.update(str(p.relative_to(root)) for folder in ['scripts', 'data', 'scenes', 'addons', 'shaders']
                     for p in (root / folder).rglob('*') if p.is_file())
     selected.update('tests/' + name + '.gd' for name, _ in CHECKS)
+    selected.update('tests/' + name + '.gd' for name in extra_tests)
     selected.add('tests/qa_class_selection.gd')
     selected.add('tests/source_ui_copy_policy_gl_test.gd')
     selected.add('tests/source_particle_vertex_color_gl_test.gd')
@@ -2136,11 +2137,38 @@ CHECK_DISPLAY: set = set()
 DISPLAY_ARGS = ['--audio-driver', 'Dummy', '--rendering-method', 'gl_compatibility', '--rendering-driver', 'opengl3']
 
 
+# Checks of the optional original-pack run only: name -> completion marker. They
+# mean nothing without the originals, so the required gate neither stages nor
+# starts them. Each one boots its own Main, so the list is kept short on purpose.
+PACK_ONLY_CHECKS = Path(__file__).with_name('ci_source523_pack_only_checks.json')
+
+
+def load_pack_only_checks(path: Path = PACK_ONLY_CHECKS) -> dict:
+    """Completion marker of each pack-run-only check."""
+    known = {name for name, _ in CHECKS}
+    markers = {}
+    for name, entry in json.loads(path.read_text())['checks'].items():
+        if name in known or not str(entry.get('marker', '')).strip() or not str(entry.get('reason', '')).strip():
+            raise ValueError(f'pack-only checks: already a core check, or missing marker or reason: {name}')
+        markers[name] = entry['marker']
+    return markers
+
+
+def pack_check_names() -> set:
+    """Every check the original-pack run knows."""
+    return {name for name, _ in CHECKS} | set(load_pack_only_checks())
+
+
+def pack_run_checks() -> list:
+    """The pack run's check list. The plan, the shards and the result job all use this list."""
+    return with_empty_profile_entries([*CHECKS, *[(name, []) for name in load_pack_only_checks()]])
+
+
 def load_pack_check_config(path: Path) -> tuple[dict, dict]:
     """Pack-run-only per-check time limits and extra user args; every name
     must be a real check and every entry must give a reason."""
     data = json.loads(path.read_text())
-    names = {name for name, _ in CHECKS}
+    names = pack_check_names()
     timeouts, extra = {}, {}
     for name, entry in data.get('checks', {}).items():
         if name not in names or not str(entry.get('reason', '')).strip():
@@ -2209,7 +2237,7 @@ EMPTY_PROFILE_SECONDS = 91.0
 def load_cold_checks(path: Path = COLD_CHECKS) -> set:
     """Checks that only ever start from an empty profile."""
     names = set()
-    known = {name for name, _ in CHECKS}
+    known = pack_check_names()
     for group, entry in json.loads(path.read_text())['groups'].items():
         if not str(entry.get('reason', '')).strip() or set(entry['checks']) - known:
             raise ValueError(f'cold checks: missing reason or unknown check in {group}: {sorted(set(entry["checks"]) - known)}')
@@ -2228,8 +2256,7 @@ def load_both_checks(path: Path = COLD_CHECKS) -> set:
 
 
 def with_empty_profile_entries(checks) -> list:
-    """The pack run's check list: CHECKS plus one empty-profile entry for each check of
-    the `both` group. The plan, the shards and the result job all use this list."""
+    """`checks` plus one empty-profile entry for each check of the `both` group."""
     both = load_both_checks()
     return [*checks, *[(name, [*args, EMPTY_PROFILE]) for name, args in checks if name in both]]
 
@@ -2868,9 +2895,10 @@ def main():
         only = parse_check_names(args.only)
         if args.only and not only:
             raise ValueError('--only names no check')
-        checks, plan, coverage = core_plan(with_empty_profile_entries(CHECKS) if args.fresh_profiles else CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
+        full = pack_run_checks() if args.fresh_profiles else CHECKS
+        checks, plan, coverage = core_plan(full, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
         if only:
-            print(f'::notice title=Partial run::{len({name for name, _ in checks})} of {len({name for name, _ in CHECKS})} checks selected; this is not a full pack run', flush=True)
+            print(f'::notice title=Partial run::{len({name for name, _ in checks})} of {len({name for name, _ in full})} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
             weights = load_shard_weights(args.weights)
             default = unmeasured_seconds(weights)
@@ -2909,7 +2937,9 @@ def main():
                    'planned': sum(len(lane['checks']) for lane in plan[args.shard]),
                    'completed': [], 'failures': ['not finished']}
         (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
-    manifest = stage(root, target)
+    # Only the fresh-profile (pack) run has pack-only checks.
+    pack_only = load_pack_only_checks() if args.shards and args.fresh_profiles else {}
+    manifest = stage(root, target, pack_only)
     (logs / 'resource-paths.json').write_text(json.dumps(manifest, indent=2))
     print('CORE_RESOURCE_PATHS', len(manifest['files']), sum(r['bytes'] for r in manifest['files']), flush=True)
     if args.prepare_only:
@@ -2949,7 +2979,7 @@ def main():
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
                 command += ['--', *user_args]
-            marker = {'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',
+            marker = {**pack_only, 'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',
                       'general_store_class_filter_test':'GENERAL_STORE_CLASS_FILTER_RESULT',
                       'equipment_packed_scan_test':'EQUIPMENT_PACKED_SCAN_RESULT',
                       'equipment_catalog_scan_test':'EQUIPMENT_CATALOG_SCAN_RESULT',
