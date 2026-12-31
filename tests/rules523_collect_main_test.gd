@@ -108,7 +108,7 @@ func item_collection_types() -> void:
 		for line: Dictionary in book.detail({"id":cid, "cards":[]}).effects:
 			if str(line.display).ends_with("(미적용)"): noted[str(line.type)] = int(noted.get(str(line.type), 0)) + 1
 	evidence["not applied"] = noted
-	check(noted.is_empty() and book.source.active_order.size() == 989, "every type of the 989 collections has a reader: %s of %d" % [noted, book.source.active_order.size()])
+	check(noted.is_empty() and book.source.active_order.size() == 947, "every type of the 947 collections has a reader: %s of %d" % [noted, book.source.active_order.size()])
 	# AttackAbleOverWeight: the original 82% weight rule reads it.
 	check(not world.WEIGHT_PENALTY.attacks_freely(world), "without 28172 the weight limit counts")
 	complete([28172])
@@ -181,7 +181,7 @@ func item_collections_one_by_one() -> void:
 	evidence["types without an open collection"] = base.keys().filter(func(type: String) -> bool: return not rows.has(type))
 	var all: int = 0
 	for count: int in rows.values(): all += count
-	check(all == 139, "rows measured: %d" % all)
+	check(all == 132, "rows measured: %d" % all)
 	# Named in the audit.
 	complete([28162])
 	check(world._damage_reduction_ignore("melee") - int(base.PierceMeleeDamageReduction) == 5, "신화의 증표 I: ignore +5")

@@ -4,7 +4,7 @@ extends "res://tests/original_item_book_controls_main_test.gd"
 ## the 제작 writes the table snapshot beside the item. Actual Main by touch: a
 ## piece made in the original 제작 window, saved and loaded, registers from the
 ## bag exactly once; processed gear stays refused and is no longer marked as
-## registrable; a coin craft pays its wallet and the coin fills its own slot.
+## registrable; a coin craft pays its wallet; period collections are gone.
 const CALM=preload("res://tests/support/touch_calm.gd")
 const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const NECKLACE: int=923
@@ -175,12 +175,16 @@ func _coin() -> void:
 	ck(int(output.source_id)==COIN,"the coin recipe")
 	var joined: Dictionary=STACK.join_craft_output(w,rules,made,{"source_recipe_id":recipe})
 	ck(joined.get("ok",false) and joined.item_instances.is_empty() and int(joined.inventory["명예 코인"])==int(output.quantity),"a coin craft pays its wallet: "+str(joined.get("reason","")))
+	# Its only slot is a period collection (2024-11-29), which is not listed.
 	w.inventory["명예 코인"]=3
+	var owner: RefCounted=w.item_book523
+	ck(not owner.quote(COIN_COLLECTION,COIN_CARD).get("ok",false) and not owner.registrable_summary().collections.has(COIN_COLLECTION) and owner.source.item_rows(COIN).is_empty(),"the ended coin collection takes no coin")
 	h.open_item_book();await frames()
-	if not await _search("11월 29일"):return
-	if not await tap(_row_action("_card_pressed",[COIN_COLLECTION,COIN_CARD,false,COIN]),"the coin slot"):return
-	if not await _confirm("one 명예 코인"):return
-	ck(int(w.inventory["명예 코인"])==2 and w.item_book523.card_registered(COIN_COLLECTION,COIN_CARD),"one coin fills the slot")
-	w._load_game(true)
-	ck(int(w.inventory["명예 코인"])==2 and w.item_book523.card_registered(COIN_COLLECTION,COIN_CARD),"reload keeps the coins and the slot")
+	var listed: Array=book._rows_of("Btn_Event").map(func(row: Dictionary) -> String:return str(row.id))
+	ck(listed.size()==86 and listed.all(func(id: String) -> bool:return int(SOURCE.row("ItemBookCollection",int(id)).ExpireDateTimeID)==0),"이벤트 lists only the collections without an end: %d" % listed.size())
 	h._close_workspace()
+	# 시련의 증표 is asked for by period collections alone: its item detail has
+	# no requirement left for a 컬렉션 button, the crafted necklace keeps its own.
+	for item: Array in [[327824,false],[NECKLACE,true]]:
+		var rows: Array=SOURCE.related("ItemBookItem","ItemClassID",item[0])
+		ck(not rows.is_empty() and rows.any(func(row: Dictionary) -> bool:return owner.Source.takes(int(row.ID)))==item[1],"collection button of %d" % item[0])
