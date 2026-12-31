@@ -369,6 +369,13 @@ func cast_buffs() -> void:
 	t.current_job = "군주"
 	t.arrange(["어쏘리티"], "한손검")
 	t.check(t.cast("어쏘리티"), "어쏘리티 again")
+	var combat = preload("res://scripts/crafting/patch523_equipment_combat.gd")
+	var rival = t.spawn(Vector2(300, 0))
+	t.check(combat.status_caster_level(t.world, 80, rival) == 80, "no level more against a monster")
+	rival.set_meta("is_player_combatant", true)
+	var raised: int = combat.status_caster_level(t.world, 80, rival)
+	t.check(raised == 80 + int(value(83211, "PVPSpellByLevelAdditionLevel")) and raised == 81, "one spell level more against a player: %d" % raised)
+	rival.free()
 	# 어쏘리티's aura: a foe 300 px away, every five seconds.
 	var foe: TwilightMonster = t.spawn(Vector2(300, 0))
 	t.pass_time(5.2)
@@ -472,6 +479,13 @@ func states() -> void:
 	t.arrange(["임페리얼 배리어"], "한손검")
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.check(t.cast("임페리얼 배리어") and t.skills.incoming_damage(foe, "melee", 500) == 0, "임페리얼 배리어 takes no damage")
+	# 87928 -> 76588: for 4 s nothing the player does ends it.
+	var spells = world.patch523_npc_spells
+	t.check(spells.blocks("CannotAttack") and spells.blocks("CannotCastSkill") and spells.blocks("CannotUseItem") and spells.blocks("CannotLoot") and not spells.blocks("CannotTeleport"), "its hands are held")
+	world.selected_monster = foe
+	t.check(not world._queue_player_attack(foe, "melee", Callable(), 0.3) and world.active_skill_buffs.has("임페리얼 배리어"), "an attack is refused and the barrier stays")
+	spells.tick(4.05)
+	t.check(t.read_value(87928, "SpellBuffDuration") == 4.0 and not spells.blocks("CannotAttack") and t.skills.incoming_damage(foe, "melee", 500) == 0, "after 4 s it can act again, still in the barrier")
 	# 홀딩 포지션: 22 standing, 12 after a move, 22 again after ten seconds.
 	t.current_job = "총사"
 	t.arrange(["홀딩 포지션"], "라이플")

@@ -290,7 +290,10 @@ static func status_caster_level(world: Node,base_level: int,target: Node=null) -
 	if target==null or not is_instance_valid(target) or not bool(target.get_meta("is_player_combatant",false)):return base_level
 	# Only the existing legacy status-chance input, never player.level or XP.
 	# The permanent 선각자의 깨달음 buff adds its own levels.
-	return base_level+source_integer(world,"source_pvp_status_success_level")+preload("res://scripts/loot/original_item_uses523.gd").pvp_status_levels(world)
+	# So does a skill's buff (어쏘리티 83211: "스킬 성공 레벨 1단계 증가").
+	var skills: Variant=world.get("original_skills")
+	var aura: int=int(skills.stat("pvpStatusLevels")) if skills is Object else 0
+	return base_level+aura+source_integer(world,"source_pvp_status_success_level")+preload("res://scripts/loot/original_item_uses523.gd").pvp_status_levels(world)
 
 ## The fear-conditional Pierce*DamageReduction (Fear8): a flat reduction
 ## ignore against the feared subject, applied at the reduction step
