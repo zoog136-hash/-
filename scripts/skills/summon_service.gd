@@ -49,18 +49,29 @@ func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 	order = "guard"
 	actor = Actor.new()
 	actor.name = "OriginalSkillGuardian"
-	actor.tint = owner_service.vfx.color_for(str(skill.id))
-	actor.z_index = 10
-	world.add_child(actor)
+	world.add_child(actor) # sorted by its feet, as the other bodies
 	var landing: Vector2 = prepared_landing if prepared_landing.is_finite() else safe_landing(world.player.global_position,30,72)
 	if not landing.is_finite(): clear(); return false
 	actor.global_position = landing
+	actor.wear(companion(), world, float(skill.summon_speed))
 	owner_service.apply_buff(skill)
 	world.active_skill_buffs[str(skill.name)]["summon_stage"] = "creature"
 	owner_service.vfx.emit_skill(str(skill.id),"summon",actor.global_position)
 	if skill.has("reference_visual523"):
 		owner_service._emit_verified_source_effect(skill, "success", actor.global_position)
 	return true
+
+## The original creature of the running skill at the player's level, {} when its
+## rows call none (고스트 마리오네트 brings a magic doll of the card deck).
+func companion(id: String = str(skill.get("id", ""))) -> Dictionary:
+	var bindings: Dictionary = owner_service.catalog.source523.bindings
+	var spell: int = int(bindings.get("skills", {}).get(id, {}).get("spell_id", 0))
+	return Actor.BODY.companion(spell, int(bindings.get("class_ids", {}).get(str(world.job_class), 0)), int(world.level))
+
+## Its rows read at a map entry, not in the frame of the first cast.
+func read_rows() -> void:
+	for id: String in owner_service.catalog.learned:
+		if str(owner_service.catalog.by_id.get(id, {}).get("mode", "")) == "summon": Actor.BODY.name_of(int(companion(id).get("NpcClassID", 0)))
 
 ## This source-grid remake inherits OriginalPlayableField but must NOT use
 ## global chunk sampling for close guardian placements. Work from the actual
@@ -172,8 +183,14 @@ func choose_target() -> TwilightMonster:
 
 func tick(delta: float) -> void:
 	if not active(): return
-	if generation != world.combat_generation or world.hp <= 0:
+	if world.hp <= 0:
 		clear();return
+	if generation != world.combat_generation:
+		# A jump of the player cancels what was in flight, not the creature: what
+		# ends it (death, another map, a reload) calls clear() itself.
+		generation = world.combat_generation
+		pending_hit.clear();route.clear()
+		designated = null;threat = null
 	remaining -= delta
 	if remaining <= 0 or not world.active_skill_buffs.has(str(skill.name)):
 		clear();return
@@ -195,6 +212,7 @@ func tick(delta: float) -> void:
 		var landing: Vector2 = safe_landing(world.player.global_position,30,72)
 		if not landing.is_finite(): clear(); return
 		actor.global_position = landing
+		actor.arrive()
 		pending_hit.clear();route.clear()
 		owner_service.vfx.emit_skill(str(skill.id),"summon",actor.global_position)
 	var can_strike: bool = enemy != null and actor.global_position.distance_to(enemy.global_position) <= float(skill.summon_attack_range) \
@@ -213,6 +231,7 @@ func tick(delta: float) -> void:
 				return
 			pending_hit = {"remaining":float(skill.summon_strike_time),"total":float(skill.summon_strike_time),"target":weakref(enemy),"life":enemy.life_id,"generation":generation,"attack":chosen}
 			attack_clock = float(skill.summon_attack_interval)
+			actor.strike(int(chosen.get("motion", 2)), direction)
 	elif pending_hit.is_empty() and actor.global_position.distance_to(destination) > 18:
 		if path_clock <= 0:
 			path_clock = float(skill.summon_path_interval)

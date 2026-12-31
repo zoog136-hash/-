@@ -227,6 +227,9 @@
   "elf_original_skills_main_test": {
    "reason": "원본 523 팩의 요정 스킬 행과 그림으로 실제 Main을 검사한다"
   },
+  "summon_body523_main_test": {
+   "reason": "원본 523 팩의 소환체 행과 몸 그림으로 실제 Main을 검사한다"
+  },
   "weapon_enchant_scroll523_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."

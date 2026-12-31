@@ -84,6 +84,9 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 	_waited = 0.0
 	super.advance(delta if dead or attacking or state in ["idle","hit"] else delta*walk_rate,state,facing,sequence,attacking,dead)
 
+## Cached frame plans / composited layer groups (original_source_preview.gd).
+var cached_frames: bool = false
+
 func configure_orim(npc_id: int) -> bool:
 	selection_status = selection(npc_id)
 	return _configure_selection()
@@ -96,6 +99,7 @@ func _configure_selection() -> bool:
 	if not selection_status.get("ok",false): return false
 	var selected: Dictionary = selection_status
 	var candidate := PREVIEW.new()
+	candidate.cached_frames = cached_frames
 	if not candidate._configure_selected_roles(selected,"idle"):
 		selection_status["ok"] = false
 		selection_status["reason"] = candidate.reference_bank_status.get("error","orim_npc_source_action_unavailable")

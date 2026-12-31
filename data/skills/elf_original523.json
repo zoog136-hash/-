@@ -62,15 +62,15 @@
    "set": {"power": 23, "summon_power": 23, "summon_sp_scale": 0, "summon_attack_range": 336, "radius": 96, "targets": 8},
    "summary": "정해진 시간 동안 가디언을 소환합니다. 가디언은 7칸 안의 적과 그 주변을 공격하고, 배운 정령 마법 중 선택한 속성의 마법을 씁니다. 곁에 있는 동안 스턴 적중과 대미지 감소 무시가 오르고, 엘리멘탈 스턴이 실패하면 대신 스턴을 겁니다.",
    "guardian": {
-    "ranged": {"spell": 45442, "weight": 30, "reuse": 1.8, "cells": 7, "base": 23, "dice": 10, "sides": 10},
-    "spirit": {"spell": 78041, "weight": 500000, "reuse": 8, "cells": 6, "chance": 0.33, "spells": {"45132": 77971, "343": 77961, "337": 77951, "91": 77941}},
+    "ranged": {"spell": 45442, "motion": 9, "weight": 30, "reuse": 1.8, "cells": 7, "base": 23, "dice": 10, "sides": 10},
+    "spirit": {"spell": 78041, "motion": 9, "weight": 500000, "reuse": 8, "cells": 6, "chance": 0.33, "spells": {"45132": 77971, "343": 77961, "337": 77951, "91": 77941}},
     "melee_cells": 2,
     "aura": {"stunAccuracy": 10, "referenceReductionIgnore": 5},
     "levels": [
-     {"level": 80, "npc": 62032, "melee": [{"weight": 95, "base": 38}, {"weight": 5, "base": 43}]},
-     {"level": 89, "npc": 81501, "melee": [{"weight": 95, "base": 53}, {"weight": 5, "base": 58}]},
-     {"level": 90, "npc": 81511, "melee": [{"weight": 95, "base": 58}, {"weight": 5, "base": 63}]},
-     {"level": 91, "npc": 83091, "melee": [{"weight": 95, "base": 62}, {"weight": 5, "base": 68}]}
+     {"level": 80, "npc": 62032, "melee": [{"weight": 95, "base": 38}, {"weight": 5, "base": 43, "motion": 31}]},
+     {"level": 89, "npc": 81501, "melee": [{"weight": 95, "base": 53}, {"weight": 5, "base": 58, "motion": 31}]},
+     {"level": 90, "npc": 81511, "melee": [{"weight": 95, "base": 58}, {"weight": 5, "base": 63, "motion": 31}]},
+     {"level": 91, "npc": 83091, "melee": [{"weight": 95, "base": 62}, {"weight": 5, "base": 68, "motion": 31}]}
     ],
     "stun": {"skill": "lmref_abb46932647df2be", "spell": 119862, "reuse": 10}
    }
