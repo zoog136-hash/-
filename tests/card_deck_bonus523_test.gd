@@ -459,6 +459,19 @@ func runtime() -> void:
 	evidence["equipped_without_deck_bonus"] = off
 	evidence["equipped_with_deck_bonus"] = on
 	evidence["deck_bonus_view"] = world.card_deck_bonus.view().decks
+	# One stat scope reads the owned cards once; the next scope sees a change.
+	var asked: int = world.card_deck_bonus.checks
+	world._stat_memo_begin()
+	var read: Array = ["weightBonus", "atk", "def", "weightBonus"].map(func(key: String) -> int: return world.card_deck_bonus.catalog_bonus(key))
+	world._stat_memo_end()
+	check(world.card_deck_bonus.checks == asked + 1, "a stat scope compares the owned cards once")
+	check(read == ["weightBonus", "atk", "def", "weightBonus"].map(func(key: String) -> int: return world.card_deck_bonus.catalog_bonus(key)) and world.card_deck_bonus.checks == asked + 5, "with the answers of a full comparison each")
+	world.card_draw_fusion.owned["변신"].erase(poly_id)
+	world._stat_memo_begin()
+	world.card_deck_bonus.catalog_bonus("weightBonus")
+	check(not world.card_deck_bonus._records.any(func(row: Dictionary) -> bool: return str(row.origin).ends_with(":"+str(poly_id))), "a card taken away counts in the next scope")
+	world._stat_memo_end()
+	world.card_draw_fusion.owned["변신"][poly_id] = true
 	check(is_equal_approx(float(off.attack_speed_pct)-float(base.attack_speed_pct),float(cards["변신"].get("attackSpeed",0.0))),"equipping a transformation applies its base attack speed without the deck bonus")
 	check(is_equal_approx(float(on.attack_speed_pct)-float(off.attack_speed_pct),expected(1,5,"AttackSpeedBonus")), "attack speed rises by the grade-5 polymorph row")
 	check(float(on.move_speed_x)>float(off.move_speed_x) and expected(1,5,"MoveSpeedBonus")>0.0, "move speed rises with the polymorph MoveSpeedBonus row (percent points before the existing factors)")
