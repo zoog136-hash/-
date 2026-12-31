@@ -212,10 +212,8 @@
       "spell_id": 87228,
       "composition": 1132,
       "kind": "asura",
-      "summary": "8초 동안 공격 +20, 근거리 명중 +5, 피해 감소 +5.",
+      "summary": "6초 동안 폭주 상태가 되고 스턴·공포 내성이 20% 오릅니다 (원본 87888, 123762).",
       "estimated_fields": [
-        "stats",
-        "duration",
         "cooldown",
         "book_cost",
         "self_branch"
@@ -234,15 +232,14 @@
         "hp": 0,
         "items": {},
         "stats": {
-          "atk": 20,
-          "meleeHit": 5,
-          "damageReduction": 5
+          "stunResistance": 20,
+          "fearResistance": 20
         },
         "range": 192,
         "radius": 128,
         "targets": 1,
         "shape": "single",
-        "duration": 8,
+        "duration": 6,
         "cooldown": 45,
         "cast_time": 0.42,
         "global_cooldown": 0.3,

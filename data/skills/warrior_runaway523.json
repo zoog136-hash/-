@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "폭주 (포우 슬레이어 29092)",
+  "note": "추정: InvokeOption 15348 (공격 시 폭주 87058), 체인소드 사거리 증가, 대미지 감소 무시 증가의 원본 Bonus 값은 무기 등급마다 하나씩 7개가 있지만, 값과 무기 등급을 잇는 표(EquipSlotBonusGroup 488, 538)가 원본 묶음에 없다. 설명 \"무기 등급에 따라 폭주 효과 발동 확률 증가\"에 따라 낮은 등급부터 차례로 붙였다. chance는 1 = 100 %.",
+  "estimated": true,
+  "grades": {
+    "일반": {"chance": 0.005, "range_cells": 1, "reduction_ignore_percent": 1, "bonus": [1587478, 1602128, 1610541]},
+    "고급": {"chance": 0.010, "range_cells": 1, "reduction_ignore_percent": 2, "bonus": [1587488, 1602138, 1610551]},
+    "희귀": {"chance": 0.015, "range_cells": 1, "reduction_ignore_percent": 3, "bonus": [1587498, 1602148, 1610561]},
+    "영웅": {"chance": 0.020, "range_cells": 2, "reduction_ignore_percent": 5, "bonus": [1587508, 1602158, 1610571]},
+    "전설": {"chance": 0.025, "range_cells": 2, "reduction_ignore_percent": 8, "bonus": [1587518, 1602168, 1610581]},
+    "신화": {"chance": 0.030, "range_cells": 3, "reduction_ignore_percent": 10, "bonus": [1587528, 1602178, 1610591]},
+    "유일": {"chance": 0.035, "range_cells": 3, "reduction_ignore_percent": 12, "bonus": [2341378, 2341358, 2341368]}
+  }
+}
