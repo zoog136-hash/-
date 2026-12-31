@@ -631,6 +631,7 @@ const CARD_ROWS523 = preload("res://scripts/cards/card_row_effects523.gd")
 const TARGET_SCOPE523 = preload("res://scripts/combat/original_target_scope523.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const FORCED_FORM523 = preload("res://scripts/monsters/forced_form523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
@@ -15279,8 +15280,21 @@ func _transform_source_visual_context() -> Dictionary:
 		context["source_weapon_type"] = preload("res://scripts/animation/source_weapon_banks.gd").local_type(weapon)
 	return context
 
+## PolymorphSet a monster's spell turned the player into, 0 without one
+## (scripts/monsters/forced_form523.gd). Not saved.
+var forced_form523: int = 0
+func set_forced_form523(set_id: int) -> void:
+	if set_id == forced_form523: return
+	forced_form523 = set_id
+	_apply_transform_visual(worn_transform_record())
+
 func _apply_transform_visual(record: Dictionary) -> void:
 	player.source_visual_context = _transform_source_visual_context() if not record.is_empty() else _source_visual_context()
+	if forced_form523 > 0:
+		var forced: Dictionary = FORCED_FORM523.visual_context(forced_form523, _source_visual_context())
+		if FORCED_FORM523.drawable(forced_form523, forced):
+			player.source_visual_context = forced
+			record = FORCED_FORM523.record(forced_form523)
 	if record.is_empty():
 		player.clear_transform_visual()
 		_sync_option_awakening_aura("변신")
