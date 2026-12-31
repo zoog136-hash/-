@@ -1,6 +1,7 @@
 extends CharacterBody2D
 class_name TwilightMonster
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const REQUIRED_BUFF523 = preload("res://scripts/monsters/required_buff523.gd")
 
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
 const CURRENT523_KILL_EXPERIENCE = preload("res://scripts/monsters/current523_kill_experience.gd")
@@ -60,6 +61,8 @@ var cell_speed: float = 0.0
 var cell_reach: float = 0.0
 var cell_basis: Transform2D = Transform2D.IDENTITY
 var hero_magic_only: bool = false
+## BuffClass the player needs to hurt it (monsters/required_buff523.gd), 0 for none.
+var required_buff523: int = 0
 var _hero_magic: bool = false
 
 func _cells(offset: Vector2) -> float:
@@ -469,6 +472,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	cell_speed = 0.0
 	cell_reach = 0.0
 	hero_magic_only = false
+	required_buff523 = REQUIRED_BUFF523.needed(source_m_npc_id)
 	reveal_lock523 = 0
 	set_concealed523(bool(record.get("estimated_concealed", false)))
 	motion = MOTION.new()
@@ -689,6 +693,7 @@ func _clear_source_m_view() -> void:
 
 func permits_auto_selection() -> bool:
 	if source_view_withheld(): return false
+	if required_buff523 > 0 and not REQUIRED_BUFF523.held(world_controller, required_buff523): return false
 	return source_targeting.is_empty() or (source_targeting.get("IsAutoSelectable") is bool and source_targeting.IsAutoSelectable)
 
 var _source_view_frame: int = -1
@@ -1911,6 +1916,10 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	var source523 = _patch523_service()
 	if source523 != null: amount = source523.extensions.before_damage(self,amount,damage_kind)
 	if amount <= 0: return
+	if required_buff523 > 0 and damage_kind != "ai_user" and not REQUIRED_BUFF523.held(world_controller, required_buff523):
+		show_miss()
+		REQUIRED_BUFF523.hint(world_controller, required_buff523)
+		return
 	if source523 != null and amount >= hp: source523.extensions.remaining.capture_rewards(self)
 	damage_hit_count += 1
 	_wake_on_hit(damage_kind)

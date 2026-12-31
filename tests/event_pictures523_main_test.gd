@@ -88,7 +88,7 @@ func block() -> void:
 func skill_pictures() -> void:
 	var undead: Dictionary = catalog.record_for("턴 언데드")
 	var shown: Dictionary = await asked(func() -> void: skills.show_bonus_picture(undead, "SideEffectSpriteID", world.player.global_position))
-	check(shown.has(8987), "턴 언데드's instant death: %s" % [shown])
+	check(shown.has(8987), "턴 언데드's failure that makes it stronger: %s" % [shown])
 	shown = await asked(func() -> void: skills.show_bonus_picture(catalog.record_for("데스 리퍼"), "KillNPCDrainEffectSpriteID", world.player.global_position))
 	check(shown.has(21743), "데스 리퍼's drain: %s" % [shown])
 	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0))

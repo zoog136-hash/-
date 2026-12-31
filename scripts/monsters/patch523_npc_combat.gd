@@ -278,6 +278,7 @@ func sync_restrictions() -> void:
 		world.player.set("source_523_movement_blocked",blocks("CannotMove"))
 		if world.player.has_method("set_source_523_restrictions"):
 			world.player.set_source_523_restrictions({"spell":blocks("CannotCastSpell"),"stunned":blocks("Stunned"),"attack":blocks("CannotAttack"),"skill":blocks("CannotCastSkill"),"poisoned":blocks("PoisonDamageDiceNumber")})
+		if world.has_method("set_forced_form523"): world.set_forced_form523(extensions.FORCED_FORM.running(player_buffs) if not player_buffs.is_empty() else 0)
 	var speeds: Array = [modifier("MoveSpeedDecrease"),modifier("AttackSpeedBonus")]
 	if speeds != _speed_debuffs:
 		_speed_debuffs = speeds
@@ -450,7 +451,7 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	if native_spell and int(spell.get("HPCost",0)) > 0: # Its own HP; a cost never kills it.
 		actor.hp = maxi(1,int(actor.hp)-int(spell.HPCost))
 		actor.hp_bar.value = actor.hp
-	if native_spell and extensions.handles(spell): harmful = int(spell.SpellCategoryID) == 3
+	if native_spell and extensions.handles(spell): harmful = extensions.harmful(spell)
 	if native_spell and not fields.spec(spell).is_empty():
 		var landed: bool = fields.release(actor,spell)
 		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":landed,"field":fields.spec(spell).kind}
@@ -609,7 +610,7 @@ func group_kind(buff_id: int) -> String:
 func cleanse(kinds: Array) -> bool:
 	var found: bool = false
 	for id: int in player_buffs.keys():
-		if not kinds.has(str(player_buffs[id].get("kind",""))): continue
+		if not _held_kind(id,kinds): continue
 		player_buffs.erase(id); found = true
 	if found: player_buffs_changed()
 	return found
@@ -620,9 +621,20 @@ func player_buffs_changed() -> void:
 	sync_restrictions()
 
 func has_kind(kinds: Array) -> bool:
-	for buff: Dictionary in player_buffs.values():
-		if kinds.has(str(buff.get("kind",""))): return true
+	for id: int in player_buffs:
+		if _held_kind(id,kinds): return true
 	return false
+
+## Whether one of these kinds names the effect. "curse" (리무브 커스 77) is a
+## BuffGroup, not a kind: that of its own BuffClass 29 (3 Debuff_Curse), up to
+## its priority 31 (해석: a stage of 100, the finished paralysis, stays).
+func _held_kind(id: int, kinds: Array) -> bool:
+	if kinds.has(str(player_buffs[id].get("kind",""))): return true
+	if not kinds.has("curse"): return false
+	# The catalog keeps the monsters' own rows only; the cure is not one of them.
+	var cure: Dictionary = catalog.DEFINITIONS.row("BuffClass",29)
+	var held: Dictionary = catalog.DEFINITIONS.row("BuffClass",id)
+	return not cure.is_empty() and int(held.get("BuffGroupID",-1)) == int(cure.BuffGroupID) and int(held.get("BuffGroupPriority",0)) <= int(cure.BuffGroupPriority)
 
 ## ChainBuffClassID: the effect that starts when this one runs out (석화 after
 ## its first warning). A cleansed or cancelled effect starts none.
@@ -663,9 +675,10 @@ func modifier(name: String) -> float:
 	if player_buffs.is_empty(): return 0.0
 	var result: float = 0.0
 	for buff: Dictionary in player_buffs.values(): result += float(buff.values.get(name,0))
-	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 / 실렌 armour.
+	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 armour and,
+	# while its 슈퍼 아머 runs, 실렌 armour.
 	if name == "MoveSpeedDecrease" and result > 0.0 and world != null and world.has_method("_equipment_original_defense_sum"):
-		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct")),100.0)/100.0
+		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct"))+AURA.buff_value(world,"slow_ignore_pct"),100.0)/100.0
 	return result
 
 func blocks(name: String) -> bool:

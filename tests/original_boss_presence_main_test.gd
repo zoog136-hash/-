@@ -94,14 +94,18 @@ func tables() -> void:
 				if looked.record.is_empty():lost.append([npc,link.ID,looked.reason])
 			elif not looked.record.is_empty() or looked.reason!="server_limit_set_context_required":lost.append(["foreign",npc,looked.reason])
 			else:foreign+=1
-	# The staged laboratories of 알비노 분지 stay empty, with their reason.
-	for land: int in SPAWNS.STAGED_ENCOUNTER_LANDS:
+	# The laboratories of 알비노 분지: three 암흑룡 and the three bosses that wait for
+	# them, one of each; no control device, bonus boss or other world's copy.
+	for land: int in SPAWNS.ALBINO_LAB.DRAGONS:
 		var ground:=StagedField.new()
 		ground.data={"source_land_id":land}
 		var catalog: RefCounted=SPAWNS.LINKS.shared_land(str(SPAWNS.POLICY.settings().root),land,str(DEF.row("Land",land).AssetPath),str(SPAWNS.POLICY.settings().sha))
 		if not check(catalog!=null,"Land %d: its spawn tables open"%land):continue
 		var summary: Dictionary=SPAWNS.apply(ground,catalog)
-		check(ground.data.monster_spawn.is_empty() and int(summary.skipped.get("staged_encounter",0))>0,"Land %d: the staged encounter is not spawned at once: %s"%[land,summary.skipped])
+		var kinds: Array=ground.data.monster_spawn.map(func(region: Dictionary) -> Array:return [int(str(region.source_m_key).split(":")[2]),region.max_count,region.lab_stage,region.source_npc_level])
+		kinds.sort()
+		var wanted: Array=SPAWNS.ALBINO_LAB.DRAGONS[land].map(func(npc: int) -> Array:return [npc,1,1,88])+SPAWNS.ALBINO_LAB.FINALS[land].map(func(npc: int) -> Array:return [npc,1,2,90])
+		check(kinds==wanted,"Land %d: its two stages only: %s, %s"%[land,kinds,summary.skipped])
 	evidence.table={"here":found,"foreign":foreign}
 	check(found>=30 and foreign>0 and lost.is_empty(),"every boss of this server has its roster, no other server's has: %s %s"%[evidence.table,lost])
 

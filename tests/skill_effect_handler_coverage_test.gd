@@ -157,7 +157,7 @@ func effect_problem(record: Dictionary) -> String:
 	match mode:
 		"attack":
 			var any: bool = int(res.get("power",0)) > 0 or int(res.get("hits",0)) > 0 or not res.get("reference_debuff",{}).is_empty() \
-				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") \
+				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") or res.has("mana_drain523") \
 				or res.has(service.WEAK_ELEMENTAL.KEY) \
 				or (str(res.get("gunner523","")) in ["break"] and not GUNNER.numbers(67461, "SpellBuffGroup").is_empty())
 			if not any: return "attack without damage or debuff"
@@ -361,12 +361,16 @@ func cast_once(record: Dictionary) -> Dictionary:
 	if target.undead: target.monster_type = "언데드"
 	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
 	var thp: int = target.hp
+	if resolved.has("mana_drain523"): target.mp = 1000
+	var tmp: int = target.mp
 	# 세인트 컨퓨즈 only lengthens the stuns its rows list: one is on the target.
 	var listed: Array = resolved.get("reference_extend_buffs", [])
 	if not listed.is_empty(): service.status.set_source_debuff(target, "listed", 5.0, {}, service.status.buff_identity(int(listed[0])))
+	# 디텍션 and 카운터 디텍션 bring out one that hides.
+	var hidden: bool = str(resolved.get("mode","")) == "detect" and target.set_concealed523(true)
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
-	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
+	world.mp = 0 if str(resolved.get("mode","")) == "convert" or resolved.has("mana_drain523") else maxi(world._effective_max_mp(), 100000)
 	world.player.clear_status_effects()
 	service.estimated_nodes.cloak_lock = 0.0
 	if str(resolved.get("mode","")) == "cleanse" or resolved.get("statuses",[]).has("poison") or resolved.get("reference_cleanse",[]).has("poison"): world.player.apply_poison(10,1)
@@ -404,6 +408,8 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if service.invokes.contract.get("life_id", -1) == target.life_id: out.changed.append("contract")
 		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
+		if target.mp < tmp: out.changed.append("drained")
+		if hidden and not target.concealed523: out.changed.append("revealed")
 	elif cast: out.changed.append("damage")
 	for key: String in before:
 		if before[key] != after[key]: out.changed.append(key)

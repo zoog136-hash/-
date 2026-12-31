@@ -8,6 +8,7 @@ extends "res://tests/original_proc_main_base.gd"
 const CASES: Dictionary = {
 	"engine_a": preload("res://tests/skill_effects523/engine_a.gd"),
 	"engine_b": preload("res://tests/skill_effects523/engine_b.gd"),
+	"common": preload("res://tests/skill_effects523/common.gd"),
 	"engine_c": preload("res://tests/skill_effects523/engine_c.gd"),
 	"engine_d": preload("res://tests/skill_effects523/engine_d.gd"),
 	"engine_e": preload("res://tests/skill_effects523/engine_e.gd"),

@@ -212,6 +212,11 @@ func press(record: Dictionary) -> Dictionary:
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp()*0.5)
 	world.mp = world._effective_max_mp()
+	# 마나 드레인 takes a monster's MP, up to what the caster is short of.
+	var drains: bool = service.catalog.resolve(record).has("mana_drain523")
+	if drains:
+		world.mp = 0
+		target.mp = 1000
 	var before := {"thp":target.hp,"hp":world.hp,"mp":world.mp,"buffs":world.active_skill_buffs.keys(),"toggles":service.toggles.duplicate(),"summon":service.summons.active(),"pos":world.player.global_position,"ref":reference_live(str(record.id)),"src":source_overlays()}
 	world.hud.message_label.text = ""
 	world.hud._close_workspace()
@@ -236,6 +241,7 @@ func press(record: Dictionary) -> Dictionary:
 	r["damage"] = int(before.thp) - (int(target.hp) if is_instance_valid(target) else 0)
 	r["heal"] = world.hp - int(before.hp)
 	r["status"] = statuses(target)
+	r["drained"] = drains and is_instance_valid(target) and target.mp < 1000 and world.mp > 0
 	# 위크 엘리멘탈 changes nothing: it tells the target's weakness.
 	r["told"] = record.has("reveals_weakness523") and str(world.hud.message_label.text).contains("취약 속성: ")
 	r["buff"] = world.active_skill_buffs.keys().any(func(k): return k not in before.buffs)
@@ -274,7 +280,7 @@ func press(record: Dictionary) -> Dictionary:
 
 func reflected(mode: String, r: Dictionary) -> bool:
 	var any: bool = r.damage > 0 or r.heal > 0 or not r.status.is_empty() or r.buff or r.toggle or r.summon or r.moved or r.window
-	if mode in DAMAGE_MODES: return r.told or r.damage > 0 or not r.status.is_empty() or r.moved or r.buff
+	if mode in DAMAGE_MODES: return r.told or r.drained or r.damage > 0 or not r.status.is_empty() or r.moved or r.buff
 	if mode in SELF_MODES: return r.buff or r.toggle
 	if mode == "heal": return r.heal > 0 or r.buff
 	if mode == "summon": return r.summon or r.buff
@@ -376,7 +382,8 @@ func sweep(job: String) -> void:
 		if str(entry.get("skill_id",entry.get("id",""))) not in [str(r.id),str(r.name)]: continue
 		if not c.enabled(r): equip_for(r)
 		var result: Dictionary = await press(r)
-		for attempt: int in 12:
+		# 마나 드레인 lands on 20 % of the casts: 60 more presses, never all missed.
+		for attempt: int in 60 if resolved.has("mana_drain523") else 12:
 			if reflected(mode,result) or not result.msg.is_empty(): break
 			result = await press(r)
 		var cast: bool = result.cooldown > 0 or result.mp > 0 or result.pending or reflected(mode,result)
