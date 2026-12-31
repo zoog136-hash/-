@@ -69,7 +69,7 @@ const SKILL_VALUES := {
 	"reductionIgnorePct":["대미지 감소 무시","%"], "meleeReductionIgnorePct":["근거리 대미지 감소 무시","%"],
 	"rangedCritDamage":["원거리 치명타 대미지",""],
 	"finalBlowChance":["결정타 확률","%"], "finalBlowScale":["결정타 증폭","%"], "undeadDamageMax":["언데드 추가 대미지",""],
-	"regenHp":["HP 회복 (1회)",""], "regenHpAbsolute":["HP 절대 회복 (1회)",""], "regenMp":["MP 회복 (1회)",""], "hpPerSecond":["HP 회복 (1초)",""], "attackDrainHp":["공격 시 HP 흡수",""],
+	"regenHp":["HP 회복 (1회)",""], "regenHpAbsolute":["HP 절대 회복 (1회)",""], "regenMp":["MP 회복 (1회)",""], "hpPerSecond":["HP 회복 (1초)",""], "attackDrainHp":["공격 시 HP 흡수",""], "criticalDrainHp":["치명타 시 HP 흡수",""],
 }
 const NPC_VALUES := {
 	"ArmorClassBonus":["AC","",-1.0], "MagicResist":["MR",""], "MeleeHit":["근거리 명중",""],

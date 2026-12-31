@@ -364,7 +364,7 @@ func haste_outranked(buff: Dictionary) -> bool:
 const HIT_STATS: Array[String] = ["reductionIgnore","meleeReductionIgnore","rangedReductionIgnore","magicReductionIgnore",
 	"reductionIgnorePct","meleeReductionIgnorePct","rangedReductionIgnorePct","magicReductionIgnorePct",
 	"meleeCritDamage","rangedCritDamage","magicCritDamage","elementFlat_fire","elementFlat_water","elementFlat_wind","elementFlat_earth",
-	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
+	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","criticalDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
 	"moveAttack","cannotLoot",
 	"poisonDamageReductionPct","hitHealPct","counterEvadePct","ignoreCounterDamage","voidEvasion_melee","voidEvasion_ranged","weaponRangeAll"]
 const HIT_STAT_FAMILIES: Array[String] = ["weaponRange","scytheDistanceDamage","counterIgnore"]
@@ -2304,7 +2304,7 @@ func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if skill.has("source_hit_chance"): return Status.row_chance(catalog.source523.level_rows(int(skill.get("source_hit_spell",0))), float(skill.source_hit_chance), target, world)
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
-		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
+		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.magic_resist_change(target))))
 		return world._magic_hit_chance(world._magic_accuracy_stat() - world._pve_only_accuracy(target, "magic") + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
 	accuracy += int(skill.get("source_addition_hit", 0))
@@ -3100,6 +3100,10 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 		if invoke.has("switch") and bool(invoke.switch) != original_procs.is_on(owner): continue
 		if invoke.has("against_player") and bool(invoke.against_player) != bool(target.get_meta("is_player_combatant", false)): continue
 		if invoke.has("learned") and int(catalog.learned.get(invoke.learned, 0)) <= 0: continue
+		if invoke.has("every"):
+			var count: int = int(reference_hit_counts.get("invoke:%d" % int(invoke.option_id), 0)) + 1
+			reference_hit_counts["invoke:%d" % int(invoke.option_id)] = count % int(invoke.every)
+			if count < int(invoke.every): continue
 		# Param3: not again on a target that still has it.
 		if bool(invoke.get("no_stack", false)) and _approx_debuffed(owner, target): continue
 		if not invokes.ready(invoke) or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue

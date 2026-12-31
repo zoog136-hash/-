@@ -234,7 +234,7 @@ static func row_chance(world: Node, effect: Dictionary, target: TwilightMonster)
 	var settings: Dictionary = SPELLS.ENHANCE.policy()
 	var value: float = float(row.base)
 	if row.level: value += TwilightSkillStatusService.level_bonus({"status_level_step":float(row.mr) / 100.0}, target, world) * MILLION
-	elif int(row.mr) > 0: value -= maxf(0.0, float(target.magic_resistance) + world.original_skills.status.modifier(target, "mr")) * int(row.mr) * float(settings.get("source_equipment_buff_mr_coefficient_unit_raw", 0))
+	elif int(row.mr) > 0: value -= maxf(0.0, float(target.magic_resistance) + world.original_skills.status.magic_resist_change(target)) * int(row.mr) * float(settings.get("source_equipment_buff_mr_coefficient_unit_raw", 0))
 	return clampf(value, float(row.low), minf(MILLION, float(row.high))) / MILLION
 
 ## The landing chance of the debuff part; 0 when the target is immune.

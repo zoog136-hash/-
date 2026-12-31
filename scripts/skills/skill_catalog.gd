@@ -724,9 +724,10 @@ func _stage_roots() -> Array:
 		var spell: int = _spell_of(record)
 		if spell > 0: roots.append(spell)
 	if _stages.also.is_empty():
+		_stages.also = SOURCE523.STAGES.PICKED.duplicate(true)
 		for rule: Dictionary in _plain523.estimated_rules.values():
 			var runs: Array = [int(rule.get("effect_spell", 0)), int(rule.get("runtime", {}).get("effect_spell523", 0))].filter(func(run: int) -> bool: return run > 0)
-			if not runs.is_empty(): _stages.also[int(rule.spell_id)] = runs
+			if not runs.is_empty(): _stages.also[int(rule.spell_id)] = _stages.also.get(int(rule.spell_id), []) + runs
 		# 컨트롤 오라: one spell for each number of other auras.
 		var direct: Dictionary = _plain523.approx_rules().get("basic_passives", {}).get("direct", {})
 		for id: String in direct:
@@ -911,6 +912,8 @@ func _resolve_with(record: Dictionary) -> Dictionary:
 	if result.has("reference_drain_spell"): source523._apply_mana_drain(result)
 	if str(result.get("mode", "")) == "turn_undead" and result.has("source523"): source523.apply_turn_rows(result, int(source523.active_swap.get(int(result.source523.spell_id), int(result.source523.spell_id))))
 	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
+	if not source523.stages.is_empty():
+		for id: String in family: source523.stage_fields(result, id)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
 	# heal / +12 MP) have no original basis and are not applied (user rule
 	# 2026-12-08).

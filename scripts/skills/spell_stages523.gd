@@ -21,8 +21,37 @@ const DEPTH := 6
 const NOT_PARTS: Array[String] = ["RequiredSpellClassID", "RequiredChangeCastGroupSpellClassID", "RequiredSpellClassIDForChangeAttackChangeAmmo",
 	"RequiredOwnerSpellClassID", "LearnSpellClassID", "EquipSpellClassID", "MapSpellClassID", "PossessItemSpellClassID", "SkillTreeSpellClassID", "OverrideOriginSpellClassID"]
 
+## Spells the rows link by a node (SpellCompositionNode, MultipleSpellGroup) or by
+## name only: a skill -> the tier with a card of its own, a tier -> what it runs.
+## Each picked spell names that card itself (SpellLevelFrom).
+const PICKED := {
+	17324:[104621], # 래피드 샷 -> BuffClass 94602
+	44262:[44292, 44302], # 데스 샷 #1타, #2타
+	29152:[30822], 30822:[64961], # 썬더 그랩 -> (임팩트)
+	36202:[116764, 116774, 116784], # 다크 블레이드(어벤져) #홀드
+	118064:[41611], 41611:[79432], # 세인트 크로스 -> (디바인)
+	34922:[54734], 54734:[89072], # 다크 소울 -> (어벤져)
+	47652:[66291], # 베놈 마스터리 -> (데스티니)
+	69251:[69481], 69481:[69961, 107523, 107893], # 체인 라이트닝 -> (미스틱)
+	96002:[96022], # 라이프 서클 -> (에이스)
+	116354:[88712], # 다크 언데드 #Node -> #효과
+	6283:[6293]} # 쉐도우 쇼크 -> #스턴 (its InvokeOption's success option)
+## Fields of the resolved skill that hold a number of a card's rows: card's spell
+## -> [field, "spell" / "buff", ID, BonusType, whole]. A stage adds the rise of
+## that row; with `whole` it scales the field by rise / whole.
+##  - 세인트 크로스(디바인): the game's damage is its own estimate (node 874 is not in the
+##    tables), so it grows as 80 + 17d5 (average 131) of 79432 does. 추정.
+##  - 라이프 서클(에이스): the amounts of its RestorationIDs are not in the tables. Its
+##    text says +5 % a stage and each stage is 10 IDs higher. 추정.
+const FIELDS := {
+	17324:[["power", "buff", 94602, "RangeDamage", 0]],
+	41611:[["power", "spell", 79432, "SpellDamageBase", 131]],
+	54734:[["heal", "buff", 62704, "KillNPCFixedDrainHP", 0]],
+	66291:[["tick_damage", "buff", 68521, "PoisonDamageDiceNumber", 0]],
+	96022:[["heal", "spell", 96032, "RestorationID", 200]]}
+
 var _parts: Dictionary = {} # SpellClass ID -> _read()
-## SpellClass ID -> spells an estimate runs for it (estimated_nodes523.json).
+## SpellClass ID -> PICKED and the spells an estimate runs for it (estimated_nodes523.json).
 var also: Dictionary = {}
 var _cards: Dictionary = {} # SpellClass ID -> {ID, GradeID} of its skill card, {} without one
 var _sources: Dictionary = {} # spells a SpellTransformID row puts another one in the place of
@@ -146,9 +175,18 @@ func read_ahead(roots: Array, usec: int) -> bool:
 
 func collect(roots: Array, card_stage: Callable, apart: Dictionary) -> Dictionary:
 	_fresh()
-	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}}
+	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}, "lent":{}}
 	var stages: Dictionary = {}
 	for root: int in roots: _walk(root, 0, card_stage, apart, stages, found, {}, DEPTH)
+	# A buff laid by a spell that names its card keeps to that card: 카운터 리벤지(다크로드)
+	# 65121 only borrows the 54232 of 다크 언데드, and its card's text has no MR.
+	var owned: Dictionary = {}
+	for spell: int in _parts:
+		if int(_parts[spell].from) > 0:
+			for buff: int in _parts[spell].buffs: owned[buff] = true
+	for buff: int in found.lent:
+		if not owned.has(buff): found.buff[buff] = maxi(int(found.lent[buff]), int(found.buff.get(buff, 0)))
+	found.erase("lent")
 	if not found.spell.is_empty() or not found.buff.is_empty():
 		for spell: int in _parts.keys():
 			if _meets(reach(spell), found): found.meets[spell] = true
@@ -176,7 +214,8 @@ func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, 
 		stage = 0
 	if stage > 0:
 		found.spell[spell] = maxi(stage, int(found.spell.get(spell, 0)))
-		for buff: int in part.buffs: found.buff[buff] = maxi(stage, int(found.buff.get(buff, 0)))
+		var laid: Dictionary = found.buff if int(stages[named]) >= 0 else found.lent
+		for buff: int in part.buffs: laid[buff] = maxi(stage, int(laid.get(buff, 0)))
 	for next: int in part.spells: _walk(next, stage, card_stage, apart, stages, found, seen, depth - 1)
 
 ## The reader of `source` with the stage rows of `stages` as base rows. It has

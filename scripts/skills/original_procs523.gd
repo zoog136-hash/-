@@ -399,14 +399,15 @@ func on_player_kill(victim: TwilightMonster) -> void:
 		for upgrade: String in rule.get("with", {}):
 			if int(catalog.learned.get(upgrade, 0)) > 0: rule.merge(rule["with"][upgrade], true)
 		if rule.has("level_range") and absi(int(world.level) - victim.monster_level) > int(rule.level_range): continue
-		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
+		var stage: Callable = func(kind: String) -> float: return catalog.source523.stage_add("buff", int(rule.get("buff_class", 0)), kind)
+		if rule.has("chance") and world.rng.randf() >= float(rule.chance) + stage.call("KillPCDrainHPProbability") / 1000000.0: continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
 		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
 			service.triggered_fx += 1
 			service.PUBLIC_COMBAT.temporary_buff(service, skill)
 			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
-		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * (float(rule.get("hp_percent", 0)) + stage.call("KillPCPercentDrainHP")) / 100.0))
 		if rule.has("hp_percent"): show_drain(id, "KillPCDrainEffectSpriteID")
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
 		service.event_counts["proc523:" + id + ":player"] = int(service.event_counts.get("proc523:" + id + ":player", 0)) + 1

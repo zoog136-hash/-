@@ -133,7 +133,7 @@ static func buff_chance_raw(world: Node,profile: Dictionary,target: Node) -> int
  if settings.get("source_equipment_buff_probability")!="base_minus_mr_coefficient":return 0
  var unit: float=float(settings.get("source_equipment_buff_mr_coefficient_unit_raw",-1))
  if unit<0 or unit>1000000:return 0
- var mr: float=maxf(0,float(target.get("magic_resistance"))+world.original_skills.status.modifier(target,"mr"))
+ var mr: float=maxf(0,float(target.get("magic_resistance"))+world.original_skills.status.magic_resist_change(target))
  var chance: float=float(data.SpellHitProbabilityBase)
  # By level: the step of the player's skills (status_service.level_bonus); else MR.
  if int(data.get("SpellHitProbabilityByLevel",0))==1:chance+=world.original_skills.status.level_bonus({"status_level_step":float(data.get("SpellHitProbabilityMultiplier",0))/100.0},target,world)*1000000.0

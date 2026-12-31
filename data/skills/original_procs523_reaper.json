@@ -9,7 +9,7 @@
    "set": {"heal": 2},
    "drop": ["proc_cooldown", "duration"],
    "kill": {"hp": 2, "buff": 65794},
-   "kill_player": {"hp_percent": 100, "chance": 0.5, "level_range": 3},
+   "kill_player": {"buff_class": 65794, "hp_percent": 100, "chance": 0.5, "level_range": 3},
    "options": [
    ]
   },
