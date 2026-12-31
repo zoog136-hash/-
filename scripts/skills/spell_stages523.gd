@@ -21,11 +21,11 @@ const DEPTH := 6
 const NOT_PARTS: Array[String] = ["RequiredSpellClassID", "RequiredChangeCastGroupSpellClassID", "RequiredSpellClassIDForChangeAttackChangeAmmo",
 	"RequiredOwnerSpellClassID", "LearnSpellClassID", "EquipSpellClassID", "MapSpellClassID", "PossessItemSpellClassID", "SkillTreeSpellClassID", "OverrideOriginSpellClassID"]
 
-var _generation: int = -1
 var _parts: Dictionary = {} # SpellClass ID -> _read()
 ## SpellClass ID -> spells an estimate runs for it (estimated_nodes523.json).
 var also: Dictionary = {}
-var _cards: Dictionary = {} # SpellClass ID -> its skill card, {} without one
+var _cards: Dictionary = {} # SpellClass ID -> {ID, GradeID} of its skill card, {} without one
+var _sources: Dictionary = {} # spells a SpellTransformID row puts another one in the place of
 
 static func at_stage(rows: Array, stage: int) -> Array:
 	if stage <= 0: return rows
@@ -54,13 +54,6 @@ static func at_stage(rows: Array, stage: int) -> Array:
 		result.append(entry)
 	return result
 
-func _check() -> void:
-	if _generation == ROWS.cache_generation(): return
-	_generation = ROWS.cache_generation()
-	_parts.clear()
-	_cards.clear()
-	_reaches.clear()
-
 ## {from, staged (it or its buffs have stage rows), spells, buffs}: what one spell's own rows name.
 func _read(spell: int) -> Dictionary:
 	if _parts.has(spell): return _parts[spell]
@@ -84,7 +77,10 @@ func _links(rows: Array, result: Dictionary) -> void:
 				var id: int = int(option.get(field, 0)) if option.get(field) != null else 0
 				if id > 40 and id != 1000000 and not ROWS.row("SpellClass", id).is_empty(): _add(result.spells, id)
 		elif name.ends_with("BuffClassID"): _add(result.buffs, value)
-		elif (name.contains("SpellClassID") and name not in NOT_PARTS) or name == "SpellTransformID": _add(result.spells, value)
+		elif name == "SpellTransformID":
+			_sources[int(bonus.get("BonusApplicationTargetID", 0))] = true
+			_add(result.spells, value)
+		elif name.contains("SpellClassID") and name not in NOT_PARTS: _add(result.spells, value)
 
 static func _add(list: Array, id: int) -> void:
 	if id > 0 and id not in list: list.append(id)
@@ -106,11 +102,12 @@ func reach(spell: int) -> Dictionary:
 	return _reaches[spell]
 
 ## Whether a stage changes something `spell` runs, a replaced part (`swaps`) included.
-func touches(spell: int, stages: Dictionary, swaps: Dictionary) -> bool:
+static func touches(spell: int, stages: Dictionary, swaps: Dictionary) -> bool:
 	if spell <= 0 or stages.is_empty(): return false
-	var own: Dictionary = reach(spell)
-	if _meets(own, stages): return true
-	return own.spell.keys().any(func(part: int) -> bool: return swaps.has(part) and int(swaps[part]) != part and _meets(reach(int(swaps[part])), stages))
+	if stages.roots.has(spell): return true
+	for from: int in stages.within:
+		if stages.within[from].has(spell) and stages.meets.has(int(swaps.get(from, 0))): return true
+	return false
 
 static func _meets(own: Dictionary, stages: Dictionary) -> bool:
 	return stages.spell.keys().any(func(id: int) -> bool: return own.spell.has(id)) or stages.buff.keys().any(func(id: int) -> bool: return own.buff.has(id))
@@ -119,17 +116,30 @@ func card_of(spell: int) -> Dictionary:
 	if not _cards.has(spell):
 		_cards[spell] = {}
 		for card: Dictionary in ROWS.related("BuffCard", "SpellClassID", spell):
-			if int(card.get("BuffCardDeckID", 0)) == DECK: _cards[spell] = card
+			if int(card.get("BuffCardDeckID", 0)) == DECK: _cards[spell] = {"ID":int(card.ID), "GradeID":int(card.get("GradeID", 0))}
 	return _cards[spell]
 
 ## {"spell":{ID: stage}, "buff":{ID: stage}} of everything the spells `roots`
 ## run. `card_stage`: a card row -> its stage. `apart`: spells bound in
-## relic_spell_effects, which adds their own rows.
+## relic_spell_effects, which adds their own rows. "roots": the roots that run
+## one of those; "within": a replaced spell -> the roots that run it; "meets":
+## the spells that lead to one of those (touches).
+var _generation: int = -1
 func collect(roots: Array, card_stage: Callable, apart: Dictionary) -> Dictionary:
-	_check()
-	var found: Dictionary = {"spell":{}, "buff":{}}
+	if _generation != ROWS.cache_generation():
+		_generation = ROWS.cache_generation()
+		for memo: Dictionary in [_parts, _cards, _sources]: memo.clear()
+	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}}
 	var stages: Dictionary = {}
 	for root: int in roots: _walk(root, 0, card_stage, apart, stages, found, {}, DEPTH)
+	if not found.spell.is_empty() or not found.buff.is_empty():
+		for spell: int in _parts.keys():
+			if _meets(reach(spell), found): found.meets[spell] = true
+		for root: int in roots:
+			if found.meets.has(root): found.roots[root] = true
+			for part: int in reach(root).spell:
+				if _sources.has(part): found.within.get_or_add(part, {})[root] = true
+	_reaches.clear()
 	return found
 
 func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, stages: Dictionary, found: Dictionary, seen: Dictionary, depth: int) -> void:
@@ -155,11 +165,14 @@ func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, 
 ## memos of its own; settings and bindings stay shared.
 const SHARED: Array[String] = ["bindings", "source_mode", "source_identity", "source_fallback_status", "active_sha256", "last_error", "material_holds", "relic_source_input_status",
 	"estimated_rules", "recovery_rules", "progression_rules", "approx_policy", "equip_spell_items", "map_spell_skipped", "_elven_gravity_profile", "_clan_book_profiles"]
+const TRANSFORMS: Array[String] = ["_binding_order", "_source_transforms", "_source_transforms_generation", "_transform_candidates", "_skill_transforms"]
 static func staged(source: RefCounted, stages: Dictionary) -> RefCounted:
 	var result: RefCounted = source.get_script().new()
 	for field: String in SHARED: result.set(field, source.get(field))
 	result.revision = source.revision
 	result.stages = stages
+	# No stage row names a replacement: what the plain reader found stays.
+	for field: String in TRANSFORMS: result.set(field, source.get(field))
 	result.profiles = source.profiles.duplicate(false)
 	for id: String in source.profiles:
 		var profile: Dictionary = _profile(source.profiles[id], stages)

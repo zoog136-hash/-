@@ -59,9 +59,10 @@ func cases() -> void:
 	check(seen == 156, "156 cards: %d" % seen)
 	check(idle == missing, "cards without effect: %s, known %s" % [idle, missing])
 	evidence["slowest rebuild usec: stage 0, raised to 3, again at 3"] = slowest
-	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, one: Array) -> int: return sum + one[1].size(), 0)
+	evidence["bytes of the records as they were"] = catalog._unprepared[1].size()
 	elf()
 	saved_card()
+	in_play()
 	death_reaper()
 	cards.state.cards = kept
 	cards.revision += 1
@@ -69,11 +70,16 @@ func cases() -> void:
 func prepared_again() -> void:
 	catalog.source523 = catalog.SOURCE523.STAGES.staged(catalog._plain523, {"spell":{}, "buff":{}})
 	var differ: Array = []
-	for id: String in catalog._unprepared:
+	catalog._raw = bytes_to_var(catalog._unprepared[1].decompress(int(catalog._unprepared[0]), FileAccess.COMPRESSION_ZSTD))
+	catalog._raw_public = catalog.REFERENCE_PROFILES523.profiles()
+	var ids: Array = catalog._raw.keys()
+	for id: String in ids:
 		if catalog.by_id.has(id) and catalog._stage_record(catalog.by_id[id]) != catalog.by_id[id]: differ.append(catalog.by_id[id].name)
 	catalog.source523 = catalog._plain523
 	catalog._staged_records.clear()
-	check(differ.is_empty() and catalog._unprepared.size() > 400, "prepared again without a stage, %d records are the same: %s" % [catalog._unprepared.size(), differ])
+	catalog._raw = {}
+	catalog._raw_public = {}
+	check(differ.is_empty() and ids.size() > 400, "prepared again without a stage, %d records are the same: %s" % [ids.size(), differ])
 
 func whole_class(row: Dictionary, id: String) -> void:
 	var record: Dictionary = catalog.by_id[id]
@@ -88,6 +94,7 @@ func whole_class(row: Dictionary, id: String) -> void:
 	catalog.stat_signature = ""
 
 func raise(row: Dictionary, stage: int) -> void:
+	catalog.may_wait = false # not in the running game
 	world.skill_cards523.state.cards.clear()
 	if stage > 0: world.skill_cards523.state.cards[str(int(row.ID))] = {"level":stage, "exp":0}
 	world.skill_cards523.revision += 1
@@ -139,6 +146,29 @@ func saved_card() -> void:
 	world.skill_cards523.import_state(saved)
 	check(is_equal_approx(catalog.stat("hp") - before, 100.0), "네이쳐스 터치 of a read save: HP +%s" % (catalog.stat("hp") - before))
 	raise(card_row(2262), 0)
+
+## While the game runs the next stage is prepared one skill a frame, the former
+## one counting until all of it is ready.
+func in_play() -> void:
+	learned_only("요정", ["엘리멘탈 웨폰", "트리플 애로우", "트리플 애로우(스피릿)", "피어스 애로우"], "활")
+	raise(card_row(350), 0)
+	catalog.stat("hp")
+	skills.tick(0.01)
+	world.skill_cards523.state.cards = {str(int(card_row(350).ID)):{"level":3, "exp":0}, str(int(card_row(77821).ID)):{"level":3, "exp":0}}
+	world.skill_cards523.revision += 1
+	var before: float = catalog.stat("rangedCrit")
+	var frames: int = 0
+	var slowest: int = 0
+	check(catalog.stage_waits(), "a change in play waits")
+	while catalog.stage_waits() and frames < 60:
+		check(catalog.stat("rangedCrit") == before, "the former stage counts until then")
+		var from: int = Time.get_ticks_usec()
+		skills.tick(0.01)
+		slowest = maxi(slowest, Time.get_ticks_usec() - from)
+		frames += 1
+	check(frames > 1 and frames < 30 and catalog.stat("rangedCrit") - before == 15.0, "taken after %d frames: ranged critical +%s" % [frames, catalog.stat("rangedCrit") - before])
+	evidence["frames to a new stage in play, slowest usec"] = [frames, slowest]
+	raise(card_row(350), 0)
 
 func death_reaper() -> void:
 	learned_only("사신", ["데스 리퍼"], "사이드")
