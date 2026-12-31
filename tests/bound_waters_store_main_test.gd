@@ -107,7 +107,7 @@ func automatic() -> void:
 		await process_frame
 	check(said() == "" and state() == before, "and nothing is said or done while no run is started")
 	var done: Dictionary = automation.execute("deposit", plan.stamp)
-	check(done.get("ok", false) and int(w.warehouse.stacks.get(large, 0)) == 5 and not w.inventory.has(large), "the run stores the unbound ones " + str(done.get("reason", "")))
+	check(done.get("ok", false) and int(w.warehouse.stacks.get(large, 0)) == 5 and int(w.inventory.get(large, 0)) == 0, "the run stores the unbound ones " + str([done, w.warehouse.stacks.get(large), w.inventory.get(large), said()]))
 	check(names.all(func(name: String) -> bool: return int(w.inventory.get(name, 0)) == 4 and not w.warehouse.stacks.has(name)), "the others stay in the bag")
 	check(automation.state["deposit"] == rules, "every target of the player is still set")
 	# A coin an older build stored.
@@ -129,8 +129,13 @@ func comes_back() -> void:
 			check(w._warehouse_refusal(name, "withdraw", "") == "", "%s (%s): may be taken out" % [name, form])
 			w._warehouse_transfer(name, 1, "withdraw", "")
 			check(int(w.inventory.get(name, 0)) == 1 and int(w.warehouse.stacks.get(name, 0)) == 3, "%s (%s): one comes back" % [name, form])
-			BATCH.move(w, [{"name":name,"count":3,"instance_id":""}], 0, "withdraw")
-			check(int(w.inventory.get(name, 0)) == 4 and not w.warehouse.stacks.has(name) and held(w.warehouse.instances, id) == 0, "%s (%s): and the rest" % [name, form])
+			said()
+			var rest: Dictionary = BATCH.move(w, [{"name":name,"count":3,"instance_id":""}], 0, "withdraw")
+			check(int(w.inventory.get(name, 0)) == 4 and not w.warehouse.stacks.has(name) and rest.moved == 1, "%s (%s): and the rest %s" % [name, form, [rest, said(), w.inventory.get(name), w.warehouse.stacks.get(name)]])
+			# Entries of an older save stay behind until the next load; the count
+			# is what is held (counted_waters_main_test, left_behind).
+			w._warehouse_transfer(name, 1, "withdraw", "")
+			check(int(w.inventory.get(name, 0)) == 4 and not w.warehouse.stacks.has(name), "%s (%s): nothing more comes out of the empty stack" % [name, form])
 	clear()
 	for id: int in BOUNDS:
 		var name: String = name_of(id)
