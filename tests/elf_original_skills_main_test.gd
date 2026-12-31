@@ -537,9 +537,10 @@ func guardian_life() -> void:
 	target.life_id += 1
 	skills.summons.tick(1.0)
 	check(target.hp == hp, "another life of the target is not hit")
-	# The caster's death or another map ends the guardian and its aura.
+	# Another map: the guardian leaves with its aura and comes after the player
+	# (summon_body523_main_test).
 	skills.clear()
-	check(not skills.summons.active() and skills.stat("stunAccuracy") == before[0], "gone with the map")
+	check(not skills.summons.active() and skills.stat("stunAccuracy") == before[0], "gone from the old map")
 	arrange([GUARDIAN])
 	world.mp = cast_mp(600) - 1
 	check(not cast(GUARDIAN) and not said.is_empty() and not skills.summons.active(), "MP 600: " + said)

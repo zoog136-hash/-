@@ -14,12 +14,14 @@ const GUARDIAN := "lmref_c4d92d7699d410cd"
 const WIZARD := "lm_df2656bb3d14d806"
 const MARIONETTE := "lmref_d3c8451b08a42138"
 var summons: RefCounted
+var town: Vector2 # where a new character stands
 
 func job() -> String: return "요정"
 func marker() -> String: return "SUMMON_BODY523"
 
 func cases() -> void:
 	summons = skills.summons
+	town = world.player.global_position
 	var place: Vector2 = POSITIONS.combat(world, [Vector2(40, 0), Vector2(200, 0)], 25)
 	if check(place.is_finite(), "a place outside the towns"): world.player.global_position = place
 	rows(GUARDIAN, 44922, 2, 12)
@@ -28,6 +30,7 @@ func cases() -> void:
 	catalog.learned[GUARDIAN] = 1; catalog.revision += 1
 	world.level = 80
 	await life()
+	await travel()
 	await without_pictures()
 
 ## Each level's creature, and what is asked of the picture pack for it.
@@ -130,6 +133,58 @@ func life() -> void:
 	summons.command("dismiss")
 	await process_frame
 	check(not is_instance_valid(actor) and not summons.active(), "dismissed: gone with its pictures")
+	await frames(3)
+	check(not summons.called(), "and it stays away")
+
+## Its buff row ends with its time or a death only: it goes where the player goes.
+func travel() -> void:
+	var buff: Dictionary = SOURCE.row("BuffClass", 59332)
+	check(buff.IsEraseOnTimeEnd == true and buff.IsImmuneToDead == false and buff.IsEraseOnMove == false, "the row of the guardian's buff")
+	call_guardian()
+	summons.command("stay")
+	summons.remaining = 1000.0
+	var record: Dictionary = catalog.by_id[GUARDIAN]
+	# What every map change and the 텔레포트 skill do.
+	world._clear_combat_actions()
+	check(not summons.active() and summons.called() and not skills.auto_wants(record), "on its way: AUTO does not pay for another")
+	var saved: Dictionary = skills.export_state().summon
+	check(str(saved.get("skill_id", "")) == GUARDIAN and float(saved.remaining) == 1000.0, "a save on the way keeps it: %s" % saved)
+	var from: Vector2 = world.player.global_position
+	world.player.global_position = POSITIONS.combat(world, [Vector2(40, 0)], 25)
+	await frames(1)
+	check(summons.active(GUARDIAN) and summons.order == "stay" and absf(summons.remaining - 1000.0) < 1.0, "it is there with the time that was left")
+	check(summons.actor.global_position.distance_to(world.player.global_position) <= 72.0 and world.active_skill_buffs.has(str(record.name)), "beside the player, with its buff")
+	# A town has no cell to cast at; one already called still comes along.
+	world.player.global_position = town
+	if check(world.field_map.is_safe(world.player.global_position), "a town"):
+		world._clear_combat_actions()
+		await frames(2)
+		check(summons.active(GUARDIAN), "it follows into a town")
+	world.player.global_position = from
+	# The hero of 오림의 흔적 is another body: it waits, its time runs.
+	var kept: Dictionary = world.dungeon_play.state.active
+	world.dungeon_play.state.active = {"kind":"orim", "status":"active", "orim":{}}
+	world._clear_combat_actions()
+	var before: float = float(summons.export_state().remaining)
+	for i: int in 5: summons.tick(1.0)
+	check(not summons.active() and is_equal_approx(before - float(summons.export_state().remaining), 5.0), "it waits outside an 오림 run")
+	world.dungeon_play.state.active = kept
+	await frames(1)
+	check(summons.active(GUARDIAN), "and comes when it is over")
+	world._clear_combat_actions()
+	summons.tick(5000.0)
+	check(not summons.called(), "its time ends on the way too")
+	call_guardian()
+	world.hp = 0
+	world._clear_combat_actions()
+	world.hp = world._effective_max_hp()
+	await frames(2)
+	check(not summons.called(), "a death ends it")
+	call_guardian()
+	world._clear_combat_actions()
+	skills.import_state({})
+	await frames(2)
+	check(not summons.called(), "another character's save does not get it")
 
 ## A pack from before these pictures: it fights unseen, without an error.
 func without_pictures() -> void:

@@ -28,6 +28,10 @@ var route: PackedVector2Array = []
 var hit_events: int = 0
 var sighted_life: int = -1
 var shield_events: int = 0
+## A summon between two places: its saved state and the job that called it. Its
+## buff rows (59332, 55711) end with their time or a death only, so a map change
+## or a jump takes the creature along. The time runs on while it cannot stand.
+var _following: Dictionary = {}
 
 func configure(service: RefCounted) -> void:
 	owner_ref = weakref(service)
@@ -36,13 +40,16 @@ func configure(service: RefCounted) -> void:
 func active(id: String = "") -> bool:
 	return is_instance_valid(actor) and remaining > 0 and (id.is_empty() or str(skill.get("id","")) == id)
 
+## True also while it is on its way to the player.
+func called() -> bool:
+	return active() or not _following.is_empty()
+
 func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 	if active() or world.hp <= 0: return false
-	# LandAttribute NoCreateMonster (1; active on one 말하는 섬 dungeon Land):
-	# no summoned creature in that Land.
-	if world.has_method("current523_land_rule") and not world.current523_land_rule("NoCreateMonster").is_empty():
+	if _land_refuses():
 		world.hud.show_message("이 지역에서는 소환할 수 없습니다")
 		return false
+	_following = {}
 	skill = record.duplicate(true)
 	remaining = float(skill.duration)
 	generation = world.combat_generation
@@ -60,6 +67,38 @@ func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 	if skill.has("reference_visual523"):
 		owner_service._emit_verified_source_effect(skill, "success", actor.global_position)
 	return true
+
+## LandAttribute NoCreateMonster (1; its value is on in the retired event Land
+## 49212 only): no
+## summoned creature in that Land.
+func _land_refuses() -> bool:
+	return world.has_method("current523_land_rule") and not world.current523_land_rule("NoCreateMonster").is_empty()
+
+## The player leaves this place alive: the creature comes after (_come).
+func leave() -> void:
+	var state: Dictionary = export_state()
+	clear()
+	if world.hp > 0 and not state.is_empty(): _following = state.merged({"job":str(world.job_class)})
+
+func _come(delta: float) -> void:
+	if world.hp <= 0 or _following.get("job", world.job_class) != world.job_class:
+		_following = {}
+		return
+	_following.remaining = float(_following.remaining) - delta
+	if float(_following.remaining) <= 0.0:
+		_following = {}
+		return
+	# An 오림 hero is another body; the creature waits for its own master.
+	if _land_refuses() or world.dungeon_play.hero_run(): return
+	var state: Dictionary = _following
+	_following = {}
+	restore_state(state)
+
+## Beside the player wherever that is: a cell as at a cast, else (a town, a
+## narrow place) the player's own.
+func _beside_player() -> Vector2:
+	var landing: Vector2 = safe_landing(world.player.global_position,30,72)
+	return landing if landing.is_finite() else world.player.global_position
 
 ## The original creature of the running skill at the player's level, {} when its
 ## rows call none (고스트 마리오네트 brings a magic doll of the card deck).
@@ -122,6 +161,7 @@ func safe_landing(near: Vector2, min_distance: float, max_distance: float) -> Ve
 	return Vector2.INF
 
 func clear() -> void:
+	_following = {}
 	pending_hit.clear();route.clear()
 	designated = null;threat = null
 	if is_instance_valid(actor): actor.queue_free()
@@ -143,7 +183,7 @@ func command(value: String, enemy: TwilightMonster = null) -> bool:
 	return true
 
 func export_state() -> Dictionary:
-	if not active(): return {}
+	if not active(): return _following.duplicate()
 	# Enemy pointers and in-flight strikes never cross a save file boundary.
 	return {"skill_id":str(skill.id),"remaining":remaining,"order":"guard" if order == "attack" else order}
 
@@ -152,7 +192,11 @@ func restore_state(saved: Dictionary) -> bool:
 	if record.is_empty() or str(record.mode) != "summon" or not owner_service.catalog.enabled(record): return false
 	var restored: Dictionary = owner_service.catalog.resolve(record)
 	restored.duration = clampf(float(saved.get("remaining",0)),0,float(restored.duration))
-	if float(restored.duration) <= 0 or not spawn(restored): return false
+	if float(restored.duration) <= 0: return false
+	if _land_refuses() or world.dungeon_play.hero_run():
+		_following = saved.duplicate()
+		return false
+	if not spawn(restored, _beside_player()): return false
 	var saved_order := str(saved.get("order","guard"))
 	command(saved_order if saved_order in ["guard","follow","stay"] else "guard")
 	return true
@@ -182,6 +226,7 @@ func choose_target() -> TwilightMonster:
 	return enemy
 
 func tick(delta: float) -> void:
+	if not _following.is_empty(): _come(delta)
 	if not active(): return
 	if world.hp <= 0:
 		clear();return
@@ -209,9 +254,7 @@ func tick(delta: float) -> void:
 	if order == "stay": destination = actor.global_position
 	if enemy != null: destination = enemy.global_position
 	if actor.global_position.distance_to(world.player.global_position) > float(skill.summon_leash):
-		var landing: Vector2 = safe_landing(world.player.global_position,30,72)
-		if not landing.is_finite(): clear(); return
-		actor.global_position = landing
+		actor.global_position = _beside_player()
 		actor.arrive()
 		pending_hit.clear();route.clear()
 		owner_service.vfx.emit_skill(str(skill.id),"summon",actor.global_position)
