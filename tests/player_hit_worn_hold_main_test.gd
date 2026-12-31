@@ -310,7 +310,7 @@ func run() -> void:
 	for i: int in 4: await process_frame
 	equip()
 	if arg("bench", "0") == "1": await bench()
-	else: behavior()
+	else: await behavior()
 	world.queue_free()
 	await process_frame
 	print("PLAYER_HIT_WORN_HOLD_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))

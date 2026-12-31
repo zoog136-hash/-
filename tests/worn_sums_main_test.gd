@@ -128,7 +128,7 @@ func behavior() -> void:
 	world._stat_memo_end()
 	world.item_invoke523.state.rolled = {}
 	ck(world._kept_worn_sums().is_empty() and world.worn_lists().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
-	alignment_stage()
+	await alignment_stage()
 	target.queue_free()
 
 ## The alignment stage's armour (alignment_buff523) is no part of the kept sums:
@@ -154,7 +154,8 @@ func alignment_stage() -> void:
 	world._on_monster_died(prey)
 	if is_instance_valid(prey): prey.queue_free()
 	ck(state.alignment("player") == 530 and world._effective_ac() == neutral - 1 and world._effective_defense() == armour + 1, "a kill into lawful 1 is one AC better at once: %d from %d" % [world._effective_ac(), neutral])
-	ck(int(world.hud.character_state.get("ac", 999)) == neutral - 1, "and it is shown at once: %s" % str(world.hud.character_state.get("ac")))
+	await process_frame # The kill's publish: the start of the next frame.
+	ck(int(world.hud.character_state.get("ac", 999)) == neutral - 1, "and it is shown in the next frame: %s" % str(world.hud.character_state.get("ac")))
 	ck(sums() == anew(), "with the same sums as added up anew")
 	# Down again between two hits taken, without a publish (which reads the gear
 	# again): the kept sums stay the very same, the AC does not.

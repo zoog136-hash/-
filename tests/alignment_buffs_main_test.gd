@@ -255,6 +255,7 @@ func kills() -> void:
 	var ac: int=w._effective_ac()
 	kill(50,1000)
 	check(w.ai_users.state.alignment(PLAYER)==530 and w._effective_ac()==ac-1,"crossing 500 makes AC one better at once")
+	await frames(1) # Shown at the start of the next frame.
 	check(w.hud_publish_counts.full==full+1,"and publishes the stats once (%d)" % (w.hud_publish_counts.full-full))
 	check(int(w.hud.character_state.get("ac",999))==w._effective_ac(),"the character sheet shows it")
 	set_value(-20)
