@@ -11,6 +11,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const BOX_KINDS := ["guaranteed_bag", "source_weighted_bag", "mixed_rewards_bag"]
 var world: Node
@@ -73,6 +74,8 @@ func box_text() -> void:
 			var id: int = int(reward.item_class_id)
 			var name: String = str(FIELDS.field(DROPS.definition_id(str(id)).get("native_record", {}), "source_display_name", ""))
 			if name.is_empty(): continue
+			# 수호석's own label is its description; players read its name.
+			if id == IDENTITY.GUARDIAN_STONE: name = "수호석"
 			rewards += 1
 			if not entry[0].contains(name + " ×%d" % int(reward.amount)): other_name.append([id, name])
 	evidence["boxes"] = {"checked":texts.size(), "rewards":rewards, "slowest_ms":snappedf(slowest, 0.1)}

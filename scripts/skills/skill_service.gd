@@ -125,7 +125,7 @@ func clear() -> void:
 	gunner.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
-	summons.clear()
+	summons.leave() # a map change or a jump: it follows; a load restores its own
 	status.clear()
 	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
@@ -742,7 +742,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif world.has_method("skill_weight_refusal") and not world.skill_weight_refusal(skill).is_empty(): reason = world.skill_weight_refusal(skill)
 	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
 		reason = "원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다"
-	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
+	elif str(skill.mode) == "summon" and (summons.called() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
 	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
 	# switching it OFF (can_disable above): an attack in flight does not refuse it.
 	# Every toggle_proc likewise (audit 2026-12-11).
@@ -1217,8 +1217,13 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	# also starts a buff, a stack or a follow-up.
 	var self_vitals: bool = mode in ["heal","convert","cleanse"] and not area and not local_effect and not dash_end.is_finite() \
 		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
-	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
-	var spending: Variant = {} if area_has_materials or self_has_materials else null
+	# An attack registered on a target, single or around it, pays the same; its
+	# impact publishes what the hit changes.
+	var aimed: bool = registers and not area and not dash_end.is_finite() and kept_buffs.is_empty() \
+		and skill.get("source_next523",{}).is_empty() and _aimed_cast_pays_only(skill) and world.has_method("_try_publish_skill_material_hud")
+	var light: bool = self_vitals or aimed
+	var light_has_materials: bool = light and not skill.get("items", {}).is_empty()
+	var spending: Variant = {} if area_has_materials or light_has_materials else null
 	var stage: int = FRAME_HITCH.now()
 	var paid: bool = spend(skill, spending, area_quote)
 	stage = FRAME_HITCH.detail_next("cast.pay", stage)
@@ -1235,17 +1240,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if not skill.has("stage_spell523"): set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	# A plain single-target cast pays only vitals. The damage and status
-	# callbacks still publish their own changes at impact.
-	var direct: bool = mode == "attack" and registers and not area and not local_effect \
-		and str(skill.get("shape","single")) == "single" and not dash_end.is_finite() \
-		and skill.get("items",{}).is_empty() and skill.get("source_next523",{}).is_empty() \
-		and kept_buffs.is_empty() and world.has_method("_try_publish_skill_material_hud")
-	var concealed_before: bool = (area or direct or self_vitals) and world.is_player_concealed()
-	self_vitals = self_vitals and not concealed_before and (not self_has_materials or spending.get("native_material_only", false))
-	var self_before: Array = _shown_effects() if self_vitals else []
-	direct = direct and not concealed_before
-	var paid_revision: int = world.ownership_revision if direct else -1
+	var concealed_before: bool = (area or light) and world.is_player_concealed()
+	light = light and not concealed_before and (not light_has_materials or spending.get("native_material_only", false))
+	var shown_before: Array = _shown_effects() if light else []
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
 	_let_go(skill)
@@ -1334,26 +1331,23 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
-	var stacks_before: int = hash(stacks) if light_area_hud or direct else 0
-	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
-	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
+	var stacks_before: int = hash(stacks) if light_area_hud else 0
+	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud else 0
+	var npc_buffs_before: int = world.player_npc_buff_signature() if light_area_hud and native_material_only else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
 	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	stage = FRAME_HITCH.detail_next("cast.effects", stage)
-	# A direct self effect can publish the live stats and paid materials
-	# without refolding the bag or refreshing unrelated card ownership.
-	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
-		if direct:
-			if paid_revision != world.ownership_revision or npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
-				world._update_hud()
-		elif not native_material_only:
+	# Such a cast can publish the live stats and paid materials without
+	# refolding the bag or refreshing unrelated card ownership.
+	if light_area_hud and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
+		if not native_material_only:
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
 			world._update_hud()
-	elif self_vitals and self_before == _shown_effects() and world._try_publish_skill_material_hud():
+	elif light and shown_before == _shown_effects() and world._try_publish_skill_material_hud():
 		pass
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
@@ -1365,6 +1359,12 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
+
+## False for an attack record that does something to the caster as it is cast
+## (reference_combat523.apply_cast_effects, temporary_buff).
+static func _aimed_cast_pays_only(skill: Dictionary) -> bool:
+	return not PUBLIC_COMBAT.uses_local_effect(skill) \
+		or not (skill.has("reference_self_buff") or skill.has("reference_deck") or skill.has("reference_cleanse"))
 
 ## The timed effects the shown stats are built from.
 func _shown_effects() -> Array:
@@ -3659,7 +3659,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
 			return not world.active_skill_buffs.has(str(skill.name))
-		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
+		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the
 			# damage alone is no reason for AUTO to spend the cast's coins.
@@ -3789,6 +3789,7 @@ func export_state() -> Dictionary:
 
 func import_state(data: Dictionary) -> void:
 	clear()
+	summons.clear()
 	camouflage.drop()
 	original_procs.forget_weapon()
 	toggles = data.get("toggles", {}).duplicate(true)

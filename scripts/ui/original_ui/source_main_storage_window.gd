@@ -6,29 +6,39 @@ extends RefCounted
 ## The 소지품 grid of the client names QuickSlotEdit_SlotSet, absent from the
 ## 523 client; by the user's decision (A안) it shows the same Inventory_Slot_Set
 ## lines as the 창고 grid. Rows, rules and transfers stay with the existing
-## warehouse screen (renewal_warehouse): tapping a 소지품 item asks 보관 and a
-## 창고 item asks 찾기 through its confirmation, the world moves the items and
-## refreshes this window.
-## 모두 찾기 moves up to 40 rows, 모두 맡기기 moves the current tab in one save
-## (warehouse_batch.gd) after one confirmation; locked rows stay, and it stops
-## at the first row the world refuses (weight, storage rule): TWILIGHT 근사
-## (one confirmation for the batch).
+## warehouse screen (renewal_warehouse). A tapped item goes into the cart
+## (source_storage_cart.gd): 소지품 items to be stored, 창고 items to be taken
+## out, never both ("맡기기 모드로 변경되었습니다."). 모두 맡기기 / 모두 찾기 moves
+## what the cart holds.
+## 일괄 찾기 moves up to 40 rows, 일괄 보관 the current tab after one question
+## (TWILIGHT 근사). Every whole row goes in one save (warehouse_batch.gd); locked
+## rows stay, and it stops at the first row the world refuses.
 ## Only the lines in view are drawn, as in the merchant window
 ## (source_main_store_window): 300 kinds on both sides built 19,000 nodes and
 ## took seconds at every opening, tab change and move. A scroll draws what it
 ## reveals inside its own event. Unlike there, a line out of view is freed and
 ## nothing is kept for the next opening (memory). Tab changes and refreshes
 ## redraw only the lines whose content differs.
-## Left out (no rule here): the 1 / 10 / 100 / 직접 입력
-## batch buttons, 자동 보관 and its settings, the cart (weight / cost), list
-## mode, 이동 / 정렬, help, tooltips and every effect layer.
+## Without the cart's original layout a tapped item is asked and moved alone,
+## and 모두 맡기기 / 모두 찾기 move the tab.
+## Left out (no rule here): 자동 보관 (재료 / 커스텀) and its settings, list mode,
+## 이동 / 정렬, help, tooltips and every effect layer.
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const BATCH=preload("res://scripts/warehouse/warehouse_batch.gd")
+const Cart=preload("res://scripts/ui/original_ui/source_storage_cart.gd")
+const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
+const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
+const AMOUNT=preload("res://scripts/ui/korean_amount.gd")
+const TEXTS=preload("res://scripts/ui/use_refusal_text.gd")
+const MODE_NAME={"bag":["UITextData_Korean",107,"맡기기"],"store":["UITextData_Korean",108,"찾기"]}
+const MODE_CHANGED={"bag":["UITextData_Korean",18511,"맡기기 모드로 변경되었습니다."],"store":["UITextData_Korean",18521,"찾기 모드로 변경되었습니다."]}
 const ROOT="UI/Storage/Storage_All.csb"
+## The two large pages of the window, decoded beside the first reading of the rows.
+const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Texture2.png","UI/UI_Resource/Atlas_Texture4.png"]
 const BAG="UI/Storage/Storage_Inventory.csb"
 const STORE="UI/Storage/Storage_AccountInvGridMode.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
@@ -74,6 +84,16 @@ var _view: Dictionary={"bag":0.0,"store":0.0}
 var _pressed_line: Dictionary={"bag":-1,"store":-1}
 var _failure_logged: bool=false
 var last_result: Dictionary={}
+var cart: RefCounted=Cart.new()
+var calculator: RefCounted=Calculator.new()
+var _cart_ready: bool=false
+var _first_opening: bool=true
+var _cart_ticket: int=0
+## When the cart last moved: the second tap of a double tap finds it empty.
+var _cart_moved_at: int=-10000
+const DOUBLE_TAP_MSEC: int=1000
+## All rows of each side, whatever tab is shown: what the cart may still hold.
+var _whole: Dictionary={"bag":[],"store":[]}
 
 ## Drag scrolling of one original ScrollView whose first line is extended by
 ## added lines (the refine / enchant windows' rule).
@@ -125,6 +145,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_pack=pack
 	_tree=NamedTree.new(pack,MEMBER_SCOPES)
 	_hud=weakref(hud)
+	calculator.configure(pack)
 	return {"ok":true,"configured":true}
 
 func is_open() -> bool:
@@ -137,6 +158,8 @@ func open(parent: Node, screen: Object) -> Dictionary:
 	_parent=weakref(parent)
 	_screen=weakref(screen)
 	_tabs={"bag":"all","store":"all"}
+	cart.reset()
+	_cart_ready=cart.available(_pack)
 	for scroller: Scroller in _scrollers.values():scroller.y=null
 	_pressed_line={"bag":-1,"store":-1}
 	_failure_logged=false
@@ -144,9 +167,15 @@ func open(parent: Node, screen: Object) -> Dictionary:
 
 func refresh() -> Dictionary:
 	if not is_open() or _batch_active:return {"ok":true,"handled":false}
-	return _update(["bag","store"])
+	var result: Dictionary=_update(["bag","store"])
+	if _cart_ready:cart.redraw()
+	return result
 
 func close() -> void:
+	calculator.close()
+	cart.reset()
+	_cart_ticket+=1
+	_whole={"bag":[],"store":[]}
 	var previous: Node2D=_scene
 	_scene=null
 	for scroller: Scroller in _scrollers.values():scroller.content=null
@@ -198,6 +227,7 @@ func _side_rows(side: String) -> Array:
 	var screen: Object=_screen.get_ref() if _screen!=null else null
 	if screen==null:return []
 	var all_rows: Array=screen.call("rows_for",side=="bag")
+	_whole[side]=all_rows
 	var store_tab: String=str(_tabs[side])
 	# 창고 has no 소모 tab: its 기타 holds consumables too.
 	var classify: Callable=func(row: Dictionary) -> String:
@@ -234,16 +264,25 @@ func _count_text(side: String) -> String:
 
 ## --- Stage ------------------------------------------------------------------
 
+func _load_rows() -> void:
+	_rows={"bag":_side_rows("bag"),"store":_side_rows("store")}
+
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null or _screen==null or _screen.get_ref()==null:return _fail("source_storage_window_host_unavailable")
-	_rows={"bag":_side_rows("bag"),"store":_side_rows("store")}
+	if _first_opening and _pack.has_method("with_required_pages"):_pack.with_required_pages(ROOT_PAGES,_load_rows)
+	else:_load_rows()
+	_first_opening=false
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Btn_Sell_On"]={"visible":true,"activate":Callable(self,"_batch_requested").bind("bag")}
 	spec["Btn_Confirm_On"]={"visible":true,"activate":Callable(self,"_batch_requested").bind("store")}
+	if _cart_ready:
+		spec["Btn_Sell_On"]={"visible":cart.side=="bag","activate":Callable(self,"_cart_move")}
+		spec["Btn_Confirm_On"]={"visible":cart.side=="store","activate":Callable(self,"_cart_move")}
+		spec["Nd_TopMenu/Label_Title"]={"role":"source_text","text":TEXTS.original(MODE_NAME[cart.side])}
 	for side: String in ["bag","store"]:
 		var p: String=P_BAG if side=="bag" else P_STORE
 		var tabs: Array[String]=BAG_TABS if side=="bag" else STORE_TABS
@@ -266,7 +305,7 @@ func _stage() -> Dictionary:
 	# Both authored actions share a position. Put each below its own side.
 	var deposit: Node2D=_node(next,out,"Btn_Sell_On")
 	var withdraw: Node2D=_node(next,out,"Btn_Confirm_On")
-	if is_instance_valid(deposit) and is_instance_valid(withdraw):
+	if not _cart_ready and is_instance_valid(deposit) and is_instance_valid(withdraw):
 		deposit.position.x+=BATCH_BUTTON_SPACING*0.5
 		withdraw.position.x-=BATCH_BUTTON_SPACING*0.5
 	var first: Variant=_node(next,out,P_STORE+"ScrollView/SlotSet")
@@ -285,6 +324,14 @@ func _stage() -> Dictionary:
 	_scene=next
 	_last_out=out
 	_drawn={"bag":{},"store":{}}
+	if _cart_ready:
+		var mounted: Dictionary=cart.mount(next,self)
+		if not mounted.get("ok",false):
+			# The window without its cart: one item at a time, as before.
+			_cart_ready=false
+			cart.reset()
+			last_result["cart"]=mounted
+			return _stage()
 	for side: String in ["bag","store"]:
 		_input_below_content(next,out,(P_BAG if side=="bag" else P_STORE)+"ScrollView")
 		var content: Variant=bag_content if side=="bag" else store_content
@@ -320,6 +367,8 @@ func _update(sides: Array) -> Dictionary:
 		if not is_instance_valid(scroller.content):return _fail("source_storage_window_slot_rows_missing")
 		var before: Array=_rows[side]
 		_rows[side]=_side_rows(side)
+		# The whole side: a listed item of another tab stays listed.
+		if _cart_ready and cart.side==side:cart.prune(_whole[side])
 		scroller.keep()
 		scroller.resize(_origin.store.y,_lines(side))
 		var drawn: Dictionary=_ensure_lines(side,true)
@@ -409,13 +458,14 @@ func _line_failed(side: String, line: int, problem: Dictionary) -> Dictionary:
 		print("WAREHOUSE_LINE_NOT_DRAWN ",JSON.stringify(last_result))
 	return last_result
 
-## Everything line `line` is drawn from: each slot's row and record.
+## Everything line `line` is drawn from: each slot's row, its record and
+## whether it is in the cart.
 func _line_data(side: String, line: int) -> Array:
 	var listing: Array=_rows[side]
 	var data: Array=[]
 	for index: int in SET_SLOTS.size():
 		var at: int=line*SET_SLOTS.size()+index
-		data.append([listing[at],_record(listing[at],side)] if at<listing.size() else [])
+		data.append([listing[at],_record(listing[at],side),_in_cart(side,listing[at])] if at<listing.size() else [])
 	return data
 
 func _draw_line(side: String, line: int, data: Array) -> Dictionary:
@@ -426,7 +476,8 @@ func _draw_line(side: String, line: int, data: Array) -> Dictionary:
 		var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
 		var row: Dictionary=data[index][0] if not data[index].is_empty() else {}
 		spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
-		spec[key+"Sp_Select"]={"visible":false}
+		# The slot's own ring: the item is in the cart.
+		spec[key+"Sp_Select"]={"visible":not data[index].is_empty() and data[index][2]}
 		# Icn_Slot_Equip.png, the bag's own worn mark (source_main_inventory_markers).
 		spec[key+"Sp_Left_Top"]={"visible":bool(row.get("worn",false))}
 		var text: String=amount_text(row) if not row.is_empty() else ""
@@ -512,11 +563,157 @@ func _slot_pressed(side: String, index: int) -> Dictionary:
 	if index<0 or index>=listing.size():return {"ok":true,"empty_slot":true}
 	var screen: Object=_screen.get_ref() if _screen!=null else null
 	if screen==null:return _fail("source_storage_window_host_unavailable")
+	if _cart_ready:return _cart_requested(side,listing[index],screen)
 	var reference: String=reference_of(listing[index])
 	screen.call("request_drop" if side=="bag" else "request_withdraw",reference)
 	return {"ok":true,"requested":"deposit" if side=="bag" else "withdraw","reference":reference}
 
+## A tapped item goes into the cart: a single one at once (a second tap takes it
+## out), a stack after its count. The world's own refusal comes first.
+func _cart_requested(side: String, row: Dictionary, screen: Object) -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
+	var hud: Node=_hud.get_ref()
+	var world: Node=hud.get_parent()
+	var name: String=str(row.name)
+	var id: String=str(row.get("instance_id",""))
+	if side=="bag" and screen.call("_refuse_worn",id):return {"ok":true,"refused":"worn"}
+	var refusal: String=world.call("_warehouse_refusal",name,"deposit" if side=="bag" else "withdraw",id)
+	var limit: int=int(row.get("count",1))
+	if refusal.is_empty() and name.begins_with(HELD_TRADE.PREFIX):
+		var held: Dictionary=HELD_TRADE.quote(world,name,id,1,true)
+		if side!="bag" or not held.get("ok",false):refusal=str(held.get("reason",HELD_TRADE.NO_TRADE))
+	if not refusal.is_empty():
+		hud.call("show_message",refusal)
+		return {"ok":true,"refused":refusal}
+	if limit<=1:
+		var listed: int=cart.index_of(name,id) if cart.side==side else -1
+		if listed>=0:return _cart_removed(name,id)
+		_cart_staged(1,side,row,1,_cart_ticket)
+		return {"ok":true,"listed":name}
+	return _cart_keypad(side,row,limit)
+
+func _cart_keypad(side: String, row: Dictionary, limit: int) -> Dictionary:
+	_cart_ticket+=1
+	var opened: Dictionary=calculator.open(_parent.get_ref(),limit,Callable(self,"_cart_staged").bind(side,row,limit,_cart_ticket))
+	if opened.get("handled",false):return {"ok":true,"calculator":true,"maximum":limit}
+	_hud.get_ref().call("_report_original_window_unavailable","창고 수량 입력",opened)
+	return opened
+
+func _cart_staged(amount: int, side: String, row: Dictionary, limit: int, ticket: int) -> void:
+	if not is_open() or ticket!=_cart_ticket:return
+	var turned: bool=cart.side!=side
+	cart.stage(side,row,limit,amount)
+	if turned:
+		_hud.get_ref().call("show_message",TEXTS.original(MODE_CHANGED[side]))
+		var title: Dictionary=NamedTree.locate(_scene,_last_out,"Nd_TopMenu/Label_Title")
+		title.player.set_bound_text(title.offset,TEXTS.original(MODE_NAME[side]))
+		for entry: Array in [["Btn_Sell_On","bag"],["Btn_Confirm_On","store"]]:
+			var button: Dictionary=NamedTree.locate(_scene,_last_out,entry[0])
+			button.player.set_bound_visible(button.offset,side==entry[1])
+	_cart_changed()
+
+func _cart_changed() -> void:
+	cart.redraw()
+	for side: String in ["bag","store"]:_ensure_lines(side,true)
+
+func _cart_removed(name: String, id: String) -> Dictionary:
+	if calculator.is_open() or cart.dragged():return {"ok":true,"ignored":true}
+	var index: int=cart.index_of(name,id)
+	if index<0:return {"ok":true,"ignored":true}
+	cart.remove(index)
+	_cart_ticket+=1
+	_cart_changed()
+	return {"ok":true,"unlisted":name}
+
+func _cart_add(count: int) -> Dictionary:
+	if calculator.is_open() or _nothing_chosen():return {"ok":true,"ignored":true}
+	if not cart.add(count):_hud.get_ref().call("show_message","가진 %s개를 모두 담았습니다" % AMOUNT.full(int(cart.lines[cart.index_of(cart.chosen[0],cart.chosen[1])].limit)))
+	_cart_changed()
+	return {"ok":true}
+
+func _cart_direct() -> Dictionary:
+	if calculator.is_open() or _nothing_chosen():return {"ok":true,"ignored":true}
+	var line: Dictionary=cart.lines[cart.index_of(cart.chosen[0],cart.chosen[1])]
+	return _cart_keypad(cart.side,line.row,int(line.limit))
+
+func _nothing_chosen() -> bool:
+	if not cart.lines.is_empty():return false
+	_hud.get_ref().call("show_message","먼저 소지품이나 창고에서 아이템을 선택하세요")
+	return true
+
+## 모두 맡기기 / 모두 찾기: what the cart holds. The cart itself is the check, as
+## the original help says, and the way back is open: no further question. The
+## whole cart is asked again first; one refused item and nothing moves. Whole
+## rows share one save; a part of a physical stack is its own save, because the
+## stack owner's save rule knows one divided stack at a time. A save that fails
+## ends it: what has not moved stays in the cart.
+func _cart_move() -> Dictionary:
+	if calculator.is_open() or _batch_active:return {"ok":true,"ignored":true}
+	var hud: Node=_hud.get_ref()
+	var world: Node=hud.get_parent()
+	var storing: bool=cart.side=="bag"
+	# AUTO may have used from a staged stack: the cart holds what is left of it.
+	if not cart.lines.is_empty():refresh()
+	if cart.lines.is_empty():
+		if Time.get_ticks_msec()-_cart_moved_at<DOUBLE_TAP_MSEC:return {"ok":true,"ignored":true}
+		hud.show_message("담은 아이템이 없습니다. 탭 전체를 맡기려면 일괄 보관을 누르세요" if storing else "담은 아이템이 없습니다. 탭 전체를 찾으려면 일괄 찾기를 누르세요")
+		return {"ok":true,"empty":true}
+	_cart_ticket+=1
+	var listing: Array=cart.batch()
+	var refused: Dictionary=BATCH.refusal(world,listing,"deposit" if storing else "withdraw")
+	if not refused.is_empty():
+		hud.show_message("%s · %s · 아무것도 옮기지 않았습니다" % [_shown_name(refused.row),refused.reason])
+		return {"ok":true,"refused":refused.reason}
+	var result: Dictionary=move_all(cart.side,listing)
+	var moved: int=int(result.batch.next)
+	var kept: Array=listing.slice(moved)
+	var left: Dictionary={}
+	for index: int in kept.size():left[[str(kept[index].name),str(kept[index].get("instance_id",""))]]=int(result.batch.left) if index==0 and int(result.batch.left)>0 else int(kept[index].count)
+	for index: int in range(cart.lines.size()-1,-1,-1):
+		var line: Dictionary=cart.lines[index]
+		if left.has([line.name,line.id]):line.quantity=mini(int(line.limit),left[[line.name,line.id]])
+		else:cart.lines.remove_at(index)
+	_cart_changed()
+	var act: String="맡기기" if storing else "찾기"
+	var text: String="창고 %s 완료 · " % act+("%s ×%s" % [_shown_name(listing[0]),AMOUNT.full(int(listing[0].count))] if listing.size()==1 else "%d개 항목" % moved)
+	if not kept.is_empty():
+		var why: String=str(hud.message_label.text)
+		text="창고 %s · %d개 항목 완료 · 옮기지 못함: %s%s · %s" % [act,moved,", ".join(kept.slice(0,2).map(_shown_name))," 외 %d개" % (kept.size()-2) if kept.size()>2 else "",why]
+		hud.append_log(text)
+	hud.show_message(text)
+	_cart_moved_at=Time.get_ticks_msec()
+	return result
+
+func _shown_name(row: Dictionary) -> String:
+	var level: int=int(row.get("level",0))
+	return ("+%d " % level if level>0 else "")+IDENTITY.display_name(_record(row,cart.side),str(row.name))
+
+func _in_cart(side: String, row: Dictionary) -> bool:
+	return _cart_ready and cart.side==side and cart.index_of(str(row.name),str(row.get("instance_id","")))>=0
+
+func cart_text(line: Dictionary) -> String:
+	if int(line.limit)<=1:return amount_text(line.row)
+	return AMOUNT.full(int(line.quantity))
+
+func cart_picture(root: Node2D, out: Dictionary, prefix: String, line: Dictionary, drag: Callable) -> bool:
+	var drawn: bool=_picture(root,out,prefix+"Sp_IconSample",_record(line.row,cart.side),line.name)
+	var node: Variant=_node(root,out,prefix+"Btn")
+	var button: Variant=node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
+	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
+	if area is Control:
+		button.set_meta("source_drag_forward",drag)
+		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,drag)
+	return drawn
+
+## Millionths of a weight point, as Order.held_weight counts.
+func cart_weight(lines: Array) -> int:
+	var world: Object=_hud.get_ref().get_parent()
+	var units: int=0
+	for line: Dictionary in lines:units+=int(line.quantity)*int(world.carried_weight.unit(line.name,world.item_weight_index))
+	return roundi(float(units)/float(world.carried_weight.scale)*1000000.0)
+
 func _set_tab(side: String, tab_name: String) -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	var before: String=_tabs[side]
 	_tabs[side]=tab_name
 	# A finger still down on this side belongs to the list before.
@@ -536,6 +733,7 @@ func _set_tab(side: String, tab_name: String) -> Dictionary:
 ## selection for both the review and the callback, before cloning rows.
 const WITHDRAW_ROWS: int=40
 func _batch_requested(side: String) -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	var rows_in_tab: Array=_rows.get(side,[])
 	# Worn gear is shown but stays on the character.
 	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.filter(func(row: Dictionary) -> bool:return not row.get("worn",false) or str(row.get("instance_id","")).is_empty()).duplicate(true)
@@ -544,7 +742,8 @@ func _batch_requested(side: String) -> Dictionary:
 	if listing.is_empty():
 		if hud.has_method("show_message"):hud.call("show_message","옮길 아이템이 없습니다")
 		return {"ok":true,"empty":true}
-	var title: String="모두 맡기기" if side=="bag" else "모두 찾기"
+	# UITextData_Korean 54901 / 54921 beside the cart.
+	var title: String=("일괄 보관" if side=="bag" else "일괄 찾기") if _cart_ready else "모두 맡기기" if side=="bag" else "모두 찾기"
 	var dialog: Control=hud.confirm_source_action(title,"%d개 항목을 %s" % [listing.size(),"창고에 맡깁니다" if side=="bag" else "창고에서 찾습니다"],title,func(_amount: int) -> void: move_all(side,listing),true)
 	if dialog==null:return _fail("source_storage_batch_review_unavailable")
 	return {"ok":true,"asked":title,"rows":listing.size()}
@@ -560,6 +759,7 @@ func move_all(side: String, listing: Array) -> Dictionary:
 	var stopped: String=""
 	_batch_active=true
 	var index: int=0
+	var remaining: int=0
 	while index<listing.size():
 		# Every row that can travel together goes in one save; the row it stops
 		# at without a refusal (quest-held, awakening) uses its own transfer.
@@ -569,7 +769,6 @@ func move_all(side: String, listing: Array) -> Dictionary:
 		stopped=str(bulk.stopped_at)
 		if not stopped.is_empty() or index>=listing.size():break
 		var row: Dictionary=listing[index]
-		index+=1
 		var item: String=str(row.get("name",""))
 		var id: String=str(row.get("instance_id",""))
 		var held_ids: Array=row.get("ids",[]) if row.get("quest_stack",false) else []
@@ -590,10 +789,13 @@ func move_all(side: String, listing: Array) -> Dictionary:
 				break
 			left-=before-after
 			moved+=1
-		if not stopped.is_empty():break
+		if not stopped.is_empty():
+			remaining=left
+			break
+		index+=1
 	_batch_active=false
 	var result: Dictionary=refresh()
-	result["batch"]={"moved":moved,"stopped_at":stopped}
+	result["batch"]={"moved":moved,"stopped_at":stopped,"next":index,"left":remaining}
 	return result
 
 ## A selected physical stack may still exist after a successful partial move.
@@ -606,6 +808,7 @@ static func _held(world: Node, side: String, item: String, id: String) -> int:
 	return int(amounts.get(item,0))
 
 func _close_requested() -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	close()
 	closed.emit()
 	return {"ok":true,"closed":true}
