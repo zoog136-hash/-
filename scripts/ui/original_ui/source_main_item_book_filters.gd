@@ -1,6 +1,7 @@
 extends RefCounted
 ## The 523 collection UI's category and effect vocabulary. This is a read-only
 ## view of the authenticated definitions used by the existing ItemBook runtime.
+const WEIGHT_RULE = preload("res://scripts/combat/weight_penalty523.gd")
 
 var _source: Object
 var categories: Array[Dictionary] = []
@@ -29,6 +30,7 @@ func _init(source: Object) -> void:
 		if name_id == 0:name_id = int(reader.row("BonusType",id).get("DescID",0))
 		var name: String = _name(name_id)
 		if name.is_empty():continue
+		if id == WEIGHT_RULE.FREE_BONUS_ID:name = WEIGHT_RULE.shown(name)
 		_effect_names[id] = name
 		effects.append({"id":id,"name":name,"priority":int(row.Priority)})
 	effects.sort_custom(_by_priority)

@@ -18,6 +18,7 @@ const REMOVED=preload("res://scripts/shop/cash_box_removed523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 const Inventory=preload("res://scripts/loot/patch523_item_inventory.gd")
 const Card=preload("res://scripts/shop/market_card523.gd")
+const GenderChange=preload("res://scripts/characters/gender_change523.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const Wrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
@@ -59,6 +60,8 @@ static func item_name(shop: Object, id: int) -> String:
 ## One purchase of offer `id`: {ok, reason, goods: [{name, amount, fixed, choices,
 ## pick}], draw: {category, count, chances}}.
 static func contents(shop: Object, id: int) -> Dictionary:
+	# 클래스 성별 변경 gives no goods to list, and its original text holds here.
+	if id==GenderChange.PURCHASE:return {"ok":true,"reason":"","goods":[],"draw":{},"text":str(shop.catalog.market_offer(id).get("description","")).replace("\r","")}
 	var made: Dictionary=shop._products(shop.catalog.market_offer(id),1)
 	if not made.get("ok",false):return {"ok":false,"reason":str(made.get("reason","")),"goods":[],"draw":{}}
 	var goods: Array=[]
@@ -113,6 +116,7 @@ static func pool_chances(plan: Dictionary) -> Array:
 
 ## The lines of the detail text, in the style of the original ones.
 static func lines_of(made: Dictionary, limits: Dictionary) -> PackedStringArray:
+	if made.has("text"):return str(made.text).split("\n")
 	var lines: PackedStringArray=["[지급품]"]
 	if not made.ok:lines.append(UNAVAILABLE)
 	var at: int=0

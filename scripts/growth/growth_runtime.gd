@@ -553,7 +553,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if not blocked.is_empty():return fail(blocked)
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
 			if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():return fail("이 지역에서는 스킬을 사용할 수 없습니다")
-			# Over the 82% weight (ConstantData 342) a 사용 skill is refused as every
+			# Over the 83% weight (weight_penalty523) a 사용 skill is refused as every
 			# spell is; no guardian spell carries BonusType IgnoreWeightOver.
 			var overweight: String=str(world.skill_weight_refusal({})) if world.has_method("skill_weight_refusal") else ""
 			if not overweight.is_empty():return fail(overweight)
