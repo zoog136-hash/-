@@ -50,7 +50,6 @@ class View extends Node:
 	func _source_hp_potion_committed(amount: int) -> void:host._source_hp_potion_committed(amount)
 	func _refresh_speed_modifiers() -> void:host._refresh_speed_modifiers()
 	func speed_buff_outranked(source: Variant) -> bool:return host.speed_buff_outranked(source)
-	func cast_speed_outranks(source: Dictionary) -> bool:return host.cast_speed_outranks(source)
 	func _update_hud() -> void:host._update_hud()
 	func _find_catalog_item_record(name_value: String) -> Dictionary:return host._find_catalog_item_record(name_value)
 	func _catalog_item_from_source_id(id: String) -> Dictionary:return host._catalog_item_from_source_id(id)
@@ -185,6 +184,7 @@ class View extends Node:
 		if payload.has("item_use_cooldowns"):host.item_use_cooldowns=payload.item_use_cooldowns
 		if payload.has("hp"):host.hp=int(payload.hp)
 		if payload.has("mp"):host.mp=int(payload.mp)
+		if payload.has("active_item_buffs"):host.settle_buff_groups()
 		host.rng.seed=rng.seed;host.rng.state=rng.state
 		host.quest_service.import_state(state)
 		host.deferred_save.cancel()

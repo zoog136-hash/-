@@ -364,7 +364,7 @@ func haste_outranked(buff: Dictionary) -> bool:
 	if not buff.has("skill_id") or world.get("equipment_buff523") == null or world.equipment_buff523.speed_priority(27) <= 0: return false
 	var id: String = str(buff.skill_id)
 	if not _buff_classes.has(id): _buff_classes[id] = ORIGINAL_DEFENSE.spell_buff_class(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0)))
-	return world.speed_buff_outranked(_buff_classes[id], "worn") # its own speed never outranks it
+	return world.speed_buff_outranked(_buff_classes[id]) # never by its own priority
 
 ## Keys only a few original rows give (critical damage, reduction ignore, attack
 ## range ...) and every hit asks for: their totals over the learned passives and
@@ -506,12 +506,30 @@ func auto_paused() -> bool:
 
 ## The exclusive BuffGroup of `skill`'s buff is held by a stronger worn buff.
 func buff_outranked(skill: Dictionary) -> bool:
-	var group: Array = skill.get("buff_flags", {}).get("source_buff_group", [])
+	var group: Array = _group_flags(skill).get("source_buff_group", [])
 	if group.is_empty(): return false
+	if _item_group_priority(int(group[0])) > int(group[1]): return true
 	for name: String in world.active_skill_buffs:
 		var other: Array = world.active_skill_buffs[name].get("source_buff_group", [])
 		if name != str(skill.name) and not other.is_empty() and int(other[0]) == int(group[0]) and int(other[1]) > int(group[1]): return true
 	return false
+
+## The highest priority among the running skill buffs of an exclusive BuffGroup,
+## -1 for none.
+func group_priority(group: int) -> int:
+	var found: int = -1
+	for buff: Variant in world.active_skill_buffs.values():
+		if not buff is Dictionary or float(buff.get("remaining", 0)) <= 0: continue
+		var held: Variant = buff.get("source_buff_group")
+		if held is Array and held.size() == 2 and int(held[0]) == group: found = maxi(found, int(held[1]))
+	return found
+
+## 카운터 매직's record names no buff row of its own.
+func _group_flags(skill: Dictionary) -> Dictionary:
+	var flags: Dictionary = skill.get("buff_flags", {})
+	if not flags.is_empty() or str(skill.get("id", "")) != invokes.COUNTER_MAGIC: return flags
+	var group: Dictionary = catalog.source523.buff_group_of(invokes.COUNTER_MAGIC)
+	return {"source_buff_class_id":int(group.buff_id), "source_buff_group":[int(group.id), int(group.priority)]} if not group.is_empty() else {}
 
 ## Move speed percent while out of combat (NonCombatBuff).
 func peace_speed_percent() -> float:
@@ -2654,7 +2672,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 		buff["reference_origin"] = world.player.global_position
 	if PUBLIC_COMBAT.uses_local_effect(skill) and skill.has("reference_kill_stacks"):
 		buff["reference_kill_stacks"] = skill.reference_kill_stacks
-	var flags: Dictionary = skill.get("buff_flags", {})
+	var flags: Dictionary = _group_flags(skill)
 	if not flags.is_empty():
 		buff.merge(flags.duplicate(true), true)
 		var group: Array = flags.get("source_buff_group", [])
@@ -2662,6 +2680,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 			for other: String in world.active_skill_buffs.keys():
 				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
 				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
+			if _item_group_priority(int(group[0])) >= 0: world.end_item_buff_group(int(group[0]), str(skill.name))
 	if skill.has("invoke_buff"): buff["invoke_buff"] = int(skill.invoke_buff)
 	else: _apply_upkeep(buff, str(skill.id), str(skill.name))
 	world.active_skill_buffs[str(skill.name)] = buff
@@ -3798,9 +3817,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
-			# The scroll's 카운터 매직 is the same buff: AUTO does not cast over it.
-			if str(skill.id) == invokes.COUNTER_MAGIC and world.active_item_buffs.has(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY): return false
-			return not world.active_skill_buffs.has(str(skill.name))
+			return not world.active_skill_buffs.has(str(skill.name)) and not _item_holds_group(skill)
 		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the
@@ -3812,6 +3829,15 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("status_level_step") and status.chance(skill, target, world) <= 0.0: return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true
+
+## An item's buff already holds the BuffGroup of `skill` with its priority or a
+## higher one: AUTO does not cast over it.
+func _item_holds_group(skill: Dictionary) -> bool:
+	var group: Array = _group_flags(skill).get("source_buff_group", [])
+	return not group.is_empty() and _item_group_priority(int(group[0])) >= int(group[1])
+
+func _item_group_priority(group: int) -> int:
+	return world.item_group_priority(group) if world.has_method("item_group_priority") and not world.active_item_buffs.is_empty() else -1
 
 static func _chain_heals(child: Dictionary) -> bool:
 	var cursor: Dictionary = child
