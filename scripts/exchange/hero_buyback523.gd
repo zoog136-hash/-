@@ -133,9 +133,10 @@ func quote(world: Node, row: Dictionary, quantity: int, listing: bool=false) -> 
 
 ## What the seller agreed to: the item and what it pays. Drinking a potion or
 ## picking something up changes neither, so the bag's revision is not compared.
+## Fewer of the item than shown is another sale: the same answer never pays twice.
 const TERMS: Array[String]=["name","id","uid","kind","quantity","unit","payment","bless","level","grade"]
-static func same_terms(one: Dictionary, two: Dictionary) -> bool:
-	return TERMS.all(func(key: String) -> bool:return one.get(key)==two.get(key))
+static func same_terms(live: Dictionary, shown: Dictionary) -> bool:
+	return int(live.get("maximum",0))>=int(shown.get("maximum",0)) and TERMS.all(func(key: String) -> bool:return live.get(key)==shown.get(key))
 
 func execute(world: Node, row: Dictionary, shown: Dictionary) -> Dictionary:
 	var shop: Object=world.source_shop

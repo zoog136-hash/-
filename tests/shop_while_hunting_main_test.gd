@@ -36,12 +36,13 @@ func terms() -> void:
 	var share: Dictionary={"maximum":1000,"capacity":1000,"net":10,"current":100}
 	check(SHOP.settled_lots(share,39,499)==39 and SHOP.settled_lots(share.merged({"current":200},true),39,499)==29 and SHOP.settled_lots(share.merged({"current":50},true),39,499)==39,"a weight share buys what fits, never more than shown")
 	var sale: Dictionary={"ok":true,"name":"검","id":1,"uid":"a","revision":4,"quantity":1,"kind":"instance","unit":9,"payment":9,"maximum":1,"bless":1,"level":0,"grade":4}
-	check(HeroSale.same_terms(sale,sale.merged({"revision":9,"maximum":3},true)),"a changed bag is no term of a diamond sale")
+	check(HeroSale.same_terms(sale.merged({"revision":9,"maximum":3},true),sale),"a changed bag is no term of a diamond sale")
 	var craft: Dictionary={"material_choices":{"1":5},"material_rows":[{"key":"철","quantity":3}],"consumed_ids":["a"],"cost":100,"auto_native_material_review":{"native_requests":[{"physical_id":"s","quantity":3,"expected_quantity":9}]}}
 	var Craft: Script=load("res://scripts/ui/renewal_crafting.gd")
 	check(Craft.spent_terms(craft)==Craft.spent_terms(craft.merged({"auto_native_material_review":{"native_requests":[{"physical_id":"s","quantity":3,"expected_quantity":10}]}},true)),"one more of the material is no term of a craft")
 	for key: String in ["material_choices","material_rows","consumed_ids","cost"]:check(Craft.spent_terms(craft)!=Craft.spent_terms(craft.merged({key:null},true)),key+" is a term of a craft")
 	check(not HeroSale.same_terms(sale,sale.merged({"payment":8},true)) and not HeroSale.same_terms(sale,sale.merged({"uid":"b"},true)),"another price or piece is")
+	check(not HeroSale.same_terms(sale,sale.merged({"maximum":2},true)),"the same answer does not sell again once the item was sold")
 
 func play(w: Node) -> void:
 	var ctl: Variant=w.hud.original_main_ui_controller

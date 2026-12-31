@@ -183,6 +183,8 @@ func open_count(name: String, count: int) -> Dictionary:
 
 ## The count was chosen, then AUTO opened one or a drop joined the stack.
 func openings_while_hunting() -> void:
+	# The statistics after this keep their own draws.
+	var state: int = world.rng.state
 	for change: int in [-1, 2]:
 		for count: int in [3, 40]:
 			var box: String = hold(113032, 40 - held(name_of(113032)))
@@ -207,10 +209,12 @@ func openings_while_hunting() -> void:
 	var owned: Dictionary = {}
 	for id: String in world.item_instances:
 		if world.item_instances[id].get("name") == other: owned = STACK.proof(world, id).merged({"uid":id})
+	var kept: int = held(other)
 	var offer: Dictionary = BOXES.quote(world, owned.uid, owned, STACK.profile(owned.record).spec).merged({"receipt":{"other":1}}, true)
-	check(not BOXES.activate(world, other, owned.uid, owned.record, {"box_quote":offer, "box_count":2}).get("ok", true) and held(other) == 2, "another stack than the one asked about stays closed")
+	check(not BOXES.activate(world, other, owned.uid, owned.record, {"box_quote":offer, "box_count":2}).get("ok", true) and held(other) == kept, "another stack than the one asked about stays closed")
 	world.item_use_cooldowns.clear()
-	await open_count(other, 2)
+	await open_count(other, kept)
+	world.rng.state = state
 
 func openings() -> void:
 	var book: String = name_of(112512)
