@@ -326,10 +326,9 @@ func _stage() -> Dictionary:
 	_timer.timeout.connect(refresh_times)
 	next.add_child(_timer)
 	last_result={"ok":true,"handled":true,"member":ROOT,"skills":_records.size(),"pictures":_pictures,"selected":_selected,"built_slots":_slots.size(),"tab":tab,"tabs":shown_tabs,"tab_scenes":tab_scenes,"group_button":group}
-	_filling=null
-	if not filled:
-		_filling=next
-		_fill_later(next,reads)
+	_filling=null if filled else next
+	_fill_reads={} if filled else reads
+	_fill_later()
 	return last_result
 
 ## The rest of the slots of a window just shown, a few per frame from the top:
@@ -343,20 +342,27 @@ var _refused_slots: Dictionary={}
 func filling() -> bool:
 	return is_instance_valid(_filling) and _filling==_scene
 
-func _fill_later(scene: Node2D, reads: Dictionary) -> void:
-	var tree: SceneTree=scene.get_tree()
-	if tree!=null:tree.process_frame.connect(_fill_next.bind(weakref(scene),reads),CONNECT_ONE_SHOT)
-	else:_fill_next(weakref(scene),reads,0)
+## The scene records the slots of this window share while it fills.
+var _fill_reads: Dictionary={}
 
-func _fill_next(shown: WeakRef, reads: Dictionary, budget: int=FILL_USEC) -> void:
-	var scene: Node2D=shown.get_ref()
-	# Closed, or another tab was built meanwhile.
-	if not is_instance_valid(scene) or scene!=_filling or scene!=_scene:return
-	var filled: bool=_ensure_visible_rows(reads,budget)
-	last_result["pictures"]=_pictures
-	last_result["built_slots"]=_slots.size()
-	if filled:_filling=null
-	else:_fill_later(scene,reads)
+## One wait for the next frame at a time: another tab built meanwhile goes on
+## with the wait of the one before.
+func _fill_later() -> void:
+	if not is_instance_valid(_filling):return
+	var tree: SceneTree=_filling.get_tree()
+	if tree==null:_fill_next(0)
+	elif not tree.process_frame.is_connected(_fill_next):tree.process_frame.connect(_fill_next,CONNECT_ONE_SHOT)
+
+func _fill_next(budget: int=FILL_USEC) -> void:
+	var filled: bool=not filling() # closed meanwhile
+	if not filled:
+		filled=_ensure_visible_rows(_fill_reads,budget)
+		last_result["pictures"]=_pictures
+		last_result["built_slots"]=_slots.size()
+	if filled:
+		_filling=null
+		_fill_reads={}
+	else:_fill_later()
 
 func _tab_requested(name: String) -> Dictionary:
 	if name==tab:return {"ok":true,"same":true}

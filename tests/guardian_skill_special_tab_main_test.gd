@@ -127,6 +127,13 @@ func _touch(ctl: Object) -> void:
 	if not await _open_window(ctl): return
 	window._close_requested()
 	await frames(3)
+	# Another tab, and back, while the slots still come in: both fill.
+	check(ctl.try_open_skill_window().get("ok",false) and window.filling(),"the window is shown before all its slots")
+	for name: String in ["equip","all"]:
+		window._tab_requested(name)
+		await _filled()
+	window._close_requested()
+	await frames(3)
 	if not check(_open(BODY),"the node opens through activate / choose"): return
 	if not await _open_window(ctl): return
 	check(_ids().has(KEY) and not _ids().has("guardian:"+HEART),"전체 lists the opened use skill only")
