@@ -531,10 +531,13 @@ static func _keep_row(uid: String, value: Dictionary, held: Dictionary, store: V
 	var saved: Dictionary = entry(source)
 	var full: Dictionary = saved.record
 	if not full.is_read_only(): _lock(full)
-	var form: Variant = _slim_for(uid, full, seen) if reuse_decisions else _locked_form(uid, full, seen)
+	# A light record is saved as it is (_slim_for), whatever its template says:
+	# every save copied each one again (213 of a bag: 20 ms on PC).
+	var light: bool = NATIVE_FIELDS.lazy(full)
+	var form: Variant = full if light else (_slim_for(uid, full, seen) if reuse_decisions else _locked_form(uid, full, seen))
 	if not form is Dictionary: return []
 	# A record whose template could not be read is decided again next time.
-	if full.get("source_m_native_item") == true and _locked_form(uid, full, seen) == null: return []
+	if not light and full.get("source_m_native_item") == true and _locked_form(uid, full, seen) == null: return []
 	var decided: Variant = _locked_slim.get(uid)
 	if not (decided is Array and is_same(decided[1], form)): form = _private(form)
 	if not is_same(form, full):
