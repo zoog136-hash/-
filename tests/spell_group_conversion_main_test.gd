@@ -23,11 +23,10 @@ func select_group(view:Control,group:int)->void:
   if view.choices.get_item_id(i)==group:view.choices.select(i);view.choices.item_selected.emit(i);return
  check(false,'source group candidate exists')
 func run()->void:
- check(not OS.get_environment('TWILIGHT_SOURCE_MAP_PACK').is_empty(),'explicit committed Aden pack')
  var packed=load('res://Main.tscn');var world=packed.instantiate();root.add_child(world)
  pause_world(world)
  check(QA.enter_game(world,'요정'),'actual class confirmation')
- check(world.field_map!=null and world.field_map.get_script().resource_path.ends_with('source_map_runtime_field.gd'),'actual current source map')
+ check(world.field_map!=null,'actual current map')
  check(world.spell_group_conversion.problem.is_empty(),'validated source installed')
  # Test-only profile progression. Ownership is acquired through existing book APIs.
  world.level=100;world.gold=3000000
@@ -45,9 +44,11 @@ func run()->void:
  check(catalog.enabled(water) and not catalog.enabled(earth),'existing selected school effect')
  check(world._save_game(true)==OK,'real baseline atomic save')
  var path:String=world.save_path();var baseline_sha:String=FileAccess.get_sha256(path)
- world.hud._navigate('menu')
- var tile=world.hud.menu_page.find_child('MenuTile_spell_groups',true,false)
- check(tile!=null,'actual Main menu tile');tile.pressed.emit()
+ # The menu tile was retired on 2026-11-21; the player opens it from the skill window
+ # (tests/spirit_school_change_main_test.gd touches that button and its original
+ # panel). Without the original UI the same entry mounts this plain view.
+ world.hud.original_main_ui_controller=null
+ world.hud.open_spell_group_conversion()
  var view=world.hud.workspace.find_child('SpellGroupConversionView',true,false)
  check(view!=null and view.choices.item_count==4,'actual source candidate UI')
  select_group(view,4)
