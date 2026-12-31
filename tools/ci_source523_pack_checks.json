@@ -1277,6 +1277,12 @@
   "magic_master_choice_main_test": {
    "reason": "마법사 디버프 고르기는 원본 창(Nd_MagicMaster), 비용 표, 발동 표가 있어야 열 수 있다: 버튼, 미습득·적용중 표시, 50만·100만 아데나, 저장과 다시 읽기를 실제 Main에서 확인"
   },
+  "warrior_awakening_choice_main_test": {
+   "reason": "투사 각성 고르기는 원본 창과 그룹 표(408·418·428·438), 드래곤 마스터리가 있어야 열린다: 배우기 전 거절, 네 용 무료 선택과 이름·적용중 표시, 저장과 다시 읽기, 옛 저장에는 선택이 없음을 실제 Main에서 확인"
+  },
+  "spell_group_conversion_main_test": {
+   "reason": "정령 계열 바꾸기의 비용·저장 실패 되돌리기·양초 재료·다시 접속을 원본 표가 있는 실제 Main에서 확인"
+  },
   "skill_card_stages_main_test": {
    "timeout": 900,
    "reason": "스킬 카드 156장(직업마다 12장)의 0·3단계를 원본 단계 행과 강화 창 설명으로 비교한다. 직업마다 모든 스킬을 배운 상태를 카드 수만큼 다시 만들기 때문에 오래 걸린다"

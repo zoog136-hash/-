@@ -28,6 +28,23 @@ func shadow_shock(t) -> void:
 		stuns.append(i + 1)
 		t.check(enemy.stun_remaining >= 3.0 and enemy.stun_remaining <= 4.0 and t.skills.status.modifier(enemy, "ac") == 10.0 and enemy.max_hp - enemy.hp > 0, "6293: %s s, AC +%s, %d damage" % [enemy.stun_remaining, t.skills.status.modifier(enemy, "ac"), enemy.max_hp - enemy.hp])
 	t.check(every == 40 and stuns == [40, 80, 120], "a stun at every 40th attack on the main target: %s" % [stuns])
+	# A hit that kills counts as well; full on such a hit, the stun comes with the
+	# next hit on a living target.
+	t.skills.reference_hit_counts.clear()
+	var id: String = ""
+	for i: int in every:
+		var weak = t.spawn(Vector2(64, 0))
+		weak.monster_level = 90
+		weak.dead = true
+		t.skills.approx_attack_spells(weak, attack)
+		weak.free()
+		if id.is_empty(): id = t.skills.reference_hit_counts.keys()[0]
+		if i == 9: t.check(int(t.skills.reference_hit_counts[id]) == 10, "ten kills count ten: %s" % t.skills.reference_hit_counts[id])
+	enemy.stun_remaining = 0.0
+	t.skills.status.clear()
+	t.skills.approx_attack_spells(enemy, attack)
+	t.check(enemy.is_stunned() and int(t.skills.reference_hit_counts[id]) == 0, "40 kills, then the next hit stuns")
+	t.check(not str(t.resolved("쉐도우 쇼크").desc).contains("MaxStackAttackCount"), "its count is not listed as unread")
 
 func value(t, spell: int, name: String) -> float: return float(t.read_value(spell, name))
 
