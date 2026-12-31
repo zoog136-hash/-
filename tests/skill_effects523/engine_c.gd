@@ -648,8 +648,16 @@ func imperial_master() -> void:
 	var far = t.spawn(Vector2(200, 0))
 	near_one.poison_resistance = 0
 	t.cast("임페리얼 아머")
-	near(received(near_one, "melee"), odds(55661, 15628), 2000, "임페리얼 아머(마스터) melee")
-	t.check(near_one.is_poisoned() and not far.is_poisoned(), "103661 poisons within 2 cells")
+	var switch: Dictionary = t.record("임페리얼 아머(마스터)")
+	t.check(switch.has("switch523") and not t.skills.original_procs.is_on(str(switch.id)), "the area starts OFF")
+	near(received(near_one, "melee"), odds(55661, 15628), 2000, "임페리얼 아머(마스터) melee, OFF")
+	t.check(t.skills.stat("dg") >= 20.0 and not near_one.is_poisoned(), "OFF: its armour, no area")
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0.0
+	t.check(t.skills.cast(switch, true) and t.skills.original_procs.is_on(str(switch.id)), "switched ON: " + t.world.hud.message_label.text)
+	near(received(near_one, "melee"), odds(55661, 15628), 2000, "임페리얼 아머(마스터) melee, ON")
+	t.check(near_one.is_poisoned() and not far.is_poisoned(), "ON: 103661 poisons within 2 cells")
+	t.skills.toggles.clear()
 
 func upkeep() -> void:
 	job("암흑기사", ["도펠겡어 킹"], "한손검")

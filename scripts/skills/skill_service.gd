@@ -1108,6 +1108,12 @@ func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	if stage.has("buff") and not world.active_skill_buffs.has(stage.buff): return {}
 	return stage.skill
 
+## The spell a press of this skill's slot casts now, while a stage is open; else 0.
+func stage_spell(id: String) -> int:
+	if stages.is_empty(): return 0
+	var record: Dictionary = catalog.record_for(id)
+	return int(stage_skill(record).get("stage_spell523", 0)) if not record.is_empty() else 0
+
 ## `seconds`: how long it stays open, when a row says so. A buff's own stage is
 ## the strike an evasion opens (source_invokes523._open_evade_stages).
 func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false, seconds: float = 0.0) -> void:

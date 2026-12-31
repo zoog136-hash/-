@@ -171,6 +171,17 @@ func _refresh_snapshot_row(scene: Node2D, current: Dictionary) -> Dictionary:
 	if not checked.ok:return checked
 	return _apply_row(scene,current)
 
+## The original picture of an open stage's own SpellClass, {} without one.
+func stage_visual(spell: int) -> Dictionary:
+	var row: Dictionary=preload("res://scripts/resources/current523_definition_rows.gd").row("SpellClass",spell)
+	if int(row.get("IconID",0))<=0:return {}
+	var info: Dictionary=preload("res://scripts/ui/source523_skill_buff_images.gd").describe_spell_class_row(row,"IconID")
+	if info.get("route")!="source523_images" or info.get("status")!="original_linked" or not info.get("texture") is Texture2D:return {}
+	var result: Dictionary=info.duplicate(true)
+	result["ok"]=true
+	result["status"]=str(info.get("source_status",""))
+	return result
+
 func _apply_row(scene: Node2D, current: Dictionary) -> Dictionary:
 	var previous: Variant=scene.get_meta("source_quickslot_identity",{})
 	var current_identity: Dictionary=_presented_identity(current)

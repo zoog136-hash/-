@@ -540,7 +540,7 @@ func run(owner: String, nodes: Array, target: TwilightMonster) -> void:
 	service._approx_effects_deferred = true
 	var shared: Dictionary = {}
 	for node: Dictionary in nodes:
-		if not service._child_allowed(node): continue
+		if not service._child_allowed(node) or node.has("requires_buff") and service.original_procs.switched_off(int(node.requires_buff)): continue
 		if float(node.delay) > 0.0:
 			if _queue.size() < MAX_QUEUED: _queue.append({"owner":owner, "node":node, "due":float(node.delay), "target":weakref(target), "life_id":target.life_id if is_instance_valid(target) else -1, "map":world.field_map})
 		else: _execute(owner, node, target, shared)

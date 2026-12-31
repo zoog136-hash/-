@@ -23,6 +23,12 @@ var _hits: Dictionary={}
 var _pages: Array[Control]=[]
 var _identity: Array=[]
 var _busy: bool=false
+## Visible slot -> the owner's picture of its entry, and the slots that show an
+## open stage's own picture just now (slot -> SpellClass).
+var _visuals: Dictionary={}
+var _stage_shown: Dictionary={}
+## SpellClass -> its picture, so that a combo of AUTO reads it once.
+var _stage_visuals: Dictionary={}
 var _chat_button: Control
 
 # Bind only the original chat button and its icon in Hud_QuickSlot_All.
@@ -94,7 +100,34 @@ func refresh() -> Dictionary:
 		var result: Dictionary=_bindings._refresh_snapshot_row(hit.native_slot_scene,row)
 		if not result.get("ok",false):return _decline(result)
 		apply_bless_fx(hit.native_slot_scene,row.entry)
+	_show_stages(model.rows)
 	return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
+
+## A skill that can be pressed again (다크 디멘션 89262, 쉐도우 그랩 66251, 체인 그랩
+## 66753, 사이드 그랩(레퀴엠) 62704) shows that spell's own IconID, without the
+## reuse that still runs beneath it. Only the picture of the slot is changed,
+## once as the stage opens and once as it is gone; the entry, its identity and
+## what a press does stay as they are.
+func _show_stages(rows: Array) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var skills: Variant=world.get("original_skills") if world!=null else null
+	if not skills is Object or not skills.has_method("stage_spell"):return
+	if skills.stages.is_empty() and _stage_shown.is_empty():return
+	for row: Dictionary in rows:
+		var visible: int=int(row.visible_index)
+		var spell: int=skills.stage_spell(str(row.entry.get("skill_id",row.entry.get("id","")))) if row.entry.get("kind")=="skill" else 0
+		var slot: Node2D=_hits[visible].native_slot_scene
+		if spell!=int(_stage_shown.get(visible,0)):
+			if spell>0 and not _stage_visuals.has(spell):_stage_visuals[spell]=_bindings.stage_visual(spell)
+			var visual: Dictionary=_stage_visuals[spell] if spell>0 else _visuals.get(visible,{})
+			# Without a picture of its own the slot keeps the skill's.
+			if not visual.is_empty():slot.set_bound_source_visual_result(ICON,visual)
+			if spell>0:_stage_shown[visible]=spell
+			else:_stage_shown.erase(visible)
+		if spell>0:
+			Bindings.update_cooldown_shade(slot,0.0)
+			slot.set_bound_visible(Bindings.COOLDOWN,false)
 
 ## All entries and pages are unchanged during an authenticated count update.
 ## Refresh only the affected control through the existing scene identity check.
@@ -187,6 +220,7 @@ func _stage(parent: Node) -> Dictionary:
 	var all: Dictionary=next.project_player([PROJECT])
 	if not all.get("ok",false):return _reject(next,all)
 	var hits: Dictionary={}
+	var visuals: Dictionary={}
 	var page_inputs: Array[Control]=[]
 	var hud: Node=_hud.get_ref()
 	var host: Node=hud.get_parent()
@@ -217,6 +251,7 @@ func _stage(parent: Node) -> Dictionary:
 				var uploaded: Dictionary=slot.player.set_bound_source_visual_result(ICON,contract.owner_results[offset])
 				var assigned: bool=uploaded.get("ok",false) and (uploaded.get("texture_assigned",false) or uploaded.get("source_scene_assigned",false))
 				if assigned:
+					visuals[int(row.visible_index)]=contract.owner_results[offset]
 					texture=uploaded.get("texture")
 					result=slot.player.set_bound_visible(ICON,true)
 					if not result.get("ok",false):return _reject(next,result)
@@ -250,6 +285,9 @@ func _stage(parent: Node) -> Dictionary:
 	parent.add_child(next)
 	_scene=next
 	_hits=hits
+	_visuals=visuals
+	_stage_shown={}
+	_stage_visuals={}
 	_pages=page_inputs
 	_identity=_model_identity(model)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():previous.hide();previous.queue_free()

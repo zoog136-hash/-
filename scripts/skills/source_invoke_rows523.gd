@@ -310,6 +310,7 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 		var shown: Dictionary = {"effect_spell":spell} if source.has_effect_sprite(row) else {}
 		own.merge(shown.merged({"spell_id":spell, "delay":delay}), true)
 		if int(values.get("RequiredSpellClassID", 0)) > 0: own["requires"] = [int(values.RequiredSpellClassID)]
+		if int(values.get("RequiredBuffClassID", 0)) > 0: own["requires_buff"] = int(values.RequiredBuffClassID)
 		# A base above the Max (87298: 100 % and 80 %) meets the levels whole.
 		var rider: Dictionary = own.get("rider", {})
 		if int(values.get("SpellHitProbabilityBase", 0)) > int(values.get("SpellHitProbabilityMax", MILLION)):
