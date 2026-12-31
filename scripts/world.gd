@@ -1602,11 +1602,15 @@ var _worn_held: Dictionary = {}
 ## Test switch: false checks every read as outside a hit.
 var worn_hold_enabled: bool = true
 
-func _worn_hold_begin() -> void:
-	if worn_hold_enabled: _worn_hold_depth += 1
+## `impact`: a skill resolves here, so its stat scopes share their memo too.
+func _worn_hold_begin(impact: bool = false) -> void:
+	if not worn_hold_enabled: return
+	_worn_hold_depth += 1
+	if impact and stat_keep_enabled and original_skills != null: _stat_keep_depth += 1
 
-func _worn_hold_end() -> void:
+func _worn_hold_end(impact: bool = false) -> void:
 	_worn_hold_depth = maxi(0, _worn_hold_depth - 1)
+	if impact: _stat_keep_depth = maxi(0, _stat_keep_depth - 1)
 	if _worn_hold_depth == 0: _worn_held.clear()
 
 ## slot -> [worn entry, its row in _worn_stat_rows] of the last full check, for
@@ -5426,7 +5430,12 @@ func _update_target_hud() -> void:
 
 func _on_monster_died(monster: TwilightMonster) -> void:
 	var kill_started: int = FRAME_HITCH.now()
+	var kept: int = _stat_keep_depth
+	_stat_keep_depth = 0
+	_worn_held.erase(KEPT_STATS)
 	_on_monster_died_timed(monster)
+	_worn_held.erase(KEPT_STATS)
+	_stat_keep_depth = kept
 	FRAME_HITCH.detail("kill.total", kill_started)
 
 func _on_monster_died_timed(monster: TwilightMonster) -> void:
@@ -10471,14 +10480,38 @@ var _stat_memo_depth: int = 0
 
 func _stat_memo_begin() -> void:
 	_stat_memo_depth += 1
-	if _stat_memo_depth == 1 and original_skills != null:
-		original_skills.catalog.begin_stat_reads()
+	if _stat_memo_depth != 1: return
+	if _stat_keep_depth > 0:
+		_stat_memo_inputs = _stat_inputs()
+		var kept: Variant = _worn_held.get(KEPT_STATS)
+		if kept is Array and kept[0] == _stat_memo_inputs: _stat_memo = kept[1]
+	if original_skills != null: original_skills.catalog.begin_stat_reads()
 
 func _stat_memo_end() -> void:
 	_stat_memo_depth = maxi(0, _stat_memo_depth - 1)
 	if _stat_memo_depth == 0:
-		_stat_memo.clear()
+		if _stat_memo_inputs.is_empty(): _stat_memo.clear()
+		else:
+			if _stat_keep_depth > 0 and _stat_memo_inputs == _stat_inputs(): _worn_held[KEPT_STATS] = [_stat_memo_inputs, _stat_memo]
+			else: _worn_held.erase(KEPT_STATS)
+			_stat_memo = {}
+			_stat_memo_inputs = []
 		if original_skills != null: original_skills.catalog.end_stat_reads()
+
+## A skill's impact reads the attacker's stats in a scope each for the chance,
+## the roll, the drain, the reduction ... and again for every monster it hits.
+## While it holds the worn items (_worn_hold_begin(true)) those scopes share one
+## memo as long as nothing the stats are read from changed. No value of the memo
+## belongs to a target. An equipment change drops it with everything else that
+## is held; a kill, which pays rewards, does not use it (_on_monster_died).
+const KEPT_STATS: String = "stat_memo"
+var _stat_keep_depth: int = 0
+var _stat_memo_inputs: Array = []
+## Test switch: false reads every scope anew.
+var stat_keep_enabled: bool = true
+
+func _stat_inputs() -> Array:
+	return original_skills._shown_effects() + [hp, mp, level, equipment_effects_dirty, _equipment_changes, hud_publish_counts.full]
 
 ## One stat read on its own (carried weight on a pickup, a recovery tick)
 ## walks the worn items for each of its parts: the attribute, the enchant sum,

@@ -1727,13 +1727,13 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	# One cast reaches its targets and hits in one call: the worn items are
 	# checked once for all of them.
 	var holds: bool = world.has_method("_worn_hold_begin")
-	if holds: world._worn_hold_begin()
+	if holds: world._worn_hold_begin(true)
 	var outer: Dictionary = _repeat_attack
 	_repeat_attack = skill.get(REPEAT_ATTACK, {})
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
 	_repeat_attack = outer
 	if is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
-	if holds: world._worn_hold_end()
+	if holds: world._worn_hold_end(true)
 
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
