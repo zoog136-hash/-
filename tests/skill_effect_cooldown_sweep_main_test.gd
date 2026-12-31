@@ -382,7 +382,8 @@ func sweep(job: String) -> void:
 		if str(entry.get("skill_id",entry.get("id",""))) not in [str(r.id),str(r.name)]: continue
 		if not c.enabled(r): equip_for(r)
 		var result: Dictionary = await press(r)
-		for attempt: int in 12:
+		# 마나 드레인 lands on 20 % of the casts: 60 more presses, never all missed.
+		for attempt: int in 60 if resolved.has("mana_drain523") else 12:
 			if reflected(mode,result) or not result.msg.is_empty(): break
 			result = await press(r)
 		var cast: bool = result.cooldown > 0 or result.mp > 0 or result.pending or reflected(mode,result)
