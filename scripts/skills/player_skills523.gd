@@ -2243,6 +2243,8 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		record.source523["hp_cost_raw"] = row.HPCost
 		record.source523["cast_range_raw"] = row.CastRange
 		record.source523["replaced_by"] = spell_id
+		if timing.has("changed_cast"): record.source523["changed_cast"] = timing.changed_cast
+		else: record.source523.erase("changed_cast")
 	var mode: String = str(record.get("mode",""))
 	if mode == "counter": _tell_evade_stage(record, spell_id)
 	# A base kept on its public profile (아머 브레이크: its main row has no
@@ -3217,14 +3219,22 @@ func may_project_static_stats(id: String) -> bool:
 ## CastDelay above 0, replaces the delay (마법사: 파이어 볼 500 -> 400, 미티어
 ## 스트라이크 3000 -> 2400; 신성검사 세인트 크로스 6000 -> 4000). A change row
 ## with CastDelay 0 only moves the group (마법사 위크니스·사일런스 -> 특수스킬).
+## RequiredChangeCastGroupSpellClassID names the spell the change needs (매직
+## 마스터 47372 "공격 마법 재사용 대기시간 감소"): "changed_cast" then keeps it for
+## the cast (skill_service.changed_cast).
 func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 	var row: Dictionary = profile.get("row", {})
 	var delay: int = int(row.CastDelay) if _source_integer(row.get("CastDelay")) else -1
 	var group: int = int(row.CastGroupID) if _source_integer(row.get("CastGroupID")) else 0
 	var changed: bool = false
+	var needs: int = _spell_value(int(row.get("ID", 0)), "RequiredChangeCastGroupSpellClassID")
 	var class_id := int(bindings.get("class_ids", {}).get(job, -1))
 	for change: Variant in profile.get("cast_groups", []):
 		if not change is Dictionary or int(change.get("CharacterClassID", -1)) != class_id: continue
+		if needs > 0:
+			return {"delay_ms":delay,"group":group,"class_change":false,"changed_cast":{"needs":needs,
+				"delay_ms":int(change.CastDelay) if _source_integer(change.get("CastDelay")) and int(change.CastDelay) > 0 else delay,
+				"group":int(change.CastGroupID) if _source_integer(change.get("CastGroupID")) else group}}
 		if _source_integer(change.get("CastGroupID")): group = int(change.CastGroupID)
 		if _source_integer(change.get("CastDelay")) and int(change.CastDelay) > 0:
 			delay = int(change.CastDelay)
@@ -3404,6 +3414,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		"combat_formula":"EXISTING_TWILIGHT", "applied":[]}
 	var timing: Dictionary = source_cast_timing(profile, job)
 	record.source523["cast_group_effective"] = int(timing.group)
+	if timing.has("changed_cast"): record.source523["changed_cast"] = timing.changed_cast
 	if bool(timing.class_change): record.source523["cast_delay_class_ms"] = int(timing.delay_ms)
 	var buff_seconds := scalar_values(profile, "SpellBuffDuration", "Seconds")
 	var status_low := scalar_values(profile, "SpellDebuffMinDuration", "Seconds")

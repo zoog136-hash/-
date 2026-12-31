@@ -4133,6 +4133,8 @@ var _cast_group_index_size: int = -1
 
 func cast_group_of(skill: Dictionary) -> int:
 	var source: Variant = skill.get("source523")
+	var changed: Dictionary = changed_cast(skill)
+	if not changed.is_empty(): return int(changed.group)
 	if source is Dictionary and source.has("cast_group_effective"): return int(source.cast_group_effective)
 	var row: Variant = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row") if catalog != null and catalog.source523 != null else null
 	return int(row.get("CastGroupID", 0)) if row is Dictionary and (row.get("CastGroupID") is int or row.get("CastGroupID") is float) else 0
@@ -4154,9 +4156,28 @@ func cast_group_peers(group: int) -> Array:
 			_cast_group_index[key].append(record)
 	return _cast_group_index.get(group, [])
 
+## The class's SpellChangeCastGroup row {delay_ms, group} while the spell it
+## needs is in force: 매직 마스터 47372 as a buff, any other by being learned.
+const MAGIC_MASTER: int = 47372
+func changed_cast(skill: Dictionary) -> Dictionary:
+	var source: Variant = skill.get("source523")
+	if not source is Dictionary or not source.has("changed_cast"): return {}
+	var changed: Dictionary = source.changed_cast
+	var record: Dictionary = catalog.by_id.get(catalog.source523.record_for_spell(int(changed.needs)), {})
+	if record.is_empty(): return {}
+	return changed if (world.active_skill_buffs.has(str(record.name)) if int(changed.needs) == MAGIC_MASTER else catalog.owned(record)) else {}
+
 ## A cast's reuse delay with the cooldown options applied.
 func cooldown_seconds(skill: Dictionary) -> float:
+	var changed: Dictionary = changed_cast(skill)
+	if not changed.is_empty() and int(changed.delay_ms) > 0: skill = skill.merged({"cooldown":float(changed.delay_ms) / 1000.0}, true)
 	return float(skill.get("cooldown", 0)) * world._skill_cooldown_factor() * clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+
+## What the windows multiply a record's own reuse delay by.
+func reuse_factor(skill: Dictionary) -> float:
+	var changed: Dictionary = changed_cast(skill)
+	var plain: float = float(skill.get("cooldown", 0))
+	return world._skill_cooldown_factor() * (float(changed.delay_ms) / 1000.0 / plain if not changed.is_empty() and plain > 0.0 else 1.0)
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:
