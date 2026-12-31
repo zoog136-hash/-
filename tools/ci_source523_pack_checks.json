@@ -76,6 +76,12 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "quest_excluded_reward_main_test": {
+   "reason": "원본 퀘스트 보상 표가 필요합니다: 삭제된 아이템이 보상에 든 모든 퀘스트를 열 수 있는 직업마다 실제 Main에서 받아 저장하고 다시 읽는지, 그 아이템은 지급되지 않는지, 모두 받기에 섞여도 다 받는지 봅니다. 팩이 없으면 제외 기록의 형식만 봅니다."
+  },
+  "quest_source523_main_test": {
+   "reason": "원본 523 퀘스트 전체를 실제 Main에서 끝까지 이어 받으며 저장 실패, 다시 읽기, 보상 수량과 영수증을 확인합니다. 원본 표가 필요합니다."
+  },
   "audited_held_item_uses_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."

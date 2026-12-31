@@ -2,6 +2,7 @@ extends SceneTree
 const SOURCE = preload("res://scripts/quests/source_quest523.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var failures: Array[String] = []
 var checks: int = 0
 func _initialize() -> void: call_deferred("run")
@@ -9,12 +10,36 @@ func check(ok: bool,label: String) -> void:
 	checks += 1
 	if not ok: failures.append(label);printerr("QUEST523_MAIN_FAIL: "+label)
 func normalized(value: Variant) -> Variant: return JSON.parse_string(JSON.stringify(value))
+## Held units of each original item in native stacks.
+func native_totals(instances: Dictionary) -> Dictionary:
+	var totals: Dictionary = {}
+	for physical: Dictionary in instances.values():
+		if not physical.get("source_native_stack_receipt") is Dictionary: continue
+		var id: int = int(physical.record.source_item_class_id)
+		totals[id] = int(totals.get(id,0))+int(physical.get("source_native_stack_quantity",0))
+	return totals
+## Everything the save holds is live again; a record may carry derived fields
+## (deletable) beside it. What differs, as "path: live / saved".
+func missing(live: Variant, saved: Variant, path: String = "") -> Array[String]:
+	var found: Array[String] = []
+	if saved is Dictionary and live is Dictionary:
+		for key: String in saved:
+			# The save's own mark of a shortened record; loading takes it off.
+			if key == "twilight_saved_template_fields": continue
+			if not live.has(key): found.append("%s/%s: none / %s" % [path,key,str(saved[key]).left(120)])
+			else: found.append_array(missing(live[key],saved[key],path+"/"+key))
+	elif live != saved: found.append("%s: %s / %s" % [path,str(live).left(120),str(saved).left(120)])
+	return found
 func run() -> void:
 	var installed: bool = false
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--quest-pack="):
 			installed = SOURCE.install_zip(argument.trim_prefix("--quest-pack=")).ok
 			check(installed,"received ZIP installed into a fresh consumer profile")
+	if not PRESENCE.definitions():
+		print("QUEST523_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},false,"every original quest on actual Main")))
+		quit(0 if failures.is_empty() else 1)
+		return
 	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
 	root.add_child(world)
 	world.set_process(false)
@@ -102,15 +127,31 @@ func run() -> void:
 			var name_value: String = str(physical.name)
 			held_totals[name_value]=int(held_totals.get(name_value,0))+int(physical.get("source_reward_quantity",1))
 	for name_value: String in held_totals: check(held_totals[name_value]==world.inventory[name_value],"native reward stack quantity survives physical identity projection")
+	# A native reward joins one stack of its item: the quest's own receipt
+	# (quest_state.item_grants) and the stack's quantity have to agree. Any
+	# other new physical item still carries its quest receipt itself.
+	var granted: Dictionary = {}
+	for id: String in world.quest_service.item_grants:
+		for receipt: Dictionary in world.quest_service.item_grants[id]:
+			granted[int(receipt.item_class_id)] = int(granted.get(int(receipt.item_class_id),0))+int(receipt.quantity)
+	var before_held: Dictionary = native_totals(prior_instances)
+	var now_held: Dictionary = native_totals(world.item_instances)
+	var uneven: Array = []
+	for id: int in granted:
+		if int(now_held.get(id,0)) != int(before_held.get(id,0))+int(granted[id]): uneven.append([id,before_held.get(id,0),granted[id],now_held.get(id,0)])
+	check(granted.size()>50 and uneven.is_empty(),"every native reward is held in its whole quantity: %d kinds, %s" % [granted.size(),str(uneven.slice(0,8))])
 	var receipt_count: int = 0
 	var receipts_match: bool = true
 	for physical_id: String in world.item_instances:
 		if prior_instances.has(physical_id): continue
 		var physical: Dictionary = world.item_instances[physical_id]
-		var receipt: Dictionary = physical.get("quest_reward_receipt",{})
 		receipt_count += 1
+		if physical.get("source_native_stack_receipt") is Dictionary:
+			receipts_match = receipts_match and granted.has(int(physical.record.source_item_class_id))
+			continue
+		var receipt: Dictionary = physical.get("quest_reward_receipt",{})
 		receipts_match = receipts_match and int(receipt.get("schema",0))==1 and world.quest_service.claimed.has(str(receipt.get("quest_id",""))) and receipt.get("source_sha256")==SOURCE.SOURCE_SHA and int(receipt.get("item_class_id",0))==int(physical.record.source_item_class_id) and int(receipt.get("quantity",0))==int(physical.get("source_reward_quantity",1))
-	check(receipt_count>0 and receipts_match,"every actual new physical reward stores its source and committed quest receipt")
+	check(receipt_count>0 and receipts_match,"every actual new physical reward names its committed quest reward")
 	check(not held_totals.is_empty(),"real source reward exists for merged inventory protection check")
 	if not held_totals.is_empty():
 		var held_name: String = str(held_totals.keys()[0])
@@ -120,7 +161,17 @@ func run() -> void:
 		world._use_quick_item(held_name)
 		check(world.inventory==held_before and FileAccess.get_sha256(path)==held_disk,"merged use guards preserve held source reward and save bytes")
 		check(world.inventory_automation._protected(held_name,"","deposit") and world.inventory_automation._protected(held_name,"","sell"),"merged inventory automation protects held source rewards from transfer and sale")
-	for id: String in prior_instances: check(world.item_instances.get(id)==prior_instances[id],"existing physical item is unchanged")
+	# A reward of the same item may only add to a stack held before.
+	for id: String in prior_instances:
+		var kept: Dictionary = world.item_instances.get(id,{}).duplicate(true)
+		var was: Dictionary = prior_instances[id].duplicate(true)
+		var item: int = int(was.get("record",{}).get("source_item_class_id",0))
+		if granted.has(item):
+			check(int(kept.get("source_native_stack_quantity",0))>=int(was.get("source_native_stack_quantity",0)),"an existing stack only grows")
+			for field: String in ["source_native_stack_quantity","source_native_stack_receipt"]:
+				kept.erase(field)
+				was.erase(field)
+		check(kept==was,"existing physical item is unchanged: %s" % str(was.get("name")))
 	check(int(world.inventory.get("HP 물약",0))==int(prior_inventory["HP 물약"]),"prior consumables preserved")
 	check(world.quickslots==prior_quickslots,"original tutorial registrations preserve all existing user bindings")
 	check(world.quest_service.ui_requests.has("m523:quest:59912"),"native tutorial parameters are recorded without blocking its quest chain")
@@ -128,18 +179,19 @@ func run() -> void:
 	var good: Dictionary = JSON.parse_string(good_bytes)
 	world._load_game(true)
 	check(not world.quest_service.save_blocked and normalized(world.quest_service.claimed)==good.quest_state.claimed,"all source and legacy completion states reload")
-	check(normalized(world.inventory)==good.inventory and normalized(world.item_instances)==good.item_instances,"every awarded source item and ID reloads unchanged")
+	var changed: Array[String] = missing(normalized(world.item_instances),good.item_instances)
+	check(normalized(world.inventory)==good.inventory and changed.is_empty() and world.item_instances.size()==good.item_instances.size(),"every awarded source item and ID reloads unchanged: %d %s" % [changed.size(),str(changed.slice(0,12))])
 	check(world.gold==good.gold and world.level==good.level and world.experience==good.experience,"native currency and EXP survive reload")
 	var corrupt: Dictionary = good.duplicate(true)
 	corrupt.quest_state.claimed["m523:quest:236"] = 1
 	check(WRITER.write(path,corrupt)==OK,"create isolated corrupt-save case")
 	var corrupt_hash: String = FileAccess.get_sha256(path)
 	world._load_game(true)
-	check(world.quest_service.save_blocked,"malformed completion is rejected before state mutation")
+	check(world.source_save_blocked or world.quest_service.save_blocked,"malformed completion is rejected before state mutation")
 	check(world._save_game(true)!=OK and FileAccess.get_sha256(path)==corrupt_hash,"corrupt source save cannot be overwritten")
 	check(WRITER.write_text(path,good_bytes)==OK,"restore isolated valid save")
 	world._load_game(true)
-	check(not world.quest_service.save_blocked,"valid reload recovers saving")
+	check(not world.quest_service.save_blocked and not world.source_save_blocked,"valid reload recovers saving")
 	var claimed: Dictionary = world.quest_service.claimed.duplicate(true)
 	var inventory: Dictionary = world.inventory.duplicate(true)
 	var previous_runner: WeakRef = weakref(world.quest_auto)
