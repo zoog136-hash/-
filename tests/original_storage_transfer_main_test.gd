@@ -7,6 +7,7 @@ const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const MERGE = preload("res://scripts/loot/native_stack_merge.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const POTION := 233
+var pack_ran: bool = false
 
 func _button_for(node: Node, method: String, args: Array) -> Control:
 	var source: Variant=node.get_meta("source_button") if node.has_meta("source_button") else null
@@ -68,9 +69,10 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	world.field_population.set_process(false)
 	world.save_timer=-100000
-	if check(QA.enter_game(world,"기사"),"normal Main entry"):
+	if check(QA.enter_game(world,"기사"),"normal Main entry") and PRESENCE.definitions():
 		await frames()
 		await _exercise_storage(world)
+		pack_ran=true
 	world.queue_free()
 	await frames()
 	_finish_storage()
@@ -102,7 +104,7 @@ func _uncertain_save(world: TwilightWorld, controller: Node, storage: RefCounted
 	check(world.patch523_owner_state_problem.is_empty() and [world.warehouse.stacks.get(item,0),world.inventory.get(item,0)]==held and world._save_game(true)==OK,"the trusted save clears the transfer protection with the same counts")
 
 func _finish_storage() -> void:
-	print("ORIGINAL_STORAGE_TRANSFER_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ORIGINAL_STORAGE_TRANSFER_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"the warehouse transfer by touch")))
 	quit(0 if failures.is_empty() else 1)
 
 func _exercise_storage(world: TwilightWorld) -> void:
