@@ -102,31 +102,36 @@ func exercise_scroll() -> void:
 	completed = await exercise_physical()
 	exercise_auto()
 
-## The scroll and the learned skill are one buff: while either is on, AUTO
-## starts neither.
+## A scroll and the learned skill of its BuffClass are one buff: while either is
+## on, AUTO starts neither.
 func exercise_auto() -> void:
 	leave_arena()
-	if not check(INV.commit(world, [{"item_class_id": SCROLL, "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "a scroll for AUTO"): return
-	var reference: String = ref_for(SCROLL)
-	var held: int = quantity(reference)
-	var slot: int = world.hud.quickslot_index(5)
-	world.hud.quickslot_assignment_requested.emit(slot, "item", reference)
-	world._on_quickslot_edit_requested("auto_on", slot, -1)
 	var skills = world.original_skills
-	var id: String = skills.invokes.COUNTER_MAGIC
+	var slot: int = world.hud.quickslot_index(5)
 	world.job_class = "마법사"
-	skills.catalog.learned[id] = 1
-	skills.catalog.revision += 1
-	world.mp = 1000
+	world.level = 80
 	world.inventory["마력의 돌"] = 10
-	world.active_skill_buffs[BUFF_KEY] = {"skill_id":id, "remaining":16.0, "skill_stats":{}}
-	auto_items()
-	check(quantity(reference) == held and ward().is_empty(), "AUTO reads no scroll while the skill is on")
-	world.active_skill_buffs.erase(BUFF_KEY)
-	check(skills.auto_wants(skills.catalog.record_for(id)), "AUTO casts the skill when neither is on")
-	auto_items()
-	check(quantity(reference) == held - 1 and ward().get("remaining") == 16, "AUTO reads a scroll when neither is on")
-	check(not skills.auto_wants(skills.catalog.record_for(id)), "AUTO does not cast the skill over the scroll")
+	for pair: Array in [[SCROLL, "lmref_5c50edd01eb6541f"], [2952, "lm_ea8ce04ed942acae"], [2992, "lm_1ec7e7edbce9ac29"], [3022, "lmref_531b89e46aafd18c"]]:
+		world.active_item_buffs.clear()
+		world.active_skill_buffs.clear()
+		if not check(INV.commit(world, [{"item_class_id": pair[0], "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "a scroll for AUTO"): return
+		var reference: String = ref_for(pair[0])
+		var held: int = quantity(reference)
+		world.hud.quickslot_assignment_requested.emit(slot, "item", reference)
+		world._on_quickslot_edit_requested("auto_on", slot, -1)
+		skills.catalog.learned[pair[1]] = 1
+		skills.catalog.revision += 1
+		var record: Dictionary = skills.catalog.record_for(pair[1])
+		var name: String = record.name
+		world.mp = 1000
+		check(skills.auto_wants(record), "AUTO casts %s when neither is on" % name)
+		skills.apply_buff(skills.catalog.resolve(record))
+		auto_items()
+		check(world.active_skill_buffs.has(name) and quantity(reference) == held and world.active_item_buffs.is_empty(), "AUTO reads no scroll while %s is on" % name)
+		skills.dispel_active_buff(name)
+		auto_items()
+		check(quantity(reference) == held - 1 and world.active_item_buffs.size() == 1, "AUTO reads the scroll of %s when neither is on" % name)
+		check(not skills.auto_wants(record), "AUTO does not cast %s over its scroll" % name)
 
 func auto_items() -> void:
 	world.item_use_cooldowns.clear()

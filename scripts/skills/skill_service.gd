@@ -3774,9 +3774,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
-			# The scroll's 카운터 매직 is the same buff: AUTO does not cast over it.
-			if str(skill.id) == invokes.COUNTER_MAGIC and world.active_item_buffs.has(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY): return false
-			return not world.active_skill_buffs.has(str(skill.name))
+			return not world.active_skill_buffs.has(str(skill.name)) and not _scroll_wears(skill)
 		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the
@@ -3788,6 +3786,27 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("status_level_step") and status.chance(skill, target, world) <= 0.0: return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true
+
+## A skill and its scroll give one BuffClass whose BuffGroup does not overlap
+## (실드 20, 디크리즈 웨이트 21, 인챈트 스테이터스 296, 카운터 매직 331): while one is on,
+## AUTO starts no other. Other buffs of a group (물약, 진주) are not looked at.
+func wears_buff_class(buff_class: int) -> bool:
+	for buff: Dictionary in world.active_skill_buffs.values():
+		if float(buff.get("remaining", 0)) > 0 and buff_class == _own_buff_class(str(buff.get("skill_id", "")), int(buff.get("source_buff_class_id", 0))): return true
+	return false
+
+func _scroll_wears(skill: Dictionary) -> bool:
+	var own: int = 0
+	for buff: Variant in world.active_item_buffs.values():
+		if not buff is Dictionary or not buff.get("source_buff_class") is Dictionary or float(buff.get("remaining", 0)) <= 0: continue
+		if own == 0: own = _own_buff_class(str(skill.id), int(skill.get("buff_flags", {}).get("source_buff_class_id", 0)))
+		if own <= 0: return false
+		if int(buff.source_buff_class.get("ID", 0)) == own: return not catalog.source523.buff_group_of(str(skill.id)).is_empty()
+	return false
+
+## 카운터 매직's record names no buff row of its own.
+func _own_buff_class(id: String, named: int) -> int:
+	return 331 if id == invokes.COUNTER_MAGIC else named
 
 static func _chain_heals(child: Dictionary) -> bool:
 	var cursor: Dictionary = child

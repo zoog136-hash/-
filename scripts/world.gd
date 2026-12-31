@@ -13578,9 +13578,6 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	for effect: Variant in active_item_buffs.values():
 		if effect is Dictionary and float(effect.get("remaining",0)) > float(AUTO_BUFF_OVERLAP_SECONDS.get(int(effect.get("source_item_class_id",0)),0.0)):
 			active_source_items[int(effect.get("source_item_class_id",0))] = true
-	# The learned 카운터 매직 is the scroll's own buff (BuffClass 331, BuffGroup 162
-	# without overlap): AUTO reads no scroll while it is on.
-	if active_skill_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY): active_source_items[NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC] = true
 	# Candidate collection does not consume items or change buffs. Reuse these
 	# expensive derived stats for this poll; the next poll reads fresh values.
 	var maximum_hp: int = _auto_potion_limit(settings)
@@ -13659,6 +13656,8 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if spec.get("kind") == "native_buff":
 			var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
+			# The skill of the same BuffClass is on (실드, 디크리즈 웨이트, 인챈트 스테이터스, 카운터 매직).
+			if int(spec.get("exclusive_group_id", 0)) > 0 and original_skills != null and original_skills.wears_buff_class(int(spec.buff_id)): continue
 			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
 			if spec.get("original_item_use", false) and not ORIGINAL_ITEM_USES.buff_problem(self, spec.native_spec).is_empty(): continue
