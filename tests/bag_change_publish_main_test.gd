@@ -122,7 +122,10 @@ func stat_changes() -> void:
 	check(not world.over_attack_weight(), "and below it again")
 	var selected: Variant = world.combinations.progress.selected_id
 	world.combinations.progress.selected_id = 1
-	publish("a selected combination", false, remove("bag-9"))
+	publish("a selected combination without effect, as shown", true, remove("bag-9"))
+	publish("a combination that is no longer the shown one", false, func(staged: Dictionary, bag: Dictionary) -> void:
+		world._published_combination = 1
+		remove("bag-11").call(staged, bag))
 	world.combinations.progress.selected_id = selected
 	# The bag replaced in place has no "before" to compare the worn items with.
 	world._update_hud()

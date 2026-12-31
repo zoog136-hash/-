@@ -114,6 +114,12 @@ func reconcile() -> void:
 	if hash(_record)!=before:
 		world.set("equipment_records_dirty",true);world.set("equipment_effects_dirty",true);_regen_elapsed=0
 func stat_record() -> Dictionary:reconcile();return _record
+## The combination in effect with the cards and the bag of this moment (a paid
+## cost can take one of its items); 0 for none.
+func active_now() -> int:
+	if int(progress.selected_id)==0 and _active.is_empty():return 0
+	_dirty=true;reconcile()
+	return int(_active.get("id",0))
 func amount(kind: String,target: int=0) -> float:
 	reconcile()
 	return 0.0 if _active.is_empty() else Effects.amount(_active.effects,kind,target)

@@ -345,7 +345,7 @@ func _lies_on_top(scene: Node, point: Vector2) -> bool:
 		if node is CanvasItem:depth+=node.z_index
 		for other: Node in parent.get_children():
 			if other==node or _passing_notice(other) or not other is CanvasItem or not node is CanvasItem or not other.is_visible_in_tree():continue
-			if other.z_index<depth or (other.z_index==depth and other.get_index()<node.get_index()):continue
+			if not _drawn_over(other,depth,node.get_index()):continue
 			if _takes_touches(other) if parent==_coordinates else _window_covers_point(other,point):return false
 		node=parent
 	var layer: int=hud.layer if hud is CanvasLayer else 0
@@ -353,6 +353,10 @@ func _lies_on_top(scene: Node, point: Vector2) -> bool:
 		for other: Node in host.get_children() if host!=null else []:
 			if other is CanvasLayer and other!=hud and other.visible and other.layer>=layer and _window_covers_point(other,point):return false
 	return true
+
+## Whether `other` is drawn over a sibling at depth `z` and tree place `index`.
+static func _drawn_over(other: CanvasItem, z: int, index: int) -> bool:
+	return other.z_index>z or (other.z_index==z and other.get_index()>index)
 
 static func _takes_touches(node: Node) -> bool:
 	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
@@ -577,13 +581,9 @@ func _input(event: InputEvent) -> void:
 		if is_instance_valid(inventory.get("scene")):_collect_native_buttons(inventory.scene,candidates)
 	elif _native_button_candidates_needed(event) and inventory_covered_at(point):
 		# A window over the open bag: its buttons, never the bag's below it.
-		var bag: Variant=_inventory_view.presentation().get("scene")
-		var scenes: Array[Node]=_coordinates.get_children()
-		scenes.reverse()
-		for scene: Node in scenes:
-			if scene!=bag:_collect_native_buttons(scene,candidates)
+		_collect_window_buttons(point,candidates,_inventory_view.presentation().get("scene"))
 	elif _native_button_candidates_needed(event):
-		_collect_native_buttons(_coordinates,candidates)
+		_collect_window_buttons(point,candidates)
 	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
 	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
@@ -703,6 +703,40 @@ static func _collect_native_buttons(node: Node, found: Array) -> void:
 	# finger (카드 컬렉션 CB_Check: activation never ran).
 	var button: Variant=(node.get_meta("source_button") if node.has_meta("source_button") else (node.get_meta("source_checkbox") if node.has_meta("source_checkbox") else null))
 	if is_instance_valid(button):found.append(button)
+
+## The buttons of all windows but `except`, first those of the window drawn on
+## top. A window whose own touch area fills the screen at `point` takes the
+## whole touch, as such a widget does in the original client: no button of a
+## window below it is offered (제작 결과: a touch beside 확인 chose recipes and
+## favorites of the hidden 제작 window).
+func _collect_window_buttons(point: Vector2, found: Array, except: Variant=null) -> void:
+	var windows: Array[CanvasItem]=[]
+	for scene: Node in _coordinates.get_children():
+		if scene is CanvasItem and scene!=except and scene.visible:windows.append(scene)
+	windows.sort_custom(func(a: CanvasItem, b: CanvasItem) -> bool:return _drawn_over(a,b.z_index,b.get_index()))
+	var screen: Rect2=_original_screen()
+	for window: CanvasItem in windows:
+		_collect_native_buttons(window,found)
+		if window.z_index>=CHROME_Z_LIMIT and window!=windows.back() and _takes_screen_at(window,point,screen):return
+
+## The part of the original's 1600x675 screen that is seen. All windows are laid
+## out in it; a 4:3 screen shows empty bars above and below it.
+const ORIGINAL_SCREEN: Vector2=Vector2(1600,675)
+func _original_screen() -> Rect2:
+	var shown: Rect2=_coordinates.get_global_transform_with_canvas()*Rect2(Vector2((_design_size.x-ORIGINAL_SCREEN.x)*0.5,-ORIGINAL_SCREEN.y),ORIGINAL_SCREEN)
+	return shown.intersection(_coordinates.get_viewport().get_visible_rect())
+
+## Whether a visible touch area in `node` holds `point` and all of `screen`.
+static func _takes_screen_at(node: Node, point: Vector2, screen: Rect2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.visible):return false
+	if node is Control and (node.mouse_filter==Control.MOUSE_FILTER_STOP or node.clip_contents):
+		var area: Rect2=node.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,node.size)
+		if area.grow(1.0).encloses(screen):
+			if node.mouse_filter==Control.MOUSE_FILTER_STOP and area.has_point(point):return true
+		elif node.clip_contents:return false
+	for child: Node in node.get_children():
+		if _takes_screen_at(child,point,screen):return true
+	return false
 
 func _cancel_native_buttons() -> void:
 	if _native_buttons!=null:_native_buttons.cancel()

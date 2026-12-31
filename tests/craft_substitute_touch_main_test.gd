@@ -148,6 +148,17 @@ func tap_button(method: String, owner: Object=null) -> bool:
 	await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
 	return true
 
+## 확 인 of 제작 결과 by touch: it covers the 제작 window, so a player closes it
+## before the next craft. It opens when the original progress bar has ended.
+func close_result(controller: Object) -> void:
+	var until: int=Time.get_ticks_msec()+20000
+	while Time.get_ticks_msec()<until and not controller.feature_window_is_open("craft_result"):await process_frame
+	var result: RefCounted=controller.feature_window("craft_result")
+	if not ck(result!=null and result.is_open(),"제작 결과 is shown"):return
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	ck(await tap_button("_close_requested",result) and not result.is_open(),"제작 결과 is closed by touch")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+
 ## The window's material cell of the alternative slot (what the phone shows).
 func slot_cell(window: RefCounted) -> Dictionary:
 	var rows: Array[Dictionary]=window._material_rows(w,w._craft_quote(window.selected(),window.count()))
@@ -227,8 +238,7 @@ func _pack() -> void:
 	if ck(w.crafting_log.size()==log_size+1,"the craft is committed"):
 		ck(held(int(chosen))==before-1,"the registered held book is spent (%d -> %d)" % [before,held(int(chosen))])
 		ck(held(98454)==fragments+1,"각성서 조각 +1 (%d -> %d)" % [fragments,held(98454)])
-	if is_instance_valid(controller) and controller.has_method("close_feature_window"):controller.close_feature_window("craft_result")
-	await frames(3)
+	await close_result(controller)
 	# One held book left: 교체 shows the next substitute row, the next tap
 	# comes straight back to the held book (not ~120 taps).
 	var remaining: Array=held_ids.filter(func(i: String) -> bool: return held(int(i))>0)
@@ -242,8 +252,7 @@ func _pack() -> void:
 		await tap_button("_accept")
 		await frames(4)
 		ck(w.crafting_log.size()==crafts+1,"a second craft by touch is committed")
-		if is_instance_valid(controller) and controller.has_method("close_feature_window"):controller.close_feature_window("craft_result")
-		await frames(3)
+		await close_result(controller)
 		remaining=held_ids.filter(func(i: String) -> bool: return held(int(i))>0)
 	window.select_recipe(FRAGMENT)
 	await frames(2)

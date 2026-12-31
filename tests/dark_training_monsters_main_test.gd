@@ -172,11 +172,11 @@ func boss_waits(region: Dictionary, boss: Node) -> void:
 	check(absf(wait - float(region.respawn_time)) < 5.0 and wait > 60.0, "the boss returns after its own time: %.0f of %.0f s" % [wait, region.respawn_time])
 	evidence["boss_wait_s"] = roundi(wait)
 
-## Nothing returns in view, and each refused point doubles the wait for the
-## next try. The player stands in the middle of the place here: ask again.
+## Nothing returns in view: a point in view waits 3 s, and each refused point
+## doubles the wait for the next try. The player stands in the middle of the place here: ask again.
 func again(region: Dictionary) -> void:
 	for slot: Dictionary in world.field_population.slots:
-		if slot.region.id != region.id or is_instance_valid(slot.monster) or int(slot.get("spawn_failures", 0)) < 1: continue
+		if slot.region.id != region.id or is_instance_valid(slot.monster) or not is_finite(float(slot.remaining)): continue
 		slot.spawn_failures = 0
 		slot.remaining = minf(float(slot.remaining), 0.5)
 
