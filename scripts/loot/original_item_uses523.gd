@@ -69,6 +69,14 @@ const LAWFUL_SCROLL := 262498
 const GATHER_SCROLL := 160223
 const GATHER_TRIES := 200
 
+## 신념의 소환 막대 and 과거의 말하는 섬 소환석: scripts/dungeons/summoned_boss523.gd.
+const SUMMONED_BOSS = preload("res://scripts/dungeons/summoned_boss523.gd")
+const SUMMON_DONE := "%s · 보스가 나타났습니다"
+## 과거의 말하는 섬 시간 충전석. The projection takes only stones whose group has
+## ServiceTypeID 13; this one's is 52, which no table explains, and otherwise the
+## same kind of group (TimeLimit 3600, MaxRechargeTime 28800).
+const ISLAND_STONE := 290202
+
 const NO_HIDEOUT := "아지트가 없습니다." # UIErrorTextData 661
 const WRONG_AREA := "사용할 수 없는 지역입니다." # UIErrorTextData 29264
 
@@ -98,7 +106,7 @@ static func item_id(record: Dictionary) -> int:
 	return int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0
 
 static func handles(id: int) -> bool:
-	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == GATHER_SCROLL or id == LAWFUL_SCROLL
+	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == GATHER_SCROLL or id == LAWFUL_SCROLL or id == ISLAND_STONE or SUMMONED_BOSS.BOSSES.has(id)
 
 ## {"kind", ...} of an admitted item whose own rows still say what its reader
 ## expects, else {}. Read once per item and definition pack.
@@ -132,6 +140,8 @@ static func _build(id: int) -> Dictionary:
 		var points: int = int(_item_value(definition, "ChangeAlignment"))
 		return base.merged({"kind":"alignment", "points":points}) if points > 0 else {}
 	if id == GATHER_SCROLL: return _gather(definition, base)
+	if id == ISLAND_STONE: return _island_stone(definition, base)
+	if SUMMONED_BOSS.BOSSES.has(id): return _summon(id, definition, base)
 	if id in HIDEOUT_SCROLLS:
 		if _item_value(definition, "TeleportTypeID") != 3: return {}
 		return base.merged({"kind":"hideout"})
@@ -269,6 +279,8 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 		"alignment": return _use_alignment(world, use)
 		"detection": return _use_detection(world, use)
 		"insight": return _use_insight(world, use)
+		"recharge": return _use_recharge(world, use)
+		"summon": return _use_summon(world, use)
 		"amulet_box": return _open_amulet_box(world, use)
 		"amulet":
 			problem = _amulet_problem(world, use)
@@ -563,6 +575,44 @@ static func _gather_all(world: Node, use: Dictionary, altar: Vector2) -> Diction
 	if world.get("ai_users") != null: world.ai_users.gather(_gather_point.bind(world, use.rule))
 	result["message"] = "%s · 모두 사신의 제단으로 이동했습니다" % _named(use)
 	return result
+
+# --- 보스 소환 막대·소환석, 시간 충전석 --------------------------------------
+
+static func _summon(id: int, definition: Dictionary, base: Dictionary) -> Dictionary:
+	var npc: int = int(SUMMONED_BOSS.BOSSES[id])
+	var boss: Dictionary = SOURCE.row("NpcClass", npc)
+	var area: Dictionary = SUMMONED_BOSS.place(id)
+	var set_id: int = 0
+	for link: Dictionary in SOURCE.related("SpellBonus", "SpellClassID", int(_item_value(definition, "SpellClassID"))):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID", 0)))
+		if SOURCE.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name") == "NpcSummonSetID": set_id = int(bonus.Value)
+	if set_id <= 0 or boss.is_empty() or boss.get("TestNPC") != false or area.is_empty(): return {}
+	return base.merged({"kind":"summon", "npc":npc, "rect":area.rect, "land_id":int(area.land)})
+
+static func _use_summon(world: Node, use: Dictionary) -> Dictionary:
+	if not _inside(world, int(_item_value(D.definition_id(str(use.id)), "ConsumeTerritoryClassID"))): return _refuse(WRONG_AREA + " · 아이템 보존")
+	var problem: String = SUMMONED_BOSS.refusal(world, int(use.rule.npc), use.rule.rect)
+	if not problem.is_empty(): return _refuse(problem + " · 아이템 보존")
+	var result: Dictionary = _commit(world, use, {})
+	if not result.ok: return result
+	SUMMONED_BOSS.call_boss(world, int(use.rule.npc), use.rule.rect)
+	world._request_play_save()
+	result["message"] = SUMMON_DONE % _named(use)
+	return result
+
+static func _island_stone(definition: Dictionary, base: Dictionary) -> Dictionary:
+	var spec: Dictionary = PROJECTION.source_time_recharge(definition).duplicate(true)
+	if spec.is_empty() or spec.blocked_reasons != ["time_recharge_group_unsupported:%d" % int(spec.group_id)] or int(spec.group.get("TimeLimit", 0)) <= 0 or int(spec.group.get("MaxRechargeTime", 0)) <= 0: return {}
+	spec["activation_status"] = "unrestricted"
+	spec["blocked_reasons"] = []
+	return base.merged({"kind":"recharge", "spec":spec})
+
+static func _use_recharge(world: Node, use: Dictionary) -> Dictionary:
+	var uid: String = use.uid if not str(use.uid).is_empty() else _first_stack(world, use.name)
+	if uid.is_empty(): uid = str(STACK.adopt_plain_balance(world, use.name, use.record).get("id", ""))
+	var owned: Dictionary = STACK.proof(world, uid) if not uid.is_empty() else {}
+	if owned.is_empty() or item_id(owned.record) != int(use.id): return _refuse("선택 물리 개체·잠금·소지 수량 확인 필요 · 아이템 보존")
+	return STACK.use_time_recharge(world, uid, owned, owned.record, use.rule.spec)
 
 # --- 선각자의 깨달음 (permanent) ---------------------------------------------
 
