@@ -291,9 +291,9 @@ func exact(archive: String) -> void:
 	ck(int(w.inventory[leather])==7 and hash_file()==detail_hash,"tooltip deletion cancel also preserves disk and ownership")
 	if not await tap(view._detail_area,"reopen selected details"):return
 	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/ItemDrop_On/Button"),"authored acquisition list"):return
-	var acquisition: Dictionary=h.original_main_ui_status.get("acquisition_popup",{})
-	ck(controller.acquisition_is_open() and acquisition.get("handled",false) and bag.last_acquisition.get("item_class_id")==366 and bag.selected_item==a and int(w.inventory[leather])==7 and hash_file()==detail_hash,"acquisition touch opens the original exact leather source list without use or save")
-	controller.close_acquisition();await frames()
+	var acquisition: Dictionary=bag.last_acquisition.get("native",{})
+	ck(controller.item_tooltip().drop_info_is_open() and acquisition.get("handled",false) and acquisition.get("rows",0)>0 and bag.last_acquisition.get("item_class_id")==366 and bag.selected_item==a and int(w.inventory[leather])==7 and hash_file()==detail_hash,"acquisition touch opens the original exact leather source list without use or save")
+	bag.close_item_info();await frames()
 	var held: Dictionary=w.inventory.duplicate(true)
 	if not await tap(native_button(Chrome.SORT_BUTTON),"authored sort menu"):return
 	ck(view._inventory_scene.source_nodes[Chrome.SORT_OPTIONS].is_visible_in_tree(),"original sort options show only after touch")
@@ -435,8 +435,9 @@ func box_details(reference: String) -> void:
 	var probability: Control = popup_button(popup,"Icon_Set/Probability_On/Btn_Icon")
 	if not ck(is_instance_valid(acquisition) and acquisition.is_visible_in_tree() and is_instance_valid(probability) and probability.is_visible_in_tree(),"acquisition and probabilities are both available in the same box detail"):return
 	if not await tap(acquisition,"box acquisition"):return
-	ck(controller.acquisition_is_open() and bag.last_acquisition.get("item_class_id")==BOX_ID,"acquisition opens for this exact class")
+	ck((popup.drop_info_is_open() or controller.acquisition_is_open()) and bag.last_acquisition.get("item_class_id")==BOX_ID,"acquisition opens for this exact class")
 	controller.close_acquisition()
+	bag.close_item_info()
 	if not await tap(view._detail_area,"reopen box details") or not await tap(popup_button(popup,"Icon_Set/Probability_On/Btn_Icon"),"box probability"):return
 	var rewards: RefCounted = controller.feature_window("box_probability")
 	if not ck(rewards.is_open() and rewards.rows.size()==2,"probability opens the existing exact reward table"):return

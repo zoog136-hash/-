@@ -8,6 +8,7 @@ extends "res://tests/original_boss_presence_main_test.gd"
 const FORMS=preload("res://scripts/monsters/npc_second_form523.gd")
 const BUFF=preload("res://scripts/monsters/required_buff523.gd")
 const DIRECTOR=preload("res://scripts/monsters/boss_director.gd")
+const DUNGEON_BOSS=preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 ## [Land, first form, later forms ..., boss]
 const LIVES: Array=[[47794,[70534,70544],true],[47824,[70554,70564],true],[47111,[64071,64101],true],[47722,[70112,70122],true],[44544,[53571,53064],true],[48482,[76992,77002],true],
 	[22792,[17032,17092],false],[22901,[63082,63192,63282],false],[22901,[63132,63242,63332],false],[47742,[69882,70302],false]]
@@ -127,7 +128,7 @@ func one_life(land: int,forms: Array,boss: bool) -> void:
 	if timed and not boss:
 		slot.remaining=0.0
 		population._spawn_slot(slot)
-		check(not is_instance_valid(slot.monster) and float(slot.remaining)>0.0 and float(population.boss_director.state_for(map_id,slot.region).ready_at)-Time.get_unix_time_from_system()>3000.0,"a hidden monster stays away for its hour, on every visit")
+		check(not is_instance_valid(slot.monster) and float(slot.remaining)>0.0 and absf(float(population.boss_director.state_for(map_id,slot.region).ready_at)-DUNGEON_BOSS.back_at(slot.region,Time.get_unix_time_from_system()))<60.0,"a hidden monster stays away for its hour (before a boss of the 월드 던전: until its day), on every visit")
 
 func play() -> void:
 	root.size=Vector2i(1280,720)

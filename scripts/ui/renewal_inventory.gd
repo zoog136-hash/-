@@ -613,6 +613,15 @@ func _owns_open_item_tooltip(reference: String) -> bool:
 
 func _tooltip_acquisition(reference: String) -> Dictionary:
 	if reference!=selected_item:return {"ok":false}
+	# The original panel stands beside the open detail. A blessing recipe or
+	# an item that is only crafted opens the list with the recipes.
+	var ui: Variant=controller.get("original_main_ui_controller")
+	if _owns_open_item_tooltip(reference) and controller.get_parent().accessory_blessing_recipe(reference).is_empty():
+		var id: int=_item_class_id(_source_info_record(_item_visual_record(reference,_find_item_record(reference))))
+		var shown: Dictionary=ui.item_tooltip().toggle_drop_info(id,controller)
+		if shown.get("handled",false):
+			last_acquisition={"item_class_id":id,"native":shown}
+			return shown
 	close_item_info()
 	_open_acquisition()
 	return {"ok":true}

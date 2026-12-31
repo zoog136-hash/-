@@ -92,13 +92,17 @@ static func _territory_name(id: int) -> String:
 	if territory.is_empty() or territory.get("ShowInSourceList")!=true: return ""
 	return text(int(territory.get("DescID",0)))
 
-## Shown places of one NpcClass, in table order, without repeats.
-static func npc_places(npc_class_id: int) -> Array[String]:
+## Shown places of one NpcClass, in table order, without repeats. `names`:
+## the names read so far (territory -> name), shared by a caller that asks for
+## many monsters: they stand in the same few hundred territories.
+static func npc_places(npc_class_id: int, names: Dictionary = {}) -> Array[String]:
 	var places: Array[String] = []
 	for spawn: Dictionary in SOURCE.related("NpcSpawnPackNpcClassView","NpcClassID",npc_class_id):
 		if int(spawn.get("IsSpawn",0))!=1: continue
 		for link: Dictionary in SOURCE.related("NpcSpawnPackTerritory","NpcSpawnPackID",int(spawn.NpcSpawnPackID)):
-			var name: String = _territory_name(int(link.get("TerritoriesID",0)))
+			var territory: int = int(link.get("TerritoriesID",0))
+			if not names.has(territory): names[territory] = _territory_name(territory)
+			var name: String = names[territory]
 			if not name.is_empty() and name not in places: places.append(name)
 	return places
 
@@ -137,6 +141,7 @@ static func sources(item_class_id: int, trial_dungeon_open: bool = true) -> Dict
 	var seen: Dictionary = {}
 	var monsters: Dictionary = {}
 	var retired_npcs: Dictionary = {}
+	var place_names: Dictionary = {}
 	var total: int = 0
 	var drops: Array = SOURCE.rows_matching("NpcItemDropView","ItemClassID",ids)
 	var added: Array[int] = ADDED_DROPS.npcs_of(item_class_id)
@@ -147,7 +152,7 @@ static func sources(item_class_id: int, trial_dungeon_open: bool = true) -> Dict
 		if npc.is_empty(): continue
 		var npc_name: String = text(int(npc.get("DescId",0)))
 		if npc_name.is_empty(): npc_name = str(npc.get("Name",""))
-		var places: Array[String] = npc_places(int(npc.ID))
+		var places: Array[String] = npc_places(int(npc.ID),place_names)
 		if not trial_dungeon_open and TRIAL_DUNGEON_PLACE in places:
 			var id: int = int(npc.ID)
 			if not retired_npcs.has(id):

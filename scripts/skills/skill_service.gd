@@ -1193,6 +1193,20 @@ func _cast_spell(skill: Dictionary) -> int:
 ## 공포 효과 제거, 선택 대상 해제" (its own text).
 const SHADOW_RECOVERY: int = 57982
 
+## 임페리얼 배리어 37951 -> 88211 -> 87928: "4초 동안 대상의 조작으로 인한 해제
+## 방지". BuffClass 76588 refuses the attacks, casts, items and pick-ups of the
+## player that would end the barrier, as the same rows of a monster's debuff do.
+const BARRIER: int = 37951
+const BARRIER_HOLD: int = 87928
+func _hold_hands(spell: int) -> void:
+	var source523: Object = catalog.source523
+	var buff: int = source523._spell_value(spell, "BuffClassID")
+	var seconds: float = float(source523._spell_value(spell, "SpellBuffDuration"))
+	if buff <= 0 or seconds <= 0.0: return
+	var values: Dictionary = {}
+	for entry: Dictionary in source523.buff_data(buff).get("bonuses", []): values[str(entry.type.Name)] = int(entry.bonus.Value)
+	world.patch523_npc_spells.player_buffs[buff] = {"id":buff, "remaining":seconds, "values":values, "kind":""}
+
 ## "적 타겟팅 해제" of the spell itself, once per cast.
 func _let_go(skill: Dictionary) -> void:
 	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world, false)
@@ -1290,6 +1304,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		Status.cleanse(world.player, ["stun", "hold", "fear"])
 		camouflage.release_pursuers(world, false)
 	_leave_mark(skill, origin)
+	if _cast_spell(skill) == BARRIER: _hold_hands(BARRIER_HOLD)
 	if _cast_spell(skill) == runaway.ASURA: runaway.start(runaway.ASURA_START)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)

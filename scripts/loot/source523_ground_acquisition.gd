@@ -5,6 +5,7 @@ const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Native monster floor -> exact source ownership + removed floor + receipt.
 ## Uses existing data/physical suppliers and the existing full save writer.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
+const DUNGEON_BOSS=preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const Transfer=preload("res://scripts/loot/inventory_ground_transfer.gd")
@@ -40,7 +41,8 @@ static func _proof_problem(item: Dictionary,proof: Dictionary,quantity: int) -> 
 	if RETIRED_ITEMS.record(item):return RETIRED_ITEMS.REASON
 	var id: int=_integer(item.get("source_item_class_id"),1)
 	if _integer(item.get("source_m_item_id"),1)!=id or _integer(proof.get("bless_raw"),1) not in [1,2,3]:return "원본 드랍 품목·축복 식별 불일치"
-	if quantity!=1 or proof.get("quantity_policy")!="host_one" or proof.get("selection_policy")!="host_uniform_distinct_items_then_distinct_variants":return "기존 원본 드랍 수량·선택 정책 확인 필요"
+	# One unit a roll; a boss of the world and master dungeons leaves more.
+	if quantity<1 or quantity>DUNGEON_BOSS.max_quantity() or proof.get("quantity_policy")!="host_one" or proof.get("selection_policy")!="host_uniform_distinct_items_then_distinct_variants":return "기존 원본 드랍 수량·선택 정책 확인 필요"
 	if id<1 or proof.get("source_snapshot")!="patch523" or _integer(proof.get("source_item_class_id"),1)!=id or _integer(proof.get("bless_raw"),1)!=_integer(item.get("source_bless_raw"),1) or _integer(proof.get("required_quest_id"))!=0:return "정확한 원본 드랍 정체·축복·퀘스트 조건 확인 필요"
 	var definition: Dictionary=D.item_definition(item)
 	var raw: Dictionary=definition.get("original_item",{})
