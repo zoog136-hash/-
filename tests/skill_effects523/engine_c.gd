@@ -276,13 +276,13 @@ func ghost_counter() -> void:
 func counter_revenge() -> void:
 	job("암흑기사", ["카운터 리벤지"], "한손검")
 	var enemy = t.spawn(Vector2(32, 0))
-	t.cast("카운터 리벤지")
+	t.skills._keep_always_on()
 	var before: int = enemy.hp
 	t.skills.on_evaded(enemy, "melee")
 	t.check(before - enemy.hp >= 300 and seen("invoke:16512") == 1, "89392: 299 + 1 and the weapon on each evasion, got %d" % (before - enemy.hp))
 	job("암흑기사", ["카운터 리벤지", "카운터 리벤지(어벤져)"], "한손검")
 	enemy = t.spawn(Vector2(32, 0))
-	t.cast("카운터 리벤지")
+	t.skills._keep_always_on()
 	t.skills.on_evaded(enemy, "melee")
 	t.check(seen("invoke:16512") == 0 and seen("invoke:16532") == 1, "the 어벤져 tier replaces it (BuffGroup 1794)")
 

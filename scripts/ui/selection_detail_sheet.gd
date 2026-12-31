@@ -193,7 +193,7 @@ func show_skill() -> void:
 				break
 	title.text=str(selected.get("name",""))
 	title.add_theme_color_override("font_color",UI.grade(str(selected.get("grade","일반"))))
-	category.text=str(selected.get("class",""))+" · "+str(selected.get("grade","일반"))+" · "+("패시브" if owner_view.RULES.is_passive(selected) else "액티브")
+	category.text=str(selected.get("class",""))+" · "+str(selected.get("grade","일반"))+" · "+("패시브" if owner_view.RULES.shown_passive(selected) else "액티브")
 	info_text=raw_skill_text
 	var original: bool=selected.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 	var blocked: bool=bool(selected.get("runtime_blocked",false))
@@ -241,7 +241,7 @@ func show_skill() -> void:
 	elif not bool(selected.get("local_design",false)):
 		var service: TwilightOriginalSkillService = owner_view.hud.get_parent().original_skills
 		var runtime: Dictionary = service.catalog.resolve(selected)
-		if owner_view.RULES.is_passive(runtime): owner_view.use_button.text = "패시브 · 자동 적용"
+		if owner_view.RULES.shown_passive(runtime): owner_view.use_button.text = "패시브 · 자동 적용"
 		elif runtime.get("mode") in ["source_toggle","toggle_proc"]:
 			var enabled: bool = service.progression.is_on(selected) if runtime.mode == "source_toggle" else service.original_procs.is_on(str(runtime.id))
 			owner_view.use_button.text = "OFF · 비활성화" if enabled else "스킬 사용" if runtime.has("attack_change523") else "ON · 활성화"

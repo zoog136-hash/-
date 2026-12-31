@@ -549,7 +549,7 @@ func _process(delta: float) -> void:
 		quick_button.disabled = not registration_error.is_empty()
 		quick_button.tooltip_text = registration_error
 		var original_remain: float = float(world.skill_cooldowns.get(str(selected.name), 0))
-		cooldown.text = "패시브 적용" if RULES.is_passive(effective) and world.original_skills.catalog.owned(selected) else "재사용 %.1f초" % original_remain if original_remain > 0 else "준비됨" if world.original_skills.catalog.owned(selected) else "미습득"
+		cooldown.text = "패시브 적용" if RULES.shown_passive(effective) and world.original_skills.catalog.owned(selected) else "재사용 %.1f초" % original_remain if original_remain > 0 else "준비됨" if world.original_skills.catalog.owned(selected) else "미습득"
 		if str(selected.mode) == "summon" and world.original_skills.summons.active(str(selected.id)): cooldown.text += " · 소환 %.0f초" % world.original_skills.summons.remaining
 		return
 	var remain := float(world.skill_cooldowns.get(str(selected.get("name","")),0))

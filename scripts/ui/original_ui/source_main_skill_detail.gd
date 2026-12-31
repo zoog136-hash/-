@@ -403,7 +403,7 @@ static func _wrapped(text: String) -> PackedStringArray:
 	return parts
 
 static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_percent: int=0) -> Array:
-	var passive: bool=Rules.is_passive(skill)
+	var passive: bool=Rules.shown_passive(skill)
 	var rows: Array=[["종류","패시브" if passive else "액티브"]]
 	var job: String=str(skill.get("display_class",record.get("class","")))
 	if not job.is_empty():rows.append(["클래스",job])

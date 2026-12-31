@@ -306,7 +306,10 @@ func audit_job(job: String) -> void:
 		var resolved: Dictionary = c.resolve(record)
 		var passive: bool = RULES.is_passive(resolved)
 		if not passive and str(resolved.get("mode","")) != "upgrade":
-			if view.use.disabled and not str(view.use.tooltip).begins_with("Lv."): found.append("스킬 사용 비활성: " + str(view.use.tooltip))
+			# 카운터 리벤지 is always on: its button only waits for an evasion.
+			if resolved.has("reference_always_on"):
+				if not view.use.disabled or str(view.use.text) != "패시브 · 자동 적용": found.append("상시 기술 표시: " + str(view.use))
+			elif view.use.disabled and not str(view.use.tooltip).begins_with("Lv."): found.append("스킬 사용 비활성: " + str(view.use.tooltip))
 			if view.quick.disabled: found.append("퀵슬롯 비활성: " + str(view.quick.tooltip))
 			var registration: String = world._quickslot_registration_error("skill", str(record.name))
 			if not registration.is_empty() and not (service.stackable.handles(resolved)): found.append("퀵슬롯 등록 오류: " + registration)
