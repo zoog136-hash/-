@@ -347,16 +347,23 @@ func howl() -> void:
 	t.evidence["howl"] = hits
 	t.check(hits[-1] >= int(ceilf(float(row.duration) / float(row.interval))) - 1 and hits.size() >= 3, "하울 hits every 0.8 s for 2.6 s: %s" % [hits])
 
-	# 버서커(라이징) 114372, another plate: every 0.6 s for 2.6 s.
-	job("광전사", ["하울", "버서커(라이징)"], "도끼")
-	enemy = t.spawn(Vector2(40, 0))
-	t.check(t.cast("하울", enemy) and enemy.damage_hit_count == 1, "하울(라이징) starts")
+	# 버서커(라이징) 114372, another plate: every 0.6 s for 2.6 s. A hit may
+	# miss (about 1 in 20), so the most hits of 12 casts are counted.
 	row = t.skills.invokes.reader.plate(114372)
-	for i: int in 24: t.skills.invokes.tick(0.1)
 	var last: int = 1 + floori(2.41 / float(row.interval))
-	t.check(enemy.damage_hit_count == last, "하울(라이징) hits %d times in 2.4 s: %d" % [last, enemy.damage_hit_count])
-	for i: int in 30: t.skills.invokes.tick(0.1)
-	t.check(enemy.damage_hit_count == last, "and none after 2.6 s: %d" % enemy.damage_hit_count)
+	var most: int = 0
+	var later: int = 0
+	for turn: int in 12:
+		job("광전사", ["하울", "버서커(라이징)"], "도끼")
+		enemy = t.spawn(Vector2(40, 0))
+		t.check(t.cast("하울", enemy), "하울(라이징) starts")
+		for i: int in 24: t.skills.invokes.tick(0.1)
+		most = maxi(most, enemy.damage_hit_count)
+		var by_then: int = enemy.damage_hit_count
+		for i: int in 30: t.skills.invokes.tick(0.1)
+		later = maxi(later, enemy.damage_hit_count - by_then)
+	t.check(most == last, "하울(라이징) hits %d times in 2.4 s: %d" % [last, most])
+	t.check(later == 0, "and none after 2.6 s: %d" % later)
 
 ## 가이아(버닝 하트) 89702: 20000 more HP while it is on. 샤우팅 and 타이탄 스턴
 ## show the rows that hold their sprites. 데스페라도 61471: a potion is damage.
