@@ -213,6 +213,23 @@ func picked() -> void:
 			catalog.stat("hp")
 			var got: Array = line[4].call()
 			check(str(got) == str(line[6] if stage > 0 else line[5]), "%s stage %d: %s" % [line[1][-1], stage, got])
+	# 다크 언데드's card and 카운터 리벤지(다크로드)'s own leave the MR of 65121 as it is.
+	learned_only("암흑기사", ["다크 언데드", "카운터 리벤지", "카운터 리벤지(다크로드)"], "양손검")
+	var borrowed := func() -> Array:
+		skills._open_stage(record("카운터 리벤지"), 88902, [], false, 5.0)
+		var part: Dictionary = skills.stages[str(record("카운터 리벤지").id)].skill.approx_child
+		while int(part.get("spell_id", 0)) != 65121 and part.has("next"): part = part.next
+		skills.stages.clear()
+		return [int(part.spell_id), part.modifiers, skills.invokes.of("spell")[0].nodes[0].modifiers.get("mr", 0.0)]
+	catalog.stat("hp")
+	var plain: Array = borrowed.call()
+	for card: int in [34982, 35032]:
+		raise(card_row(card), 3)
+		catalog.stat("hp")
+		var got: Array = borrowed.call()
+		check(got[0] == 65121 and got[1] == plain[1] and (got[2] != plain[2]) == (card == 34982), "%d stage 3: 65121 lays %s, 다크 언데드 MR %s" % [card, got[1], got[2]])
+		raise(card_row(card), 0)
+		catalog.stat("hp")
 	# 다크 소울(어벤져): another user's kill heals 60 + 9 % of the maximum.
 	learned_only("암흑기사", ["다크 소울", "다크 소울(어벤져)"], "양손검")
 	var victim: TwilightMonster = spawn(Vector2(64, 0))
