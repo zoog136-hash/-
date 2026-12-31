@@ -233,10 +233,9 @@ func current_groups()->Array[int]:
  return result
 func owns_dual()->bool:return _learned_of(DUAL_CHOICE)
 func _second(row:Dictionary)->int:
- var value:Variant=row.get('second')
- if not (value is int or value is float) or not is_finite(float(value)):return 0
+ var second:int=_source_id_value(row.get('second'))
  var class_id:int=int(CLASS_IDS.get(str(world.job_class),-1))
- return int(value) if settings.any(func(entry:Dictionary)->bool:return int(entry.GameClassID)==class_id and int(entry.SpellGroupID)==int(value)) else 0
+ return second if settings.any(func(entry:Dictionary)->bool:return int(entry.GameClassID)==class_id and int(entry.SpellGroupID)==second) else 0
 ## The choice `group` would push out, 0 when none.
 func pushed_out()->int:
  if not owns_dual():return current_group()

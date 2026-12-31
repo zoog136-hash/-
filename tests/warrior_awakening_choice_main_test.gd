@@ -109,7 +109,7 @@ func _two(on: Callable) -> void:
 	check(groups.current_groups() == held,"with it again both")
 	# A second that is no group of the class is none, and the save stays good.
 	var kept: Dictionary = groups.export_state()
-	for wrong: Variant in [5, 999999, "x", null, -1.5, held[0]]:
+	for wrong: Variant in [5, 999999, "x", null, -1.5, held[1] + 0.7, held[0]]:
 		var odd: Dictionary = kept.duplicate(true)
 		odd.classes["투사"].second = wrong
 		groups.restore(odd)
