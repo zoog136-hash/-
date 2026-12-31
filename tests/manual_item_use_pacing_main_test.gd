@@ -263,7 +263,7 @@ func _while_taps_wait(w: Node) -> void:
 			if dialog.name == "TwilightConfirmation" and dialog.has_method("dismiss"): dialog.dismiss()
 		for i: int in 3: await process_frame
 	if ck(_two_slots(w, POTION), "AUTO: items stored"):
-		for index: int in 2: w.quickslots[index]["auto"] = true
+		for slot: Dictionary in [w.quickslots[0], w.quickslots[1]]: slot.merge({"id":str(slot.id).get_slice("@@@", 0), "auto":true}, true)
 		w.set_consumable_auto_settings({"hp_enabled":true, "hp_percent":70})
 		await process_frame
 		w._manual_use_queue = [["quickslot", w.quickslots[0].id, "", w.quickslots[0], null]]
@@ -276,13 +276,15 @@ func _while_taps_wait(w: Node) -> void:
 		w._run_auto_item_quickslots(0.1)
 		ck(_used(w, POTION) == 1, "AUTO: a tapped potion is left to its tap: %d used" % _used(w, POTION))
 		w._manual_use_queue = []
-	if ck(_two_slots(w, 121713), "AUTO: boxes stored"):
-		w.quickslots[1]["auto"] = true
+	if ck(_two_slots(w, 8511), "AUTO: boxes stored"):
+		# An AUTO slot names its item, not one stack.
+		w.quickslots[1] = {"kind":"item", "id":str(w.quickslots[1].id).get_slice("@@@", 0), "auto":true}
 		for waits: bool in [true, false]:
 			w._manual_use_queue = [["quickslot", w.quickslots[0].id, "", w.quickslots[0], null]] if waits else []
+			w._finish_background_save(true)
 			w.auto_item_clock = 0.0; w._auto_box_wait = 0.0; w._manual_item_use_frame = -1
 			w._run_auto_item_quickslots(0.1)
-			ck(_used(w, 121713) == (0 if waits else 1), "AUTO: a box waits for the taps (%s): %d used" % [waits, _used(w, 121713)])
+			ck(_used(w, 8511) == (0 if waits else 1), "AUTO: a box waits for the taps (%s): %d used" % [waits, _used(w, 8511)])
 		w._finish_background_save(true)
 		w.set_consumable_auto_settings({"hp_enabled":false})
 	if ck(_two_slots(w, POTION), "level: items stored"):
