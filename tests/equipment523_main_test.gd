@@ -1,10 +1,18 @@
 extends SceneTree
-## Actual Main integration with explicitly supplied ownership fixtures.
-## This does not prove production acquisition, original art, or all source effects.
+## 장비 가공 (축복 세공) on actual Main, with explicitly supplied ownership
+## fixtures: the rules of the original pack installed, one transaction through the
+## functions the original enchant window calls, a save that fails, the committed
+## save read by a fresh Main and by a separate process.
+## No window of the game offers 축복 세공 now (the old equipment523 form is no longer
+## mounted), so nothing is touched here. Smelting is touched in its original window
+## by native_smelt_inventory_main_test.
+##   godot --headless --path . --script res://tests/equipment523_main_test.gd -- --source523-pack=<root>
 const QA = preload("res://tests/qa_class_selection.gd")
 const Smith = preload("res://scripts/equipment523/smith_smelt.gd")
 const Common = preload("res://scripts/equipment523/common.gd")
 const PackStore = preload("res://scripts/equipment523/pack_store.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const RELOAD: String = "--equipment523-reload-proof"
 var checks: int = 0
 var failures: Array[String] = []
 var chosen_source: int = 0
@@ -15,7 +23,7 @@ const MATERIAL: String = "equipment523-main-material"
 const PROOF: String = "user://equipment523-main-proof.json"
 
 func _initialize() -> void:
-	call_deferred("reload_proof" if "--equipment523-reload-proof" in OS.get_cmdline_user_args() else "run")
+	call_deferred("reload_proof" if RELOAD in OS.get_cmdline_user_args() else "run")
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -52,7 +60,11 @@ func unchanged(world: Node, before: Variant, before_rng: int, before_disk: Strin
 	return changed.is_empty() and rng_same and disk_same
 
 func run() -> void:
-	check(not OS.get_environment("TWILIGHT_SOURCE_MAP_PACK").is_empty(),"explicit verified source-map pack")
+	var bundled: String = OS.get_environment(PackStore.GAME_PACK_ENV)
+	if bundled.is_empty():
+		print("EQUIPMENT523_MAIN_RESULT "+JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},false,"equipment processing on actual Main")))
+		quit(0)
+		return
 	var scene: PackedScene = load("res://Main.tscn")
 	check(scene != null,"actual Main loads")
 	if scene == null:
@@ -70,22 +82,18 @@ func run() -> void:
 		await process_frame
 		finish()
 		return
-	var source_path: String = ""
-	var source_sha: String = ""
-	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--equipment523-rules="): source_path = arg.trim_prefix("--equipment523-rules=")
-		if arg.begins_with("--equipment523-sha256="): source_sha = arg.trim_prefix("--equipment523-sha256=")
+	check(service.store.sha256 == PackStore.GAME_PACK_RULES_SHA256 and service.store.effects_sha256 == PackStore.GAME_PACK_EFFECTS_SHA256,"the game pack's own rules and effects are in use")
+	var source_sha: String = service.store.sha256
 	var install_ownership: Variant = normalized([world.inventory,world.item_instances,world.gold])
 	world._equipment523_open()
 	await process_frame
-	var installer: Control = world.hud.equipment523_view
-	installer._path.text = source_path
-	installer._sha.text = source_sha
-	installer._path.text_changed.emit(source_path)
-	installer._sha.text_changed.emit(source_sha)
-	check(not installer._install.disabled,"actual UI enables installation for the supplied file and SHA")
-	installer._install.pressed.emit()
-	check(FileAccess.file_exists(PackStore.POINTER) and FileAccess.get_sha256(PackStore.ROOT+"/"+source_sha+"/rules.json") == source_sha,"actual install UI copies a verified private pack and persists its active pointer")
+	check(not is_instance_valid(world.hud.equipment523_view),"the old processing form stays closed")
+	world.hud.equipment523_install_requested.emit(bundled.path_join("rules.json"),"0".repeat(64))
+	check(not FileAccess.file_exists(PackStore.POINTER) and service.store.sha256 == source_sha,"a wrong SHA installs nothing and keeps the rules in use")
+	world.hud.equipment523_install_requested.emit(bundled.path_join("rules.json"),source_sha)
+	check(FileAccess.file_exists(PackStore.POINTER) and FileAccess.get_sha256(PackStore.ROOT+"/"+source_sha+"/rules.json") == source_sha,"the install request copies a verified private pack and persists its active pointer")
+	world.hud.equipment523_install_requested.emit(bundled.path_join("effects.json"),PackStore.GAME_PACK_EFFECTS_SHA256)
+	check(service.store.sha256 == source_sha and service.store.effects_sha256 == PackStore.GAME_PACK_EFFECTS_SHA256,"and its verified effects")
 	check(normalized([world.inventory,world.item_instances,world.gold]) == install_ownership,"pack installation preserves inventory and wallet")
 	var fixture: Dictionary = choose_fixture(world)
 	check(not fixture.is_empty(),"at least one registered equipment family has a complete executable source pool")
@@ -120,28 +128,21 @@ func run() -> void:
 	var before_rng: int = world.rng.state
 	var other_before: Variant = normalized(world.item_instances[OTHER])
 	var before_stats: Dictionary = stats(world)
-	world._equipment523_open()
-	await process_frame
-	var view: Control = world.hud.equipment523_view
-	check(is_instance_valid(view),"production equipment523 menu mounts its actual UI")
-	view._kind.select(1)
-	view._kind.item_selected.emit(1)
-	check(select(view._target,TARGET) and select(view._material,MATERIAL),"actual UI selects the exact target and material physical IDs")
-	view._preview.pressed.emit()
-	check(not view._confirm.disabled and view._commit.disabled,"preview exposes costs and requires consumption confirmation")
-	view.get_node("ContentScroll").find_child("CancelOperation",true,false).pressed.emit()
-	check(unchanged(world,before,before_rng,before_disk),"actual UI cancel preserves ownership, wallet, RNG and save bytes")
-	view._preview.pressed.emit()
-	view._confirm.button_pressed = true
-	check(not view._commit.disabled,"actual confirmation enables one execution")
+	var action: Dictionary = {"kind":"bless_reinforcement","target_id":TARGET,"material_ids":[MATERIAL]}
+	var quoted: Dictionary = world.native_smelt523_quote(action)
+	check(quoted.get("ok",false) and not quoted.get("costs",[]).is_empty(),"the exact target and material get a quote with its costs: %s"%str(quoted.get("error","")))
+	check(unchanged(world,before,before_rng,before_disk),"a quote preserves ownership, wallet, RNG and save bytes")
+	var strange: Dictionary = action.merged({"material_ids":[OTHER]},true)
+	check(not world.native_smelt523_commit(strange).get("ok",false) and unchanged(world,before,before_rng,before_disk),"equipment is not taken as the material, nothing changes")
 	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
-	view._commit.pressed.emit()
+	check(world.native_smelt523_quote(action).get("ok",false) and not world.native_smelt523_commit(action).get("ok",false),"a save that cannot be written fails the transaction")
 	check(unchanged(world,before,before_rng,before_disk),"production atomic writer failure preserves live state, RNG and exact durable bytes")
 	world.equipment_collections.test_save_writer = Callable()
-	view._preview.pressed.emit()
-	view._confirm.button_pressed = true
-	view._commit.pressed.emit()
-	check(world.item_instances[TARGET].equipment523.has("bless_reinforcement"),"actual UI commit stores the new namespace on one physical item")
+	check(world.native_smelt523_quote(action).get("ok",false),"it can be asked again")
+	var done: Dictionary = world.native_smelt523_commit(action)
+	check(done.get("ok",false),"the transaction is committed: %s"%str(done.get("error","")))
+	check(int(world.gold) == int(before[2])-int(quoted.get("gold_cost",0)),"the quoted Adena is paid")
+	check(world.item_instances[TARGET].equipment523.has("bless_reinforcement"),"the commit stores the new namespace on one physical item")
 	check(world.item_instances[TARGET].get("equipment523_last_processing",{}).get("consumer_data_sha256") == source_sha,"actual processed item records its verified consumer data digest")
 	check(normalized(world.item_instances[OTHER]) == other_before,"another physical instance of the same item retains every option")
 	check(world.item_instances[TARGET].equipment523.unrelated_fixture.preserve == TARGET and world.item_instances[TARGET].unrelated_fixture_option == 17,"unrelated target namespaces and options survive")
@@ -186,7 +187,19 @@ func run() -> void:
 		proof_file.close()
 	world.queue_free()
 	await process_frame
+	separate_process()
 	finish()
+
+## The same profile read by a new process, as after an app restart.
+func separate_process() -> void:
+	var arguments: PackedStringArray = ["--headless","--path",ProjectSettings.globalize_path("res://"),"--script","res://tests/equipment523_main_test.gd","--",RELOAD]
+	arguments.append_array(OS.get_cmdline_user_args())
+	var output: Array = []
+	var code: int = OS.execute(OS.get_executable_path(),arguments,output,true)
+	var lines: PackedStringArray = "".join(output).split("\n")
+	var shown: Array = Array(lines).filter(func(line: String) -> bool: return line.contains("EQUIPMENT523_MAIN_") or line.contains("SCRIPT ERROR"))
+	for line: String in shown: print("RELOAD "+line)
+	check(code == 0 and shown.any(func(line: String) -> bool: return line.contains("FRESH_PROCESS_ACTIVE_PACK_CACHE_AND_SAVE")),"a separate process restores the same save: exit %d"%code)
 
 func reload_proof() -> void:
 	check(FileAccess.file_exists(PROOF),"separate-process proof from the first run exists")
@@ -247,14 +260,6 @@ func changes_stats(effects: Array) -> bool:
 			if float(effect.get(key,0)) != 0: return true
 	return false
 
-func select(option: OptionButton, id: String) -> bool:
-	for index: int in range(option.item_count):
-		if str(option.get_item_metadata(index)) == id:
-			option.select(index)
-			option.item_selected.emit(index)
-			return true
-	return false
-
 func same_stats(world: Node, expected: Dictionary) -> bool:
 	# The JSON proof stores PackedStringArray as Array; compare its saved form.
 	var actual: Dictionary = JSON.parse_string(JSON.stringify(stats(world),"",true,true))
@@ -275,6 +280,6 @@ func stats(world: Node) -> Dictionary:
 	snapshot["experience_multiplier"] = world._experience_multiplier()
 	return snapshot
 
-func finish(scope: String = "ACTUAL_MAIN_UI_SAVE_NODE_RELOAD_WITH_EXPLICIT_OWNERSHIP_FIXTURES") -> void:
+func finish(scope: String = "ACTUAL_MAIN_SAVE_NODE_AND_PROCESS_RELOAD_WITH_EXPLICIT_OWNERSHIP_FIXTURES") -> void:
 	print("EQUIPMENT523_MAIN_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"source_item_id":chosen_source,"fixture_rng_seed":chosen_seed,"scope":scope}))
 	quit(0 if failures.is_empty() else 1)
