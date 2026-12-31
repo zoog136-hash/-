@@ -453,6 +453,8 @@ static func _exclusive_group(buff_row: Dictionary) -> Dictionary:
 	if SOURCE_ROWS.row("BuffGroup", id).get("IsAllowOverlap") == true: return {}
 	return {"id":id,"overlap":false,"priority":int(buff_row.get("BuffGroupPriority",0)),"buff_id":int(buff_row.get("ID",0))}
 
+const HALLUCINATION_LOOK: int = 2622 # StatusEffect of 77112: the caster is drawn half transparent
+
 ## The stat rows of one buff worn by the caster: {rows, weapons, ignored,
 ## flags}. `unread` counts the rows that are neither read nor neutral.
 func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
@@ -468,6 +470,7 @@ func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
 		var name: String = str(entry.get("type",{}).get("Name",""))
 		var bonus: Dictionary = entry.get("bonus",{})
 		if name == "CannotUseAutoSystem": result.flags["no_auto"] = true
+		if name == "StatusEffectID" and int(bonus.get("Value",0)) == HALLUCINATION_LOOK: result.flags["translucent"] = 1
 		if name in ["WeaponType","WeaponGroup"] and int(bonus.get("BonusApplicationTypeID",0)) == 0 and _source_integer(bonus.get("Value")):
 			result.weapons.append_array([int(bonus.Value)] if name == "WeaponType" else weapon_group_types(int(bonus.Value)))
 			continue
@@ -2017,6 +2020,11 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 ## is after the caster let go. Its own row, or the row of a spell its bundle runs
 ## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 is a condition node: both
 ## spells it picks from, 105411 and 105451, have the row.
+## So does a buff with StopActionByTargetting (쉐도우 하이딩 "NPC 타겟팅 즉시 해제",
+## 앱솔루트 배리어, 할루시네이션 77112).
+func _stops_pursuers(buff_id: int) -> bool:
+	return buff_data(buff_id).get("bonuses",[]).any(func(entry: Dictionary) -> bool:
+		return str(entry.type.get("Name","")) == "StopActionByTargetting" and int(entry.link.get("MinSpellLevel",0)) == 0 and int(entry.bonus.get("Value",0)) == 1)
 const LETS_GO_NODES: Dictionary = {17514:105411}
 var _lets_go: Dictionary = {}
 var _lets_go_generation: int = -1
@@ -2025,7 +2033,7 @@ func lets_go(spell_id: int, depth: int = 2) -> bool:
 	if generation != _lets_go_generation: _lets_go.clear(); _lets_go_generation = generation
 	if not _lets_go.has(spell_id):
 		var values: Dictionary = _spell_values(int(LETS_GO_NODES.get(spell_id, spell_id)))
-		_lets_go[spell_id] = values.get("RemoveSelectedBySpell",[]) == [1] \
+		_lets_go[spell_id] = values.get("RemoveSelectedBySpell",[]) == [1] or values.get("BuffClassID",[]).any(_stops_pursuers) \
 			or depth > 0 and values.get("SpellClassID",[]).any(func(child: int) -> bool: return lets_go(child, depth - 1))
 	return _lets_go[spell_id]
 
