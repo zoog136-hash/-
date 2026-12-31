@@ -133,6 +133,7 @@ func prepare(names: Array, level: int = 90) -> void:
 	skills.toggles.clear()
 	world.skill_cooldowns.clear()
 	world.active_skill_buffs.clear()
+	world.patch523_npc_spells.player_buffs.clear() # 임페리얼 배리어 holds the hands for 4 s
 	world._invalidate_equipment_static()
 
 func spawn(offset: Vector2) -> TwilightMonster:

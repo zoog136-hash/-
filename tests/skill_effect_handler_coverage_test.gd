@@ -347,6 +347,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if service.spell_move.busy(): service.spell_move.tick(0.5)
 	service.summons.clear()
 	world.active_skill_buffs.clear()
+	world.patch523_npc_spells.player_buffs.clear() # 임페리얼 배리어 holds the hands for 4 s
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	world.skill_cooldowns.clear()
