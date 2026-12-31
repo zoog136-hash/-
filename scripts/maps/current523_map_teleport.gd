@@ -18,6 +18,7 @@ extends RefCounted
 ## world.current523_map_teleport runs Land entry checks, prepares terrain and
 ## saves the currency debit with the successful arrival.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const ID_PREFIX: String = "m523area:"
 const ADENA: int = 1
@@ -76,7 +77,7 @@ static func _destination(area: Dictionary) -> Dictionary:
 	var territory: Dictionary = DEF.row("Territories", territory_id)
 	if territory.is_empty(): return {}
 	var land_id: int = int(territory.get("LandID", -1))
-	if land_id < 0 or DEF.row("Land", land_id).is_empty(): return {}
+	if land_id < 0 or FISHING.land(land_id) or DEF.row("Land", land_id).is_empty(): return {}
 	var bounds: Array = [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
 	if bounds[2] < bounds[0] or bounds[3] < bounds[1]: return {}
 	var min_level: int = 1
