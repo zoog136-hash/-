@@ -1173,7 +1173,7 @@ const SHADOW_RECOVERY: int = 57982
 
 ## "적 타겟팅 해제" of the spell itself, once per cast.
 func _let_go(skill: Dictionary) -> void:
-	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
+	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world, false)
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1266,7 +1266,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	_let_go(skill)
 	if weak and _cast_spell(skill) == SHADOW_RECOVERY:
 		Status.cleanse(world.player, ["stun", "hold", "fear"])
-		camouflage.release_pursuers(world)
+		camouflage.release_pursuers(world, false)
 	_leave_mark(skill, origin)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
