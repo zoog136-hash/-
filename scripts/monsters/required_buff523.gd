@@ -6,6 +6,9 @@ extends RefCounted
 ## (EarthObjectBuffCost 122) for 7,200 s; it only runs there (ValidLand 44544).
 ## Without it the boss loses no HP and AUTO passes it by. AI users count as having
 ## it (user decision 2026-12-31).
+## A buff no town NPC gives is not asked for: 기르타스 and 진 기르타스 (64852, 64862)
+## name 62142 용자의 증명, which nothing in this game hands out, and the paid raid
+## could not be won. The same for 파푸리온's 에바의 삼지창 (61063).
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NEEDED_TYPE: int = 421
 const DURATION_TYPE: int = 34
@@ -24,9 +27,13 @@ static func needed(npc_id: int) -> int:
 	if _needed.has(npc_id): return _needed[npc_id]
 	var buff: int = 0
 	for row: Dictionary in SOURCE.related("NpcAttribute", "NpcClassID", npc_id):
-		if int(row.get("NpcAttributeTypeID", 0)) == NEEDED_TYPE: buff = int(row.get("Value", 0))
+		if int(row.get("NpcAttributeTypeID", 0)) == NEEDED_TYPE and _is_given(int(row.get("Value", 0))): buff = int(row.Value)
 	if not SOURCE.not_installed(): _needed[npc_id] = buff
 	return buff
+
+## Whether some town NPC gives this buff (given_by).
+static func _is_given(buff: int) -> bool:
+	return SOURCE.related("EarthObjectUnit", "Value", buff).any(func(row: Dictionary) -> bool: return int(row.get("UnitID", 0)) == BUFF_UNIT)
 
 static func held(world: Object, buff: int) -> bool:
 	var buffs: Variant = world.get("active_item_buffs") if is_instance_valid(world) else null

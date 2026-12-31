@@ -71,7 +71,16 @@ func rules() -> void:
 	var stack: String = FileAccess.get_file_as_string("res://scripts/loot/current523_native_stack.gd")
 	check(stack.contains('if spec.kind=="fixed_card":return use_fixed_card(world,uid,selected_owned,record,spec,held_test_card)'), "a quest-held fixed card uses the native card owner")
 	check(stack.contains('var paid: Dictionary=QUEST_CONSUME.stage(world,[request],str(SOURCE.identity().source_sha256),held_test_card) if is_quest else stage_debit(world,[request])') and stack.contains('if is_quest and not QUEST_CONSUME.matches_payload(world,paid,payload,held_test_card):return _failure("퀘스트 카드'), "a quest card is debited through the quest ledger")
-	check(stack.contains('var payload: Dictionary=paid.overrides.duplicate(true);payload["consumable_state"]=state;payload["original_skill_state"]=learned'), "the quest skill book candidate is compared unchanged")
+	check(stack.contains('var payload: Dictionary=SNAPSHOT.copy_sharing_locked(paid.overrides);payload["consumable_state"]=state;payload["original_skill_state"]=learned'), "the quest skill book candidate is a copy of the staged debit")
+	# The copy equals the staged debit and changing it leaves the debit alone.
+	var record: Dictionary = {"name":"책"}
+	record.make_read_only()
+	var debit: Dictionary = {"inventory":{"책":2}, "item_instances":{"a":{"record":record, "quantity":2, "receipt":{"used":1}}}}
+	var staged: Dictionary = debit.duplicate(true)
+	var candidate: Dictionary = preload("res://scripts/save/owned_snapshot.gd").copy_sharing_locked(debit)
+	check(candidate == debit, "the quest skill book candidate is compared unchanged")
+	candidate.inventory["책"] = 1; candidate.item_instances.a.quantity = 1; candidate.item_instances.a.receipt.used = 2; candidate.item_instances["b"] = {}
+	check(debit == staged and candidate != debit, "a changed candidate neither reaches the staged debit nor compares equal")
 	check(stack.contains('SOURCE.approximated_item(original_item)!=SOURCE.row("ItemClass"'), "the held bag/card row check reads the approved approximation")
 	var provider: String = FileAccess.get_file_as_string("res://scripts/quests/quest_item_provider238.gd")
 	var routing = PROVIDER.new()

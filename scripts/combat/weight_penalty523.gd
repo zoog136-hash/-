@@ -1,16 +1,22 @@
 extends RefCounted
-## ConstantData 342 WeightPenaltyLevel2 (82): above this share of the carrying
-## capacity normal attacks and spell casts are refused (UIErrorTextData 1231,
-## 1261, 1381 through ErrorMessage of the attack and spell protocols).
-## Potions, shops, the warehouse and sales are no part of the rule.
+## Above LIMIT_PERCENT of the carrying capacity normal attacks and spell casts
+## are refused (UIErrorTextData 1231, 1261, 1381 through ErrorMessage of the
+## attack and spell protocols). Potions, shops, the warehouse and sales are no
+## part of the rule.
+##
+## User decision 2026-12-31: "공격제한은 무게 83% 초과일 때만 해." Exactly 83%
+## still attacks. The original ConstantData 342 WeightPenaltyLevel2 is 82 and
+## is not read here; shown() puts 83 into the original sentences that name 82.
+## The pickup limit (49/82%), the shop's 82.9% and the recovery limit (50%) are
+## rules of their own and keep their numbers.
 ##
 ## Everything here reads the published character sheet (hud.character_state):
 ## its weight and capacity change with the bag, the worn items and the buffs
 ## only, so a check never adds the bag up again.
-const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const TEXT = preload("res://scripts/ui/use_refusal_text.gd")
-const LEVEL2_CONSTANT_ID: int = 342
-const LEVEL2_PERCENT: int = 82
+const LIMIT_PERCENT: int = 83
+## The number in the original sentences below.
+const ORIGINAL_PERCENT: int = 82
 const ATTACK := [TEXT.ERROR_TABLE, 1231, "무게 게이지가 82%를 넘어 공격할 수 없습니다. 소지품을 정리해주세요."]
 const RANGED_ATTACK := [TEXT.ERROR_TABLE, 1261, "무게 게이지가 82%를 넘어 공격할 수 없습니다. 소지품을 정리해주세요."]
 const SPELL := [TEXT.ERROR_TABLE, 1381, "무게 게이지가 82%를 넘어 마법 스킬을 사용할 수 없습니다. 소지품을 정리해주세요."]
@@ -20,7 +26,10 @@ const UNABLE := [TEXT.TEXT_TABLE, 42752, "소지품 무게가 {0}%를 넘어 행
 const UNABLE_LABEL := [TEXT.TEXT_TABLE, 31443, "행동불가"]
 ## Sheet field: the character attacks and casts above the limit.
 const FREE_KEY: String = "attack_over_weight"
-## BonusType 331 AttackAbleOverWeight: the collection stat key
+## Name of BonusType 331; its sentence is "무게 82% 이상일 때 공격 가능".
+const FREE_BONUS: String = "AttackAbleOverWeight"
+const FREE_BONUS_ID: int = 331
+## BonusType 331: the collection stat key
 ## (item_book523_runtime) of item collection 28172, and 헤라클레스 113902,
 ## whose learned passive (113962 -> BuffClass 89372) carries it, and the top 10
 ## of the 랭킹 (exp_rank_source523). Its other rows have no owner here: a test armour
@@ -32,18 +41,19 @@ const FREE_SPELLS: Array[int] = [113902]
 ## 고스트 렐릭 92903. The others are effects a skill sets off (고스트 카운터,
 ## 타이탄, 패러독스, 드래곤 아머(임팩트)) and never ask for a cast.
 const IGNORING_SPELLS: Array[int] = [74, 62714, 62734, 62774, 63184, 63194, 92903, 93233, 114292, 114302, 114312, 123802]
-static var _percent: int = 0
 
-static func percent() -> int:
-	if _percent == 0:
-		var value: Variant = null if SOURCE.not_installed() else SOURCE.row("ConstantData", LEVEL2_CONSTANT_ID).get("Value")
-		_percent = int(value) if value != null and int(value) > 0 else LEVEL2_PERCENT
-	return _percent
+## One of the original sentences above, as the player reads it.
+static func sentence(entry: Array) -> String:
+	return shown(TEXT.original(entry))
 
-## "82%를 넘어": exactly 82% is still allowed. Weights are multiples of the
+## An original sentence about this rule with its limit instead of the 82%.
+static func shown(text: String) -> String:
+	return text.replace("%d%%" % ORIGINAL_PERCENT, "%d%%" % LIMIT_PERCENT)
+
+## Exactly the limit is still allowed. Weights are multiples of the
 ## bag unit, far coarser than the margin for the float.
 static func above(weight: float, capacity: float) -> bool:
-	return capacity > 0.0 and weight * 100.0 > capacity * percent() + 0.000001
+	return capacity > 0.0 and weight * 100.0 > capacity * LIMIT_PERCENT + 0.000001
 
 ## The sheet's character neither attacks nor casts.
 static func unable(sheet: Dictionary) -> bool:
@@ -59,7 +69,7 @@ static func attacks_freely(world: Node) -> bool:
 		if not record.is_empty() and catalog.owned(record): return true
 	return false
 
-## 랭킹 bonus '무게 82% 이상일 때 공격 가능' of the player.
+## 랭킹 bonus '무게 82% 이상일 때 공격 가능' (shown as 83%) of the player.
 static func _ranked(world: Node) -> bool:
 	var users: Variant = world.get("ai_users")
 	return users is Object and users.get("state") is Object and int(users.state.ranking.buff_value("player", "attack_over_weight")) > 0
@@ -70,4 +80,4 @@ static func ignores_weight(world: Node, skill: Dictionary) -> bool:
 	return binding is Dictionary and int(binding.get("spell_id", 0)) in IGNORING_SPELLS
 
 static func unable_text() -> String:
-	return TEXT.original(UNABLE).replace("{0}", str(percent()))
+	return TEXT.original(UNABLE).replace("{0}", str(LIMIT_PERCENT))

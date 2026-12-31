@@ -728,6 +728,11 @@ func _stage_roots() -> Array:
 		for rule: Dictionary in _plain523.estimated_rules.values():
 			var runs: Array = [int(rule.get("effect_spell", 0)), int(rule.get("runtime", {}).get("effect_spell523", 0))].filter(func(run: int) -> bool: return run > 0)
 			if not runs.is_empty(): _stages.also[int(rule.spell_id)] = _stages.also.get(int(rule.spell_id), []) + runs
+		# 컨트롤 오라: one spell for each number of other auras.
+		var direct: Dictionary = _plain523.approx_rules().get("basic_passives", {}).get("direct", {})
+		for id: String in direct:
+			if direct[id].has("steps"): _stages.also[_plain523._source_spell(id)] = direct[id].steps.spells.map(func(spell: float) -> int: return int(spell))
+		_stages.also[45192] = _stages.also.get(45192, []) + [119862] # 엘리멘탈 스턴 -> what the guardian does when it fails
 	return roots
 
 func _find_stages(roots: Array) -> Dictionary:

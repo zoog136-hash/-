@@ -145,7 +145,7 @@ func _test_scrolls(world: TwilightWorld) -> void:
 	if not check(legacy_preview.get("ok",false),"the second scroll has a valid landing"):
 		return
 	await _use(world,legacy)
-	check(world.player.global_position==legacy_preview.destination and world.inventory.get(legacy,0)==2,"old name-keyed stock of the second scroll moves without debit")
+	check(world.player.global_position==legacy_preview.destination and world.rng.state==int(legacy_preview.patch523_transaction_rng.state) and world.inventory.get(legacy,0)==2,"old name-keyed stock of the second scroll moves without debit")
 	await _reload(world,legacy_preview.destination)
 	check(world.inventory.get(legacy,0)==2 and world.inventory.get(native,0)==2 and STACK.proof(world,uid)==before_receipt and _same_spot(world.player.global_position,legacy_preview.destination),"both unspent stocks, physical receipt and second landing survive a normal reload")
 	if not check(SUPPLY.commit(world,[{"item_class_id":ORDINARY_SCROLL,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"teleport_control_test"}),"ordinary teleport scroll is granted"):
@@ -186,6 +186,9 @@ func _reload(world: TwilightWorld, destination: Vector2) -> void:
 	check(_same_spot(landed,destination),"save records the actual landing coordinates: %s %s" % [landed,destination])
 	world._load_game(true)
 	await process_frame
+	# A load starts the field's population again; its spawns draw world.rng, on
+	# which the next proposed landing rests.
+	world.field_population.process_mode = Node.PROCESS_MODE_DISABLED
 	if fixture!=null:
 		# The test-only navigation is not installed in the map registry. Restore
 		# it for the next bag action; position was asserted on disk above.

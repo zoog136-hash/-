@@ -23,8 +23,9 @@ static func validate_policy() -> String:
 		if not _integer(row.get("cards_per_level")) or int(row.get("cards_per_level",0))<1 or not _integer(row.get("fee_adena")) or int(row.get("fee_adena",-1))<0:return "스킬 성장 등급 설정 오류"
 	return ""
 
-static func _target(core: Variant,state: Dictionary,owned: Dictionary,identity: String) -> Dictionary:
-	var error: String=core.validate_state(state)
+## `checked`: the caller has just validated this very `state`.
+static func _target(core: Variant,state: Dictionary,owned: Dictionary,identity: String,checked: bool=false) -> Dictionary:
+	var error: String="" if checked else core.validate_state(state)
 	if not error.is_empty():return _fail("invalid_state",error)
 	error=validate_policy()
 	if not error.is_empty():return _fail("invalid_policy",error)
@@ -44,6 +45,19 @@ static func _curve(core: Variant,identity: String) -> Dictionary:
 		if not _integer(row.get("CumExp")) or int(row.CumExp)<=thresholds[-1] or int(row.CumExp)>core.MAX_EXPERIENCE:return _fail("source_curve","원본 성장 경험치 연결 오류")
 		thresholds.append(int(row.CumExp))
 	return {"ok":true,"thresholds":thresholds}
+
+## The curve of the source's own rows, once per card for the core that a kill
+## asks (every kill read the twenty levels of the worn cards again).
+static var _curve_core: WeakRef=null
+static var _curves: Dictionary={}
+static func _hunt_curve(core: Variant,identity: String) -> Dictionary:
+	if _curve_core==null or not is_same(_curve_core.get_ref(),core):
+		_curve_core=weakref(core);_curves={}
+	if not _curves.has(identity):
+		var curve: Dictionary=_curve(core,identity)
+		if not curve.ok:return curve
+		_curves[identity]=curve
+	return _curves[identity]
 
 static func _quote(core: Variant,identity: String,entry: Dictionary,curve: Dictionary) -> Dictionary:
 	var level: int=int(entry.level)
@@ -137,8 +151,10 @@ static func prepare_feed(core: Variant,state: Dictionary,card_state: Dictionary,
 	else:next_cards.spare[category][material_id]=int(material.quantity)-1
 	return {"ok":true,"state":next,"card_state":next_cards,"gold":int(gold)-int(quote.fee),"target_id":identity,"material_id":material_id,"consumed_quantity":1,"consumed_gold":int(quote.fee),"granted_experience":applied.granted_experience,"levels_gained":applied.levels_gained,"quote":quote,"committed":false,"policy_id":POLICY.data.policy_id}
 
-static func prepare_hunt(core: Variant,state: Dictionary,owned: Dictionary,equipped: Dictionary,experience_amount: Variant) -> Dictionary:
-	var error: String=core.validate_state(state)
+## `checked`: `state` is the caller's own last result of this function, validated
+## then and replaced, never edited, since.
+static func prepare_hunt(core: Variant,state: Dictionary,owned: Dictionary,equipped: Dictionary,experience_amount: Variant,checked: bool=false) -> Dictionary:
+	var error: String="" if checked else core.validate_state(state)
 	if not error.is_empty():return _fail("invalid_state",error)
 	if not _integer(experience_amount) or int(experience_amount)<0 or int(experience_amount)>core.MAX_EXPERIENCE:return _fail("experience_amount","사냥 경험치 수량 오류")
 	var next: Dictionary=state.duplicate(true)
@@ -151,9 +167,9 @@ static func prepare_hunt(core: Variant,state: Dictionary,owned: Dictionary,equip
 		var record: Variant=equipped.get(category,{})
 		var identity: String=Cards.card_id(record) if record is Dictionary else ""
 		if not core.cards.has(identity) or core.cards[identity].category!=category:continue
-		var target: Dictionary=_target(core,state,owned,identity)
+		var target: Dictionary=_target(core,state,owned,identity,true)
 		if not target.ok or int(target.entry.level)>=MAX_LEVEL:continue
-		var curve: Dictionary=_curve(core,identity)
+		var curve: Dictionary=_hunt_curve(core,identity)
 		if not curve.ok:return curve
 		var applied: Dictionary=_apply(core,target.entry,curve,int(experience_amount))
 		if applied.entry==target.entry:continue

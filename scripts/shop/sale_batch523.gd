@@ -48,15 +48,32 @@ static func quote(world: Node, lines: Array, diamonds: RefCounted) -> Dictionary
 		priced.append(line.merged({"payment":int(answer.payment)}, true))
 	return {"ok":true, "payment":total, "lines":priced}
 
-## Sells `lines` when they still cost `payment`.
+## How many of this row the bag holds now.
+static func held(world: Object, name: String, id: String) -> int:
+	if id.is_empty(): return STACK.warehouse_name_limit(world, name, true)
+	if not world.item_instances.get(id, {}).has(STACK.RECEIPT): return int(world.inventory.get(name, 0))
+	return mini(int(world.inventory.get(name, 0)), int(STACK.proof(world, id).get("remaining", 0)))
+
+## Sells `lines` when each still costs what the player agreed to (`payment` for
+## all of them). A stack drunk from meanwhile sells what is left of it.
 static func sell(world: Node, lines: Array, payment: int, diamonds: RefCounted) -> Dictionary:
 	var shop: RefCounted = world.source_shop
 	var started: Dictionary = shop._start()
 	if not started.ok: return started
 	shop._busy = false # As sale_quote_internal: the quote refuses a running trade.
+	var asked: Array = lines
+	lines = lines.map(func(line: Dictionary) -> Dictionary: return line.merged({"quantity":clampi(held(world, str(line.name), str(line.id)), 1, int(line.quantity))}, true))
 	var plan: Dictionary = quote(world, lines, diamonds)
 	if not plan.ok: return plan
-	if int(plan.payment) != payment: return {"ok":false, "reason":"판매 조건이 변경되었습니다. 다시 확인하세요"}
+	var agreed: int = int(plan.payment)
+	var less: bool = false
+	for index: int in lines.size():
+		var gone: int = int(asked[index].quantity) - int(lines[index].quantity)
+		@warning_ignore("integer_division")
+		agreed += int(plan.lines[index].payment) / int(lines[index].quantity) * gone
+		less = less or gone > 0
+	if agreed != payment: return {"ok":false, "reason":"판매 조건이 변경되었습니다. 다시 확인하세요"}
+	payment = int(plan.payment)
 	shop._busy = true
 	var inventory: Dictionary = world.inventory.duplicate()
 	var instances: Dictionary = shop._staged_table()
@@ -80,7 +97,7 @@ static func sell(world: Node, lines: Array, payment: int, diamonds: RefCounted) 
 		if not str(line.id).is_empty(): instances.erase(line.id)
 	for line: Dictionary in lines: if int(inventory.get(line.name, 0)) <= 0: inventory.erase(line.name)
 	var result: Dictionary = shop._commit(shop.export_state(), inventory, int(world.gold) + payment, instances, int(world.next_item_instance_id), extra)
-	if result.ok: result.merge({"payment":payment, "lines":plan.lines, "reason":"판매 완료 %d건 · %d 아데나" % [lines.size(), payment]})
+	if result.ok: result.merge({"payment":payment, "lines":plan.lines, "reason":"판매 완료 %d건 · %d 아데나%s" % [lines.size(), payment, " · 사용한 만큼 줄어든 수량으로 팔았습니다" if less else ""], "sold_less":less})
 	return result
 
 ## What the single sale of the older route also refuses (world._sell_shop_item).

@@ -104,6 +104,52 @@ func run() -> void:
 	print("RECONNECT_VITALS_RESULT ", JSON.stringify(PRESENCE.skipped({"checks": checks, "failures": failures, "evidence": evidence}, ran, "cards and collections on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
+## 블레스드 아머 is one row of 마법사, 요정 and 신성검사 whose first class is
+## 마법사: an elf lost it on every reconnect.
+func shared_buff(full: Array) -> void:
+	var skills: Object = world.original_skills
+	var shared: Dictionary = {}
+	for row: Dictionary in skills.catalog.records:
+		if str(row.name) == "블레스드 아머" and (row.get("classes", []) as Array).has("요정"): shared = row
+	if not check(not shared.is_empty() and shared["class"] != "요정", "블레스드 아머 is shared and not named after the elf: %s" % [shared.get("classes", [])]): return
+	skills.catalog.learned[str(shared.id)] = 1
+	skills.apply_buff(skills.catalog.resolve(shared))
+	if not check(world.active_skill_buffs.has("블레스드 아머"), "블레스드 아머 is worn"): return
+	var left: float = float(world.active_skill_buffs["블레스드 아머"].remaining)
+	world.hp = full[0]
+	world.mp = full[1]
+	check(world._save_game_durable(true) == OK, "saved with 블레스드 아머")
+	await leave()
+	await open()
+	var kept: Dictionary = world.active_skill_buffs.get("블레스드 아머", {})
+	check(not kept.is_empty() and float(kept.remaining) <= left and float(kept.remaining) > left - 30.0, "블레스드 아머 goes on after a reconnect: %s of %s s" % [kept.get("remaining"), left])
+	check(vitals() == full, "with it HP and MP stay: %s of %s" % [vitals(), full])
+	# Another class's own skill still goes.
+	for row: Dictionary in skills_of(["기사"]):
+		world.active_skill_buffs[str(row.name)] = {"remaining": 30.0, "skill_id": str(row.id), "skill_stats": {}}
+		check(world._prune_active_skill_buffs_for_current_job() and not world.active_skill_buffs.has(str(row.name)), "a 기사 skill is no elf's: %s" % row.name)
+		break
+
+func skills_of(classes: Array) -> Array:
+	return world.original_skills.catalog.records.filter(func(row: Dictionary) -> bool: return row.get("classes", [row.get("class")]) == classes and not world._is_passive_skill(row))
+
+## Both are filled to the maximum with everything worn.
+func level_up() -> void:
+	var level: int = world.level
+	world.hp = 100
+	world.mp = 100
+	world.experience = world.exp_need
+	world._check_level_up()
+	check(world.level == level + 1 and vitals() == highest() and world.mp > world.max_mp + 500, "a level up fills HP and MP to the worn maximum: %s of %s, base MP %d" % [vitals(), highest(), world.max_mp])
+	world.level = level
+	world.experience = 0
+	world.exp_need = world.EXP_PROGRESSION.table_requirement(level)
+	world.max_hp -= 45
+	world.max_mp -= 9
+	world.attack_power -= 2
+	world.defense -= 1
+	world._invalidate_equipment_static()
+
 func play() -> void:
 	if "--vitals-open" in OS.get_cmdline_user_args():
 		var saved: Dictionary = disk()
@@ -161,6 +207,10 @@ func play() -> void:
 	character = elf
 	await open()
 	check(vitals() == full, "back on the first character: %s of %s" % [vitals(), full])
+	await shared_buff(full)
+	level_up()
+	world.hp = full[0]
+	world.mp = full[1]
 	# A buff that ran out while the game was closed takes its part with it.
 	world.active_item_buffs[POTION]["source_buff_delete_at"] = Time.get_unix_time_from_system() + 0.5
 	check(world._save_game_durable(true) == OK, "saved with a buff about to end")

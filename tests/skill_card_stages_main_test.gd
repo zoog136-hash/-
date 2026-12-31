@@ -19,6 +19,10 @@ const NOT_YET: Array[int] = [34982, 6283, 65961]
 const STATS := {"AC -":["def", 1], "근거리 명중 +":["meleeHit", 1], "근거리 대미지 +":["meleeDamage", 1], "원거리 회피력 +":["er", 1], "최대 HP +":["hp", 1], "Max HP +":["hp", 1], "최대 MP +":["mp", 1],
 	"Max MP +":["mp", 1], "PVP 대미지 리덕션 +":["pvpDamageReduction", 1], "PVE 대미지 리덕션 +":["pveDamageReduction", 1], "CON +":["con", 1], "MR +":["mr", 1], "공격 속도 +":["attackSpeed", 1],
 	"근거리 치명타 +":["meleeCrit", 1], "대미지 리덕션 +":["damageReduction", 1], "대미지 리덕션 무시 +":["reductionIgnore", 1], "스턴 내성 +":["stunResistance", 1], "물약 회복량 +":["potionFlat", 1], "물약 회복률 +":["potionPct", 1]}
+## Lines of a text no reader of this game takes yet (reported, not hidden), and
+## those read when the skill runs, checked in apart() and picked().
+const NOT_READ := {37951:["브레이크 샷: 배리어"], 77531:["이레이즈 이뮨 투 함"], 70171:["번개 표식"], 47422:["스킬 적중 확률"],
+	95642:["환영 대미지"], 63004:["망령 대미지"], 54734:["PC 처치"], 36182:["스킬 적중 확률"], 69601:["HP 회복량"], 95662:["술자 HP 회복량"]}
 ## Its row 47422 says 50 -> 59 %, the text +8 %: the row counts.
 const ROW_NOT_TEXT := {"셰이프 체인지.status_chance":0.09}
 ## Text -> the field of the resolved action that carries it, and its scale.
@@ -47,11 +51,21 @@ func cases() -> void:
 		slowest = [maxi(slowest[0], plain), maxi(slowest[1], raised), maxi(slowest[2], rebuilt())]
 		var up: Dictionary = shot()
 		var changed: Array = up.keys().filter(func(key: String) -> bool: return base.get(key) != up[key])
+		var still: Array = unmoved(row, base, up)
 		if changed.is_empty(): idle.append(int(row.SpellClassID))
 		else: says(str(row.Name), str(cards.stage_descriptions(int(row.ID)).get(3, "")), base, up)
 		raise(row, 0)
 		var after: Dictionary = shot()
 		check(after == base, "%s: back at 0 the class is as before: %s" % [row.Name, after.keys().filter(func(key: String) -> bool: return base.get(key) != after[key]).slice(0, 5)])
+		# With nothing learned but the card's skill and what it asks for; one that
+		# asks for more (a spirit, an awakening) is judged with the whole class.
+		learned_only(current_job, needed(cards.skill_key(int(row.ID))), WEAPONS.get(current_job, "한손검"))
+		raise(row, 0)
+		base = shot()
+		raise(row, 3)
+		if catalog.enabled(catalog.by_id[cards.skill_key(int(row.ID))]): still = unmoved(row, base, shot())
+		check(still.is_empty(), "%s: no number moves by %s" % [row.Name, still])
+		raise(row, 0)
 	idle.sort()
 	var missing: Array = NOT_YET + ELSEWHERE
 	missing.sort()
@@ -61,6 +75,7 @@ func cases() -> void:
 	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, packed: Array) -> int: return sum + packed[1].size(), 0)
 	elf()
 	picked()
+	apart()
 	saved_card()
 	in_play()
 	death_reaper()
@@ -283,6 +298,44 @@ func death_reaper() -> void:
 		check(catalog.source523.stage_add("buff", 65794, "KillPCDrainHPProbability") == 10000.0 * stage, "and by %d %% more of the users killed" % stage)
 	raise(card_row(62744), 0)
 
+func apart() -> void:
+	for line: Array in [
+		["마검사", ["일루전 카운터", "일루전 카운터(레전드)"], 95642, func() -> Variant: return catalog.source523.approx_child_spell(95622).base, [100, 105, 110, 115]],
+		["사신", ["고스트 카운터"], 63004, func() -> Variant: return catalog.source523.approx_child_spell(63194).tick_damage, [220, 255, 285, 320]],
+		["군주", ["컨트롤 오라"], 37691, func() -> Variant: return int(catalog.stat("meleeDamage")), [0, 1, 2, 3]],
+		["광전사", ["크래쉬"], 48471, func() -> Variant: return resolved("크래쉬").get("relic_invoke_probability", {}).get("delta", 0.0), [0.0, 0.005, 0.01, 0.015]],
+		["기사", ["데몰리션"], 37831, func() -> Variant: return int(resolved("데몰리션").power), [140, 150, 160, 169]]]:
+		learned_only(line[0], line[1], WEAPONS.get(line[0], "한손검"))
+		var got: Array = []
+		for stage: int in 4:
+			raise(card_row(line[2]), stage)
+			catalog.stat("hp")
+			got.append(line[3].call())
+		check(str(got) == str(line[4]), "%s by stage: %s" % [line[1][-1], got])
+		raise(card_row(line[2]), 0)
+	# The guardian's own stun has the stage of 엘리멘탈 스턴 (after_failed_status).
+	learned_only("요정", ["엘리멘탈 스턴"], "활")
+	var stun: Callable = func() -> Array:
+		var part: Dictionary = catalog.source523.approx_child_spell(119862, 2)
+		while str(part.get("effect", "")) != "debuff": part = part.next
+		return [part.hit_chance, part.resist_ignore]
+	for stage: int in [0, 3]:
+		raise(card_row(45192), stage)
+		catalog.stat("hp")
+		check(str(stun.call()) == str([0.85, 8.0] if stage == 0 else [0.9, 14.0]), "119862 stage %d: %s" % [stage, stun.call()])
+	raise(card_row(45192), 0)
+	# 임페리얼 배리어 heals every second of its stage only.
+	learned_only("군주", ["임페리얼 배리어"], "한손검")
+	for stage: int in [0, 3]:
+		raise(card_row(37951), stage)
+		world.active_skill_buffs.clear()
+		check(cast("임페리얼 배리어"), "임페리얼 배리어 starts")
+		world.hp = 100
+		for step: int in 25: skills.tick(0.1)
+		check(world.hp - 100 == 200 * stage, "임페리얼 배리어 stage %d heals %d in 2.5 s" % [stage, world.hp - 100])
+	world.active_skill_buffs.clear()
+	raise(card_row(37951), 0)
+
 ## The time of the whole rebuild after a stage changed.
 func clocked(row: Dictionary, stage: int) -> int:
 	raise(row, stage)
@@ -315,6 +368,54 @@ func shot() -> Dictionary:
 		skills.local_runtime._elemental_weapon_key = []
 		result["elemental weapon"] = skills.local_runtime.elemental_weapon().duplicate()
 	return result
+
+## The skill, the tiers under it and the skills its rows ask for, by name.
+func needed(id: String, found: Dictionary = {}) -> Array:
+	if found.has(id) or not catalog.by_id.has(id): return found.keys().map(func(one: String) -> String: return str(catalog.by_id[one].name))
+	found[id] = true
+	var relation: Dictionary = catalog.relations.get(id, {})
+	var asked: Array = relation.get("requires_skill", []) + [str(relation.get("upgrades_from", ""))]
+	for entry: Dictionary in catalog._plain523.spell_rows(catalog._plain523._source_spell(id)):
+		if str(entry.type.get("Name", "")) == "RequiredSpellClassID": asked.append(catalog._plain523.record_for_spell(int(entry.bonus.Value)))
+	for one: String in asked: needed(one, found)
+	return needed(id, found)
+
+## Every number of the text of stage 3 is the change of some number of the
+## class: the same amount (in one of the units), or for a "+n %" of a damage or
+## a healing at least that part of it (its dice stay).
+## Returns the lines without one.
+func unmoved(row: Dictionary, base: Dictionary, up: Dictionary) -> Array:
+	var result: Array = []
+	if int(row.SpellClassID) in ELSEWHERE + NOT_YET: return result
+	var before: Dictionary = {}
+	var after: Dictionary = {}
+	numbers(base, "", before)
+	numbers(up, "", after)
+	var rises: Array = after.keys().filter(func(key: String) -> bool: return not is_equal_approx(after[key], before.get(key, 0.0)))
+	for line: String in str(world.skill_cards523.stage_descriptions(int(row.ID)).get(3, "")).split("\n"):
+		line = line.strip_edges()
+		if NOT_READ.get(int(row.SpellClassID), []).any(func(words: String) -> bool: return line.begins_with(words)): continue
+		var amounts: Array = RegEx.create_from_string("\\d+\\.?\\d*").search_all(line)
+		if amounts.is_empty(): continue
+		var amount: float = float(amounts[-1].get_string())
+		if not rises.any(func(key: String) -> bool:
+			var more: float = absf(after[key] - before.get(key, 0.0))
+			if [1.0, 0.01, 100.0, 10000.0].any(func(unit: float) -> bool: return absf(more - amount * unit) < 0.001 * unit * maxf(1.0, amount)): return true
+			return line.ends_with("%") and (line.contains("대미지") or line.contains("회복량")) and before.get(key, 0.0) > 0.0 and ["base", "power", "heal"].any(func(word: String) -> bool: return key.contains(word)) and more / before[key] >= amount / 100.0 * 0.99): result.append(line)
+	return result
+
+func numbers(value: Variant, path: String, found: Dictionary) -> void:
+	if value is Dictionary:
+		for key: Variant in value: numbers(value[key], path + "." + str(key), found)
+	elif value is Array:
+		for index: int in value.size():
+			# A stage row stands elsewhere in the list: rows go by what they are.
+			var row: Variant = value[index]
+			numbers(row, "%s.%s" % [path, "%s/%s" % [row.stat, row.get("part", "")] if row is Dictionary and row.has("stat") else str(index)], found)
+	elif value is String and path.begins_with(".invokes:"):
+		var texts: Array = RegEx.create_from_string("-?\\d+\\.?\\d*").search_all(value)
+		for index: int in texts.size(): found["%s#%d" % [path, index]] = float(texts[index].get_string())
+	elif value is int or value is float: found[path] = float(value)
 
 ## Each number of the text that has a plain place to look at.
 func says(name: String, text: String, base: Dictionary, up: Dictionary) -> void:

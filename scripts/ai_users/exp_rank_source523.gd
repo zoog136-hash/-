@@ -5,6 +5,7 @@ extends RefCounted
 ## rank buffs RankBuffClass -> BuffClass. Read once; {} without them.
 const ROWS := preload("res://scripts/resources/current523_definition_rows.gd")
 const PVP := preload("res://scripts/ai_users/rank_source523.gd")
+const WEIGHT_RULE := preload("res://scripts/combat/weight_penalty523.gd")
 const COUNT_ID := 931 # RankExpMaxCount
 const SERVER_BOARD := 2 # ExpPoint
 const HOME_WORLD := 324 # ContentKey HomeWorldNo; the others are world and master
@@ -87,6 +88,7 @@ static func _view(row: Dictionary, slots: Dictionary, sets: Dictionary) -> Dicti
 		if type.is_empty(): return {}
 		var value: int = int(bonus.get("Value", 0))
 		var text: String = _line(type, value)
+		if type.get("Name") == WEIGHT_RULE.FREE_BONUS: text = WEIGHT_RULE.shown(text)
 		view.lines.append(text)
 		var key: String = str(RECEIVERS.get(str(type.get("Name", "")), ""))
 		if not key.is_empty() and int(bonus.get("BonusApplicationTypeID", 0)) == 0: view.values[key] = int(view.values.get(key, 0)) + value

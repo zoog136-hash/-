@@ -290,7 +290,7 @@ var _index_pending: Array = []
 var _index_building: Dictionary = {}
 
 func _skill_profiles() -> Variant:
-	return world.original_skills.catalog.get("source523") if world != null and world.get("original_skills") != null else null
+	return world.original_skills.catalog.get("_plain523") if world != null and world.get("original_skills") != null else null
 
 func index_ready() -> bool:
 	return _index_generation == SOURCE.cache_generation() and _index_profiles != null \

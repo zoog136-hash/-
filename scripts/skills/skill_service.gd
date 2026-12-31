@@ -42,6 +42,7 @@ var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
+const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
@@ -180,6 +181,8 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
+	elif KEPT_TABLES.step(world):
+		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
@@ -221,6 +224,11 @@ func tick(delta: float) -> void:
 					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
 					ended = true
 					continue
+		if buff.get("skill_stats", {}).has("hpPerSecond"):
+			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
+			if float(buff.regen_clock) >= 1.0:
+				buff.regen_clock -= 1.0
+				if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(buff.skill_stats.hpPerSecond))
 		var drain := float(buff.get("drain_mp_percent", 0))
 		if drain > 0:
 			buff["drain_clock"] = float(buff.get("drain_clock", 0)) + delta

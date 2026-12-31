@@ -5,7 +5,8 @@ extends RefCounted
 ## asks (source523_shop_catalog market_purchase_restrictions, the shop runtime's
 ## purchase history and its own _period / _now); quote() still decides.
 ## The original limit texts of an offer are not shown: they name account and
-## server limits and daily counts this game does not have.
+## server limits and daily counts this game does not have. Only 클래스 성별 변경
+## counts for the whole account, as its text says (`account`).
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const GenderChange = preload("res://scripts/characters/gender_change523.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -16,6 +17,7 @@ const OPEN_END_YEAR: int = 2099
 ## [UITextData_Korean ID, the same words without the tables]
 const LEVEL := [44141, "구매 가능 레벨 : "]
 const COUNT := [50302, "캐릭한정{0}/{1}"]
+const ACCOUNT_COUNT := [50312, "계정한정{0}/{1}"]
 const AGAIN := [44151, "재구매까지 {0}"]
 const SALE_END := [631, "판매종료까지"]
 const PERIODS := {61:"매일", 71:"매주", 11311:"매주", 81:"매월"}
@@ -35,7 +37,7 @@ static func text(entry: Array, first: String = "", second: String = "") -> Strin
 ## `limit` 0 without a count; `again` seconds until a used-up count starts over
 ## (-1: not used up, or never); `end` seconds until the sale ends (-1: no end).
 static func state(runtime: Object, id: int) -> Dictionary:
-	var result: Dictionary = {"level":0, "blocked_level":false, "limit":0, "used":0, "unit":0, "again":-1, "end":-1, "mileage":0}
+	var result: Dictionary = {"level":0, "blocked_level":false, "limit":0, "used":0, "unit":0, "again":-1, "end":-1, "mileage":0, "account":id == GenderChange.PURCHASE}
 	var catalog: Object = runtime.get("catalog") if runtime != null else null
 	if catalog == null or not catalog.available(): return result
 	var offer: Dictionary = catalog.market_offer(id)
@@ -51,7 +53,7 @@ static func state(runtime: Object, id: int) -> Dictionary:
 			var bucket: String = runtime._period(unit, now, clock[0], clock[1])
 			if bucket.is_empty(): continue
 			var used: int = 0
-			for purchase: Dictionary in runtime.state.purchases.get(str(id), []):
+			for purchase: Dictionary in runtime.counted(str(id)):
 				if runtime._period(unit, int(purchase.at), clock[0], clock[1]) == bucket: used += int(purchase.quantity)
 			result.limit = int(row.Value)
 			result.used = used
@@ -102,7 +104,7 @@ static func level_text(value: Dictionary) -> String:
 	return text(LEVEL) + str(int(value.level))
 
 static func count_text(value: Dictionary) -> String:
-	return text(COUNT, str(mini(int(value.used), int(value.limit))), str(int(value.limit))) if int(value.limit) > 0 else ""
+	return text(ACCOUNT_COUNT if value.get("account", false) else COUNT, str(mini(int(value.used), int(value.limit))), str(int(value.limit))) if int(value.limit) > 0 else ""
 
 static func again_text(value: Dictionary) -> String:
 	return text(AGAIN, duration(int(value.again))) if int(value.again) >= 0 else ""

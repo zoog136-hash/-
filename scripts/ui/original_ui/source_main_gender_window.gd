@@ -13,6 +13,7 @@ const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_p
 const Classes=preload("res://scripts/lineagem_base508.gd")
 const Sample=preload("res://scripts/ui/original_ui/source_class_sample.gd")
 const Lobby=preload("res://scripts/characters/lobby_source_presentation.gd")
+const LobbyPack=preload("res://scripts/characters/lobby_pack_holder.gd")
 const Portrait=preload("res://scripts/characters/lobby_class_portrait.gd")
 const SourceRows=preload("res://scripts/resources/current523_definition_rows.gd")
 const Blend=preload("res://scripts/ui/original_ui/source_blend.gd")
@@ -60,6 +61,12 @@ var _built_spec: Dictionary={}
 var _figure: Control
 var _stand_in: TextureRect
 var _figure_host: Node2D
+## One opened lobby pack for every figure this window shows: a figure's own
+## would open it again for each press and wait for its worker when freed.
+var _lobby_pack: RefCounted=LobbyPack.new()
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_PREDELETE and _lobby_pack!=null:_lobby_pack.close()
 
 func required_members() -> Array[String]:
 	return [ROOT,ALL,TAB_CHANGE,TAB_NOTICE,FX_MALE,FX_FEMALE]
@@ -195,6 +202,7 @@ func _show_figure() -> void:
 	if not is_instance_valid(_figure_host):return
 	_figure=Lobby.new()
 	_figure.load_body_in_background=true
+	_figure.pack_holder=_lobby_pack
 	_figure.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_figure.size=FIGURE_SIZE
 	_figure.position=Vector2(-FIGURE_AT.x,FIGURE_AT.y-FIGURE_SIZE.y)

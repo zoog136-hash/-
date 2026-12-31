@@ -280,6 +280,9 @@
   "reconnect_vitals_main_test": {
    "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
   },
+  "card_awakening_hunt_exp_main_test": {
+   "reason": "a kill's experience on worn cards with an awakened skill recounts no worn, card or collection value until a level is gained, on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
@@ -383,6 +386,10 @@
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason": "Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
+  },
+  "shop_while_hunting_main_test": {
+   "args": [],
+   "reason": "Purchases and sales confirmed on the real Main after a potion was drunk, adena came in and a weight buff ended; needs the original merchant, its cart and the original weight scroll."
   },
   "toggle_skills_original_main_test": {
    "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
@@ -1192,7 +1199,7 @@
    "reason": "사망·부활·경험치와 옛 저장 장비의 복구, 복구 슬롯, 523 장비를 잃지 않는 규칙을 실제 Main에서 확인"
   },
   "rules523_weight_main_test": {
-   "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
+   "reason": "무게 83% 초과(사용자 결정) 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
   },
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"

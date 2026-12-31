@@ -100,7 +100,7 @@ func _run() -> void:
 	world.publish_hud(0)
 	check(int(world.hud_publish_counts.full) == int(counts.full) + 3, "any other domain is the full publish")
 	# Bag weight: no weight changes the speeds (the original penalty is the
-	# 82% attack and spell refusal), so a bag publish never refreshes them.
+	# 83% attack and spell refusal), so a bag publish never refreshes them.
 	counts = world.hud_publish_counts.duplicate()
 	world.inventory[item] = int(world.inventory[item]) + 1
 	world.publish_hud(world.HUD_ITEMS)

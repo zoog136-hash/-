@@ -143,7 +143,8 @@ func card_of(spell: int) -> Dictionary:
 	if not _cards.has(spell):
 		_cards[spell] = {}
 		for card: Dictionary in ROWS.related("BuffCard", "SpellClassID", spell):
-			if int(card.get("BuffCardDeckID", 0)) == DECK: _cards[spell] = {"ID":int(card.ID), "GradeID":int(card.get("GradeID", 0))}
+			# A card that cannot be raised is none (23261 "[미사용] 기사 광역" of 데몰리션's 98831).
+			if int(card.get("BuffCardDeckID", 0)) == DECK and not ROWS.related("BuffCardLevelUpMapping", "BuffCardID", int(card.ID)).is_empty(): _cards[spell] = {"ID":int(card.ID), "GradeID":int(card.get("GradeID", 0))}
 	return _cards[spell]
 
 ## {"spell":{ID: stage}, "buff":{ID: stage}} of everything the spells `roots`
@@ -193,7 +194,8 @@ func _walk(spell: int, inherited: int, card_stage: Callable, apart: Dictionary, 
 	if not stages.has(named):
 		var card: Dictionary = card_of(named)
 		stages[named] = -1 if card.is_empty() else clampi(int(card_stage.call(card)), 0, MAX_STAGE)
-	var stage: int = int(stages[named]) if int(stages[named]) >= 0 else (0 if int(part.from) > 0 else inherited)
+	# A named spell without a card has the stage it got itself (일루전 카운터(레전드) 95612 for 95622).
+	var stage: int = int(stages[named]) if int(stages[named]) >= 0 else (int(found.spell.get(named, 0)) if int(part.from) > 0 else inherited)
 	if named == spell and apart.has(spell) and bool(part.staged):
 		# relic_spell_effects raises this card whole (엑스칼리버 6631; its 87248 is the
 		# same chance).
