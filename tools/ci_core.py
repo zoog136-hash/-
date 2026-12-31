@@ -1281,6 +1281,7 @@ CHECKS = [
     ('warehouse_own_stock_main_test', []),
     ('source523_seal_scroll_bag_test', []),
     ('chaos_trade_main_test', []),
+    ('crafted_item_uses_main_test', []),
     ('mastery523_native_payment_main_test', []),
     ('patch523_final_blow_main_test', []),
     ('patch523_local_typed_hits_main_test', []),
@@ -1662,6 +1663,7 @@ ISOLATED_CHECKS = frozenset({
     'original_item_book_effect_market_main_test',
     'original_item_book_controls_main_test',
     'craft_collection_register_main_test',
+    'crafted_item_uses_main_test',
     # Requires an empty profile and reloads its own save.
     'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
@@ -4094,6 +4096,7 @@ def main():
                       'warehouse_own_stock_main_test':'WAREHOUSE_OWN_STOCK_MAIN_RESULT',
                       'source523_seal_scroll_bag_test':'SOURCE523_SEAL_SCROLL_BAG_RESULT',
                       'chaos_trade_main_test':'CHAOS_MENU_RESULT',
+                      'crafted_item_uses_main_test':'CHAOS_MENU_RESULT',
                       'mastery523_native_payment_main_test':'MASTERY_NATIVE_PAYMENT_RESULT',
                       'patch523_final_blow_main_test':'PATCH523_FINAL_BLOW_MAIN_RESULT',
                       'patch523_local_typed_hits_main_test':'PATCH523_LOCAL_TYPED_HITS_RESULT',

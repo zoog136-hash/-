@@ -690,7 +690,10 @@ func _unusable_reasons(option: Dictionary) -> Array[String]:
 	if base.is_empty(): return out
 	for uid: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[uid]
-		if not entry is Dictionary or _visible_name(str(entry.get("name", ""))) != base: continue
+		if not entry is Dictionary: continue
+		var held: String = _visible_name(str(entry.get("name", "")))
+		if _other_engraving(held, base): _add_reason(out, _engraving_reason(base))
+		if held != base: continue
 		var record: Variant = entry.get("record")
 		var held_id: int = int(record.get("source_item_class_id", 0)) if record is Dictionary and _int(record.get("source_item_class_id", 0)) else 0
 		if not record is Dictionary or record.get("source_m_native_item") != true:
@@ -704,6 +707,7 @@ func _unusable_reasons(option: Dictionary) -> Array[String]:
 		elif entry.has(STACK.RECEIPT) and STACK.proof(world, str(uid)).is_empty():
 			_add_reason(out, "원본 묶음 확인 실패 (%s)" % str(uid))
 	for key: Variant in world.inventory:
+		if _other_engraving(_visible_name(str(key)), base) and _int(world.inventory[key]) and int(world.inventory[key]) > 0: _add_reason(out, _engraving_reason(base))
 		if _visible_name(str(key)) != base or not _int(world.inventory[key]) or int(world.inventory[key]) < 1: continue
 		var key_id: int = plain_key_id(str(key))
 		if key_id > 0 and key_id != id: _add_reason(out, "같은 이름의 다른 아이템입니다 (원본#%d, 필요 원본#%d)" % [key_id, id])
@@ -711,6 +715,14 @@ func _unusable_reasons(option: Dictionary) -> Array[String]:
 	if out.is_empty() and STACK.plain_balance_remaining(world, str(wanted.get("name", ""))) > 0 and _plain_stock(id).is_empty():
 		_add_reason(out, "이름만 있는 가방 수량을 원본 묶음으로 확인하지 못했습니다")
 	return out
+
+## The original keeps an item and its 각인 copy as two ItemClass rows; a slot
+## takes the one it names (e.g. 마족의 검 is made plain, its slot is 각인).
+static func _other_engraving(held: String, wanted: String) -> bool:
+	return engraved(held) != engraved(wanted) and match_key(held) == match_key(wanted)
+
+static func _engraving_reason(wanted: String) -> String:
+	return "각인된 같은 이름의 아이템이 필요합니다" if engraved(wanted) else "각인되지 않은 같은 이름의 아이템이 필요합니다"
 
 static func _add_reason(out: Array[String], text: String) -> void:
 	if not out.has(text): out.append(text)
@@ -776,7 +788,8 @@ func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 			else:
 				proven["message"] = "%s\n%s 을(를) 등록합니다. 등록한 아이템은 사라집니다." % [str(row.name), proven.label]
 			return proven
-		reasons.append_array(proven.reasons)
+		# The normal and the blessed alternative often fail for the same reason.
+		for reason: String in proven.reasons: _add_reason(reasons, reason)
 	var wanted: PackedStringArray = []
 	for option: Dictionary in card.items:
 		if (focused_id==0 or int(option.item_class_id)==focused_id) and (focused_option==0 or int(option.get("book_item_id",0))==focused_option):

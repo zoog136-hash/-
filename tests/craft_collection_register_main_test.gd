@@ -28,6 +28,24 @@ func exact(_archive: String) -> void:
 	_processed(uid)
 	await _register_from_bag(uid)
 	await _coin()
+	await _engraving()
+
+## 마족의 검 is made plain, its slot takes the 각인 copy: the slot is not offered
+## and 등록 says why at the usual place.
+func _engraving() -> void:
+	if not ck(grant(3192,1,"plain 마족의 검",1),"a plain 마족의 검 +1 is held"):return
+	ck(not w.item_book523.registrable_summary().collections.has("36442"),"the red dot does not count it")
+	h.open_item_book();await frames()
+	if not await _search("마족의 무기 연구"):return
+	var action: Array=["36442","104162",false,5441]
+	for row: Dictionary in book._shown:
+		if str(row.id)!=action[0]:continue
+		for card: Dictionary in row.cards:
+			if str(card.id)==action[1]:ck(not card.possible,"the slot is not shown as possible")
+	if not await tap(_row_action("_card_pressed",action),"the 각인 slot"):return
+	if not await tap(_root_button("ItemInfo/Btn_Register"),"등록 with the other 각인 state"):return
+	ck(str(h.message_label.text).contains("각인된 같은 이름의 아이템이 필요합니다"),"the refusal names the 각인 item: "+str(h.message_label.text))
+	h._close_workspace()
 
 func _craft() -> String:
 	var need: int=int(w.patch523_equipment.recipes[NECKLACE_RECIPE].material_slots[0].candidates[0].quantity) if w.patch523_equipment.recipes[NECKLACE_RECIPE].has("material_slots") else 15
