@@ -761,7 +761,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
 			if announce: world._skill_zone_blocked(true)
 			return false
-	if _siege_refuses(str(base.get("id", ""))):
+	if _siege_refuses(str(base.get("id", "")), int(stage.get("stage_spell523", 0))):
 		if announce: world.hud.show_message(SIEGE.text.callv(SIEGE.NO_SIEGE_SPELL))
 		return false
 	var reason := ""
@@ -799,14 +799,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	return reason.is_empty()
 
 ## CannotUseSiegeZone: a new cast of these skills is refused on the ground of a
-## siege that runs. The skill's own row decides for its upgrades and stages too;
-## what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
+## siege that runs. The skill's own row decides for its upgrades and stages too,
+## and an open stage (`stage`: 체인 그랩 66753 -> 66743, 사이드 그랩(레퀴엠) 62704)
+## by its own rows, for the press is that spell alone; what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
 ## Asked at a press and for an AUTO candidate only; away from a siege it ends at
 ## the castles' own state.
-func _siege_refuses(id: String) -> bool:
+func _siege_refuses(id: String, stage: int = 0) -> bool:
 	var users: Variant = world.get("ai_users")
 	return users is Object and users.has_method("on_siege_ground") and users.siege_running() \
-		and SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) and users.on_siege_ground()
+		and (SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) \
+			or stage > 0 and catalog.source523._chain_spells(stage).any(SIEGE.refuses_spell)) and users.on_siege_ground()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
@@ -2709,7 +2711,9 @@ func _keep_always_on() -> void:
 			world.active_skill_buffs[name]["passive"] = true
 		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
 			apply_buff(catalog.resolve(record), false, false)
-			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
+			if world.active_skill_buffs.has(name):
+				world.active_skill_buffs[name]["passive"] = true
+				world._publish_timed_buff_hud()
 
 ## The original cost of each second replaces the local ones, on a cast and on a
 ## load; the MP part is the buff's own drain (tick), whether its stat rows were
@@ -3337,7 +3341,8 @@ func _approx_dash(target: TwilightMonster, move: Dictionary = {}) -> void:
 	var toward: Vector2 = at.direction_to(world.player.global_position)
 	if bool(move.get("behind", false)):
 		var past: Vector2 = at - toward * stop
-		if past != at and world._is_walkable_world(past) and world._is_walkable_world((at + past) / 2.0):
+		# A thin wall is a closed edge between two open cells.
+		if past != at and world._is_walkable_world(past) and (world.field_map == null or world.field_map.line_clear(at, past)):
 			world.player.global_position = past
 			world.player.face_target(at)
 			return
@@ -4015,7 +4020,9 @@ func import_state(data: Dictionary) -> void:
 			world.active_skill_buffs.erase(name)
 			continue
 		var second: bool = skill.has("source_self_buff523") and int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id)
-		if not second: buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		if not second:
+			buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+			buff["speed"] = float(buff.skill_stats.get("speed", 1)) # 고스트 셰이프 of an older save
 		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
 		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):

@@ -427,7 +427,8 @@ func _pay(id: String, items: Dictionary, upkeep: bool = false) -> bool:
 	if not str(plan.reason).is_empty(): return false
 	if plan.physical_materials.is_empty() or not plan.physical_ammo.is_empty() or plan.physical_materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt")): return service.spend(cost)
 	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp <= 0 or not upkeep and not world._patch523_item_allowed(): return false
-	var paid: Dictionary = STACK.stage_owned_debits(world, plan.physical_materials)
+	# Only the spent stacks are copied, as a cast's own payment does (skill_material_payment523).
+	var paid: Dictionary = STACK.stage_debit(world, plan.physical_materials, true)
 	if not paid.get("ok", false): return false
 	var payload: Dictionary = paid.overrides
 	for key: String in plan.spent:
@@ -435,14 +436,16 @@ func _pay(id: String, items: Dictionary, upkeep: bool = false) -> bool:
 		if left < 0 or world._item_locked(key): return false
 		if left == 0: payload.inventory.erase(key)
 		else: payload.inventory[key] = left
-	STACK.busy = true
-	STACK._candidate_kind = "skill_material_use"
-	STACK._candidate = payload
-	var problem: String = STACK.override_error(world, payload)
-	STACK._candidate = {}
-	STACK._candidate_kind = ""
-	STACK.busy = false
-	if not problem.is_empty(): return false
+	# stage_debit has proven this very payload; plain materials beside it have not been.
+	if not plan.spent.is_empty():
+		STACK.busy = true
+		STACK._candidate_kind = "skill_material_use"
+		STACK._candidate = payload
+		var problem: String = STACK.override_error(world, payload)
+		STACK._candidate = {}
+		STACK._candidate_kind = ""
+		STACK.busy = false
+		if not problem.is_empty(): return false
 	world.inventory = payload.inventory
 	world.item_instances = payload.item_instances
 	world.consumable_service.import_state(payload.consumable_state)

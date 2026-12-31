@@ -8,6 +8,7 @@ func run(t) -> void:
 	shadow_recovery(t)
 	venom(t)
 	assassin(t)
+	thin_wall(t)
 
 ## 쉐도우 쇼크 6283: every 40th landed attack (BuffClass 21713) runs 6293, its damage,
 ## its stun of 3-4 s and the AC of BuffClass 21723. That
@@ -199,3 +200,25 @@ func assassin(t) -> void:
 		var taken: float = t.skills.received_damage(1000, target, "melee")
 		t.evidence["쉐도우 그랩, 아머 브레이크 %s" % armor] = taken
 		t.check((taken > 1500.0) == armor, "아머 브레이크 %s: %s of 1000" % [armor, taken])
+
+## 쉐도우 그랩 goes behind the target, never through a wall: where the cell behind is
+## open but the way to it is not, it stops in front.
+func thin_wall(t) -> void:
+	var world: Node = t.world
+	if world.field_map == null: return
+	t.arrange(["쉐도우 대시", "어쌔신"], "이도류")
+	var target = t.spawn(Vector2(120, 0))
+	var kept: Array = [world.player.global_position, target.global_position]
+	var map: Object = world.field_map
+	world.field_map = WALLED.new()
+	world.player.global_position = t.ground
+	target.global_position = t.ground + Vector2(120, 0)
+	t.skills._approx_dash(target, {"behind":true})
+	world.field_map = map
+	t.check(world.player.global_position.distance_to(target.global_position - Vector2(32, 0)) < 1.0, "in front of a target at a wall: %s" % [world.player.global_position - target.global_position])
+	world.player.global_position = kept[0]
+	target.global_position = kept[1]
+
+class WALLED extends PlayableField:
+	func walkable(_point: Vector2) -> bool: return true
+	func line_clear(_from: Vector2, _to: Vector2) -> bool: return false

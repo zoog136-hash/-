@@ -27,6 +27,7 @@ static var _rules: Dictionary = {}
 var _service: WeakRef
 var _swaps: Dictionary = {}
 var _reach: Dictionary = {}
+var _read_buff: int = 0 # the BuffClass both are of
 
 func _init(service: Object) -> void: _service = weakref(service)
 
@@ -64,16 +65,20 @@ func start(spell: int) -> void:
 	spell = source523.transformed_effect(spell, service.progression._owns, service.catalog.possible_owned_records())
 	var buff_id: int = source523._spell_value(spell, "BuffClassID")
 	if buff_id not in BUFFS: return
-	_swaps.clear()
-	_reach.clear()
-	for entry: Dictionary in source523.buff_data(buff_id).get("bonuses", []):
-		match str(entry.type.get("Name", "")):
-			"SpellTransformID": _swaps[int(entry.bonus.BonusApplicationTargetID)] = int(entry.bonus.Value)
-			"SpellRangeBonus": _reach[int(entry.bonus.BonusApplicationTargetID)] = int(entry.bonus.Value)
+	_read(buff_id)
 	service.apply_buff({"id":_owner(), "name":NAME, "duration":float(source523._spell_value(spell, "SpellBuffDuration")), "stats":stats(),
 		"buff_flags":source523._self_buff_rows(buff_id).flags, "mode":"approx_proc"})
 	for peer: Dictionary in service.cast_group_peers(source523._spell_value(87218, "SpellCastGroupClear")): service.world.skill_cooldowns.erase(str(peer.name))
 	service.event_counts["runaway523"] = int(service.event_counts.get("runaway523", 0)) + 1
+
+func _read(buff_id: int) -> void:
+	_read_buff = buff_id
+	_swaps.clear()
+	_reach.clear()
+	for entry: Dictionary in _service.get_ref().catalog.source523.buff_data(buff_id).get("bonuses", []):
+		match str(entry.type.get("Name", "")):
+			"SpellTransformID": _swaps[int(entry.bonus.BonusApplicationTargetID)] = int(entry.bonus.Value)
+			"SpellRangeBonus": _reach[int(entry.bonus.BonusApplicationTargetID)] = int(entry.bonus.Value)
 
 func stats() -> Dictionary:
 	var row: Dictionary = _grade()
@@ -83,12 +88,17 @@ func stats() -> Dictionary:
 func refresh() -> void:
 	if active(): _service.get_ref().world.active_skill_buffs[NAME]["skill_stats"] = stats()
 
-func _runs() -> bool: return active() and _service.get_ref().catalog.source_weapon_type_id() == CHAIN_SWORD
+func _runs() -> bool:
+	if not active() or _service.get_ref().catalog.source_weapon_type_id() != CHAIN_SWORD: return false
+	# A loaded one brings its BuffClass only.
+	var buff_id: int = int(_service.get_ref().world.active_skill_buffs[NAME].get("source_buff_class_id", 0))
+	if buff_id != _read_buff: _read(buff_id)
+	return true
 
 ## The repeated effect 포우 슬레이어 runs now.
 func effect(spell: int) -> int: return int(_swaps.get(spell, spell)) if _runs() else spell
 
 ## Cells a cast reaches farther now.
 func farther(skill: Dictionary) -> float:
-	if _reach.is_empty() or not _runs(): return 0.0
+	if not _runs(): return 0.0
 	return 32.0 * float(_reach.get(_service.get_ref()._cast_spell(skill), 0))
