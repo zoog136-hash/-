@@ -55,7 +55,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets", "gather_scroll", "summon_items"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets", "gather_scroll", "summon_items", "laboratories"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -861,3 +861,60 @@ func summon_items() -> void:
 	var kept: int = held(290202)
 	text = await use(item_name(290202))
 	check(held(290202) == kept, "a stone over the limit is kept: %s" % text)
+
+# --- 87: 암흑룡의 실험실, 상급 실험실 ------------------------------------------------
+
+const LAB := preload("res://scripts/dungeons/albino_lab523.gd")
+## The live monsters of the room by NpcClass, once `ready` accepts them or after a
+## minute.
+func in_room(ready: Callable) -> Dictionary:
+	var population: Node = world.field_population
+	var until: int = Time.get_ticks_msec() + 60000
+	var found: Dictionary = {}
+	population.set_process(true)
+	while Time.get_ticks_msec() < until:
+		await process_frame
+		world.hp = world._effective_max_hp()
+		found = {}
+		for slot: Dictionary in population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead: found[slot.monster.source_m_npc_id] = slot.monster
+			if slot.has("patch523_spawn_hold"): evidence["lab hold %s" % slot.region.source_m_key] = slot.patch523_spawn_hold
+		if ready.call(found): break
+	population.set_process(false)
+	return found
+
+func laboratories() -> void:
+	world.level = 95
+	for case: Array in [[236652, 48942], [236662, 48952]]:
+		var land: int = case[1]
+		var dragons: Array = LAB.DRAGONS[land]
+		grant(case[0])
+		for visit: int in 2:
+			await home()
+			world.hp = world._effective_max_hp()
+			var text: String = await use(item_name(case[0]))
+			if not check(land_now() == land and held(case[0]) == 1 - visit, "#%d leads into Land %d and is paid: %s" % [case[0], land, text]): break
+			var room: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.size() >= 3)
+			var standing: Array = room.keys()
+			standing.sort()
+			if not check(standing == dragons, "Land %d, visit %d: the three 암흑룡 and nobody else: %s %s" % [land, visit + 1, standing, evidence]): break
+			check(room.values().all(func(monster: TwilightMonster) -> bool: return monster.monster_level == 88 and monster.source_523_base_max_hp == int(SOURCE.row("NpcClass", monster.source_m_npc_id).HP) and monster.hp == monster.max_hp and is_instance_valid(monster.source_m_view)), "level 88, full HP, their own bodies")
+			check(not world.ai_users.hunting_field(), "no AI user hunts here")
+			for index: int in 2: room[dragons[index]].take_damage(1000000)
+			var left: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.size() == 1)
+			for i: int in 60: await process_frame
+			check(left.keys() == [dragons[2]], "two beaten: they stay away and no boss comes yet: %s" % [left.keys()])
+			if visit == 0:
+				room[dragons[2]].take_damage(1000000)
+				var last: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.keys().any(func(npc: int) -> bool: return npc in LAB.FINALS[land]))
+				if not check(last.size() == 1 and last.keys()[0] in LAB.FINALS[land], "the third brings one of the three bosses: %s" % [last.keys()]): break
+				var boss: TwilightMonster = last.values()[0]
+				evidence["lab %d" % land] = [boss.monster_name, boss.monster_level, boss.max_hp, boss.exp_reward]
+				check(boss.monster_level == 90 and boss.source_523_base_max_hp == int(SOURCE.row("NpcClass", boss.source_m_npc_id).HP) and boss.shows_boss_marker() and boss.loot_source_identity.get("current_source_admitted") == true, "level 90 with its HP, mark and drops: %s" % [evidence["lab %d" % land]])
+				boss.take_damage(1000000)
+				world.field_population.set_process(true)
+				for i: int in 240: await process_frame
+				world.field_population.set_process(false)
+				check(world.field_population.slots.all(func(slot: Dictionary) -> bool: return not is_instance_valid(slot.monster) or slot.monster.dead), "then the room is empty")
+	await home()
+	check(land_now() == 4, "a return scroll or a teleport leads out")

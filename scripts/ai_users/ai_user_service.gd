@@ -12,6 +12,7 @@ extends RefCounted
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const DEATH_STATS = preload("res://scripts/progression/stat_effects523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
+const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
@@ -307,7 +308,7 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 ## A hunting field: a playable field map that is not a dungeon instance. A 특수
 ## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
-	if world == null or world.field_map == null or GIRTAS.raid_ground(world.field_map): return false
+	if world == null or world.field_map == null or GIRTAS.raid_ground(world.field_map) or ALBINO_LAB.ground(world.field_map): return false
 	var dungeon: Variant = world.get("dungeon_play")
 	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true

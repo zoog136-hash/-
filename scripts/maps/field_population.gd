@@ -194,6 +194,11 @@ func configure(controller: Node, value: PlayableField) -> void:
 		for index: int in range(int(region["max_count"])):
 			var slot: Dictionary = {"region":region,"index":index,"slot_id":slots.size(),"monster":null,"remaining":0.0,"has_spawned":false}
 			slots.append(slot)
+			if ALBINO_LAB.waits(region):
+				# Every entry is a new fight: nothing of an earlier one is kept.
+				boss_director.states.erase(boss_director.key(next_map, region))
+				slot.remaining = INF
+				continue
 			if _zone_active(region):
 				# Boss state is restored immediately. Normal PNG populations fill in
 				# bounded batches while retaining their authored slot and RNG order.
@@ -1269,6 +1274,10 @@ func release(monster: TwilightMonster) -> void:
 	if slot.region.has("source_respawn_seconds"):
 		var delay:Array=slot.region.source_respawn_seconds
 		slot.remaining=float(world.rng.randi_range(int(delay[0]),maxi(int(delay[0]),int(delay[1])-1)))
+	if monster.dead and slot.region.has(ALBINO_LAB.MARK):
+		_clear_summons(monster.get_instance_id())
+		ALBINO_LAB.beaten(self, slot)
+		return
 	# A day/night kind (source_night_key) is always open, so it returns like any
 	# other field's; a pack with real hours keeps the delay drawn above.
 	if str(slot.region.get("mode","normal"))=="boss":
@@ -1318,6 +1327,7 @@ func put_away(monster: TwilightMonster) -> bool:
 ## dies. A form that cannot appear (no original body) ends the life as before.
 const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const SUMMONED_BOSS = preload("res://scripts/dungeons/summoned_boss523.gd")
+const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0
 func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
