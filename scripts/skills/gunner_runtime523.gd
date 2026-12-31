@@ -245,11 +245,10 @@ func _pay_zero() -> bool:
 	service.world._update_hud()
 	return true
 
-## Why the 정제석 were not taken: too few, or they are held (a lock, a save).
+## Why the 정제석 were not taken: too few, locked, or held by a save.
 func _unpaid() -> String:
 	var plan: Dictionary = service.material_plan({"id":SPELLS.skill_id(SPELLS.ZERO), "items":_zero_items()})
 	if not str(plan.reason).is_empty(): return str(plan.reason)
-	if plan.spent.keys().any(func(key: String) -> bool: return service.world._item_locked(key)): return "잠긴 정제석은 사용할 수 없습니다"
 	return "지금은 정제석을 사용할 수 없습니다"
 
 # ------------------------------------------------------------- chances

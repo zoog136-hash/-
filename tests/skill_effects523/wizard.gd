@@ -12,6 +12,7 @@ func run(test) -> void:
 	rows.t = test
 	disintegrate_rows()
 	disintegrate_fear()
+	chosen_debuff()
 
 ## 37901 puts the node row 37921 in the place of 63; its fear is 67054.
 func disintegrate_rows() -> void:
@@ -55,3 +56,63 @@ func disintegrate_fear() -> void:
 	rows.near(rows.hit(target, "magic", false), plain * (1.0 + rows.buff(buff_id, "AttackedMagicDamageScale") / 1000000.0), "and takes half more magic damage", 0.01)
 	rows.live(target, 3.2)
 	t.check(rows.free_of_status(target) and rows.hit(target, "magic", false) == plain, "all of it ends with the fear")
+
+## 매직 마스터(에이션트) 47402: the passive of the chosen SpellGroup casts its
+## debuff at the original odds of a normal attack; no choice, no debuff.
+func chosen_debuff() -> void:
+	const BASE := ["매직 마스터", "매직 마스터(에이션트)"]
+	var groups = t.world.spell_group_conversion
+	var kept: Dictionary = groups.state.duplicate(true)
+	var bonus: Callable = func(spell: int, kind: String) -> int: return int(t.catalog.source523.spell_rows(spell).filter(func(row: Dictionary) -> bool: return str(row.type.Name) == kind)[0].bonus.Value)
+	var children: Array = t.catalog.source523.spell_rows(groups.MAGIC_MASTER).filter(func(row: Dictionary) -> bool: return str(row.type.Name) == "ChildPassiveSpellClassID").map(func(row: Dictionary) -> int: return int(row.bonus.Value))
+	t.check(children.size() == 4, "four debuffs to choose from: %s" % [children])
+	var shown: Dictionary = {}
+	for child: int in children:
+		var group: int = int(t.SOURCE.row("SpellClass", child).SpellGroupID)
+		var needed: String = str(t.catalog.source523.record_for_spell(bonus.call(child, "SpellLearnCheckByID")))
+		var needed_name: String = str(t.catalog.by_id[needed].name)
+		var name: String = str(t.SOURCE.row("SpellClass", child).Name).get_slice("_", 1)
+		rows.as_class(JOB, BASE + [needed_name], "지팡이")
+		groups.state.classes.erase(JOB)
+		t.catalog.revision += 1
+		t.catalog.stat_signature = ""
+		t.check(t.skills.invokes.of("spell").is_empty(), "%s: nothing before the choice" % name)
+		groups.state.classes[JOB] = {"group":group, "count":1}
+		t.catalog.revision += 1
+		t.catalog.stat_signature = ""
+		var found: Array = t.skills.invokes.of("spell")
+		if not t.check(found.size() == 1, "%s: one option after it, %d" % [name, found.size()]): continue
+		var option: Dictionary = t.catalog.source523.buff_data(bonus.call(child, "BuffClassID")).bonuses.filter(func(entry: Dictionary) -> bool: return str(entry.type.Name) == "InvokeOption")[0].bonus
+		var cast_spell: int = int(t.SOURCE.row("InvokeOption", int(option.BonusApplicationTargetID)).Param1)
+		rows.near(float(found[0].chance), float(option.Value) / 1000000.0, "%s: the original chance" % name)
+		t.check(int(found[0].cast_spell) == cast_spell and is_equal_approx(float(found[0].reuse), float(t.SOURCE.row("SpellClass", cast_spell).CastDelay) / 1000.0), "%s: %d every %s s" % [name, cast_spell, found[0].reuse])
+		var target: TwilightMonster = rows.monster()
+		target.monster_level = t.world.level
+		var hits: int = 0
+		var total: int = 3000
+		var longest: float = 0.0
+		var shortest: float = INF
+		var changed: Dictionary = {}
+		for i: int in total:
+			t.skills.status.clear()
+			t.attack(target, "magic")
+			var entry: Dictionary = t.skills.status.debuffs.get(target.get_instance_id(), {})
+			if entry.is_empty() or entry.sources.is_empty(): continue
+			hits += 1
+			for key: String in entry.sources:
+				longest = maxf(longest, float(entry.sources[key].remaining))
+				shortest = minf(shortest, float(entry.sources[key].remaining))
+				changed = entry.sources[key]
+		var odds: float = float(option.Value) / 1000000.0 * rows.by_level(cast_spell, 0)
+		t.check(absf(hits - odds * total) <= 5.0 * sqrt(total * odds * (1.0 - odds)), "%s: %d of %d hits, original %.3f" % [name, hits, total, odds])
+		t.check(hits > 0 and shortest >= rows.spell(cast_spell, "SpellDebuffMinDuration") - 0.05 and longest <= rows.spell(cast_spell, "SpellDebuffMaxDuration") + 0.05, "%s: %.1f to %.1f s" % [name, shortest, longest])
+		shown[name] = {"hits":hits, "of":total, "changed":str(changed).left(400)}
+		# Without its own debuff skill, or below 에이션트, the choice does nothing.
+		for lost: Array in [BASE, ["매직 마스터", needed_name]]:
+			rows.as_class(JOB, lost, "지팡이")
+			t.check(t.skills.invokes.of("spell").is_empty(), "%s: nothing with only %s" % [name, lost])
+	t.evidence["매직 마스터(에이션트)"] = shown
+	groups.state = kept
+	t.catalog.revision += 1
+	t.catalog.stat_signature = ""
+	t.skills.status.clear()

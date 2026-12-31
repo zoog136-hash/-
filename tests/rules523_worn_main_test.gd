@@ -46,6 +46,7 @@ func run() -> void:
 			grails()
 			life()
 			magic_pierce()
+			status_hits()
 			growth_stone()
 			maximum_hp()
 			weight()
@@ -300,6 +301,30 @@ func magic_pierce() -> void:
 	wear(286641)
 	same(world._pvp_stat("pvp_reduction_ignore_pct") - pvp, row(286641, "IgnorePVPDamageReductionPercent") / 10000.0, "발록의 핏빛 망토 PvP ignore %")
 	evidence["마법 관통"] = "staff, necklace, weapon type, enchant, card"
+
+## 글루딘의 환희: +5% of the player's stun, silence, hold and fear hits.
+func status_hits() -> void:
+	bare()
+	world.max_hp = 100000
+	world.hp = 100000
+	var target: TwilightMonster = TwilightMonster.new()
+	target.monster_level = 90
+	var status: Object = world.original_skills.status
+	var skill: Callable = func(kind: String) -> Dictionary: return {"id":"test", "status":kind, "status_chance":0.4}
+	var before: Dictionary = {}
+	for kind: String in ["stun","silence","hold","fear","slow","poison","bleed"]: before[kind] = status.chance(skill.call(kind), target, world)
+	var stats: Dictionary = world._character_stats_snapshot()
+	wear(328364)
+	var scale: float = 1.0 + row(328364, "HitSpecialResistanceScale", 14) / 1000000.0
+	same(scale, 1.05, "글루딘의 환희 상태 이상 적중 증폭")
+	for kind: String in before: same(status.chance(skill.call(kind), target, world), before[kind] * (scale if kind in ["stun","silence","hold","fear"] else 1.0), "글루딘의 환희 and %s" % kind)
+	var bounded: Dictionary = skill.call("stun").merged({"status_chance_bounds":[0.05,0.4]})
+	same(status.chance(bounded, target, world), 0.4, "the skill's own original Max still holds")
+	var worn: Dictionary = world._character_stats_snapshot()
+	for kind: String in ["stun","silence","hold","fear"]: same(worn[kind + "_accuracy"], roundi(float(stats[kind + "_accuracy"]) * scale), "%s accuracy on the character sheet" % kind)
+	bare()
+	same(status.chance(skill.call("stun"), target, world), before.stun, "taken off again")
+	target.free()
 
 func growth_stone() -> void:
 	bare()

@@ -9,7 +9,7 @@ const WINDOWS := [
 	"card_collection", "card_dispatch", "card_fusion", "card_gacha", "change", "clan",
 	"craft_result", "currency", "death", "doll_explore", "domination_stone", "dungeon",
 	"emblem", "enchant_result", "enchant", "forge", "fusion_result", "gacha_craft_result",
-	"gacha_craft", "guardian_enchant", "guardian_find", "guardian", "half_elixir", "holy_altar",
+	"gacha_craft", "gender", "guardian_enchant", "guardian_find", "guardian", "half_elixir", "holy_altar",
 	"item_book", "mastery", "memory", "monsterbook", "mystery_card", "oman_tower",
 	"option_awakening", "option", "orim_skill", "pass", "post", "production",
 	"pvp_book", "quest", "quick_change", "quick_summon", "ranking", "refine", "reward_select",
@@ -64,11 +64,19 @@ static func finish(prefix: String) -> void:
 ## said how long windows took to build but not which windows.
 const REPORT_ROWS: int = 24
 static var _totals: Dictionary = {}
+## The last window opened or rebuilt, for the memory record; read with take_window.
+static var _last_window: String = ""
+
+static func take_window() -> String:
+	var name: String = _last_window
+	_last_window = ""
+	return name
 
 static func _add_total(prefix: String, spent: int) -> void:
 	# ui.trace.<kind>.<position>.<screen>.<action>.
 	var parts: PackedStringArray = prefix.split(".", false)
 	if parts.size() != 6: return
+	if parts[2] == "window": _last_window = parts[4]
 	var row: Array = _totals.get_or_add("%s.%s.%s" % [parts[2], parts[4], parts[5]], [0, 0, 0])
 	row[0] += 1
 	row[1] += spent

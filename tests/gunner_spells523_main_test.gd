@@ -573,13 +573,21 @@ func zero_needs_payment() -> void:
 	check(world._cast_job_skill(id(GUNNER.ZERO), true) and gunner.absolute_zero_on() and held.call() == 19950, "ON with both kinds: %d, %s" % [held.call(), world.hud.message_label.text])
 	for i: int in 3: skills.tick(1.0)
 	check(gunner.absolute_zero_on() and held.call() == 19650, "100 a second from the original stack: %d" % held.call())
-	# The plain ones locked: the payment is refused, so it is not turned ON ...
+	# The plain ones locked: the open original stack pays (user decision 2026-12-31).
 	gunner.clear()
 	skills.toggles.clear()
 	world.inventory[STONE] = 50
 	if not world.ui_preferences.has("item_locks"): world.ui_preferences["item_locks"] = {}
 	world.ui_preferences.item_locks[STONE] = true
-	check(not world._cast_job_skill(id(GUNNER.ZERO), true) and not gunner.absolute_zero_on() and held.call() == 19700 and str(world.hud.message_label.text).contains("잠긴"), "not ON when nothing is paid: " + world.hud.message_label.text)
+	check(world._cast_job_skill(id(GUNNER.ZERO), true) and gunner.absolute_zero_on() and held.call() == 19600 and world.inventory[STONE] == 50, "ON from the open stack only: %d, %s" % [held.call(), world.hud.message_label.text])
+	gunner.clear()
+	skills.toggles.clear()
+	world.inventory[native.name] += 100
+	for uid: String in world.item_instances:
+		if str(world.item_instances[uid].get("name", "")) == native.name: world.ui_preferences.item_locks[native.name + "@@@" + uid] = true
+	world.ui_preferences.item_locks[native.name] = true
+	# Both locked: the payment is refused, so it is not turned ON ...
+	check(not world._cast_job_skill(id(GUNNER.ZERO), true) and not gunner.absolute_zero_on() and held.call() == 19700 and str(world.hud.message_label.text).contains("잠겨"), "not ON when nothing is paid: " + world.hud.message_label.text)
 	# ... and one that was ON goes OFF at the next second.
 	skills.toggles[id(GUNNER.ZERO)] = true
 	skills.tick(1.0)

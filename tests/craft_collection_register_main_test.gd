@@ -4,7 +4,7 @@ extends "res://tests/original_item_book_controls_main_test.gd"
 ## the 제작 writes the table snapshot beside the item. Actual Main by touch: a
 ## piece made in the original 제작 window, saved and loaded, registers from the
 ## bag exactly once; processed gear stays refused and is no longer marked as
-## registrable; a coin craft pays its wallet and the coin fills its own slot.
+## registrable; a coin craft pays its wallet; period collections are gone.
 const CALM=preload("res://tests/support/touch_calm.gd")
 const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const NECKLACE: int=923
@@ -28,6 +28,71 @@ func exact(_archive: String) -> void:
 	_processed(uid)
 	await _register_from_bag(uid)
 	await _coin()
+	await _engraving()
+	await _token()
+
+## 쿠작의 두건 cannot be worn; its text is "갑옷 마법 주문서로 강화 후 아이템
+## 컬렉션 등록". One of two is raised to +4 by real attempts and registers.
+func _token() -> void:
+	const HOOD: int=234774
+	if not ck(grant(HOOD,2,"two 쿠작의 두건") and grant(6411,4,"갑옷 마법 주문서"),"tokens and scrolls are held"):return
+	var bulk: String=_uid_of(HOOD)
+	var scroll: String=_uid_of(6411)
+	var item: String=str(w.item_instances[bulk].name)
+	var paper: String=str(w.item_instances[scroll].name)
+	var raised: String=bulk
+	w.enhancement_series_quiet=true
+	w.gold=10000000
+	for step: int in 4:
+		h.inventory_item_activated.emit(paper+"@@@"+scroll)
+		h.enhancement_requested.emit(paper,item+"@@@"+raised)
+		for id: String in w.item_instances:
+			if int(w.item_instances[id].get(STACK.TOKEN_RANK,0))>0:raised=id
+	h._close_workspace();await frames()
+	if not ck(raised!=bulk and int(w.item_instances[raised].get(STACK.TOKEN_RANK,0))==4 and int(w.inventory[item])==2,"one of the two is +4"):return
+	var owner: RefCounted=w.item_book523
+	ck(owner.quote("33064","92654",{"item_class_id":HOOD,"uid":raised}).get("ok",false)==false and owner.quote("33064","92654",{"item_class_id":HOOD,"uid":bulk}).get("ok",false),"the +0 slot takes the +0 one only")
+	ck(not STACK.stage_debit(w,REFINE._debit_requests([{"uid":raised,"owned":STACK.proof(w,raised)}],1)).get("ok",false),"other consumers still refuse the enhanced one")
+	var target: Array=["33074","92694",false,HOOD]
+	h.open_item_book();await frames()
+	if not await _search("쿠작의 장비"):return
+	for row: Dictionary in book._shown:
+		for card: Dictionary in row.cards:
+			if int(card.item_class_id)==HOOD:ck(card.possible==(int(card.enchant) in [0,4]),"+%d slot is marked by the held ranks" % int(card.enchant))
+	if not await tap(_row_action("_card_pressed",target),"the +4 slot"):return
+	var file: String=hash_file()
+	w.source_save_blocked=true
+	if not await _confirm("the +4 token with a refused save"):return
+	w.source_save_blocked=false
+	ck(hash_file()==file and int(w.item_instances[raised][STACK.TOKEN_RANK])==4 and int(w.inventory[item])==2 and not owner.card_registered("33074","92694"),"a refused save keeps the token and the slot")
+	if not await _confirm("the +4 token"):return
+	for pass_label: String in ["registered","reloaded"]:
+		ck(not w.item_instances.has(raised) and int(STACK.proof(w,bulk).get("remaining",0))==1 and int(w.inventory[item])==1 and owner.card_registered("33074","92694"),pass_label+": exactly the +4 one is consumed")
+		ck(str(w.patch523_owner_state_problem).is_empty() and w._save_game(true)==OK,pass_label+": the bag's receipts still prove and save")
+		if pass_label=="registered":w._load_game(true)
+	h._close_workspace()
+
+func _uid_of(id: int) -> String:
+	for uid: String in w.item_instances:
+		if int(w.item_instances[uid].get("record",{}).get("source_item_class_id",0))==id:return uid
+	return ""
+
+## 마족의 검 is made plain, its slot takes the 각인 copy: the slot is not offered
+## and 등록 says why at the usual place.
+func _engraving() -> void:
+	if not ck(grant(3192,1,"plain 마족의 검",1),"a plain 마족의 검 +1 is held"):return
+	ck(not w.item_book523.registrable_summary().collections.has("36442"),"the red dot does not count it")
+	h.open_item_book();await frames()
+	if not await _search("마족의 무기 연구"):return
+	var action: Array=["36442","104162",false,5441]
+	for row: Dictionary in book._shown:
+		if str(row.id)!=action[0]:continue
+		for card: Dictionary in row.cards:
+			if str(card.id)==action[1]:ck(not card.possible,"the slot is not shown as possible")
+	if not await tap(_row_action("_card_pressed",action),"the 각인 slot"):return
+	if not await tap(_root_button("ItemInfo/Btn_Register"),"등록 with the other 각인 state"):return
+	ck(str(h.message_label.text).contains("각인된 같은 이름의 아이템이 필요합니다"),"the refusal names the 각인 item: "+str(h.message_label.text))
+	h._close_workspace()
 
 func _craft() -> String:
 	var need: int=int(w.patch523_equipment.recipes[NECKLACE_RECIPE].material_slots[0].candidates[0].quantity) if w.patch523_equipment.recipes[NECKLACE_RECIPE].has("material_slots") else 15
@@ -110,12 +175,16 @@ func _coin() -> void:
 	ck(int(output.source_id)==COIN,"the coin recipe")
 	var joined: Dictionary=STACK.join_craft_output(w,rules,made,{"source_recipe_id":recipe})
 	ck(joined.get("ok",false) and joined.item_instances.is_empty() and int(joined.inventory["명예 코인"])==int(output.quantity),"a coin craft pays its wallet: "+str(joined.get("reason","")))
+	# Its only slot is a period collection (2024-11-29), which is not listed.
 	w.inventory["명예 코인"]=3
+	var owner: RefCounted=w.item_book523
+	ck(not owner.quote(COIN_COLLECTION,COIN_CARD).get("ok",false) and not owner.registrable_summary().collections.has(COIN_COLLECTION) and owner.source.item_rows(COIN).is_empty(),"the ended coin collection takes no coin")
 	h.open_item_book();await frames()
-	if not await _search("11월 29일"):return
-	if not await tap(_row_action("_card_pressed",[COIN_COLLECTION,COIN_CARD,false,COIN]),"the coin slot"):return
-	if not await _confirm("one 명예 코인"):return
-	ck(int(w.inventory["명예 코인"])==2 and w.item_book523.card_registered(COIN_COLLECTION,COIN_CARD),"one coin fills the slot")
-	w._load_game(true)
-	ck(int(w.inventory["명예 코인"])==2 and w.item_book523.card_registered(COIN_COLLECTION,COIN_CARD),"reload keeps the coins and the slot")
+	var listed: Array=book._rows_of("Btn_Event").map(func(row: Dictionary) -> String:return str(row.id))
+	ck(listed.size()==86 and listed.all(func(id: String) -> bool:return int(SOURCE.row("ItemBookCollection",int(id)).ExpireDateTimeID)==0),"이벤트 lists only the collections without an end: %d" % listed.size())
 	h._close_workspace()
+	# 시련의 증표 is asked for by period collections alone: its item detail has
+	# no requirement left for a 컬렉션 button, the crafted necklace keeps its own.
+	for item: Array in [[327824,false],[NECKLACE,true]]:
+		var rows: Array=SOURCE.related("ItemBookItem","ItemClassID",item[0])
+		ck(not rows.is_empty() and rows.any(func(row: Dictionary) -> bool:return owner.Source.takes(int(row.ID)))==item[1],"collection button of %d" % item[0])
