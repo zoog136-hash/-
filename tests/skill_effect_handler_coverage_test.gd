@@ -361,9 +361,13 @@ func cast_once(record: Dictionary) -> Dictionary:
 	if target.undead: target.monster_type = "언데드"
 	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
 	var thp: int = target.hp
+	if resolved.has("mana_drain523"): target.mp = 1000
+	var tmp: int = target.mp
 	# 세인트 컨퓨즈 only lengthens the stuns its rows list: one is on the target.
 	var listed: Array = resolved.get("reference_extend_buffs", [])
 	if not listed.is_empty(): service.status.set_source_debuff(target, "listed", 5.0, {}, service.status.buff_identity(int(listed[0])))
+	# 디텍션 and 카운터 디텍션 bring out one that hides.
+	var hidden: bool = str(resolved.get("mode","")) == "detect" and target.set_concealed523(true)
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
 	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
@@ -404,6 +408,8 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if service.invokes.contract.get("life_id", -1) == target.life_id: out.changed.append("contract")
 		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
+		if target.mp < tmp: out.changed.append("drained")
+		if hidden and not target.concealed523: out.changed.append("revealed")
 	elif cast: out.changed.append("damage")
 	for key: String in before:
 		if before[key] != after[key]: out.changed.append(key)
