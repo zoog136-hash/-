@@ -565,6 +565,7 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			# A receipted physical stack of an original name is its owner's to spend.
 			if key.contains(" · 원본#") and world.get("item_instances") is Dictionary and (world.get("item_instances") as Dictionary).values().any(func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("name","")) == key): continue
 			var available: int = maxi(0,int(world.inventory.get(key,0))-int(spent.get(key,0)))
+			if available > 0 and _material_locked(item,key): continue
 			var amount: int = mini(remaining,available)
 			if amount > 0: spent[key] = int(spent.get(key,0)) + amount
 			remaining -= amount
@@ -572,13 +573,33 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			var original: Dictionary=original_owner.call("plan_spell_material",world,skill,item,remaining)
 			# The player reads the original "%param%(이)(가) 부족합니다." with the
 			# material's name; the owner's reason stays in the quote for logs.
-			if not original.get("handled",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":"%s %d개 필요" % [item,int(skill.items[item])]}
-			if not original.get("ok",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":str(original.get("reason",""))}
+			if not original.get("ok",false):
+				var why: String = str(original.get("reason","")) if original.get("handled",false) else "%s %d개 필요" % [item,int(skill.items[item])]
+				return {"reason":USE_REFUSAL.locked(item) if _locked_stock(skill,item) else USE_REFUSAL.material(item),"spent":{},"owner_reason":why}
 			physical_materials.append_array(original.requests)
 	var plan: Dictionary = {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 	# 무형 화살 (엘리멘탈 웨폰) instead of the arrows of this cast.
 	if invisible: plan["invisible_arrow"] = true
 	return plan
+
+## A locked stack is no skill's to spend (user decision 2026-12-31; a physical
+## original stack is refused by its own owner). The ammunition is what a normal
+## attack shoots too, and no original text locks it: it goes on.
+const AMMUNITION: Array[String] = ["화살", "총알"]
+func _material_locked(item: String, key: String) -> bool:
+	return item not in AMMUNITION and world.has_method("_item_locked") and world._item_locked(key)
+
+## Whether some of the material that is short lies behind a lock.
+func _locked_stock(skill: Dictionary, item: String) -> bool:
+	if item in AMMUNITION or not world.has_method("_item_locked"): return false
+	var locks: Dictionary = world.ui_preferences.get("item_locks", {})
+	if locks.is_empty(): return false
+	var keys: Array = Catalog.SOURCE523.inventory_keys(skill, item)
+	for reference: String in locks:
+		if not bool(locks[reference]): continue
+		var name: String = reference.get_slice("@@@", 0)
+		if int(world.inventory.get(name, 0)) > 0 and (name in keys or name.get_slice(" · 원본#", 0) in keys): return true
+	return false
 
 ## What an automatic cast must leave (auto_hunt_rules); 0 for casts by hand.
 var auto_reserve_hp: int = 0
@@ -720,6 +741,10 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		# AUTO polls a running buff too: its next second is not asked again.
 		if reason.is_empty() and str(skill.mode) == "buff" and not (auto and world.active_skill_buffs.has(str(skill.name))): reason = _upkeep_problem(skill)
 	if not reason.is_empty() and announce: world.hud.show_message(reason)
+	elif auto and USE_REFUSAL.says_locked(reason) and float(world.skill_cooldowns.get(str(skill.id) + ":missing", 0)) <= 0.0:
+		# AUTO only passes a slot by; a lock is the player's own to open.
+		world.skill_cooldowns[str(skill.id) + ":missing"] = 30.0
+		original_procs.tell("%s · %s" % [skill.name, reason])
 	return reason.is_empty()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:

@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, locked_materials, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -347,16 +347,23 @@ func howl() -> void:
 	t.evidence["howl"] = hits
 	t.check(hits[-1] >= int(ceilf(float(row.duration) / float(row.interval))) - 1 and hits.size() >= 3, "하울 hits every 0.8 s for 2.6 s: %s" % [hits])
 
-	# 버서커(라이징) 114372, another plate: every 0.6 s for 2.6 s.
-	job("광전사", ["하울", "버서커(라이징)"], "도끼")
-	enemy = t.spawn(Vector2(40, 0))
-	t.check(t.cast("하울", enemy) and enemy.damage_hit_count == 1, "하울(라이징) starts")
+	# 버서커(라이징) 114372, another plate: every 0.6 s for 2.6 s. A hit may
+	# miss (about 1 in 20), so the most hits of 12 casts are counted.
 	row = t.skills.invokes.reader.plate(114372)
-	for i: int in 24: t.skills.invokes.tick(0.1)
 	var last: int = 1 + floori(2.41 / float(row.interval))
-	t.check(enemy.damage_hit_count == last, "하울(라이징) hits %d times in 2.4 s: %d" % [last, enemy.damage_hit_count])
-	for i: int in 30: t.skills.invokes.tick(0.1)
-	t.check(enemy.damage_hit_count == last, "and none after 2.6 s: %d" % enemy.damage_hit_count)
+	var most: int = 0
+	var later: int = 0
+	for turn: int in 12:
+		job("광전사", ["하울", "버서커(라이징)"], "도끼")
+		enemy = t.spawn(Vector2(40, 0))
+		t.check(t.cast("하울", enemy), "하울(라이징) starts")
+		for i: int in 24: t.skills.invokes.tick(0.1)
+		most = maxi(most, enemy.damage_hit_count)
+		var by_then: int = enemy.damage_hit_count
+		for i: int in 30: t.skills.invokes.tick(0.1)
+		later = maxi(later, enemy.damage_hit_count - by_then)
+	t.check(most == last, "하울(라이징) hits %d times in 2.4 s: %d" % [last, most])
+	t.check(later == 0, "and none after 2.6 s: %d" % later)
 
 ## 가이아(버닝 하트) 89702: 20000 more HP while it is on. 샤우팅 and 타이탄 스턴
 ## show the rows that hold their sprites. 데스페라도 61471: a potion is damage.
@@ -654,6 +661,75 @@ func upkeep() -> void:
 	t.world.mp = 1000
 	t.pass_time(2.05)
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+## A material behind the bag's lock pays nothing, whatever asks for it: a press,
+## AUTO, each second of a buff, a proc, a switched aura. The reason is the lock.
+func locked_materials() -> void:
+	var world: Node = t.world
+	var locks: Dictionary = world.ui_preferences.get_or_add("item_locks", {})
+	var kept: Dictionary = locks.duplicate()
+	var said: Callable = func(item: String) -> bool: return world.hud.message_label.text.ends_with("%s 아이템이 잠겨있어 진행 되지 않습니다. 잠금을 풀고 재시도 해주세요." % item)
+	# A press, and AUTO's look at the slot.
+	job("광전사", ["하울"], "도끼")
+	var enemy = t.spawn(Vector2(32, 0))
+	for lock: bool in [true, false]:
+		locks.clear()
+		if lock: locks["인장석"] = true
+		world.inventory["인장석"] = 100
+		world.hud.message_label.text = ""
+		t.check(t.cast("하울", enemy) != lock and int(world.inventory["인장석"]) == (100 if lock else 85), "%s 인장석: %d left" % ["locked" if lock else "open", world.inventory["인장석"]])
+		if lock: t.check(said.call("인장석"), "the press says why: " + world.hud.message_label.text)
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0
+		world.pending_attack.clear()
+		world.hud.message_label.text = ""
+		t.check(t.skills.ready(t.record("하울"), false, true, true) != lock and said.call("인장석") == lock, "AUTO passes it by and says so: " + world.hud.message_label.text)
+		world.hud.message_label.text = ""
+		t.skills.ready(t.record("하울"), false, true, true)
+		t.check(world.hud.message_label.text.is_empty(), "once in 30 s")
+	# Another stack of the same material still pays.
+	locks["인장석"] = true
+	var other: Array = t.skills.Catalog.SOURCE523.inventory_keys(t.resolved("하울"), "인장석").filter(func(key: String) -> bool: return key != "인장석")
+	if not other.is_empty():
+		world.inventory[other[0]] = 50
+		t.check(t.cast("하울", enemy) and int(world.inventory["인장석"]) == 85 and int(world.inventory[other[0]]) == 35, "the open %s pays in its place" % other[0])
+		world.inventory.erase(other[0])
+	world.inventory["인장석"] = 0
+	t.cast("하울")
+	world.inventory["인장석"] = 0
+	t.check(str(t.skills.material_plan(t.resolved("하울")).reason) == "인장석이 부족합니다.", "none at all is a shortage: " + str(t.skills.material_plan(t.resolved("하울")).reason))
+	# Each second of a buff.
+	locks.clear()
+	job("암흑기사", ["도펠겡어 킹"], "한손검")
+	world.inventory["흑마법 결정체"] = 500
+	t.cast("도펠겡어 킹")
+	locks["흑마법 결정체"] = true
+	var left: int = int(world.inventory["흑마법 결정체"])
+	world.hud.message_label.text = ""
+	t.pass_time(2.0)
+	t.check(not world.active_skill_buffs.has("도펠겡어 킹") and int(world.inventory["흑마법 결정체"]) == left and said.call("흑마법 결정체"), "도펠겡어 킹 ends: " + world.hud.message_label.text)
+	# A proc of a normal attack, and an aura that comes by itself.
+	for entry: Array in [["세라핌", "invoke:20774"], ["세인트 크로스", "invoke:14142"]]:
+		locks.clear()
+		job("신성검사", [entry[0]], "한손검")
+		switch(entry[0], true)
+		enemy = t.spawn(Vector2(32, 0))
+		world.inventory["신성석"] = 500
+		locks["신성석"] = true
+		world.hud.message_label.text = ""
+		for i: int in 300: t.attack(enemy, "melee", true)
+		wait(13.0)
+		t.check(seen(entry[1]) == 0 and int(world.inventory["신성석"]) == 500 and said.call("신성석"), "%s pays none: %d, %s" % [entry[0], world.inventory["신성석"], world.hud.message_label.text])
+		locks.clear()
+		for i: int in 300: t.attack(enemy, "melee", true)
+		wait(13.0)
+		t.check(seen(entry[1]) > 0 and int(world.inventory["신성석"]) < 500, "%s again once it is open" % entry[0])
+	# Arrows and bullets go on, as for a normal attack.
+	locks["화살"] = true
+	world.inventory["화살"] = 50
+	t.check(t.skills.material_plan({"id":"arrow", "items":{"화살":3}}) == {"reason":"", "spent":{"화살":3}, "physical_ammo":{}, "physical_materials":[]}, "locked arrows are still shot: %s" % t.skills.material_plan({"id":"arrow", "items":{"화살":3}}))
+	locks.clear()
+	locks.merge(kept)
 
 ## Pressed without the 신성석 of its first second it says so and starts nothing;
 ## AUTO goes on to the next slot.
