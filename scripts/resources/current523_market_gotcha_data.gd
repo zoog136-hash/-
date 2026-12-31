@@ -100,36 +100,112 @@ static func _pool(context: Dictionary, id: Variant, owner: Dictionary) -> Dictio
 		return {}
 	var key: String = str(int(id))
 	if context.pools.has(key): return context.pools[key]
+	if _ahead.has(key):
+		var kept: Dictionary = _ahead[key]
+		_ahead.erase(key)
+		if kept.source == SOURCE.identity(): return _join_ahead(context,id,kept)
+	var reading: Dictionary = _begin_pool(context,id,owner)
+	while not _advance_pool(reading): pass
+	return reading.result
+
+## Card pools read a few entries at a time before the item that needs them is
+## read (pool_step), each handed to one describe() call. A pool is read in a
+## context of its own; what it recorded there is appended where the pool is
+## first reached, as if it had been read at that point.
+static var _ahead: Dictionary = {}
+static var _pending: Dictionary = {}
+
+static func forget_ahead() -> void:
+	_ahead = {}
+	_pending = {}
+
+static func _context() -> Dictionary:
+	return {"unresolved":[],"blockers":[],"source_exclusion_evidence":[],"table_metadata":{},"pools":{},"pool_queue":[],"pool_queued":{},"pool_queue_owners":{}}
+
+## The pools a purchase reaches from its own products (the ones worth reading ahead).
+static func pool_ids(market_id: int) -> Array[int]:
+	var ids: Array[int] = []
+	for table: String in ["MarketPurchaseProduct","MarketBonusForPurchase"]:
+		for link: Dictionary in SOURCE.related(table,"MarketPurchaseID",market_id):
+			var product_id: Variant = link.get("MarketProductID")
+			if not _integer(product_id) or int(product_id) < 0: continue
+			var rows: Array = SOURCE.related("MarketProduct","ID",int(product_id)) + SOURCE.related("MarketProductAdditional","MarketProductID",int(product_id))
+			for row: Dictionary in rows:
+				var pool_id: Variant = row.get("ClassID")
+				if not _integer(pool_id) or int(pool_id) < 0 or not _integer(row.get("UnitID")) or ids.has(int(pool_id)): continue
+				if SOURCE.row("Unit",int(row.UnitID)).get("Name") == "GotChaClassID": ids.append(int(pool_id))
+	return ids
+
+## Reads this pool ahead for at most about `budget_usec` (resumable); true once
+## it is kept. The pools it leads to are added to `ids`.
+static func pool_step(id: int, ids: Array[int], budget_usec: int) -> bool:
+	if _ahead.has(str(id)): return true
+	var started: int = Time.get_ticks_usec()
+	if _pending.is_empty() or _pending.id != id or _pending.source != SOURCE.identity():
+		_pending = {"id":id,"source":SOURCE.identity(),"reading":_begin_pool(_context(),id,{})}
+	while not _advance_pool(_pending.reading):
+		if Time.get_ticks_usec() - started >= budget_usec: return false
+	for next: int in _pending.reading.context.pool_queue:
+		if not ids.has(next): ids.append(next)
+	# An empty pool names its caller, and a problem names the reader's last
+	# one: those are read in place.
+	if _pending.reading.context.unresolved.is_empty(): _ahead[str(id)] = _pending
+	_pending = {}
+	return true
+
+static func _join_ahead(context: Dictionary, id: Variant, kept: Dictionary) -> Dictionary:
+	var own: Dictionary = kept.reading.context
+	# The ID as its caller's row spells it (524.0 or 524), here and in the owners.
+	kept.reading.result.gotcha_class_id = id
+	context.pools[str(int(id))] = kept.reading.result
+	for table: String in own.table_metadata:
+		if not context.table_metadata.has(table): context.table_metadata[table] = own.table_metadata[table]
+	context.source_exclusion_evidence.append_array(own.source_exclusion_evidence)
+	for next: int in own.pool_queue:
+		var from: Dictionary = own.pool_queue_owners[str(next)]
+		from.gotcha_class_id = id
+		_queue_pool(context,next,from)
+	return kept.reading.result
+
+static func _begin_pool(context: Dictionary, id: Variant, owner: Dictionary) -> Dictionary:
 	var result: Dictionary = {"gotcha_class_id":id,"entries":[],"reference_only":true,"can_activate":false,
 		"probability_contract":"verbatim_each_source_Probability; denominator_and_draw_rules_unresolved"}
-	context.pools[key] = result
+	context.pools[str(int(id))] = result
 	var rows: Array = _related(context,"GotChaEntityView","GotChaClassID",id,owner)
 	if rows.is_empty():
 		_issue(context,owner,{"table":"GotChaEntityView","field":"GotChaClassID","id":id},"source_pool_relation_empty")
-	for raw: Dictionary in rows:
-		var entry: Dictionary = _node(context,"GotChaEntityView",raw)
-		entry["probability_raw"] = raw.get("Probability")
-		entry["card"] = {}
-		result.entries.append(entry)
-		if entry.excluded: continue
-		var from: Dictionary = {"table":"GotChaEntityView","id":raw.get("ID"),"gotcha_class_id":id}
-		var unit: Dictionary = _row(context,"Unit",raw.get("UnitID"),from)
-		entry["unit"] = unit
-		entry["typed_reference"] = _typed(raw,unit.row)
-		if unit.row.is_empty() or unit.excluded: continue
-		if unit.row.get("Name") == "BuffCardID":
-			if not _integer(raw.get("ClassID")) or not _integer(raw.get("BuffCardID")):
-				_issue(context,from,{"table":"BuffCard","id":raw.get("ClassID")},"invalid_source_reference",raw)
-				continue
-			if raw.ClassID != raw.BuffCardID:
-				_issue(context,from,entry.typed_reference,"entity_ClassID_BuffCardID_identity_mismatch",raw)
-				continue
-		var resolved_entry: Dictionary = _target(context,raw,unit,from,"entity_target_namespace_unresolved",false)
-		entry["target"] = resolved_entry.target
-		entry["pool"] = resolved_entry.pool
-		entry["pool_reference"] = resolved_entry.pool_reference
-		if unit.row.get("Name") == "BuffCardID": entry.card = resolved_entry.target
-	return result
+	return {"context":context,"id":id,"rows":rows,"index":0,"result":result}
+
+static func _advance_pool(reading: Dictionary) -> bool:
+	if int(reading.index) >= (reading.rows as Array).size(): return true
+	var raw: Dictionary = reading.rows[int(reading.index)]
+	reading.index = int(reading.index) + 1
+	_pool_entry(reading.context,reading.result,raw,reading.id)
+	return false
+
+static func _pool_entry(context: Dictionary, result: Dictionary, raw: Dictionary, id: Variant) -> void:
+	var entry: Dictionary = _node(context,"GotChaEntityView",raw)
+	entry["probability_raw"] = raw.get("Probability")
+	entry["card"] = {}
+	result.entries.append(entry)
+	if entry.excluded: return
+	var from: Dictionary = {"table":"GotChaEntityView","id":raw.get("ID"),"gotcha_class_id":id}
+	var unit: Dictionary = _row(context,"Unit",raw.get("UnitID"),from)
+	entry["unit"] = unit
+	entry["typed_reference"] = _typed(raw,unit.row)
+	if unit.row.is_empty() or unit.excluded: return
+	if unit.row.get("Name") == "BuffCardID":
+		if not _integer(raw.get("ClassID")) or not _integer(raw.get("BuffCardID")):
+			_issue(context,from,{"table":"BuffCard","id":raw.get("ClassID")},"invalid_source_reference",raw)
+			return
+		if raw.ClassID != raw.BuffCardID:
+			_issue(context,from,entry.typed_reference,"entity_ClassID_BuffCardID_identity_mismatch",raw)
+			return
+	var resolved_entry: Dictionary = _target(context,raw,unit,from,"entity_target_namespace_unresolved",false)
+	entry["target"] = resolved_entry.target
+	entry["pool"] = resolved_entry.pool
+	entry["pool_reference"] = resolved_entry.pool_reference
+	if unit.row.get("Name") == "BuffCardID": entry.card = resolved_entry.target
 
 static func _product(context: Dictionary, id: Variant, owner: Dictionary) -> Dictionary:
 	var node: Dictionary = _row(context,"MarketProduct",id,owner)
@@ -167,7 +243,7 @@ static func _date(context: Dictionary, value: Variant, owner: Dictionary) -> Dic
 
 static func describe(market_id: int, origin_item_bonus: Dictionary = {}) -> Dictionary:
 	var identity: Dictionary = SOURCE.identity()
-	var context: Dictionary = {"unresolved":[],"blockers":[],"source_exclusion_evidence":[],"table_metadata":{},"pools":{},"pool_queue":[],"pool_queued":{},"pool_queue_owners":{}}
+	var context: Dictionary = _context()
 	var result: Dictionary = {"kind":"twilight.current523.market-gotcha-data.v1","ok":false,
 		"market_purchase_id":market_id,"source":identity,"origin_item_bonus":origin_item_bonus,
 		"purchase":{},"payment":{},"products":[],"bonus_products":[],"restrictions":[],"server_limits":[],
