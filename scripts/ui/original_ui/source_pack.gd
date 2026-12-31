@@ -24,6 +24,8 @@ const STAMPED=preload("res://scripts/io/verified_stamps.gd")
 ## Device-local cooked pages: decoded once from verified bytes, pinned by their
 ## own SHA-256 and the original's (source_page_cook.gd).
 const PAGE_COOK=preload("res://scripts/ui/original_ui/source_page_cook.gd")
+## Frames cut before on this device, read without their page (source_frame_cook.gd).
+const FRAME_COOK=preload("res://scripts/ui/original_ui/source_frame_cook.gd")
 ## Keep decoded pages together through clustered frame and staged UI builds.
 ## Afterward the shared reserve can drop them even while the UI stays open.
 const PAGE_LEASE_BATCH_SECONDS: float = 0.75
@@ -599,11 +601,16 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 	var premultiplied: bool=false
 	if plist.is_empty():
 		if int(reference.get("resourceType",0))!=0: return null
-		original=_page(_member(str(reference.path)))
-		if original!=null:
+		var member: String=_member(str(reference.path))
+		var cook: Array=_frame_cook(member,{},true) if cocos_pixels else ["",""]
+		original=_cooked_frame(cook)
+		if original!=null:premultiplied=true
+		else:original=_page(member)
+		if original!=null and not premultiplied:
 			premultiplied=bool(original.get_meta("cocos_png_pma",false))
 			if cocos_pixels and premultiplied:
 				original=cocos_premultiply(original)
+				FRAME_COOK.submit(cook[0],original,true,cook[1])
 	else:
 		var atlas: Dictionary=manifest.atlases.get(_member(plist),{})
 		var frame: Dictionary=atlas.get("frames",{}).get(str(reference.path),{})
@@ -614,6 +621,10 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 			if _settings_frames != null:
 				original = _settings_frames.frame_image(_member(plist), str(reference.path), atlas, frame, self)
 				premultiplied = original != null
+		var cook: Array=_frame_cook(str(atlas.get("page","")),frame,cocos_pixels) if original==null else ["",""]
+		if original == null:
+			original=_cooked_frame(cook)
+			if original!=null:premultiplied=bool(original.get_meta("cocos_png_pma",false))
 		if original == null:
 			var page: Image=_page(str(atlas.get("page","")))
 			if page==null: return null
@@ -622,6 +633,7 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 			if not str(decoded.get("error","")).is_empty():
 				last_error=str(decoded.error); return null
 			original=decoded.image
+			FRAME_COOK.submit(cook[0],original,premultiplied,cook[1])
 	if original==null: return null
 	# Each new UI frame texture is its own GPU upload: its time and count go
 	# to the phone record (menus open slowly on 523.691; upload cost unknown).
@@ -632,6 +644,26 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 	_texture_cache.remember(key,result,original.get_data_size())
 	if not shared_key.is_empty():PAGE_CACHE.register_frame(shared_key,result)
 	return result
+
+## [identity, original page path] of one cooked frame; ["", ""] without a pin.
+func _frame_cook(member: String, frame: Dictionary, cocos_pixels: bool) -> Array:
+	if not FRAME_COOK.enabled() or not _safe_member(member) or not manifest.files.has(member): return ["",""]
+	return [FRAME_COOK.identity(str(manifest.files[member].sha256),frame,cocos_pixels),root.path_join("originals").path_join(member)]
+
+func _cooked_frame(cook: Array) -> Image:
+	if str(cook[0]).is_empty(): return null
+	var started: int=FRAME_HITCH.now()
+	var original: Image=FRAME_COOK.read(cook[0],cook[1])
+	FRAME_HITCH.detail("ui.frame_cook_read",started)
+	return original
+
+## Whether texture(reference, true) can do without the frame's page.
+func frame_is_cooked(reference: Dictionary) -> bool:
+	var plist: String=str(reference.get("plistFile",""))
+	if plist.is_empty(): return FRAME_COOK.has(_frame_cook(_member(str(reference.get("path",""))),{},true)[0])
+	var atlas: Dictionary=manifest.get("atlases",{}).get(_member(plist),{})
+	var frame: Dictionary=atlas.get("frames",{}).get(str(reference.get("path","")),{})
+	return not frame.is_empty() and FRAME_COOK.has(_frame_cook(str(atlas.get("page","")),frame,true)[0])
 
 func _page(member: String) -> Image:
 	if _pages.has(member):
