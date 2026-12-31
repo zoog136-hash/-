@@ -2,6 +2,13 @@
  "schema": 1,
  "note": "Same form as original_procs523.json (its note explains the fields).",
  "skills": {
+  "lmref_a0c2f61a56ba3bda": {
+   "name": "임페리얼 아머(마스터)",
+   "rows": "37941 OFF (BuffClass 68213) / ToggleOnSpellClassID 104341 ON (83551); both SpellTransformID 65883 -> 65873. BuffClass 55661 -> 104371 (3 s) -> 103661 (RequiredBuffClassID 83551, 2 cells, BuffClass 83081 for 3 s) only while ON. No cost on either row. Starts OFF, as the row of the skill itself",
+   "switch": {"first": false, "buff": 83551},
+   "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "켜면 임페리얼 아머가 있는 동안 공격받을 때 3초마다 주변 2칸의 몬스터에게 3초 동안 지속 피해를 줍니다. 꺼져 있어도 임페리얼 아머 강화는 유지됩니다.", "runtime_desc": "켜면 임페리얼 아머가 있는 동안 공격받을 때 3초마다 주변 2칸의 몬스터에게 3초 동안 지속 피해를 줍니다. 꺼져 있어도 임페리얼 아머 강화는 유지됩니다."},
+   "options": []
+  },
   "lmref_fb788df51db28781": {
    "name": "디그니티",
    "rows": "87348 OFF -> BuffClass 76128 -> 87338 (SpellAttackMultiple 2, no damage rows; its hidden BuffClass 95483 only counts the two attacks); 87378 ON -> BuffClass 76168 -> 87368 -> 87758 (no delay in the rows; run on the next frame so one frame does not carry both); both WeaponGroup 382 (651952, 651962). Not linked by any row, so not applied: InvokeOption chances 3-11% (Bonus 1598118-1598248, 1605858, 1605868)",
