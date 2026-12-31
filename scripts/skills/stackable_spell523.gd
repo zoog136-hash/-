@@ -78,6 +78,8 @@ static func source_spec(spell_id: int) -> Dictionary:
 		spec.effect = {"spell_id":int(entry.bonus.Value),"base":int(_first(child,"SpellDamageBase") if _first(child,"SpellDamageBase")!=null else 0),
 			"number":int(_first(child,"SpellDamageDiceNumber") if _first(child,"SpellDamageDiceNumber")!=null else 0),
 			"sides":int(_first(child,"SpellDamageDiceSpotCount") if _first(child,"SpellDamageDiceSpotCount")!=null else 0),
+			# 원본 SpellWeaponBasedDamage: the weapon attack plus the dice above.
+			"weapon_based":int(_first(child,"SpellWeaponBasedDamage") if _first(child,"SpellWeaponBasedDamage")!=null else 0)==1,
 			"targets":int(_first(child,"SampleTargetMaxCount") if _first(child,"SampleTargetMaxCount")!=null else 0),
 			"interval":interval,"duration":duration,"hits":int(floor(duration/interval))+1 if interval>0.0 else 1,
 			"attack_type":"magic" if int(_first(child,"SpellAttackType") if _first(child,"SpellAttackType")!=null else 0)==2 else "melee"}
@@ -198,11 +200,11 @@ func _plate_hit(plate: Dictionary) -> void:
 	# Original: every target within 1 cell, plus at most SampleTargetMaxCount farther.
 	far.sort_custom(func(a: TwilightMonster,b: TwilightMonster) -> bool: return a.global_position.distance_squared_to(origin)<b.global_position.distance_squared_to(origin))
 	if far.size()>int(effect.targets): far.resize(int(effect.targets))
+	var hit: Dictionary = {"id":str(plate.id),"name":str(plate.skill.get("name","")),"power":int(effect.base),"attack_type":str(effect.attack_type),"shape":"area",
+		"source_damage_dice":{"number":int(effect.number),"sides":int(effect.sides)},"source523_weapon_based":bool(effect.get("weapon_based",false))}
 	for target: TwilightMonster in near+far:
 		if not is_instance_valid(target) or target.dead: continue
-		var power: int = int(effect.base)
-		for _die: int in int(effect.number): power += world.rng.randi_range(1,maxi(1,int(effect.sides)))
-		service.deal_damage({"id":str(plate.id),"name":str(plate.skill.get("name","")),"power":power,"attack_type":str(effect.attack_type),"shape":"area"},target)
+		service.deal_damage(hit,target)
 
 func tick(delta: float) -> void:
 	for key: String in gaps.keys():
