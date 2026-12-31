@@ -72,7 +72,8 @@ func _ready() -> void:
 	_window_title_row=title_row
 	title_row.custom_minimum_size.y = 32
 	layout.add_child(title_row)
-	filter_drag_handle=UI.label("⋮",22,UI.MUTED)
+	# Never shown; its "⋮" is not in the game's font and loaded a system font.
+	filter_drag_handle=UI.label("",22,UI.MUTED)
 	filter_drag_handle.custom_minimum_size=Vector2(8,32)
 	filter_drag_handle.mouse_filter=Control.MOUSE_FILTER_STOP
 	filter_drag_handle.mouse_default_cursor_shape=Control.CURSOR_DRAG
