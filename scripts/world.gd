@@ -7589,6 +7589,12 @@ func item_group_priority(group: int) -> int:
 		if value is Dictionary and _in_buff_group(value, group) and float(value.get("remaining", 0.0)) > 0.0: found = maxi(found, int(value.source_buff_class.get("BuffGroupPriority", 0)))
 	return found
 
+func _item_group_remaining(group: int) -> float:
+	var left: float = 0.0
+	for value: Variant in active_item_buffs.values():
+		if value is Dictionary and _in_buff_group(value, group): left = maxf(left, float(value.get("remaining", 0.0)))
+	return left
+
 func _in_buff_group(buff: Dictionary, group: int) -> bool:
 	return buff.get("source_buff_class") is Dictionary and int(buff.source_buff_class.get("BuffGroupID", 0)) == group \
 		and buff.get("source_buff_group") is Dictionary and buff.source_buff_group.get("IsAllowOverlap") == false
@@ -7610,8 +7616,9 @@ func _tell_buff_replaced(ended: String, by: String) -> void:
 ## scroll and spell, 드래곤의 진주 and 스피드 마스터) only one runs. The higher
 ## BuffGroupPriority stays; of two equal ones the item. Asked where an item's
 ## buff has just started (the item is the newer one, its write is done) and once
-## at the end of a load, when every maximum is final: an older save can have both.
-func settle_buff_groups() -> void:
+## at the end of a load, when every maximum is final: an older save can have both,
+## nothing in it tells the newer one, and the one with more time left stays.
+func settle_buff_groups(loaded: bool = false) -> void:
 	if active_item_buffs.is_empty() or active_skill_buffs.is_empty() or original_skills == null: return
 	var changed: bool = false
 	for name: Variant in active_skill_buffs.keys():
@@ -7620,14 +7627,17 @@ func settle_buff_groups() -> void:
 		var group: int = int(buff.source_buff_group[0])
 		var held: int = item_group_priority(group)
 		if held < 0: continue
-		if held < int(buff.source_buff_group[1]):
+		if held < int(buff.source_buff_group[1]) or (loaded and held == int(buff.source_buff_group[1]) and float(buff.get("remaining", 0.0)) > _item_group_remaining(group)):
 			end_item_buff_group(group, str(name))
 			continue
 		original_skills.dispel_active_buff(str(name))
 		for key: Variant in active_item_buffs:
 			if active_item_buffs[key] is Dictionary and _in_buff_group(active_item_buffs[key], group): _tell_buff_replaced(str(name), str(key))
 		changed = true
-	if changed: _buff_group_changed()
+	if not changed: return
+	_buff_group_changed()
+	# The write of that item still has the skill's buff; after it, one without.
+	if not loaded: _request_play_save.call_deferred()
 
 func _buff_group_changed() -> void:
 	if original_skills != null: original_skills.hit_stats_dirty = true
@@ -12725,7 +12735,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
 		original_skills.original_procs.carry_switches()
-		settle_buff_groups()
+		settle_buff_groups(true)
 	# With the switches and shields back every maximum is final. A buff that ran
 	# out while the game was closed is gone from it, and cuts here.
 	hp = clampi(saved_hp, 0, _effective_max_hp())
