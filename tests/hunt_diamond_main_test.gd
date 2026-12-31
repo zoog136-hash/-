@@ -89,7 +89,8 @@ func exercise() -> void:
 	grid()
 	check(balance() == start+11 and w.ground_loot.records.is_empty(),"reload after pickup cannot pay again")
 	var bad: Dictionary = snapshot[0].duplicate(true)
-	bad.quantity = 11
+	# Ten, times the most a dungeon boss multiplies its drops by.
+	bad.quantity = 10*preload("res://scripts/monsters/dungeon_boss_rules523.gd").max_quantity()+1
 	w._restore_ground_drops([bad,snapshot[0],snapshot[0]])
 	check(w.ground_loot.records.size() == 1 and w.ground_loot.records.values()[0].quantity == 10,"invalid and duplicate rows")
 	w._restore_ground_drops([])

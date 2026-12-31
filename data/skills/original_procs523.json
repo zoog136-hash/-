@@ -34,6 +34,21 @@
     {"requires": "lmref_816e9fd2e2e8a4e8", "stats": {"mr": 25, "hp": 250, "receivedMagicReductionPct": 7}, "options": [{"chance": 0.07, "reuse": 5.0, "reuse_key": "heal", "heal": 600, "link": 192211, "option": 10141}]}
    ]
   },
+  "lmref_2cb13ca603ee3b56": {
+   "name": "패링",
+   "rows": "87138 HoldingSpellPassiveBuff -> BuffClass 76308 SpecialResistance 6 (stun) 50000, while it is learned",
+   "keeps_proc": true,
+   "tiers": [{"stats": {"stunResistance": 5}}]
+  },
+  "lmref_ba6496bc8ad742dc": {
+   "name": "체인소드 마스터리 (임팩트)",
+   "rows": "123332 OFF (BuffClass 97022, no option) / ToggleOnSpellClassID 123462 ON (97092: BuffBonus 404332 = Bonus 2387792 -> InvokeOption 25612, 1000000, WeaponGroup 203) -> 123962 (CastDelay 4000, node 1172) -> 123942 (radius 6, SpellTargetAreaMinRadius 3, 1 fixed magic damage) -> 123952 (TargetMove, 1 cell in front). The count of four is the text's. No cost on either switch row. Starts OFF, as the row of the skill itself",
+   "switch": {"first": false, "buff": 97092},
+   "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "체인소드 사거리가 4칸이 됩니다. 켜면 체인소드 일반 공격이 적중할 때 4초마다 한 번, 3칸 밖 6칸 안의 몬스터를 최대 4마리까지 앞으로 끌어옵니다. 보스는 끌려오지 않습니다.", "runtime_desc": "체인소드 사거리가 4칸이 됩니다. 켜면 체인소드 일반 공격이 적중할 때 4초마다 한 번, 3칸 밖 6칸 안의 몬스터를 최대 4마리까지 앞으로 끌어옵니다. 보스는 끌려오지 않습니다."},
+   "options": [
+    {"toggle": true, "chance": 1.0, "weapons": [11], "reuse": 4.0, "pull": {"beyond": 3, "cells": 6, "targets": 4, "damage": 1, "spell": 123942}, "link": 404332, "option": 25612}
+   ]
+  },
   "lmref_46b80fa03690e18a": {
    "name": "체인소드 마스터리",
    "rows": "55693",

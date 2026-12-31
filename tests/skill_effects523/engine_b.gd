@@ -40,6 +40,7 @@ func monster(offset: Vector2 = Vector2(30, 0)) -> TwilightMonster:
 func cast_full(name: String, target: TwilightMonster) -> void:
 	t.world.hp = t.world._effective_max_hp()
 	t.world.mp = 5000
+	t.skills.stages.clear() # the skill itself, not the follow-up the last cast opened
 	t.cast(name, target)
 
 ## Casts until `done` holds; false after `limit`.

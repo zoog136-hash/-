@@ -1375,6 +1375,9 @@ func available_material(material: Dictionary, inventory: Dictionary, items: Dict
 		if _stack_has_owned_entities(material,physical,ownership_key(material)):
 			for value: Dictionary in awakening_pool(material,physical,locks,context,inventory).values():total+=int(value.amount)
 		return total
+	# None held: no need to look through the bag. A slot that takes any of 200
+	# weapons asked every one of ~1,100 physical items 200 times.
+	if owned == 0: return 0
 	var eligible: int = 0
 	for id: Variant in physical:
 		var instance: Variant = physical[id]

@@ -35,6 +35,7 @@ const NON_HUNT_CATEGORIES: Array[String] = ["Citizen", "Guard", "Slime", "SiegeN
 
 ## [알비노] 암흑룡의 실험실 and 상급 실험실, whose monsters are the stages of one
 ## encounter: only those of ALBINO_LAB stand there, in its order.
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 
 ## Existing boss timer rule: "aden_world" for Aden, "other_maps" elsewhere.
@@ -105,11 +106,15 @@ const HIDDEN_RESPAWN_SECONDS: float = 3600.0
 static func _hidden_monster(npc_id: int, pack_kinds: int) -> bool:
 	var form: int = FORMS.next_form(npc_id)
 	if form == 0: return false
-	if pack_kinds == 1: return true
+	return pack_kinds == 1 or _brings_boss(npc_id)
+
+## One of its later forms is an original boss.
+static func _brings_boss(npc_id: int) -> bool:
+	var form: int = FORMS.next_form(npc_id)
 	for _step: int in FORMS.MAX_CHAIN:
+		if form == 0: return false
 		if ui_boss(form): return true
 		form = FORMS.next_form(form)
-		if form == 0: return false
 	return false
 
 ## Bosses with an UIBossNpcClass row and Exp 0 that another system places: the
@@ -242,8 +247,8 @@ static func seconds_until_open(windows: Array, unix_time: int) -> int:
 
 const WEEK_DAYS: Array[String] = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"]
 ## "이곳의 보스는 일요일 16:00~17:00에 나타납니다." for the spawn regions of a
-## Land with bosses that all keep weekly hours and none of them now (the twelve
-## 라던 언데드 Lands); "" otherwise.
+## Land with bosses that all keep weekly hours and none of them now; "" otherwise.
+## The twelve 라던 언데드 Lands had such hours until dungeon_boss_rules523.
 static func boss_hours(regions: Array, unix_time: int) -> String:
 	var hours: Array[String] = []
 	for region: Dictionary in regions:
@@ -496,8 +501,9 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					# never lets a monster return while the player hunts there.
 					region.hotspot = hotspot.key
 					region.respawn_on_screen = true
+			if boss or (region.has("hidden_monster") and _brings_boss(npc_id)): DUNGEON_BOSS.stage(int(catalog.land.get("ID", -1)), region)
 			if ALBINO_LAB.is_lab(int(catalog.land.get("ID", -1))): ALBINO_LAB.stage(int(catalog.land.ID), npc_id, region)
-			if not schedule.is_empty():
+			if not schedule.is_empty() and DUNGEON_BOSS.keeps_hours(int(catalog.land.get("ID", -1)), region):
 				region.source_open_windows = schedule.windows.duplicate(true)
 				region.source_naturally_disappear = bool(schedule.disappear)
 				summary.scheduled = int(summary.get("scheduled", 0)) + 1
