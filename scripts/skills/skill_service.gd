@@ -3758,7 +3758,8 @@ func import_state(data: Dictionary) -> void:
 			# refresh_relic_buffs() gives the numbers back for the right weapon.
 			if catalog.owned(base) and not buff.has("source_buff_class_id"): buff.merge(catalog.resolve(base).get("buff_flags", {}).duplicate(true), true)
 			continue
-		if str(base.mode) == "summon":
+		if str(base.mode) != "summon": buff.erase("summon_stage") # 고스트 마리오네트 called a creature once
+		else:
 			var stage := str(buff.get("summon_stage",""))
 			if (stage == "creature" and not summons.active(str(base.id))) or (stage == "shield" and not shields.has(str(base.id))):
 				world.active_skill_buffs.erase(name)
