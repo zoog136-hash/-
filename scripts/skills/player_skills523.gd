@@ -472,6 +472,8 @@ func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
 			result.weapons.append_array([int(bonus.Value)] if name == "WeaponType" else weapon_group_types(int(bonus.Value)))
 			continue
 		var rows: Array = _receiver_rows(entry, receivers)
+		# 임페리얼 배리어 55671: HP of every second, which only its stages have.
+		if name == "IncreaseHPSec" and entry.has("stage523"): rows = [{"type":name,"stat":"hpPerSecond","value":float(bonus.Value),"level":int(link.get("CharacterLevel",0)),"weapons":[]}]
 		result.rows.append_array(rows)
 		if not rows.is_empty() or name in policy.get("neutral",[]): continue
 		if name == "InvokeOption" and policy.get("neutral_invokes",[]).has(float(bonus.get("BonusApplicationTargetID",0))): continue
@@ -1699,7 +1701,7 @@ static func aura_steps(steps: Dictionary, learned: Dictionary) -> int:
 static func approx_owned_rows(spec: Dictionary, learned: Dictionary) -> Array:
 	if spec.has("steps"):
 		var count: int = aura_steps(spec.steps, learned)
-		return spec.steps.rows[count - 1] if count > 0 else []
+		return spec.steps.rows[count - 1] if count > 0 else spec.get("rows",[])
 	var rows: Array = spec.get("rows",[])
 	if rows.any(func(row: Dictionary) -> bool: return row.has("requires")):
 		rows = rows.filter(func(row: Dictionary) -> bool: return row.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0)) > 0))

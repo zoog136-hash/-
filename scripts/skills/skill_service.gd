@@ -221,6 +221,11 @@ func tick(delta: float) -> void:
 					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
 					ended = true
 					continue
+		if buff.get("skill_stats", {}).has("hpPerSecond"):
+			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
+			if float(buff.regen_clock) >= 1.0:
+				buff.regen_clock -= 1.0
+				if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(buff.skill_stats.hpPerSecond))
 		var drain := float(buff.get("drain_mp_percent", 0))
 		if drain > 0:
 			buff["drain_clock"] = float(buff.get("drain_clock", 0)) + delta
