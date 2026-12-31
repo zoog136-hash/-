@@ -318,6 +318,7 @@ func golden_charge() -> void:
 	extras._charge_plate(skill)
 	t.check(is_equal_approx(float(skill.approx_child.next.resist_ignore) - float(plain.approx_child.next.resist_ignore), effects.IgnoreSpecialResistance / 10000.0) and not plain.approx_child.has("scale523"), "15 points of resistance passed, and the record is as it was")
 	extras.held_seconds = 0.0
+	t.check(not plain.has("charge_picture523") and int(skill.charge_picture523.Value) == int(effects.SpellEffectSpriteID), "the charge's own picture %d is asked for first" % int(effects.SpellEffectSpriteID))
 	# Trigger 1: the resistances of whoever holds it charged, 3 s at most.
 	var world = t.world
 	var before: Array = [world._stun_resistance_stat(), world._fear_resistance_stat()]

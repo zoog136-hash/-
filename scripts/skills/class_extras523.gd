@@ -32,8 +32,8 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 ## 추정: SpellTargetAreaRadius 4 is the new radius (3 cells without a charge),
 ## the sample count adds to its own 4, DamageScale takes the whole hit before the
 ## target's reductions; the resistances of trigger 1 count from the reached step
-## until the finger is let go, at most FinalStepMaxStepTime. Not shown: the charged
-## picture 23820.
+## until the finger is let go, at most FinalStepMaxStepTime. SpellEffectSpriteID
+## 23820 is shown in place of the row's own 23816.
 const PLATE: int = 73102
 var _plate_rows: Dictionary = {}
 var _plate_generation: int = -1
@@ -55,6 +55,7 @@ func plate_charge() -> Dictionary:
 				_plate_rows.guard[GUARD_STATS[int(bonus.BonusApplicationTargetID)]] = float(bonus.Value) / 10000.0
 			if int(link.ChargeTriggerType) != 11: continue
 			match type:
+				"SpellEffectSpriteID": _plate_rows["picture"] = bonus
 				"DamageScale": _plate_rows.scale = float(bonus.Value) / 1000000.0
 				"IgnoreSpecialResistance": _plate_rows.ignore = float(bonus.Value) / 10000.0
 				"SampleTargetMaxCount": _plate_rows.more = int(bonus.Value)
@@ -83,6 +84,7 @@ func _charge_plate(skill: Dictionary) -> void:
 	var charge: Dictionary = plate_charge()
 	skill["radius"] = maxf(float(skill.get("radius", 0)), float(charge.cells) * 48.0)
 	skill["targets"] = int(skill.get("targets", 0)) + int(charge.more)
+	if charge.has("picture"): skill["charge_picture523"] = charge.picture
 	skill["approx_child"] = skill.approx_child.duplicate(true)
 	var part: Dictionary = skill.approx_child
 	while not part.is_empty():
