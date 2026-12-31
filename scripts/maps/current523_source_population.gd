@@ -201,7 +201,7 @@ func _drain_instant() -> void:
 
 var _spot_built: bool = false
 
-func release(monster: TwilightMonster) -> void:
+func release(monster: CharacterBody2D) -> void:
 	var due: int = _instant_due.size()
 	super.release(monster)
 	if _instant_due.size() == due: return
