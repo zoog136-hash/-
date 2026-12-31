@@ -22,10 +22,11 @@ extends RefCounted
 const COMMON_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BAKE_NAME: String = "item_book523_collections"
 const BAKE_CODE: Array[String] = ["res://scripts/collections/item_book523_source.gd", "res://scripts/loot/retired_enhancement_items523.gd",
-	"res://scripts/loot/item_label_exclusions523.gd", "res://scripts/quests/retired_quest_items523.gd", "res://scripts/loot/item_period_aliases523.gd"]
+	"res://scripts/loot/item_label_exclusions523.gd", "res://scripts/quests/retired_quest_items523.gd", "res://scripts/loot/item_period_aliases523.gd","res://scripts/content523/angling_removed523.gd"]
 ## MainTabType -> the ItemBook_All tab button (ItemBookCollectionMainTabType).
 const TAB_BUTTONS: Dictionary = {"UnIdentified":"Btn_UnIdentified","Identified":"Btn_Identified","Dungeon":"Btn_Dungeon","Event":"Btn_Event","Level":"Btn_Level","Alchemy":"Btn_Alchemy"}
 const EXCLUDED_TABS: Array[String] = ["Clan"]
@@ -240,9 +241,10 @@ func registration(cid: String) -> Dictionary:
 	var cards: Array = row.registration_cards
 	return row.merged({"cards":cards},true) if not cards.is_empty() else {}
 
-## A period collection of the original table: the ones that are not listed.
+## The collections that are not listed: a period one of the original table, and
+## the ones only fishing could fill (angling_removed523.gd).
 static func ended(raw: Dictionary) -> bool:
-	return int(raw.get("ExpireDateTimeID", 0)) != 0
+	return int(raw.get("ExpireDateTimeID", 0)) != 0 or int(raw.get("ID", 0)) in FISHING.COLLECTION_IDS
 
 ## True when a collection still takes this ItemBookItem row, read without
 ## loading the whole book (the bag's item detail may be the first to ask).

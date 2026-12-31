@@ -1235,6 +1235,7 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 ## Goods not listed or sold: the item does nothing in this game (decisions
 ## 2026-12-24 and 2026-12-31). MerchantGoods ID → why. An item already owned
 ## stays, and the merchant who buys the item back (DialogActionTypeID 2) still does.
@@ -1253,6 +1254,7 @@ func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
 	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
+	if merchant_id in FISHING.MERCHANT_IDS: return RETIRED_ITEMS.REASON
 	var item_id: int = int(sale.get("ItemClassID", 0))
 	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID
 	# Original 523 only (user rule 2026-12-08; decision 2026-12-10): a book
