@@ -198,8 +198,10 @@ func refresh_action(slot_scene: Node2D, reference: String) -> Dictionary:
 		if not written.get("ok",false):return written
 	return slot_scene.set_bound_visible(ACTION,not text.is_empty())
 
-func select_reference(reference: String) -> Dictionary:
-	var owned: Dictionary=_resolve_reference(reference)
+## `shown_model`: rows the caller has checked against the live bag; {} reads
+## the whole bag.
+func select_reference(reference: String, shown_model: Dictionary={}) -> Dictionary:
+	var owned: Dictionary=_resolve_reference(reference,shown_model)
 	if not owned.get("ok",false):return owned
 	var bag: Object=_live_bag()
 	if bag==null:return _fail("source_inventory_slots_existing_bag_unavailable")
