@@ -389,6 +389,12 @@ func berserker_rows() -> void:
 	t.check(t.cast("타이탄 스턴", t.spawn(Vector2(40, 0))), "타이탄 스턴 is cast")
 	if rendering:
 		for key: String in ["row_effect:74352:effect", "row_effect:49711:effect", "row_effect:52591:cast"]: t.check(seen(key) == 1, "%s once: %d" % [key, seen(key)])
+	# 토마호크: 28375 flies to each of the four and 28377 explodes where it lands.
+	job("광전사", ["토마호크"], "도끼")
+	for i: int in 4: t.spawn(Vector2.from_angle(TAU * i / 4.0) * 200.0)
+	t.world.selected_monster = null
+	t.check(t.cast("토마호크"), "토마호크 is cast")
+	if rendering: t.check(seen("thrown523") == 4 and seen("row_effect:115262:impact") == 4 and seen("row_effect:115262:effect") == 0, "four axes, four explosions: %s" % [t.skills.event_counts])
 	draw(false)
 	job("광전사", ["데스페라도"], "도끼")
 	var b = preload("res://tests/skill_effects523/engine_b.gd").new()

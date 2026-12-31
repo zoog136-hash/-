@@ -50,14 +50,18 @@ func timing_rules() -> void:
 	adapter.bindings = JSON.parse_string(FileAccess.get_file_as_string(PS523.BINDINGS_PATH))
 	var fire_ball := {"row":{"ID":51,"CastDelay":500,"CastGroupID":1},"cast_groups":[{"CharacterClassID":3,"SpellClassID":51,"CastGroupID":1,"CastDelay":400}]}
 	var wizard: Dictionary = adapter.source_cast_timing(fire_ball,"마법사")
-	check(wizard.delay_ms == 400 and wizard.group == 1 and wizard.class_change, "마법사 파이어 볼: class CastDelay 400 " + str(wizard))
+	# The original rows need 매직 마스터 for it; without the tables the fixture's row is plain.
+	if wizard.has("changed_cast"): check(wizard.delay_ms == 500 and wizard.changed_cast == {"needs":47372, "delay_ms":400, "group":1}, "마법사 파이어 볼: 400 with 매직 마스터 " + str(wizard))
+	else: check(wizard.delay_ms == 400 and wizard.group == 1 and wizard.class_change, "마법사 파이어 볼: class CastDelay 400 " + str(wizard))
 	var elf: Dictionary = adapter.source_cast_timing(fire_ball,"요정")
 	check(elf.delay_ms == 500 and not elf.class_change, "요정 파이어 볼: SpellClass CastDelay 500 " + str(elf))
 	var weakness := {"row":{"ID":372,"CastDelay":500,"CastGroupID":1},"cast_groups":[{"CharacterClassID":3,"SpellClassID":372,"CastGroupID":3,"CastDelay":0}]}
 	var moved: Dictionary = adapter.source_cast_timing(weakness,"마법사")
-	check(moved.delay_ms == 500 and moved.group == 3 and not moved.class_change, "CastDelay 0 change row only moves the group " + str(moved))
+	if moved.has("changed_cast"): check(moved.group == 1 and moved.changed_cast == {"needs":47372, "delay_ms":500, "group":3}, "마법사 위크니스: 특수스킬 with 매직 마스터 " + str(moved))
+	else: check(moved.delay_ms == 500 and moved.group == 3 and not moved.class_change, "CastDelay 0 change row only moves the group " + str(moved))
 	var cross := {"row":{"ID":118154,"CastDelay":6000,"CastGroupID":1},"cast_groups":[{"CharacterClassID":81,"SpellClassID":118154,"CastGroupID":1,"CastDelay":4000}]}
-	check(adapter.source_cast_timing(cross,"신성검사").delay_ms == 4000, "신성검사 세인트 크로스 4000")
+	var shorter: Dictionary = adapter.source_cast_timing(cross,"신성검사")
+	check(int(shorter.changed_cast.delay_ms if shorter.has("changed_cast") else shorter.delay_ms) == 4000, "신성검사 세인트 크로스 4000")
 	var plain: Dictionary = adapter.source_cast_timing({"row":{"ID":82,"CastDelay":8000,"CastGroupID":1},"cast_groups":[]},"기사")
 	check(plain.delay_ms == 8000 and plain.group == 1, "쇼크 스턴 8000 in 일반 스킬")
 	# Castable reference/local-design record: CastDelay replaces the local 2 s.

@@ -18835,9 +18835,9 @@ func _patch523_item_allowed() -> bool:
 	if is_instance_valid(hud): hud.show_message("현재 상태에서는 아이템을 사용할 수 없습니다")
 	return false
 
-func apply_patch523_healing(amount: int, potion: bool = false) -> void:
+func apply_patch523_healing(amount: int, potion: bool = false, whole: bool = false) -> void:
 	if not potion and amount > 0: amount = EQUIPMENT523_COMBAT.magical_heal(_all_equipped_records(),amount)
-	var adjusted: int = patch523_npc_spells.extensions.healing(amount,potion)
+	var adjusted: int = patch523_npc_spells.extensions.healing(amount,potion,whole)
 	if adjusted < 0: apply_patch523_secondary_damage(-adjusted,"역치유")
 	else: hp = mini(_effective_max_hp(),hp+adjusted)
 	if adjusted > 0: patch523_npc_spells.extensions.on_player_event("healed")

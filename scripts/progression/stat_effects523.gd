@@ -36,8 +36,10 @@ static func con_potion_percent(con: int) -> int:
 	if con < CON_POTION_FIRST: return 0
 	return (int(float(mini(con, CON_POTION_MAX_CON) - CON_POTION_FIRST) / CON_POTION_STEP) + 1) * CON_POTION_PERCENT
 
-static func int_mp_percent(intelligence: int) -> int:
-	return int(float(clampi(intelligence, 0, INT_MP_MAX_INT) * 2) / 3.0)
+## `more`: points above the 30 % of INT 45 (AddMPConsumeMaxPercent, 10 of 매직
+## 마스터(에이션트)); that INT goes on at the same rate up to them is 추정.
+static func int_mp_percent(intelligence: int, more: int = 0) -> int:
+	return int(float(clampi(intelligence, 0, INT_MP_MAX_INT + int(more * 1.5)) * 2) / 3.0)
 
 static func killer_exp_percent(points: int) -> float:
 	return DEATH_STEP_PERCENT * float(int(float(maxi(0, points)) / DEATH_STEP))
@@ -62,7 +64,8 @@ static func mp_percent(world: Object) -> int:
 	return int(kept) if int(kept) >= 0 else publish_mp_percent(world)
 
 static func publish_mp_percent(world: Object) -> int:
-	world.mp_cost_percent = int_mp_percent(final_stat(world, "INT"))
+	var skills: Variant = world.get("original_skills")
+	world.mp_cost_percent = int_mp_percent(final_stat(world, "INT"), skills.more_mp_percent() if skills is Object and skills.has_method("more_mp_percent") else 0)
 	return world.mp_cost_percent
 
 ## The one cost every check, payment and text reads (skill_service.spend hands

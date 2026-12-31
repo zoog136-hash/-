@@ -207,7 +207,7 @@ func show_skill() -> void:
 		category.text+=" · "+("습득 완료" if learned else "미습득")
 		var rows: Array=[]
 		if not owner_view.RULES.is_passive(skill):
-			rows=[["소모 MP / HP","%d / %d" % [STAT_EFFECTS.reduced_mp(int(SOURCE523._number(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
+			rows=[["소모 MP / HP","%d / %d" % [STAT_EFFECTS.reduced_mp(int(SOURCE523._number(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world.original_skills.reuse_factor(skill))],["지속시간",SOURCE523.duration_text(skill)]]
 			if skill.has("attack_change523"):
 				var shots: Dictionary=skill.attack_change523
 				rows=[["단일 발사 MP","%d" % STAT_EFFECTS.skill_mp(world,shots.off)],["단일 발사 재사용","%.1f초" % (float(shots.off.cooldown)*world._skill_cooldown_factor())],["연속 발사 MP","%d" % STAT_EFFECTS.skill_mp(world,shots.on)],["사거리","%d칸" % int(shots.off.range_cells)]]
