@@ -1626,6 +1626,23 @@ func _heart_seeker_source_projectile(skill: Dictionary) -> Dictionary:
 	var links: Array=Catalog.SOURCE523.scalar_values(profile,"AmmoClassID","ItemClassID")
 	return original if links.size()==1 and links[0]==261738 else {}
 
+## 토마호크 115262 (ProjectileEndPointToTarget): its EffectSpriteID 28375 flies
+## from the caster to every enemy it strikes and its explosion shows where it
+## arrives. The pictures only: the hits land at the cast as before.
+const THROWN: int = 115262
+func _is_thrown(skill: Dictionary) -> bool: return int(skill.get("approx_child", {}).get("effect_spell", 0)) == THROWN
+var _explodes_later: bool = false
+func _throw(target: TwilightMonster) -> bool:
+	if _triggered_fx_hidden() or not is_instance_valid(world.combat_flights): return false
+	var origin: Vector2 = world.player.combat_projectile_origin()
+	var options: Dictionary = AMMO_FLIGHT.source_spell_flight_options(world, origin, target, _effect_row(THROWN))
+	if options.is_empty(): return false
+	# At the place it stands now: a target the hit kills ends a flight aimed at it.
+	options.merge({"aim":target.combat_hit_position(), "hit_radius":INF, "visual_impact":func(point: Vector2) -> void: show_row_effect(_effect_row(THROWN), point, ["impact"])})
+	event_counts["thrown523"] = int(event_counts.get("thrown523", 0)) + 1
+	world.combat_flights.launch(origin, world.player, "melee", Callable(), 1050.0, 0.0, options)
+	return true
+
 func area_marker(skill: Dictionary, generation: int, direction: Vector2) -> void:
 	if not is_instance_valid(world) or world.hp <= 0 or generation != world.combat_generation: return
 	if world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced(): return
@@ -1638,7 +1655,7 @@ func area_marker(skill: Dictionary, generation: int, direction: Vector2) -> void
 	# shows its original explosion / effect on the monster it was cast at
 	# (user report 2026-12-07: these played on the player, not the monster).
 	var on_caster: bool = not area_effect_on_target(skill)
-	if on_caster: _emit_verified_source_effect(skill, "impact", point)
+	if on_caster and not _is_thrown(skill): _emit_verified_source_effect(skill, "impact", point)
 	if not _is_verified_source_skill(skill):
 		_emit_fx(presentation_id(skill), "impact", point, Vector2.INF, {"direction":direction, "ground_point":point})
 	var aimed: TwilightMonster = world.selected_monster if not on_caster and is_instance_valid(world.selected_monster) and not world.selected_monster.dead else null
@@ -1894,7 +1911,9 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 				_open_change(skill, false)
 				continue
+			_explodes_later = _is_thrown(skill) and _throw(target)
 			run_chain(str(skill.id), skill.approx_child, target, cast_shared, area_cast or str(skill.get("shape","single")) != "single")
+			_explodes_later = false
 			if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
 			if not area_cast: _open_change(skill, attack_forms.landed(skill, target) or bool(cast_shared.get("applied", true)))
 			if is_instance_valid(target) and target.dead and bool(skill.get("reference_reset_on_kill", false)): PUBLIC_COMBAT.reset_on_kill(self, skill)
@@ -2491,6 +2510,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	var health_before: int = target.hp if local_effect or single_contact else 0
 	if rolled.is_empty(): rolled = _roll_skill_damage(skill, target)
 	var amount: int = rolled.amount
+	if skill.has("scale523"): amount = int(amount * float(skill.scale523)) # a charged cast (DamageScale)
 	var critical: bool = rolled.critical
 	_landed_critical = critical
 	var logged_amount: int = maxi(1, amount)
@@ -2514,7 +2534,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
 		if target.dead: PUBLIC_COMBAT.reset_on_kill(self, skill)
-	if not area_cast: _emit_verified_source_effect(skill, "impact", target.global_position, single_contact and target.hp < health_before)
+	if not area_cast and not _explodes_later: _emit_verified_source_effect(skill, "impact", target.global_position, single_contact and target.hp < health_before)
 	if critical: _emit_verified_source_effect(skill, "critical", target.global_position)
 	if not area_cast and not _is_verified_source_skill(skill):
 		_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), link_from,
@@ -3345,6 +3365,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				if bool(child.get("weapon_based", false)): hit_skill["source523_weapon_based"] = true
 				if bool(child.get("weapon_large_max", false)): hit_skill["weapon_large_max"] = true
 				if child.has("ignores"): hit_skill["source_spell_ignores"] = child.ignores
+				if child.has("scale523"): hit_skill["scale523"] = child.scale523
 				if bool(child.get("dark", false)): hit_skill["source_dark_attack"] = true
 				if record.has("source523_effect_row"): hit_skill["source523_effect_row"] = record.source523_effect_row
 				var health: int = target.hp
