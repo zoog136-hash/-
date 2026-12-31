@@ -29,6 +29,53 @@ func exact(_archive: String) -> void:
 	await _register_from_bag(uid)
 	await _coin()
 	await _engraving()
+	await _token()
+
+## 쿠작의 두건 cannot be worn; its text is "갑옷 마법 주문서로 강화 후 아이템
+## 컬렉션 등록". One of two is raised to +4 by real attempts and registers.
+func _token() -> void:
+	const HOOD: int=234774
+	if not ck(grant(HOOD,2,"two 쿠작의 두건") and grant(6411,4,"갑옷 마법 주문서"),"tokens and scrolls are held"):return
+	var bulk: String=_uid_of(HOOD)
+	var scroll: String=_uid_of(6411)
+	var item: String=str(w.item_instances[bulk].name)
+	var paper: String=str(w.item_instances[scroll].name)
+	var raised: String=bulk
+	w.enhancement_series_quiet=true
+	w.gold=10000000
+	for step: int in 4:
+		h.inventory_item_activated.emit(paper+"@@@"+scroll)
+		h.enhancement_requested.emit(paper,item+"@@@"+raised)
+		for id: String in w.item_instances:
+			if int(w.item_instances[id].get(STACK.TOKEN_RANK,0))>0:raised=id
+	h._close_workspace();await frames()
+	if not ck(raised!=bulk and int(w.item_instances[raised].get(STACK.TOKEN_RANK,0))==4 and int(w.inventory[item])==2,"one of the two is +4"):return
+	var owner: RefCounted=w.item_book523
+	ck(owner.quote("33064","92654",{"item_class_id":HOOD,"uid":raised}).get("ok",false)==false and owner.quote("33064","92654",{"item_class_id":HOOD,"uid":bulk}).get("ok",false),"the +0 slot takes the +0 one only")
+	ck(not STACK.stage_debit(w,REFINE._debit_requests([{"uid":raised,"owned":STACK.proof(w,raised)}],1)).get("ok",false),"other consumers still refuse the enhanced one")
+	var target: Array=["33074","92694",false,HOOD]
+	h.open_item_book();await frames()
+	if not await _search("쿠작의 장비"):return
+	for row: Dictionary in book._shown:
+		for card: Dictionary in row.cards:
+			if int(card.item_class_id)==HOOD:ck(card.possible==(int(card.enchant) in [0,4]),"+%d slot is marked by the held ranks" % int(card.enchant))
+	if not await tap(_row_action("_card_pressed",target),"the +4 slot"):return
+	var file: String=hash_file()
+	w.source_save_blocked=true
+	if not await _confirm("the +4 token with a refused save"):return
+	w.source_save_blocked=false
+	ck(hash_file()==file and int(w.item_instances[raised][STACK.TOKEN_RANK])==4 and int(w.inventory[item])==2 and not owner.card_registered("33074","92694"),"a refused save keeps the token and the slot")
+	if not await _confirm("the +4 token"):return
+	for pass_label: String in ["registered","reloaded"]:
+		ck(not w.item_instances.has(raised) and int(STACK.proof(w,bulk).get("remaining",0))==1 and int(w.inventory[item])==1 and owner.card_registered("33074","92694"),pass_label+": exactly the +4 one is consumed")
+		ck(str(w.patch523_owner_state_problem).is_empty() and w._save_game(true)==OK,pass_label+": the bag's receipts still prove and save")
+		if pass_label=="registered":w._load_game(true)
+	h._close_workspace()
+
+func _uid_of(id: int) -> String:
+	for uid: String in w.item_instances:
+		if int(w.item_instances[uid].get("record",{}).get("source_item_class_id",0))==id:return uid
+	return ""
 
 ## 마족의 검 is made plain, its slot takes the 각인 copy: the slot is not offered
 ## and 등록 says why at the usual place.
