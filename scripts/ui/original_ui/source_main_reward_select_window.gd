@@ -88,6 +88,12 @@ static func reward_name(row: Dictionary) -> String:
 	var enchant: int=int(row.get("enchant",0))
 	return "%s%s%s ×%d" % ["+%d " % enchant if enchant>0 else "",str(BLESSING.get(int(row.get("blessing",0)),"")),str(row.get("name","")),int(row.get("amount",1))]
 
+## The slot's one number: an amount, or a single item's +N as in the bag.
+static func slot_number(row: Dictionary) -> String:
+	var amount: int=int(row.get("amount",1))
+	if amount>1:return _number(amount)
+	return "+%d" % int(row.enchant) if int(row.get("enchant",0))>0 else ""
+
 ## --- Spec -----------------------------------------------------------------------
 
 func _spec() -> Dictionary:
@@ -149,7 +155,8 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var spec: Dictionary={}
 		_slot_spec(spec,"")
 		spec["Sp_Select"]={"visible":_marked(index)}
-		spec["Text_Amount"]={"role":"source_text","text":_number(int(row.get("amount",1))),"visible":int(row.get("amount",1))>1}
+		var number: String=slot_number(row)
+		spec["Text_Amount"]={"role":"source_text","text":number,"visible":not number.is_empty()}
 		spec["Btn"]={"activate":Callable(self,"_choose").bind(index)}
 		rows.append({"member":SLOT,"spec":spec})
 	var placed: Dictionary=_fill_list(root,out,P+"ListView",rows,NAN,false,5)
