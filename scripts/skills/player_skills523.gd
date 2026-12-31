@@ -186,7 +186,29 @@ func prepare_estimate(record: Dictionary) -> void:
 ## or in the upgrade's patch; its own rows give the range, the damage, the
 ## control and the debuff. Cost, reuse and learning stay with the skill's row.
 ## Its follow-up casts (Success / FailChangeSpellClassID) are not opened.
+## 나이트메어 66211 -> 101811 (single target): SpellAttackMultiple attacks of the
+## weapon at the scale of its BuffClass 68791 (InvokeOption 10481, after the
+## reduction), each that lands returning AttackDrainHP. The modes 101801 (spread)
+## and off are the player's setting of the original, which this game has not.
+const NIGHTMARE := "lmref_ed5b82212a7ef89b"
+func _night_strikes(record: Dictionary) -> void:
+	var spell_id: int = int(REFERENCE_SOURCE_EFFECTS[NIGHTMARE])
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	var hits: int = _spell_value(spell_id, "SpellAttackMultiple")
+	if row.is_empty() or hits <= 0: return
+	var scale: float = 1.0
+	var drain: int = 0
+	for entry: Dictionary in buff_data(_spell_value(spell_id, "BuffClassID")).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		match str(entry.type.get("Name", "")):
+			"InvokeOption": scale = float(SOURCE_ROWS.row("InvokeOption", int(entry.bonus.BonusApplicationTargetID)).get("Param1", 1000000)) / 1000000.0
+			"AttackDrainHP": drain = int(entry.bonus.Value)
+	record.merge({"hits":hits, "power":0, "source523_weapon_based":true, "after_reduction_scale":scale, "hit_heal523":drain,
+		"cooldown":float(row.CastDelay) / 1000.0, "range":float(row.CastRange) * 32.0, "source523_effect_row":row}, true)
+	for field: String in ["desc", "runtime_desc"]: record[field] = "대상 하나를 무기 공격으로 %d번 연속 타격합니다. 한 번의 피해는 무기 공격의 %.0f%%이고, 적중할 때마다 HP %d을 회복합니다." % [hits, scale * 100.0, drain]
+
 func apply_effect_spell(record: Dictionary) -> void:
+	if str(record.get("id", "")) == NIGHTMARE: _night_strikes(record)
 	var spell_id: int = int(record.get("effect_spell523", 0))
 	if spell_id <= 0 or not record.has("estimated523") or not str(record.get("source523_block_reason", "")).is_empty(): return
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
@@ -453,6 +475,8 @@ static func _exclusive_group(buff_row: Dictionary) -> Dictionary:
 	if SOURCE_ROWS.row("BuffGroup", id).get("IsAllowOverlap") == true: return {}
 	return {"id":id,"overlap":false,"priority":int(buff_row.get("BuffGroupPriority",0)),"buff_id":int(buff_row.get("ID",0))}
 
+const HALLUCINATION_LOOK: int = 2622 # StatusEffect of 77112: the caster is drawn half transparent
+
 ## The stat rows of one buff worn by the caster: {rows, weapons, ignored,
 ## flags}. `unread` counts the rows that are neither read nor neutral.
 func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
@@ -468,6 +492,7 @@ func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
 		var name: String = str(entry.get("type",{}).get("Name",""))
 		var bonus: Dictionary = entry.get("bonus",{})
 		if name == "CannotUseAutoSystem": result.flags["no_auto"] = true
+		if name == "StatusEffectID" and int(bonus.get("Value",0)) == HALLUCINATION_LOOK: result.flags["translucent"] = 1
 		if name in ["WeaponType","WeaponGroup"] and int(bonus.get("BonusApplicationTypeID",0)) == 0 and _source_integer(bonus.get("Value")):
 			result.weapons.append_array([int(bonus.Value)] if name == "WeaponType" else weapon_group_types(int(bonus.Value)))
 			continue
@@ -577,6 +602,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 		record["source_self_buff523"] = {"buff_id":child.buff_id,"rows":child.rows,"ignored":[]}
 		return
 	if not bindings.get("skills",{}).has(str(record.get("id",""))): return
+	if mode == "counter" and not active_swap.has(int(bindings.skills[str(record.id)].get("spell_id",0))): _tell_evade_stage(record, int(bindings.skills[str(record.id)].get("spell_id",0)))
 	var spec: Dictionary = self_buff(int(bindings.skills[str(record.id)].get("spell_id",-1)), job)
 	if spec.is_empty(): return
 	var local: bool = bool(record.get("reference_approx523",false)) or bool(record.get("local_design",false))
@@ -1526,7 +1552,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if toggled.has(int(entry.bonus.Value)): on_groups.append(int(sub.group.get("id",-1)))
 			children.append(sub)
 			continue
-		if name in direct.get("skip_spell_bonus",[]): continue
+		if name in (basic.get("beside",{}).get(owner_id,{}) if beside else direct).get("skip_spell_bonus",[]): continue
 		if name not in policy.get("spell_bonus_allowed",[]): return {"reason":"주문 보너스 %s" % name}
 		if not _source_integer(entry.bonus.Value): return {"reason":"%s 값" % name}
 		match name:
@@ -2024,6 +2050,28 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 	if forward <= 0 and _spell_value(spell_id, "IgnoreSelectSigleObjectTarget") == 1 and _spell_value(spell_id, "SpellMoveMultiple") > 0: forward = spell_id
 	if forward > 0 and forward != spell_id or forward == spell_id and _spell_value(spell_id, "SpellMoveMultiple") > 0: record["no_target523"] = forward
 
+## RemoveSelectedBySpell ("적 타겟팅 해제"): a cast of this spell makes everyone who
+## is after the caster let go. Its own row, or the row of a spell its bundle runs
+## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 and 대시(트루퍼)
+## 105751 are condition nodes: the spells they pick from, 105411 and 105451,
+## have the row.
+## So does a buff with StopActionByTargetting (쉐도우 하이딩 "NPC 타겟팅 즉시 해제",
+## 앱솔루트 배리어, 할루시네이션 77112).
+func _stops_pursuers(buff_id: int) -> bool:
+	return buff_data(buff_id).get("bonuses",[]).any(func(entry: Dictionary) -> bool:
+		return str(entry.type.get("Name","")) == "StopActionByTargetting" and int(entry.link.get("MinSpellLevel",0)) == 0 and int(entry.bonus.get("Value",0)) == 1)
+const LETS_GO_NODES: Dictionary = {17514:105411, 105751:105451}
+var _lets_go: Dictionary = {}
+var _lets_go_generation: int = -1
+func lets_go(spell_id: int, depth: int = 2) -> bool:
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation != _lets_go_generation: _lets_go.clear(); _lets_go_generation = generation
+	if not _lets_go.has(spell_id):
+		var values: Dictionary = _spell_values(int(LETS_GO_NODES.get(spell_id, spell_id)))
+		_lets_go[spell_id] = values.get("RemoveSelectedBySpell",[]) == [1] or values.get("BuffClassID",[]).any(_stops_pursuers) \
+			or depth > 0 and values.get("SpellClassID",[]).any(func(child: int) -> bool: return lets_go(child, depth - 1))
+	return _lets_go[spell_id]
+
 ## Seconds before a follow-up stage can be used: ComboSpellWarmUpTime (트리니티
 ## 250 ms) or the SpellSuccessCooltime of the stage before it (데몰리션 500 ms).
 func stage_warm_up(spell_id: int) -> float:
@@ -2254,8 +2302,8 @@ func _tell_evade_stage(record: Dictionary, spell_id: int) -> void:
 	if stage.is_empty(): return
 	var stun: Dictionary = follow_chain(int(stage.spell), ACTIVE_CHAIN_DEPTH, {})
 	while not stun.is_empty() and str(stun.get("status","")) != "stun": stun = stun.get("next",{})
-	if stun.is_empty(): return
-	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고, %.0f초마다 다시 열립니다." % [float(stage.seconds), float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1]), float(stage.reuse)]
+	var act: String = "을 공격할 수 있고" if stun.is_empty() else "을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고" % [float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1])]
+	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적%s, %.0f초마다 다시 열립니다." % [float(stage.seconds), act, float(stage.reuse)]
 	for field: String in ["desc","runtime_desc"]: record[field] = str(record.get(field, record.get("desc",""))) + text
 
 func _replace_range(record: Dictionary, row: Dictionary, approx: bool) -> void:
@@ -2398,6 +2446,9 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
 	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
+	if lets_go(int(spec.spell_id)): summary += " · 적 타겟팅 해제"
+	var mark: int = _spell_value(int(spec.spell_id), "SaveLocation")
+	if mark > 0: summary += " · %d초 안에 다시 누르면 출발한 자리로 이동, 쓰지 않으면 재사용 대기 초기화" % mark
 	if bool(spec.pvp_only_to_npc): summary += " · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
 	var runtime: Dictionary = {"runtime_blocked":false,"activation":"active","mp":int(spec.mp),"hp":int(spec.hp),"items":spec.get("items",{}).duplicate(),"cooldown":float(spec.cooldown),
 		"minimum_level":int(spec.get("minimum_level",0)),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}

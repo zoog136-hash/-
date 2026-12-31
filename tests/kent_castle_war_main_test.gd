@@ -443,8 +443,28 @@ func siege_map() -> void:
 	# The picture shows the gate; its place in the game must lie on it.
 	var gate: Vector2=view.siege_pixel(war.cell_point(RULES.data().objects.main.cell),view.siege_picture().info)
 	check(gate.distance_to(Vector2(380,275))<40.0,"the gate lies on the drawn gate: %s"%gate)
-	var sides: Array=view._dot_nodes.filter(func(dot: Sprite2D) -> bool:return dot.visible).map(func(dot: Sprite2D) -> String:return dot.get_meta("siege_side"))
-	check(sides.count("ally")==1+side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead).size() and sides.count("foe")>0,"아군 and 적군 are marked: %s"%[sides])
+	# An AI user stands anywhere around his camp, and beside the right one a few
+	# places lie below the picture, where nobody can be marked. So everyone gets
+	# a place on it; then one of the own side steps off it and back.
+	var allies: Array=side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead)
+	var foes: Array=enemies_of().filter(func(actor: Node) -> bool:return not actor.dead)
+	var stood: Dictionary={}
+	for actor: Node in allies+foes:
+		stood[actor]=actor.global_position
+		actor.global_position=war.cell_point(RULES.data().places["center" if actor in allies else "tower"])
+	view.refresh_siege()
+	var sides: Array=dots(view)
+	check(allies.size()==WAR.ALLIES and foes.size()==WAR.ENEMIES and sides.count("ally")==1+allies.size() and sides.count("foe")==foes.size() and sides.count("other")==war.guards.size(),"아군 and 적군 are marked, each one: %s"%[sides])
+	var area:=Rect2(Vector2.ZERO,view._sprite.texture.get_size())
+	var below: Vector2=war.cell_point(RULES.data().places.right)
+	while area.has_point(view.siege_pixel(below,view.siege_picture().info)):below.y+=16.0
+	allies[0].global_position=below
+	view.refresh_siege()
+	check(dots(view).count("ally")==allies.size() and dots(view).count("foe")==foes.size(),"one who stands off the picture has no mark: %s"%[dots(view)])
+	allies[0].global_position=stood[allies[0]] if area.has_point(view.siege_pixel(stood[allies[0]],view.siege_picture().info)) else war.cell_point(RULES.data().places.center)
+	view.refresh_siege()
+	check(dots(view).count("ally")==1+allies.size(),"and has it again on the picture: %s"%[dots(view)])
+	for actor: Node in stood:actor.global_position=stood[actor]
 	view.toggle_dots("foe")
 	check(not view._dot_nodes.any(func(dot: Sprite2D) -> bool:return dot.visible and dot.get_meta("siege_side")=="foe"),"적군 is turned off")
 	view.toggle_dots("foe")
@@ -452,6 +472,10 @@ func siege_map() -> void:
 	check(not view.is_open() and map._special_shortcut_scene.visible,"another tab closes it")
 	world.hud.toggle_map()
 	await frames(3)
+
+## The side of every mark now on the picture.
+func dots(view: RefCounted) -> Array:
+	return view._dot_nodes.filter(func(dot: Sprite2D) -> bool:return dot.visible).map(func(dot: Sprite2D) -> String:return dot.get_meta("siege_side"))
 
 func hud523() -> RefCounted: return world.hud.original_main_ui_controller.siege_hud()
 

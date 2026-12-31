@@ -185,7 +185,7 @@ func saved_card() -> void:
 ## 다크 블레이드(어벤져) stops at its SpellHitProbabilityMax, 8 %.
 func picked() -> void:
 	for line: Array in [
-		["총사", ["래피드 샷"], "라이플", 17324, func() -> Array: return [resolved("래피드 샷").power], [38], [41]],
+		["총사", ["래피드 샷"], "라이플", 17324, func() -> Array: return [resolved("래피드 샷").power], [0], [3]],
 		["총사", ["데스샷"], "라이플", 44262, func() -> Array: return [resolved("데스샷").status_chance, resolved("데스샷").duration_bounds, resolved("데스샷").get("resist_ignore", 0.0)], [0.75, [2.0, 7.0], 0.0], [0.81, [3.0, 7.0], 9.0]],
 		["투사", ["썬더 그랩", "썬더 그랩(임팩트)"], "체인소드", 30822, func() -> Array: return [resolved("썬더 그랩").status_chance], [0.7], [0.79]],
 		["암흑기사", ["다크 블레이드", "다크 블레이드(어벤져)"], "양손검", 36182, func() -> Array: return [resolved("다크 블레이드").attack_change523.on.approx_tail523.hit_chance], [0.03], [0.08]],

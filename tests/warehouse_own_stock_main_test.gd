@@ -111,7 +111,7 @@ func _check_transfers() -> void:
 		if await _answer(controller, "withdraw", 2):
 			var after: Array = [_count("bag", name_value), _count("store", name_value)]
 			evidence["after_plain_withdraw"] = after
-			check(after == [bag_total - 2,4] and world.warehouse.instances[child_uid] == exact_before and hud.message_label.text.contains("창고 이용 완료"), "only plain units are withdrawn / %s / %s" % [after,hud.message_label.text])
+			check(after == [bag_total - 2,4] and world.warehouse.instances[child_uid] == exact_before and hud.message_label.text.contains("창고 찾기 완료"), "only plain units are withdrawn / %s / %s" % [after,hud.message_label.text])
 	if await _hit(_slot(storage, "store", name_value + "@@@" + child_uid), "exact remainder in the warehouse"):
 		if await _answer(controller, "withdraw", 2):
 			check(_count("bag", name_value) == bag_total and _count("store", name_value) == 2, "withdraw the full selected exact stack")
