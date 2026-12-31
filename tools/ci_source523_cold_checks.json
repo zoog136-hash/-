@@ -105,6 +105,18 @@
     "symbol_guardian_ui_budget_test",
     "trade_box_hitch_budget_test"
    ]
+  },
+  "fresh_by_header": {
+   "reason": "Pack-run-only checks whose own header asks for a fresh profile: they start as they say.",
+   "checks": [
+    "chaos_menu_main_test",
+    "original_guardian_enchant_main_test",
+    "original_ui_minimap_memory_main_test",
+    "original_ui_quickslot_release_main_test",
+    "schedule_supply_notice_main_test",
+    "source_field_recovery_main_test",
+    "village_support_main_test"
+   ]
   }
  },
  "both": {
