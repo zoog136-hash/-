@@ -111,6 +111,7 @@ func stat_changes() -> void:
 	publish("a level", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.level += 1)
 	publish("a stat point", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.stat_points += 1)
 	publish("a pending stat refresh", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.stat_hud_refresh_pending = true)
+	publish("a buff that ended for another of its group", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world._buff_group_changed())
 	publish("changed equipment records", false, func(_staged: Dictionary, _bag: Dictionary) -> void: world.equipment_records_dirty = true)
 	publish("equipment that was read again after a change", false, func(_staged: Dictionary, _bag: Dictionary) -> void:
 		world._invalidate_equipment_static()
