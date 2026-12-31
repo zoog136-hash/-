@@ -57,6 +57,10 @@
    "marker": "DRAGON_PEARL_STACK_MAIN_RESULT",
    "reason": "드래곤의 진주 묶음·상자 지급·퀵슬롯이 잠긴 묶음을 건드리지 않는지"
   },
+  "equipment523_main_test": {
+   "marker": "EQUIPMENT523_MAIN_RESULT",
+   "reason": "장비 가공이 견적대로 한 번만 소모하고, 저장 실패 때 그대로이며, 다시 켜도 결과가 남는지"
+  },
   "equipment_pages_effects_main_test": {
    "marker": "EQUIPMENT_PAGES_RESULT",
    "reason": "착용 장비 상세의 효과 줄과 강화 단계가 재접속 뒤에도 같은지"
