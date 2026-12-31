@@ -48,6 +48,7 @@ func locks(w,h,ui):
 	if not await click(ui._menu_scene,"open_skills"):return
 	var win=ui.skill_window()
 	if not check(win!=null and win.is_open(),"skill window"):return
+	while win.filling():await process_frame
 	for slot in win._slots.values():
 		var area=slot.get("area")
 		if not area is Control:continue

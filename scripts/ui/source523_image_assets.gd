@@ -1,4 +1,5 @@
 extends RefCounted
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Explicit, read-only image selection. Separate from actor/card pack settings.
 const PACK = preload("res://scripts/resources/source523_image_pack.gd")
@@ -216,7 +217,10 @@ static func _ensure_original_ui_selection() -> void:
 	if request.has("error"):
 		_original_ui_selection_error = str(request.error)
 		return
+	# Once a session, at the first moving icon (bag, quick slot or skill).
+	var started: int = FRAME_HITCH.now()
 	configure_original_ui_selection(str(request.path),str(request.sha256))
+	FRAME_HITCH.detail("ui.icon_scenes_open", started)
 
 static func original_ui_selection_status() -> Dictionary:
 	# Status does not open a selection file. Original CSB requests are the

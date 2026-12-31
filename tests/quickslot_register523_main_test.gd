@@ -523,6 +523,7 @@ func run() -> void:
 		var held := Vector2.INF
 		var held_id: String = ""
 		var window: Object = controller.skill_window()
+		while window.filling(): await process_frame
 		# The middle of a fully shown slot (rows near the view edge are built
 		# but clipped; a corner can sit under the tab strip).
 		var catalog_now: Object = world.original_skills.catalog

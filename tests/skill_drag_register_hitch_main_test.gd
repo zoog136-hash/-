@@ -198,6 +198,7 @@ func pick(exclude: String) -> Dictionary:
 
 func original_window() -> void:
 	window = hud.original_main_ui_controller.skill_window()
+	while window.filling(): await process_frame
 	var first: Dictionary = pick("")
 	var second: Dictionary = pick(str(first.get("id","")))
 	if not check(not first.is_empty() and not second.is_empty(),"two registrable skills in the first rows"): return
