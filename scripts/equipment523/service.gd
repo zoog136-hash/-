@@ -589,6 +589,9 @@ func commit(world: Node, action: Dictionary) -> Dictionary:
 	if not q.get("ok",false):
 		pending.clear()
 		return q
+	if _agreed(q) != _agreed(pending.quote):
+		pending.clear()
+		return Common.fail("선택한 장비나 비용이 변경되었습니다. 비용을 다시 확인하세요.")
 	_busy = true
 	pending.clear()
 	var candidate_rng := RandomNumberGenerator.new()
@@ -1138,18 +1141,28 @@ func _consume(inventory: Dictionary, physical: Dictionary, info: Dictionary, amo
 ## records hashed once); the item catalogs only grow by appending
 ## registrations, so their sizes stand for them (their every record was
 ## deep-hashed on each quote and commit).
+## What a quote asks for: target, materials, costs, chances and results. The
+## size of a material's stack, the wallet and the rest of the bag change while
+## hunting and are no term; _quote checks that they still pay.
+static func _agreed(q: Dictionary) -> Dictionary:
+	var terms: Dictionary = q.duplicate()
+	for key: String in ["_quest_step","_native_smelt_requests","_output_records"]: terms.erase(key)
+	terms["_materials"] = (q.get("_materials",[]) as Array).map(func(info: Dictionary) -> Dictionary:
+		var item: Dictionary = info.duplicate()
+		item.erase("quantity"); item.erase("amount")
+		return item)
+	return terms
+
 func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) -> int:
 	if native_smith:
-		# Re-quote validates both exact inputs again. The fingerprint only needs
-		# to detect changes that invalidate the selected weapon or scroll.
+		# Re-quote validates both exact inputs again (_agreed).
 		var ids: Array=[str(action.target_id),str(action.material_ids[0])]
 		var inputs: Array=[]
 		for id: String in ids:
-			var entry: Dictionary=world.item_instances.get(id,{})
-			var name: String=str(entry.get("name",""))
-			inputs.append([entry,world.inventory.get(name,0),world.call("_item_locked",name,id),world.call("_item_locked",name)])
-		return hash([inputs,world.gold,world.equipped_items,world.ui_preferences.get("patch523_source_clock_offset_minutes",540),policy])
-	return hash([world.inventory,preload("res://scripts/loot/bag_digest.gd").of(world.item_instances),world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,(world.catalog_db.get("아이템",[]) as Array).size(),world.item_db.size(),policy,store.sha256])
+			var name: String=str(world.item_instances.get(id,{}).get("name",""))
+			inputs.append([name,world.call("_item_locked",name,id),world.call("_item_locked",name)])
+		return hash([inputs,world.equipped_items,world.ui_preferences.get("patch523_source_clock_offset_minutes",540),policy])
+	return hash([world.equipped_items,world.ui_preferences.get("item_locks",{}),(world.catalog_db.get("아이템",[]) as Array).size(),world.item_db.size(),policy,store.sha256])
 
 func _saved_candidate(world: Node, staged: Dictionary) -> bool:
 	if not world.has_method("save_path"): return false

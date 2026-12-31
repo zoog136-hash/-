@@ -131,11 +131,17 @@ func quote(world: Node, row: Dictionary, quantity: int, listing: bool=false) -> 
 		"unit":unit,"payment":total,"maximum":maximum,"bless":bless,"level":int(entry.get("level",0)),
 		"grade":int(raw.GradeID),"held":held,"basis":price.basis,"display":str(record.get("source_display_name",name))}
 
+## What the seller agreed to: the item and what it pays. Drinking a potion or
+## picking something up changes neither, so the bag's revision is not compared.
+const TERMS: Array[String]=["name","id","uid","kind","quantity","unit","payment","bless","level","grade"]
+static func same_terms(one: Dictionary, two: Dictionary) -> bool:
+	return TERMS.all(func(key: String) -> bool:return one.get(key)==two.get(key))
+
 func execute(world: Node, row: Dictionary, shown: Dictionary) -> Dictionary:
 	var shop: Object=world.source_shop
 	var count:=int(shown.get("quantity",0))
 	var q:=quote(world,row,count)
-	if not q.get("ok",false) or q!=shown:return fail(str(q.get("reason","판매 조건이 변경되었습니다. 다시 선택하세요")))
+	if not q.get("ok",false) or not same_terms(q,shown):return fail(str(q.get("reason","판매 조건이 변경되었습니다. 다시 선택하세요")))
 	var started: Dictionary=shop._start()
 	if not started.ok:return started
 	var inventory: Dictionary

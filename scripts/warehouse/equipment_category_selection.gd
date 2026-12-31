@@ -107,18 +107,24 @@ func preview(config: Dictionary, allow_custom: bool = false) -> Dictionary:
 	if not plan.get("ok",false): return plan
 	if plan.cart.is_empty(): return _fail("판매할 소지 장비가 없습니다")
 	plan["selection_state"] = prepared.state
+	plan["stamp"] = _terms(plan)
 	return plan
 
+## The listed pieces, their counts and prices. The rest of the bag and the
+## wallet change while hunting and do not touch them.
+func _terms(plan: Dictionary) -> String:
+	return JSON.stringify([plan.cart.map(func(row: Dictionary) -> Array: return [row.name,row.id,int(row.quantity),int(row.payment)]),owner.source_rules.fingerprint()]).sha256_text()
+
 func activate(config: Dictionary, stamp: String, allow_custom: bool = false) -> Dictionary:
-	if stamp == "" or stamp != owner._stamp("sell"): return _fail("소지품·조건이 변경됐습니다. 다시 미리보기 해주세요")
 	var plan: Dictionary = preview(config,allow_custom)
 	if not plan.get("ok",false): return plan
+	if plan.stamp != stamp: return _fail("판매할 장비나 가격이 변경됐습니다. 다시 미리보기 해주세요")
 	return owner.save_settings(plan.selection_state)
 
 func execute(config: Dictionary, stamp: String, allow_custom: bool = false) -> Dictionary:
-	if stamp == "" or stamp != owner._stamp("sell"): return _fail("소지품·조건이 변경됐습니다. 다시 미리보기 해주세요")
 	var plan: Dictionary = preview(config,allow_custom)
 	if not plan.get("ok",false): return plan
+	if plan.stamp != stamp: return _fail("판매할 장비나 가격이 변경됐습니다. 다시 미리보기 해주세요")
 	var result: Dictionary = owner.commit_plan(plan)
 	if result.get("ok",false): owner.maintenance.reset_session()
 	return result

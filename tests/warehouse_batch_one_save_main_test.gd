@@ -136,6 +136,17 @@ func original() -> void:
 	var window: RefCounted = hud.original_main_ui_controller._storage_window
 	if not check(window != null and window.is_open(), "the original storage window opens"): return
 	var rows: Array = window.rows("bag")
+	# AUTO drank from a stack after the list was drawn: what is left is stored.
+	var drawn: Array = [{"name":plain, "count":250, "instance_id":""}]
+	world.inventory[plain] = 249
+	world.mark_ownership_changed()
+	var left: Dictionary = preload("res://scripts/warehouse/warehouse_batch.gd").move(world, drawn, 0, "deposit")
+	check(int(left.moved) == 1 and str(left.stopped_at).is_empty() and int(world.warehouse.stacks.get(plain, 0)) == 249 and int(world.inventory.get(plain, 0)) == 0, "a stack used from meanwhile is stored: %s" % left)
+	world.warehouse.stacks.erase(plain)
+	world.inventory[plain] = 250
+	world.mark_ownership_changed()
+	hud.refresh_service()
+	await frames(4)
 	# The first row is locked: it stays and the rest still moves.
 	var locked: Dictionary = {}
 	for row: Dictionary in rows:

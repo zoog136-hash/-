@@ -1639,6 +1639,7 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 		if slots>=0:
 			slots-=count*int(item.bundle) if item.physical else int(item.new_stack)
 			if slots<0:return fail("가방 공간 부족")
+	result.maximum_money=money
 	result.maximum=mini(int(raw.maximum),money/int(raw.cost))
 	if slots>=0:
 		if raw.physical:result.maximum=mini(result.maximum,slots/int(raw.bundle))
@@ -1648,61 +1649,85 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 	result.raw=raw
 	return result
 
-## The preview never authorizes either capacity or stock. Compare only
-## fields that were displayed. Payment uses live limits and reservations.
+## What the buyer agreed to: the product, its bundle, its price and its
+## currency. Weight, wallet and bag slots move by themselves while hunting
+## (AUTO potions, picked up adena, a buff that ends), so they are never
+## compared: checkout asks the live bag for them.
+const TERMS: Array[String]=["name","class_id","bless","bundle","cost","currency","currency_id"]
 static func matches_preview(live: Dictionary, shown: Dictionary) -> bool:
-	if not shown.get("manual_preview",false):return live==shown
-	var accepted:=live.duplicate()
-	var requested:=shown.duplicate()
-	requested.erase("manual_preview")
-	for key: String in ["owned","slots","new_stack","maximum"]:
-		accepted.erase(key)
-		requested.erase(key)
-	return accepted==requested
+	return TERMS.all(func(key: String) -> bool:return live.get(key)==shown.get(key)) and live.get("rules","")==shown.get("rules",live.get("rules",""))
+
+## The lots of a count chosen as MAX or as a weight share that the bag takes
+## now, never more than the count shown.
+static func settled_lots(limits: Dictionary, count: int, target: int) -> int:
+	return mini(count,weight_lots(limits,target) if target!=0 else int(limits.maximum))
+
+## Why `count` lots no longer fit into `limits`.
+@warning_ignore("integer_division")
+static func _short_reason(limits: Dictionary, count: int) -> String:
+	if count>int(limits.balance)/int(limits.cost):return "아데나 부족" if limits.get("cash",true) else "NPC 구매 재화 부족"
+	if int(limits.net)>0 and count>maxi(0,int(limits.capacity)-int(limits.current))/int(limits.net):return "무게 한도 초과"
+	return "가방 공간 부족"
+
+static func _bought_less(names: PackedStringArray) -> Dictionary:
+	return {"bought_less":true,"reason":"구매 완료 · 지금 살 수 있는 만큼만 샀습니다 · "+", ".join(names)}
+
+static func _less_text(limits: Dictionary, count: int, shown: int) -> String:
+	return "%s %d개 (고른 수량 %d개)" % [str(limits.name).get_slice(" · 원본#",0),count*int(limits.bundle),shown*int(limits.bundle)]
 
 func buy_merchant_cart(lines: Dictionary) -> Dictionary:
 	if lines.is_empty() or lines.size()>CART_SLOTS:return fail("장바구니를 다시 확인하세요")
 	if lines.size()==1:
 		var line: Dictionary=lines.values()[0]
-		return buy_cart_order(line.id,line.count,line.target,line.raw)
+		return buy_cart_order(line.id,line.count,line.target,line.raw,line.get("most",false))
 	var started: Dictionary=_start()
 	if not started.ok:return started
 	var result: Dictionary=_settle_cart(lines)
 	_busy=false
 	return result
 
+const CHANGED="구매 조건이 바뀌었습니다. 다시 확인하세요"
+
+## A row whose count was MAX or a weight share, not a typed number.
+static func _flexible(line: Dictionary) -> bool:
+	return int(line.get("target",0))!=0 or line.get("most",false)==true
+
 func _settle_cart(lines: Dictionary) -> Dictionary:
 	var snapshot: Dictionary={}
-	var checked: Dictionary={}
-	var quotes: Array[Dictionary]=[]
+	var raws: Dictionary={}
+	var quotes: Dictionary={}
+	var settled: Dictionary={}
+	var less: PackedStringArray=[]
 	var gold: int=world.gold
-	var changed: Dictionary=fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
 	for id: int in lines:
 		var line: Dictionary=lines[id]
 		# _start already checked the clock, save and full bag once.
-		var quote: Dictionary=_quote_merchant_ready(id,int(line.count))
+		var quote: Dictionary=_quote_merchant_ready(id,1 if _flexible(line) else int(line.count))
 		if not quote.ok:return quote
-		quotes.append(quote)
-	for quote: Dictionary in quotes:
-		var id: int=quote.offer_id
-		var line: Dictionary=lines[id]
 		var raw: Dictionary=bag_limits(quote,snapshot)
 		if not raw.ok:return raw
-		if not raw.cash or not matches_preview(raw,line.raw) or int(line.count)>int(raw.maximum):return changed
-		var limits: Dictionary=cart_limits(raw,checked,id)
-		if not limits.ok:return limits
-		if int(line.count)>int(limits.maximum):return changed
-		checked[id]={"raw":raw,"count":line.count}
-		gold-=int(quote.payment.amount)
-	for id: int in lines:
-		var line: Dictionary=lines[id]
-		if line.target!=0:
-			var limits: Dictionary=cart_limits(checked[id].raw,checked,id)
-			if not limits.ok or line.count!=weight_lots(limits,line.target):return changed
+		if not raw.cash or not matches_preview(raw,line.raw):return fail(CHANGED)
+		quotes[id]=quote
+		raws[id]=raw
+	# Counts the buyer typed first; a MAX or weight share row takes what is left.
+	for flexible: bool in [false,true]:
+		for id: int in lines:
+			var line: Dictionary=lines[id]
+			if _flexible(line)!=flexible:continue
+			var limits: Dictionary=cart_limits(raws[id],settled,id)
+			if not limits.ok:return limits
+			var count: int=settled_lots(limits,line.count,line.target) if flexible else int(line.count)
+			if count<1 or count>int(limits.maximum):return fail(_short_reason(limits.merged({"balance":limits.maximum_money},true),maxi(1,count)))
+			if flexible:
+				quotes[id]=_quote_merchant_ready(id,count)
+				if not quotes[id].ok:return quotes[id]
+			if count<int(line.count):less.append(_less_text(raws[id],count,line.count))
+			settled[id]={"raw":raws[id],"count":count}
+			gold-=int(quotes[id].payment.amount)
 	var next: Dictionary=export_state()
 	var ids: Array[String]=[]
 	var goods: Array=[]
-	for quote: Dictionary in quotes:
+	for quote: Dictionary in quotes.values():
 		var key: String="merchant:"+str(quote.source_reference.goods.get("MerchantGoodGUID",quote.offer_id))
 		var added: Dictionary=_append_order(next,quote,"merchant",key)
 		if not added.ok:return added
@@ -1716,6 +1741,10 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 	if result.ok:
 		_publish_granted_weight(granted.weight_units)
 		result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
+		result["counts"]=settled.keys().reduce(func(counts: Dictionary, id: int) -> Dictionary:
+			counts[id]=settled[id].count
+			return counts,{})
+		if not less.is_empty():result.merge(_bought_less(less),true)
 	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
@@ -1730,31 +1759,42 @@ static func weight_lots(limits: Dictionary, target: int) -> int:
 
 func buy_merchant_at_weight(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
 	if target not in [499,829]:return fail("무게 비율을 다시 선택하세요")
-	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview,false)
 
-func buy_cart_order(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
+func buy_cart_order(id: int, quantity: int, target: int, preview: Dictionary, most: bool=false) -> Dictionary:
 	if preview.is_empty() or target not in [0,499,829]:return fail("구매 조건을 다시 확인하세요")
-	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview,most)
 
-func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary:
-	return _checkout_merchant(id,quantity,delivery,0,{})
+## `most`: the count was the keypad's MAX, so a bag that takes a little less
+## by now buys what still fits.
+func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX, most: bool = false) -> Dictionary:
+	return _checkout_merchant(id,quantity,delivery,0,{},most)
 
-func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary) -> Dictionary:
+func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary, most: bool) -> Dictionary:
 	var started: Dictionary=_start()
 	if not started.ok:return started
+	var shown: int=quantity
+	var limits: Dictionary={}
+	if delivery==Delivery.BAG and quantity>0 and (most or target!=0):
+		var single: Dictionary=_quote_merchant_ready(id,1)
+		if single.ok:limits=bag_limits(single,{} if preview.has("slots") else null)
+		if not single.ok or not limits.ok:
+			_busy=false
+			return limits if single.ok else single
+		quantity=settled_lots(limits,quantity,target)
+		if quantity<1:
+			_busy=false
+			return fail("무게 한도 초과 · 구매하지 않았습니다")
 	var prepared: Dictionary=_quote_merchant_ready(id,quantity)
 	if not prepared.ok:_busy=false;return prepared
 	if delivery==Delivery.BAG:
-		var limits: Dictionary=bag_limits(prepared,{} if preview.has("slots") else null)
+		limits=bag_limits(prepared,{} if preview.has("slots") else null)
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
-			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
+			return fail(str(limits.get("reason","")) if not limits.ok else _short_reason(limits,quantity)+" · 구매하지 않았습니다")
 		if not preview.is_empty() and not matches_preview(limits,preview):
 			_busy=false
-			return fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
-		if target!=0 and (preview.is_empty() or quantity!=weight_lots(limits,target)):
-			_busy=false
-			return fail("구매 조건이 바뀌었습니다. 무게 비율을 다시 선택하세요")
+			return fail(CHANGED)
 	var grant: Dictionary=prepared.goods[0]
 	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
 		if delivery!=Delivery.BAG:
@@ -1763,7 +1803,11 @@ func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, prev
 			if not check.ok:
 				_busy=false
 				return fail(str(check.get("error","원본 지급 실패"))+" · 구매하지 않았습니다")
-	return _purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
+	var result: Dictionary=_purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
+	if result.get("ok",false) and delivery==Delivery.BAG:
+		result["counts"]={id:quantity}
+		if quantity<shown:result.merge(_bought_less([_less_text(limits,quantity,shown)]),true)
+	return result
 
 ## --- Selling to a merchant (original BuyList) -------------------------------
 ## The client's 아이템 매입 상인 rows: MerchantGoods with DialogActionTypeID 2

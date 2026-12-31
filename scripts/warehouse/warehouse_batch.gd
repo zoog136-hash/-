@@ -158,6 +158,8 @@ func _stage(row: Dictionary) -> bool:
 	var wanted: int = int(row.get("count",1))
 	var available: int = int(_counts().get(item,0))
 	if owns_receipts: available = STACK.warehouse_legacy_quantity(world,item,available,_source(),same.keys(),deposit)
+	# A stack drunk from since the list was drawn (AUTO potions) stores what is left.
+	if deposit and available > 0: wanted = mini(wanted,available)
 	if wanted < 1 or available < wanted: return _refuse("창고 아이템 또는 수량이 유효하지 않습니다")
 	var record: Dictionary = world._warehouse_row_record(item,"deposit" if deposit else "withdraw",id)
 	if record.is_empty() and not item in world.inventory_automation.maintenance.WALLET_ONLY: return _refuse("창고 아이템 또는 수량이 유효하지 않습니다")

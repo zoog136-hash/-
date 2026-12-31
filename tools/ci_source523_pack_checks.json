@@ -381,6 +381,10 @@
    "args": ["--combined-cart"],
    "reason": "Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
   },
+  "shop_while_hunting_main_test": {
+   "args": [],
+   "reason": "Purchases and sales confirmed on the real Main after a potion was drunk, adena came in and a weight buff ended; needs the original merchant, its cart and the original weight scroll."
+  },
   "toggle_skills_original_main_test": {
    "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
   },
