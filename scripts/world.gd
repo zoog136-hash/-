@@ -99,6 +99,7 @@ const CURRENT523_MAP_TELEPORT = preload("res://scripts/maps/current523_map_telep
 const WALK_PATH_PROGRESS = preload("res://scripts/maps/walk_path_progress.gd")
 const OLD_MAP_RELOCATION523 = preload("res://scripts/maps/old_map_save_relocation523.gd")
 const TUTORIAL523 = preload("res://scripts/content523/tutorial523.gd")
+const REMOVED_FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const CURRENT523_ADEN_REVIEW = preload("res://scripts/maps/current523_aden_review.gd")
 const CURRENT523_ADEN_PLAY = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -337,6 +338,7 @@ var auto_hunting_local: RefCounted = AUTO_HUNTING_LOCAL.new()
 var auto_hunting_move_in_progress: bool = false
 ## Original 523 town NPCs and their original talk (no TWILIGHT dialogue data).
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const REQUIRED_BUFF523 = preload("res://scripts/monsters/required_buff523.gd")
 const LOCAL_CRAFTING = preload("res://scripts/crafting/local_crafting.gd")
 const EXPANDED_CRAFTING = preload("res://scripts/crafting/expanded_crafting.gd")
 var crafting = EXPANDED_CRAFTING.new()
@@ -566,7 +568,7 @@ var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
 	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
 	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
-	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
+	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
 ## Ownership change counter (structure step 2). Replacing the bag or the
@@ -721,7 +723,7 @@ const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
 	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
@@ -877,6 +879,18 @@ func _finish_boot_loading() -> void:
 	_delete_held_tj_coupons()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
+## The Korean font is the default before any child node is made (a scene makes its
+## root first; a control keeps the font of that moment until it enters): with the
+## engine's own default font their Korean labels load the system's whole Korean
+## font (16 MB on a PC), which stays in memory for the run and is never drawn.
+## Loaded here, after resource import, for clean checkouts.
+func _init() -> void:
+	var korean_font := FontVariation.new()
+	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
+	korean_font.variation_opentype = {"wght":500.0}
+	ThemeDB.get_default_theme().default_font = korean_font
+	ThemeDB.fallback_font = korean_font
+
 func _ready() -> void:
 	# Engine/script errors of this run for the next performance report.
 	load("res://scripts/diag/error_logger.gd").install()
@@ -887,14 +901,6 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	# Set the Korean font before mounting the NPC inspector. Building it with
-	# the engine default font triggers system glyph lookup for its Korean labels.
-	# Keep this after resource import for clean checkouts.
-	var korean_font := FontVariation.new()
-	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
-	korean_font.variation_opentype = {"wght":500.0}
-	ThemeDB.get_default_theme().default_font = korean_font
-	ThemeDB.fallback_font = korean_font
 	_boot_step("world_npc_spells")
 	# The "보스 기술" inspector is a developer tool (user 2026-12-10): the
 	# NPC spells themselves still run; only the HUD panel is not added.
@@ -3388,6 +3394,8 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		hud.show_message(refusal)
 		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	var boss_buff: int = REQUIRED_BUFF523.given_by(npc) if function.is_empty() else 0
+	if boss_buff > 0 and TOWN_NPCS.nearby(self,npc) and REQUIRED_BUFF523.take(self,npc,boss_buff): return
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
 		return
@@ -6204,7 +6212,7 @@ func _on_player_poison_tick(damage_value: int) -> void:
 		damage_value = int(round(damage_value * (1.0 - clampf(original_skills.hit_stat("poisonDamageReductionPct"), 0.0, 100.0) / 100.0)))
 		if damage_value <= 0: return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
-	hp = maxi(0, hp - poison_damage)
+	hp = ENCHANT_AURA523.hp_after(self, poison_damage)
 	player.show_poison_damage(poison_damage)
 	hud.append_log("독 피해 %d" % poison_damage)
 	if hp <= 0:
@@ -6217,7 +6225,7 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0:
 		return
 	var bleed_damage: int = _source_dot_damage(damage_value,"bleed")
-	hp = maxi(0, hp - bleed_damage)
+	hp = ENCHANT_AURA523.hp_after(self, bleed_damage)
 	player.show_bleed_damage(bleed_damage)
 	hud.append_log("출혈 피해 %d" % bleed_damage)
 	if hp <= 0:
@@ -6385,7 +6393,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
 	_ph = FRAME_HITCH.detail_next("pchit.guardian_equip", _ph)
-	hp = maxi(0, hp - reduced)
+	hp = ENCHANT_AURA523.hp_after(self, reduced)
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
@@ -9332,6 +9340,7 @@ func _apply_loaded_patch523_equipment() -> void:
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
+	patch523_equipment.recipes = REMOVED_FISHING.without_recipes(patch523_equipment.recipes)
 	# Keep existing recipes, IDs and economy unchanged.
 	for key: Variant in crafting.recipes.keys():
 		if str(key).begins_with("patch523:"):
@@ -12196,9 +12205,14 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	)
 	experience = int(migrated_exp["experience"])
 	exp_need = int(migrated_exp["exp_need"])
-	hp = int(data.get("hp", hp))
+	# Reading a stat or dropping a saved buff on the way cuts HP and MP to the
+	# maximum known at that moment, before cards, collections and equipment are
+	# back. The saved numbers are therefore applied again once all of them are.
+	var saved_hp: int = int(data.get("hp", hp))
+	var saved_mp: int = int(data.get("mp", mp))
+	hp = saved_hp
 	max_hp = maxi(1, int(data.get("max_hp", max_hp)))
-	mp = int(data.get("mp", mp))
+	mp = saved_mp
 	max_mp = maxi(0, int(data.get("max_mp", max_mp)))
 	hp_recovery_elapsed = clampf(float(data.get("hp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
 	mp_recovery_elapsed = clampf(float(data.get("mp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
@@ -12239,6 +12253,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		# Any other copy of a deleted tutorial Land spot (사용자 결정 2026-11-16).
 		tutorial523["relocated"] = {"from_native_land_id":int(character_source_cursor.native_land_id),"from_source_position":character_source_cursor.get("source_position",[]),"to_native_land_id":TUTORIAL523.ADEN_LAND_ID,"to_source_position":TUTORIAL523.START_VILLAGE.source_position(),"to_village":TUTORIAL523.START_VILLAGE.NAME}
 		character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
+	if REMOVED_FISHING.land(character_source_cursor.get("native_land_id",-1)): character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
 	old_map_relocation523 = data.get(OLD_MAP_RELOCATION523.KEY,{}).duplicate(true) if data.get(OLD_MAP_RELOCATION523.KEY,{}) is Dictionary else {}
 	tutorial523 = data.get(TUTORIAL523.KEY,{}).duplicate(true) if data.get(TUTORIAL523.KEY,{}) is Dictionary else {}
 	class_index = clampi(int(data.get("class_index", class_index)), 0, 3)
@@ -12386,8 +12401,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_restore_equipped_visuals()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
 	_refresh_skill_stealth_visual()
-	hp = clampi(hp, 0, _effective_max_hp())
-	mp = clampi(mp, 0, _effective_max_mp())
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	var map_id: String = str(data.get("map_id", active_map_id))
 	if not maps_by_id.has(map_id):
 		map_id = active_map_id
@@ -12427,6 +12442,10 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
 		original_skills.original_procs.carry_switches()
+	# With the switches and shields back every maximum is final. A buff that ran
+	# out while the game was closed is gone from it, and cuts here.
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	if (source_dungeon_runs.has_experience_award() or dungeon_play.has_experience_award()) and experience >= exp_need: _check_level_up()
 	halphas_star.combat.restore_player()
 	titles.reconcile_powder_stock()
@@ -14545,7 +14564,10 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
-	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var refusal: String = consumable_service.teleport_refusal()
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
@@ -15058,6 +15080,7 @@ func switch_equipment_set(index: int) -> Dictionary:
 		target.erase("bracelet")
 		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
+	target.erase(REMOVED_FISHING.SLOT)
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
 		var worn: Variant = equipped_items.get(pair[0])
@@ -15156,6 +15179,11 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		_update_hud()
 		return
 	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
+	if _equipment_slot_base(record) == REMOVED_FISHING.SLOT:
+		hud.show_message(REMOVED_FISHING.NOTICE)
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
 	var equip_slot: String = _equipment_slot_for_record(record)
 	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
@@ -18628,7 +18656,7 @@ func apply_patch523_healing(amount: int, potion: bool = false) -> void:
 
 func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 	if amount <= 0 or hp <= 0: return
-	hp = maxi(0,hp-amount)
+	hp = ENCHANT_AURA523.hp_after(self, amount)
 	player.show_status_text(label+" "+str(amount))
 	hud.append_log("%s 피해 %d · TWILIGHT 자체 결합식" % [label,amount])
 	if hp <= 0:
@@ -19274,7 +19302,7 @@ func _restore_current523_aden_play() -> void:
 		var cursor: Dictionary=character_source_cursor if not character_source_cursor.is_empty() else {"native_land_id":4,"source_position":[]}
 		options.merge(cursor,true)
 	# A deleted tutorial Land (사용자 결정 2026-11-16) is never resumed.
-	if TUTORIAL523.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
+	if TUTORIAL523.land(options.get("native_land_id",-1)) or REMOVED_FISHING.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
 	# Over the 523 host Aden, play mode is how the world is played: it always
 	# resumes (the old picture-pack world no longer exists to fall back to).
 	var host: bool = CURRENT523_HOST.is_host(field_map)

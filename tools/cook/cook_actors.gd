@@ -254,6 +254,8 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 			while form > 0 and not npc_ids.has(form):
 				npc_ids[form] = true
 				form = forms.next_form(form)
+		# Nor the bosses an item summons (dungeons/summoned_boss523.gd).
+		for boss: int in forms.SUMMONED: npc_ids[boss] = true
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):

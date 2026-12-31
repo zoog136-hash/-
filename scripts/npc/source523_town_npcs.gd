@@ -16,6 +16,7 @@ const MAINLAND: int = 4
 const MAINLAND_WORLD: int = 5
 const MAINLAND_AREA_CELLS: float = 40.0
 const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const LAND_TRAVEL = preload("res://scripts/content523/escaros523.gd")
 const TRAVEL_PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const ID_PREFIX: String = INPUTS.ID_PREFIX
@@ -117,6 +118,7 @@ static func apply(field: Object, memo: Variant = null) -> Dictionary:
 	var placed: Array = []
 	for candidate: Dictionary in candidates:
 		var reason: String = str(candidate.get("skip", ""))
+		if reason.is_empty() and int(candidate.get("source523_earth_object_class_id", 0)) in FISHING.NPC_CLASS_IDS: reason = "fishing"
 		if not reason.is_empty():
 			summary.skipped[reason] = int(summary.skipped.get(reason, 0)) + 1
 			continue

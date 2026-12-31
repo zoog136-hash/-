@@ -580,6 +580,13 @@ func death_and_reload() -> void:
 	world._load_game(true)
 	world.field_population.set_process(false)
 	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked and not world.player.source_523_attack_blocked, "loading a save starts without it")
+	# Saved and loaded while turned into a 스파토이.
+	var before: Array = [world.equipped_catalog.duplicate(true), world.player.original_source_preview.source_selection_status.get("request_key")]
+	service.apply_player_buff(95473, 5.0, service.buff_values(95473).merged(service.extensions.transform_spec(DEF.row("SpellClass", 5132))[95473]))
+	check(world.forced_form523 == 3552 and world._save_game(true) == OK and not FileAccess.get_file_as_string(world.save_path()).contains("m523:polymorph"), "the form is not part of the save")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	check(world.forced_form523 == 0 and not service.blocks("CannotCastSkill") and [world.equipped_catalog, world.player.original_source_preview.source_selection_status.get("request_key")] == before, "a load starts with the worn look: %s" % [world.player.original_source_preview.source_selection_status.get("request_key")])
 	service.apply_player_buff(115, 600.0, service.buff_values(115))
 	world.hp = 0
 	world._respawn_player("검증 사망")
@@ -898,6 +905,33 @@ func forced_form() -> void:
 	check(service.extensions.FORCED_FORM.visual_context(3552, {"source_weapon_type":74}).source_weapon_type == 0 and service.extensions.FORCED_FORM.visual_context(3552, {"source_weapon_type":2}).source_weapon_type == 2, "bare hands for a weapon the form cannot hold")
 	service.clear()
 	check(look.call() == worn, "a map change or death ends it")
+	# Over a worn 변신 card, with AUTO on.
+	var cards: Array = world.catalog_db.get("변신", []).filter(func(card: Dictionary) -> bool: return card.get("source") in ["lineagem_base508", "lineagem_patch523"])
+	for card: Dictionary in cards.slice(0, 40):
+		world.equipped_catalog["변신"] = card.duplicate(true)
+		world._apply_transform_visual(world.worn_transform_record())
+		if look.call()[0]: break
+	var carded: Array = look.call()
+	var auto: bool = world.player.auto_enabled
+	world.player.auto_enabled = true
+	check(carded[0] and carded[2] > 0 and carded[2] != 27783, "a 변신 card is worn: %s" % [carded])
+	service.apply_player_buff(95473, 5.0, form)
+	check(look.call()[2] == 27783, "the form covers it")
+	service.tick(5.1)
+	check(look.call() == carded and world.player.auto_enabled, "the card's look is back and AUTO goes on: %s" % [look.call()])
+	# A phone whose picture pack lacks the body: the look stays, the block holds.
+	var store: Script = service.extensions.FORCED_FORM.STORE
+	var phone: bool = store.phone_required
+	store.phone_required = true
+	service.apply_player_buff(95473, 5.0, form)
+	check(look.call() == carded and world.player.original_source_preview.installed() and service.blocks("CannotCastSkill"), "without its picture the player stays visible and cannot cast: %s" % [look.call()])
+	service.tick(5.1)
+	store.phone_required = phone
+	check(look.call() == carded and not service.blocks("CannotCastSkill"), "and nothing is left of it")
+	world.player.auto_enabled = auto
+	world.equipped_catalog = catalog
+	world._apply_transform_visual(world.worn_transform_record())
+	check(look.call() == worn, "as before")
 	actor.free()
 
 func pulled_places() -> void:

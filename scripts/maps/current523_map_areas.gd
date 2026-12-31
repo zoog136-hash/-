@@ -14,6 +14,7 @@ extends RefCounted
 ## same Land whose box centre is nearest.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADDED_DROPS = preload("res://scripts/loot/added_drops523.gd")
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
 const TEST_TAGS: Array[String] = ["[테스트]", "테스트]", "[미사용]"]
 ## Map_Tab_Area filter tabs -> UIMapAreaType IDs.
@@ -110,7 +111,7 @@ static func _area(area: Dictionary) -> Dictionary:
 		for link: Dictionary in DEF.related("LandTeleportTerritories", "LandTeleportID", teleport_id):
 			if int(link.get("TerritoryID", 0)) > 0: territory_id = int(link.TerritoryID); break
 	var territory: Dictionary = DEF.row("Territories", territory_id) if territory_id > 0 else {}
-	if territory.is_empty(): return {}
+	if territory.is_empty() or FISHING.land(territory.get("LandID")): return {}
 	var box := Rect2(float(territory.StartX), float(territory.StartY), float(int(territory.EndX) - int(territory.StartX)), float(int(territory.EndY) - int(territory.StartY)))
 	if box.size.x < 0.0 or box.size.y < 0.0: return {}
 	var name: String = _desc(int(area.get("DescID", 0)))

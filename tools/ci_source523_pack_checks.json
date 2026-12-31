@@ -277,6 +277,9 @@
   "window_text_details_main_test": {
    "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
   },
+  "reconnect_vitals_main_test": {
+   "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
@@ -680,6 +683,14 @@
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 제작식으로 만든 장비를 터치로 혼돈의 연금·질서의 연금·용해·연마에 한 번씩 쓰고, 고른 물품과 비용만 한 번 빠지고 다시 불러와도 같은지 확인한다."
   },
+  "angling_removed_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 낚싯대를 끼고 낚시터에서 저장한 옛 저장을 실제 Main에서 열어 낚싯대는 가방에, 캐릭터는 기란에 있는지, 낚시 제작식·상점·NPC·지도·컬렉션이 보이지 않는지 확인한다."
+  },
+  "angling_quests_main_test": {
+   "timeout": 900,
+   "reason": "원본 팩이 필요하다: 실제 Main의 원본 퀘스트 창에서 낚시 업적 30개를 차례로 받아 보상이 모두 지급·저장되고 받은 줄이 목록에서 빠지는지, 뱃지로 다음 엠블럼을 만들고 폴 카드를 쓸 수 있는지 확인한다."
+  },
   "craft_collection_register_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 제작한 장비를 저장·재로드 뒤 가방에서 컬렉션에 한 번만 등록하고, 명예 코인 제작과 코인 칸을 확인한다."
@@ -687,6 +698,10 @@
   "original_item_book_effect_market_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
+  },
+  "island_stone_craft_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 과거의 말하는 섬 소환석 2종을 원본 확률의 실패와 성공으로 만들고, 저장·재로드 뒤에도 소환석으로 쓸 수 있는지 확인한다."
   },
   "field_status_board_main_test": {
    "timeout": 600,

@@ -2386,15 +2386,15 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
-			"heal_dice":{"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"sp_scale":0.0,"sp_class_id":-1,"average":false}})
+			"heal_dice":_heal_sp(int(child.get("effect_spell", child.get("spell_id", spec.spell_id)))).merged({"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"average":false})})
 		record.erase("approx_child")
 	elif effect == "cleanse" and str(profiles.get(str(record.get("id","")),{}).get("target_kind",{}).get("Name","")) == "InvisibleObject":
 		# 2026-12-06 "미구현 스킬": 디텍션 (TargetKind InvisibleObject) was opened as a
 		# zero-power area "attack" whose cleanse child only touched the caster, so a
 		# cast did nothing. It reveals concealed monsters through the existing
-		# detect owner. TWILIGHT 근사: 8초 재은신 차단 (reference_profiles523 디텍션).
+		# detect owner; its rows keep nobody from hiding again (that is 카운터 디텍션 804).
 		runtime.merge({"mode":"detect","shape":"self_circle","radius":float(spec.get("radius",420.0)) if float(spec.get("radius",0.0)) > 0.0 else 420.0,"duration":8.0})
-		runtime["desc"] = str(runtime.desc).replace("상태 이상 해제","범위 내 은신 탐지 (재은신 8초 차단 · TWILIGHT 근사)")
+		runtime["desc"] = str(runtime.desc).replace("상태 이상 해제","범위 내 은신 탐지")
 		record.erase("approx_child")
 	elif effect in ["heal_pct","cleanse"] and float(spec.get("radius",0.0)) <= 0.0:
 		runtime.merge({"mode":"buff","stats":{},"duration":0.1,"shape":"self","approx_self_child":child.duplicate(true)})
@@ -3488,6 +3488,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
 	_apply_original_damage_dice(record, mode, int(row.ID))
+	_apply_aim(record, row, record.source523.applied)
 	_apply_original_weapon_attack(record, mode, int(row.ID))
 	_apply_original_ignore_flags(record, mode, int(row.ID))
 	_apply_original_status_rows(record, int(row.ID))
@@ -3534,8 +3535,7 @@ func _apply_reference_heal(record: Dictionary, spell_id: int) -> void:
 	var number: int = int(values.number)
 	var sides: int = int(values.sides)
 	if base < 0 or base + number <= 0: return
-	record["heal_dice"] = {"base":base, "number":number, "sides":sides,
-		"sp_scale":0.0, "sp_class_id":-1, "average":false, "spell_id":int(values.spell_id)}
+	record["heal_dice"] = _heal_sp(int(values.spell_id)).merged({"base":base, "number":number, "sides":sides, "average":false, "spell_id":int(values.spell_id)})
 	record["heal"] = 0
 	record["heal_percent"] = 0.0
 	record["shape"] = "self"
@@ -3575,9 +3575,69 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 		var limit: int = _sampled_target_count(row)
 		if int(row.get("TargetLimitCount", 0)) > 0 or limit != 8: record["targets"] = limit
 		applied.append("area")
+	_apply_aim(record, row, applied)
 	if applied.is_empty() or not record.get("source523") is Dictionary: return
 	record.source523["reference_row_values"] = applied
 	if record.source523.get("applied") is Array: record.source523.applied.append_array(applied)
+
+## TargettingType 2 is cast at a target: the TargetAreaRadius lies around that
+## target (파이어 볼 51, 프로즌 클라우드 1133, 미티어 스트라이크), and without any
+## radius it is that target alone (콘 오브 콜드 59). The damage spell states the
+## element too: "None" is physical (콜 라이트닝 58).
+func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
+	var dice: Variant = record.get("source_damage_dice")
+	if str(record.get("mode", "")) != "attack" or not dice is Dictionary: return
+	var hit: Dictionary = SOURCE_ROWS.row("SpellClass", int(dice.get("damage_spell_id", row.ID)))
+	if str(record.get("element", "")) in SOURCE_ELEMENT_CHANNELS.values() and hit.has("ElementalTypeID"):
+		var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
+		if element != str(record.element): record["element"] = element; applied.append("element")
+	if int(row.get("TargettingTypeID", 0)) != 2: return
+	var shape: String = str(record.get("shape", "single"))
+	if int(row.get("TargetAreaRadius", 0)) > 0:
+		if shape not in ["area", "circle"]: return
+		record["shape"] = "target_circle"
+		record["aimed523"] = true
+	elif shape == "cone" and int(hit.get("TargetAreaRadius", 0)) == 0:
+		record["shape"] = "single"
+		record["targets"] = 1
+	else: return
+	applied.append("aim")
+
+## 마나 드레인 348: its own chance and the share of the target's MP it takes. No
+## row says share of what; the target's MP at that moment is 해석. A game without
+## the pack keeps the same numbers from the skill's profile.
+func _apply_mana_drain(record: Dictionary) -> void:
+	var spell_id: int = int(record.reference_drain_spell)
+	var share: int = _spell_value(spell_id, "SpellDrainMP")
+	if SOURCE_ROWS.not_installed() or share <= 0: return
+	record["source_hit_chance"] = minf(_spell_value(spell_id, "SpellHitProbabilityBase"), _spell_value(spell_id, "SpellHitProbabilityMax", 1000000)) / 1000000.0
+	record["source_hit_spell"] = spell_id
+	record["mana_drain523"] = float(share) / 1000000.0
+	record["note523"] = "%d%% 확률로 대상이 가진 MP의 %d%%를 흡수합니다." % [roundi(record.source_hit_chance * 100.0), roundi(share / 10000.0)]
+
+## 턴 언데드 81 (에이션트 65813): how often it kills, and what a failure may leave
+## on the monster (SideEffectBuffClassID 31521). {} without the rows.
+func apply_turn_rows(record: Dictionary, spell_id: int) -> void:
+	var base: int = _spell_value(spell_id, "SpellHitProbabilityBase")
+	if SOURCE_ROWS.not_installed() or base <= 0: return
+	var high: int = _spell_value(spell_id, "SpellHitProbabilityMax", 1000000)
+	record["turn523"] = {"spell_id":spell_id, "chance":float(base) / 1000000.0, "high":float(high) / 1000000.0}
+	var note: String = "언데드를 %d%% 확률로 처치합니다." % roundi(base / 10000.0)
+	var buff: int = _spell_value(spell_id, "SideEffectBuffClassID")
+	var odds: int = _spell_value(spell_id, "SideEffectProbability")
+	if buff > 0 and odds > 0:
+		var seconds: int = _spell_value(spell_id, "SideEffectBuffMinDuration")
+		record.turn523.merge({"side_chance":float(odds) / 1000000.0, "side_buff":buff, "side_seconds":seconds})
+		note += " 실패하면 %d%% 확률로 그 몬스터가 %d초 동안 강해집니다(근거리 명중·대미지 상승, 방어력 감소)." % [roundi(odds / 10000.0), seconds]
+	record["note523"] = note
+
+## HealIncreaseBySP of a heal, for the one class the row names (BonusApplication
+## 62): 그레이터 힐 66 120 %, 힐 올 72 180 % of the 마법사's SP.
+func _heal_sp(spell_id: int) -> Dictionary:
+	for entry: Dictionary in spell_rows(spell_id):
+		if str(entry.type.get("Name", "")) == "HealIncreaseBySP" and int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 62 and _source_integer(entry.bonus.get("Value")):
+			return {"sp_scale":float(entry.bonus.Value) / 1000000.0, "sp_class_id":int(entry.bonus.BonusApplicationTargetID)}
+	return {"sp_scale":0.0, "sp_class_id":-1}
 
 ## User decision 2026-11-12 (CastDelay = the skill's own reuse delay) for the
 ## castable reference/local-design records bound to an original row. Those
