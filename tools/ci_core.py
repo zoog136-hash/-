@@ -1128,6 +1128,7 @@ CHECKS = [
     ('skill_awakening_book_picture_main_test', []),
     ('skill_awakening_book_list_test', []),
     ('skill_awakening_book_list_main_test', []),
+    ('card_awakening_hunt_exp_main_test', []),
     ('enchant_rank_options_main_test', []),
     ('item_identity_phone_parity_test', []),
     ('change_detail_card_front_test', []),
@@ -1681,6 +1682,7 @@ ISOLATED_CHECKS = frozenset({
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'save_refusal_recovers_main_test',
+    'card_awakening_hunt_exp_main_test',
     'reconnect_vitals_main_test',
     'field_hotspot_landing_main_test',
     'field_hotspots523_main_test',
@@ -4011,6 +4013,7 @@ def main():
                       'skill_awakening_book_picture_main_test':'SKILL_AWAKENING_BOOK_PICTURE_RESULT',
                       'skill_awakening_book_list_test':'SKILL_AWAKENING_BOOK_LIST_RESULT',
                       'skill_awakening_book_list_main_test':'SKILL_AWAKEN_BOOK_LIST_MAIN_RESULT',
+                      'card_awakening_hunt_exp_main_test':'CARD_AWAKENING_HUNT_RESULT',
                       'enchant_rank_options_main_test':'ENCHANT_RANK_OPTIONS_RESULT',
                       'item_identity_phone_parity_test':'ITEM_IDENTITY_PHONE_RESULT',
                       'change_detail_card_front_test':'CHANGE_DETAIL_CARD_FRONT_RESULT',
