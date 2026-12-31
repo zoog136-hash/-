@@ -152,9 +152,9 @@ func _trial_source() -> void:
 	if not await select_reference(reference) or not await tap(view._detail_area,"original treasure map details"):return
 	before=_ownership()
 	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/ItemDrop_On/Button"),"open the treasure map's original acquisition popup"):return
-	if not ck(controller.acquisition_is_open() and controller._acquisition_popup.data().get("item_class_id")==TRIAL_MAP,
+	if not ck(controller.item_tooltip().drop_info_is_open() and controller.item_tooltip().drop_info.data.get("item_class_id")==TRIAL_MAP,
 			"the actual bag-to-source gesture resolves the exact treasure map ID"):return
-	var data: Dictionary=controller._acquisition_popup.data()
+	var data: Dictionary=controller.item_tooltip().drop_info.data
 	if trial_open:
 		ck(data==ACQ.sources(TRIAL_MAP),"the independent main still recognizes the original trial spots")
 	else:

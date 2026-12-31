@@ -121,6 +121,7 @@ static func refuses(key: String, window: RefCounted) -> bool:
 
 ## Small popups the controller opens over any window.
 static func _popup(ui: Node) -> bool:
+	if ui.item_tooltip_is_open() and ui._item_tooltip.drop_info_is_open(): return _run(ui,ui._item_tooltip.drop_info.close)
 	if ui.item_tooltip_is_open(): return _run(ui,ui._item_tooltip._close_pressed)
 	if ui.drop_confirm_is_open(): return _run(ui,ui._drop_popup._close_requested)
 	if ui.dissolve_confirm_is_open(): return _run(ui,ui._dissolve_popup._close_requested)

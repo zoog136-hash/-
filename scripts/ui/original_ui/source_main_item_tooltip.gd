@@ -88,6 +88,8 @@ var _detail_font: FontFile
 var _detail_probability_available: bool=false
 ## Each shown Panel_set row of the bag detail: [row root, its bound names].
 var _row_parts: Array=[]
+## source_item_drop_info: the 아이템 획득처 panel beside the bag detail.
+var drop_info: RefCounted
 ## 세트효과 page shown instead of the basic information (ToolTip_Button
 ## SetBuff_On / BasicInfo toggle); reset when another item opens.
 var _set_view: bool=false
@@ -125,6 +127,8 @@ class ListDrag extends Node:
 class OutsideCloser extends Node:
 	var popup: WeakRef
 	var panel: WeakRef
+	## point -> whether a panel standing beside the popup holds it.
+	var beside: Callable
 	var _pressed_outside: bool=false
 	func _input(event: InputEvent) -> void:
 		var touch: bool=event is InputEventScreenTouch or (event is InputEventMouseButton and (event as InputEventMouseButton).button_index==MOUSE_BUTTON_LEFT)
@@ -133,7 +137,7 @@ class OutsideCloser extends Node:
 		# the panel rect uses (the HUD's own hit tests read it the same way);
 		# applying the viewport's final transform again moved every touch, so
 		# a touch on the panel read as outside it.
-		var outside: bool=not panel_rect().has_point((event as InputEvent).position)
+		var outside: bool=not panel_rect().has_point((event as InputEvent).position) and not (beside.is_valid() and beside.call(event.position))
 		# The press decides: the release of a touch outside the panel can be
 		# taken by the world below (a tap on open ground), which left the
 		# popup open after a tap outside the bag and the popup.
@@ -153,8 +157,10 @@ class OutsideCloser extends Node:
 		scene.move_to_front()
 	## The popup's Bg panel in canvas coordinates (empty when gone).
 	func panel_rect() -> Rect2:
-		var node: Variant=panel.get_ref() if panel!=null else null
-		if not node is Node2D or not is_instance_valid(node):return Rect2()
+		return node_rect(panel.get_ref() if panel!=null else null)
+	## An original node's own area in canvas coordinates (empty when gone).
+	static func node_rect(node: Variant) -> Rect2:
+		if not is_instance_valid(node) or not node is Node2D:return Rect2()
 		var size: Array=(node as Node2D).get_meta("source_size",[0,0])
 		var origin: Node2D=(node as Node2D).get_node_or_null("SourceContentOrigin")
 		var xf: Transform2D=(origin if origin!=null else node as Node2D).get_global_transform_with_canvas()
@@ -621,7 +627,19 @@ func _attach_outside_closer() -> bool:
 	return true
 
 func blocks_point(point: Vector2) -> bool:
-	return is_open() and is_instance_valid(_closer) and _closer.panel_rect().has_point(point)
+	return is_open() and is_instance_valid(_closer) and (_closer.panel_rect().has_point(point) or (drop_info!=null and drop_info.blocks_point(point)))
+
+## The bag detail's 획득처: its original panel beside it, a second press
+## closes it. Not handled when the panel cannot show the item's sources.
+func toggle_drop_info(item_class_id: int, hud: Node) -> Dictionary:
+	if drop_info==null:drop_info=(load("res://scripts/ui/original_ui/source_item_drop_info.gd") as Script).new()
+	elif drop_info.is_open():
+		drop_info.close()
+		return {"ok":true,"handled":true,"closed":true}
+	return drop_info.open(self,item_class_id,hud)
+
+func drop_info_is_open() -> bool:
+	return is_open() and drop_info!=null and drop_info.is_open()
 
 ## Whether one of the popup's own touchable original buttons is at `point`.
 func button_at(point: Vector2) -> bool:
