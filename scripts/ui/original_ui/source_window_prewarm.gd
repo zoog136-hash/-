@@ -39,8 +39,9 @@ static func cancel() -> void:
 ## open; nested projects are not followed, so a window lists the members of
 ## its first page only).
 ## Members already warmed for this pack are skipped. Returns false when
-## nothing was started.
-static func warm(pack: RefCounted, members: Array[String]) -> bool:
+## nothing was started. `largest`: the largest frame prepared (a caller that
+## is about to show the whole scene takes its backgrounds too).
+static func warm(pack: RefCounted, members: Array[String], largest: int=MAX_FRAME_BYTES) -> bool:
 	if pack==null or MEMORY_PRESSURE.low or not PAGE_CACHE.enabled or not Engine.get_main_loop() is SceneTree:return false
 	if not pack.has_method("texture") or str(pack.get("manifest_sha256")).length()!=64:return false
 	var pending: Array[String]=[]
@@ -49,7 +50,7 @@ static func warm(pack: RefCounted, members: Array[String]) -> bool:
 	if pending.is_empty():return false
 	if _running:cancel()
 	_generation+=1
-	_run(weakref(pack),_generation,pending)
+	_run(weakref(pack),_generation,pending,largest)
 	return true
 
 static func _done_key(pack: RefCounted, member: String) -> String:
@@ -86,7 +87,7 @@ static func _page_member(pack: RefCounted, reference: Dictionary) -> String:
 	if plist.is_empty():return SOURCE_PACK._member(str(reference.path))
 	return str(pack.manifest.get("atlases",{}).get(SOURCE_PACK._member(plist),{}).get("page",""))
 
-static func _run(pack_ref: WeakRef, generation: int, members: Array[String]) -> void:
+static func _run(pack_ref: WeakRef, generation: int, members: Array[String], largest: int=MAX_FRAME_BYTES) -> void:
 	_running=true
 	var tree: SceneTree=Engine.get_main_loop()
 	var stats: Dictionary={"members":0,"pages":0,"textures":0,"bytes":0,"frames":0,"slice_max_usec":0,"stopped":""}
@@ -109,7 +110,7 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String]) -> 
 		_collect(source,refs)
 		for key: String in refs:
 			var page: String=_page_member(pack,refs[key])
-			if page.is_empty() or _frame_bytes(pack,refs[key])>MAX_FRAME_BYTES:continue
+			if page.is_empty() or _frame_bytes(pack,refs[key])>largest:continue
 			if not pages.has(page):
 				pages[page]=[]
 				order.append(page)
