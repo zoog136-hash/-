@@ -259,13 +259,16 @@ static func change_list(world: Node, item_class_id: int, book_uid: String = "") 
 	var listed: Array = candidates(drawn,rng)
 	var gold_before: int = int(world.gold)
 	var rng_before: int = world.rng.state
-	world.gold = gold_before - cost
+	# One staged save, as execute() and the other purchases: checked here and
+	# written by the save worker (user decision 2026-11-30), not a write of the
+	# whole file in the frame of the touch.
 	world.rng.state = rng.state
-	if world._save_game(true) != OK:
-		world.gold = gold_before
+	if world._save_game(true,{"gold":gold_before - cost}) != OK:
 		world.rng.state = rng_before
 		return _fail("목록 변경 저장 실패 · 아데나 보존","save")
-	world._update_hud()
+	world.gold = gold_before - cost
+	# Only the purse moved: no stat, item or card reads it.
+	world._refresh_combat_hud()
 	return {"ok":true,"candidates":listed,"cost":cost}
 
 ## 제 작 on the listed cells: one cell by GroupSelectProbability, then
@@ -298,6 +301,10 @@ static func stacks_of(world: Node, item_class_id: int, selected_uid: String = ""
 	ids.sort()
 	var stacks: Array = []; var total: int = 0
 	for uid: Variant in ids:
+		# A proven stack's receipt names its ItemClass: no other row is proven.
+		var entry: Variant = world.item_instances.get(uid)
+		var receipt: Variant = entry.get(STACK.RECEIPT) if entry is Dictionary else null
+		if not receipt is Dictionary or receipt.get("item_class_id")!=item_class_id: continue
 		var owned: Dictionary = STACK.proof(world,str(uid))
 		if owned.is_empty() or int(owned.record.get("source_item_class_id",0)) != item_class_id or int(owned.record.get("source_bless_raw",1)) != 1: continue
 		var name_value: String = str(owned.record.name)
