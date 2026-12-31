@@ -66,6 +66,8 @@ func is_open() -> bool:
 func open_window(parent: Node) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_window_host_unavailable")
 	_parent=weakref(parent)
+	# Opened again: over every other window.
+	if is_open():_scene.move_to_front()
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -135,6 +137,9 @@ func _build_stage() -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=_root_position()
 	parent.add_child(next)
+	# Keeps its place: a window opened over this one stays over it (HUD touches
+	# follow the tree order, not z).
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 	next.z_index=150
 	_scene=next
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
