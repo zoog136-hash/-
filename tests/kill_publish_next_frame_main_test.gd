@@ -92,7 +92,7 @@ func compare() -> void:
 					var now: Array = await kills(seed_value, false, dying, reasons[cause], changes[change])
 					var later: Array = await kills(seed_value, true, dying, reasons[cause], changes[change])
 					ck(var_to_bytes(later[0]) == var_to_bytes(now[0]), "%s: the same rolls, rewards and stats\n%s\n%s" % [label, "" if var_to_bytes(later[0]) == var_to_bytes(now[0]) else str(later[0]), "" if var_to_bytes(later[0]) == var_to_bytes(now[0]) else str(now[0])])
-					ck(later[2] == now[2], label + ": the same log")
+					ck(later[2] == now[2], label + ": the same log" + ("" if later[2] == now[2] else "\n%s\n%s" % [later[2], now[2]]))
 					# The HP of the dead shows with the next publish: with the kill's now.
 					if change == ", then the player dies":
 						ck(later[6] or later[4] == 0, label + ": the death's HP is shown")
@@ -106,6 +106,46 @@ func compare() -> void:
 					ck(later[3] == 0 and later[4] == shown, "%s: %d publishes inside, %d in all (before: %d inside)" % [label, later[3], later[4], now[3]])
 					moved += int(now[3] > 0)
 	ck(moved >= 30, "the causes publish: %d" % moved)
+
+## A revival, a return or a new map right after the kill, in its own frame:
+## nothing queued is lost and nothing old is shown. Played by the new character
+## as it is (a death is saved, and the made-up gear of the hits is not savable).
+func right_after() -> void:
+	var moves: Dictionary = {
+		"dies and revives":func() -> void:
+			world.hp = 1
+			world._on_player_poison_tick(2)
+			ck(world.hp == 0 and world.death_recovery.blocked(), "the player is dead")
+			var revived: Dictionary = world.death_recovery.resurrect()
+			ck(bool(revived.ok) and world.hp > 0, "and revived in the same frame: " + str(revived)),
+		"returns to the start":func() -> void: world._return_to_spawn(),
+	}
+	if world.field_map != null:
+		moves["enters the map anew"] = func() -> void: world._set_map(world.CURRENT523_HOST.MAP_ID, false)
+	for move: String in moves:
+		if world.field_map != null: await QA.wait_for_aden_source(self, world)
+		world._clear_monsters()
+		world._update_hud()
+		var level: int = world.level
+		var before: int = world.hud_publish_counts.full
+		var prey: Node = load("res://scenes/Monster.tscn").instantiate()
+		world.monsters_root.add_child(prey)
+		prey.setup({"name":"시험 먹이", "hp":1000, "lv":50, "atk":0, "def":0, "exp":world.exp_need}, world.player, world, null)
+		prey.set_physics_process(false)
+		prey.dead = true
+		world._on_monster_died(prey)
+		prey.queue_free()
+		ck(world.level > level and world._kill_publish_queued and world.hud_publish_counts.full == before, move + ": the kill's publish waits")
+		moves[move].call()
+		await process_frame
+		await process_frame
+		ck(not world._kill_publish_queued and world.hud_publish_counts.full > before, move + ": it was published")
+		world._stat_memo_begin()
+		var live: Dictionary = world._character_stats_snapshot().duplicate(true)
+		live.merge({"level":world.level, "hp":world.hp, "mp":world.mp, "max_hp":world._effective_max_hp(), "max_mp":world._effective_max_mp()})
+		world._stat_memo_end()
+		var old: Array = live.keys().filter(func(key: String) -> bool: return str(world.hud.character_state.get(key)) != str(live[key]))
+		ck(old.is_empty(), "%s: nothing old is shown %s" % [move, old.map(func(key: String) -> Array: return [key, world.hud.character_state.get(key), live[key]])])
 
 func measure() -> void:
 	install_definitions()
@@ -142,8 +182,10 @@ func run() -> void:
 	if not world.CURRENT523_DEFINITION_ROWS.verified_key().is_empty():
 		await QA.wait_for_aden_source(self, world)
 		for i: int in 60: await process_frame
+	var bench: bool = arg("bench", "0") == "1"
+	if not bench: await right_after()
 	equip()
-	if arg("bench", "0") == "1": await measure()
+	if bench: await measure()
 	else: await compare()
 	world.queue_free()
 	await process_frame

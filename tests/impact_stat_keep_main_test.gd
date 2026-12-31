@@ -58,7 +58,8 @@ func begin(seed_value: int, dying: int) -> void:
 		monster.dead = false; monster.visible = true
 		monster.max_hp = 2000000000; monster.hp = 1 if index == dying else 2000000000
 		monster.mp = 1000
-		monster.global_position = world.player.global_position + Vector2(40, 0).rotated(index * TAU / crowd.size())
+		# No two as far from the middle of the area: the order of a tie is open.
+		monster.global_position = world.player.global_position + Vector2(36 + index, 0).rotated(index * TAU / crowd.size())
 		(monster as HookedMonster).during = Callable()
 
 func strike(seed_value: int, skill: Dictionary, keep: bool, at: int, during: Callable, dying: int = -1) -> Array:
