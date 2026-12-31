@@ -3591,12 +3591,10 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	var original: Dictionary = invokes.best_counter(attacker, kind)
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
-		if base.is_empty() or base.mode != "counter": continue
-		# 카운터 매직's own pierce shows a sprite, so it still comes after enabled().
-		if str(base.id) != invokes.COUNTER_MAGIC and (invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion")): continue
-		if not catalog.enabled(base): continue
-		if invokes.pierces_counter_magic(str(base.id)): continue
+		# 카운터 매직 already had its turn, before the hit (world._try_counter_magic523).
+		if base.is_empty() or base.mode != "counter" or str(base.id) == invokes.COUNTER_MAGIC: continue
 		if invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion"): continue
+		if not catalog.enabled(base): continue
 		# Only read here: the deep copy of resolve() waits until one answers.
 		var skill := catalog._resolved_reference(base)
 		if not skill.get("counter_kinds", ["melee"]).has(kind): continue
@@ -3639,7 +3637,6 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 			if bool(best.get("reference_counter_once", false)): dispel_active_buff(str(best.name))
 		if not critical.is_empty() and not attacker.dead: invokes.cast(critical, attacker)
 		if best.has("counter_option"): invokes.show(int(best.counter_option), attacker, world.player)
-		if id == invokes.COUNTER_MAGIC: world.option_awakening.combat.emit_sprite(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, world.player)
 		if world.rng.randf() < float(best.get("counter_heal_chance", .2)): heal(best, int(best.get("counter_heal", 0)))
 		_emit_fx(id, "impact", attacker.combat_hit_position(), world.player.global_position)
 		_emit_verified_source_effect(best, "impact", attacker.combat_hit_position())

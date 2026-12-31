@@ -604,17 +604,19 @@ func poison() -> void:
 	check(service.player_buffs.is_empty() and not world.player.is_poisoned(), "a cure ends it")
 	scorpion.free()
 
+## The scroll's 카운터 매직 and the learned skill's are one original buff.
 func counter_magic() -> void:
 	var ghoul: TwilightMonster = spawn(GHOUL)
 	ghoul.magic_accuracy = 1000 # A level 17 caster rarely gets past the MR of level 80.
-	var stopped: bool = false
-	for i: int in 40:
-		service.clear()
-		world.active_item_buffs[WARD.COUNTER_MAGIC_KEY] = {"source_counter_magic":true, "source_item_class_id":WARD.COUNTER_MAGIC, "remaining":16.0}
-		strike(ghoul, 74472)
-		if not world.active_item_buffs.has(WARD.COUNTER_MAGIC_KEY): stopped = service.player_buffs.is_empty(); break
-	check(stopped, "카운터 매직 stops a spell that deals no damage too")
-	world.active_item_buffs.erase(WARD.COUNTER_MAGIC_KEY)
+	for held: Dictionary in [world.active_item_buffs, world.active_skill_buffs]:
+		var stopped: bool = false
+		for i: int in 40:
+			service.clear()
+			held[WARD.COUNTER_MAGIC_KEY] = {"source_counter_magic":true, "source_item_class_id":WARD.COUNTER_MAGIC, "remaining":16.0}
+			strike(ghoul, 74472)
+			if not held.has(WARD.COUNTER_MAGIC_KEY): stopped = service.player_buffs.is_empty(); break
+		check(stopped, "카운터 매직 stops a spell that deals no damage too")
+		held.erase(WARD.COUNTER_MAGIC_KEY)
 	ghoul.free()
 	service.clear()
 

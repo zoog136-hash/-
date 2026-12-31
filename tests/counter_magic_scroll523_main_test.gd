@@ -123,15 +123,20 @@ func exercise_incoming(target: TwilightMonster) -> bool:
 	seed_attack(target, "melee", true)
 	target._resolve_attack(target.motion.sequence, "melee", target.life_id)
 	check(world.hp < hp_before and not ward().is_empty(), "an ordinary melee hit leaves the spell shield armed")
-	hp_before = world.hp
-	seed_attack(target, "magic", true)
-	world._on_player_hit(target, 5, "magic")
-	check(world.hp < hp_before and not ward().is_empty(), "an unclassified special cannot spend the shield")
+	var armed: Dictionary = ward().duplicate(true)
+	for person: bool in [false, true]:
+		hp_before = world.hp
+		if person: target.set_meta("is_player_combatant", true)
+		seed_attack(target, "magic", true)
+		world._on_player_hit(target, 5, "magic")
+		check(world.hp == hp_before and ward().is_empty(), "magic without an original row is blocked too, a person's: %s" % person)
+		world.active_item_buffs[BUFF_KEY] = armed.duplicate(true)
+	target.remove_meta("is_player_combatant")
 	hp_before = world.hp
 	seed_attack(target, "magic", true)
 	var landed: bool = world.resolve_patch523_npc_hit(target, 5, regular)
 	check(not landed and world.hp == hp_before and ward().is_empty(), "one exact non-piercing magic impact is blocked")
-	check(hud.log_history.has("카운터 매직 · 피해 마법 무효화"), "block is reported when it happens")
+	check(hud.log_history.has("카운터 매직: 마법 1회 무효화"), "block is reported when it happens")
 	return true
 
 func make_attacker() -> TwilightMonster:
