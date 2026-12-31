@@ -238,6 +238,14 @@ func untouchable(t) -> void:
 		if owned:
 			var shown: Array = world.active_skill_buffs.values().filter(func(buff: Dictionary) -> bool: return int(buff.get("source_buff_class_id", 0)) == 82731)
 			t.check(shown.size() == 1 and float(shown[0].remaining) == 2.0, "as a buff of 2 s: %s" % [world.active_skill_buffs.keys()])
+			# A load or a death clears the service and keeps the buff.
+			world._tick_skill_buffs(0.5, false)
+			t.skills.clear()
+			t.skills.tick(0.0)
+			t.check(is_equal_approx(t.skills.untargetable, 1.5), "after a load or a death as long as its buff: %s" % t.skills.untargetable)
+			world.active_skill_buffs.erase(world.active_skill_buffs.find_key(shown[0]))
+			t.skills.tick(0.0)
+			t.check(t.skills.untargetable == 0.0, "and gone with it")
 		target.free()
 	t.arrange([], "이도류")
 	world.active_skill_buffs.clear()
