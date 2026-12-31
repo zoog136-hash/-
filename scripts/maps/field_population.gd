@@ -55,6 +55,8 @@ var available_since: Dictionary = {}
 var pool_root: Node2D
 var boss_hud: CanvasLayer
 var summons: Array[Dictionary] = []
+## When the next boss an item brought to this field leaves (Unix time), 0 without one.
+var summoned_until: float = 0.0
 var pending_initial_spawns: Array[Dictionary] = []
 var pending_spawn_ids: Dictionary = {}
 # TWILIGHT: one second from death, not from the preceding 0.4 s wake.
@@ -202,6 +204,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 					var spawn_started: int = FRAME_HITCH.now()
 					_spawn_slot(slot)
 					FRAME_HITCH.detail("pop.spawn_now", spawn_started)
+	SUMMONED_BOSS.restore(self)
 	FRAME_HITCH.detail("pop.slots", mark)
 	_preadmit_done.clear()
 	_preadmit_records.clear()
@@ -1271,6 +1274,7 @@ func release(monster: TwilightMonster) -> void:
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
 		if monster.dead: GIRTAS.boss_died(world, slot.region)
+		if slot.region.has(SUMMONED_BOSS.MARK): SUMMONED_BOSS.over(self, slot)
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not slot.region.has("hidden_monster") and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
@@ -1313,6 +1317,7 @@ func put_away(monster: TwilightMonster) -> bool:
 ## were paid, and the slot's respawn or the boss timer starts when the last form
 ## dies. A form that cannot appear (no original body) ends the life as before.
 const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
+const SUMMONED_BOSS = preload("res://scripts/dungeons/summoned_boss523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0
 func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
@@ -1627,6 +1632,7 @@ func _process_step(delta: float) -> void:
 	# phone (2026-11-15: field_population 124 ms per second). Timers receive
 	# the time since the previous wake, so cooldowns are unchanged.
 	if not refresh: return
+	if summoned_until > 0.0 and Time.get_unix_time_from_system() >= summoned_until: SUMMONED_BOSS.expire(self)
 	wake_clock = .4
 	delta = _slot_delta
 	_slot_delta = 0.0
