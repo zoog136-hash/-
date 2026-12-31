@@ -85,6 +85,7 @@
   "change_detail_card_front_test": 34.6,
   "change_grade_sort_order_test": 2.8,
   "change_window_unowned_cards_test": 6.1,
+  "account_save_reuse_main_test": 140.0,
   "character_account_field_save_test": 30.4,
   "character_account_route_main_test": 71.1,
   "character_account_store_test": 1.2,

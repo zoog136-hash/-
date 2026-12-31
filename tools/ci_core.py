@@ -398,6 +398,7 @@ CHECKS = [
     ('save_owned_snapshot_test', []),
     ('save_snapshot_budget_test', []),
     ('save_kept_rows_main_test', []),
+    ('account_save_reuse_main_test', []),
     ('ground_drop_frame_budget_test', []),
     ('background_save_shop_sha_test', []),
     ('character_lobby_test', []),
@@ -1996,6 +1997,8 @@ ISOLATED_CHECKS = frozenset({
     # Replaces the stored settings.
     'full_disk_settings_test',
     'save_kept_rows_main_test',
+    # Requires an empty profile: makes its own two-character account.
+    'account_save_reuse_main_test',
     'hit_skill_walks_main_test',
     'combat_skill_pass_main_test',
     'boss_mark_reuse_main_test',
@@ -3268,6 +3271,7 @@ def main():
                       'save_owned_snapshot_test':'SAVE_OWNED_SNAPSHOT_RESULT',
                       'save_snapshot_budget_test':'SAVE_SNAPSHOT_BUDGET_RESULT',
                       'save_kept_rows_main_test':'SAVE_KEPT_ROWS_RESULT',
+                      'account_save_reuse_main_test':'ACCOUNT_SAVE_REUSE_RESULT',
                       'ground_drop_frame_budget_test':'GROUND_DROP_FRAME_BUDGET_RESULT',
                       'background_save_shop_sha_test':'BACKGROUND_SAVE_SHOP_SHA_RESULT',
                       'character_lobby_test':'CHARACTER_LOBBY_RESULT',
