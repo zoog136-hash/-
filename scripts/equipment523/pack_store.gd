@@ -14,7 +14,14 @@ const EFFECT_SCHEMA: String = "patch523-equipment-effects-v1"
 const EFFECT_TABLES: Array[String] = ["Bonus","BonusType","Unit","BonusApplicationType","BuffClass","BuffBonus","BuffGroup","BuffStack","BuffStackBonus","InvokeOption","InvokeOptionType","SpellClass","SpellBonus","SpellCastGroup","SpellGroup","IntervalBonusCategory","IntervalBonus","SpecialResistanceType","ElementalType","StatusEffectAttr","StatusEffectGroupLink","UniversalGroupSet","AttackType","TargettingType","TargetKind","TargetKindNode","DescData_Korean"]
 const ZERO_DEFINITIONS: Array[String] = ["Unit","BonusApplicationType","AttackType","ElementalType","TargetKind","InvokeOptionType","TargettingType","SpecialResistanceType"]
 var pack: Dictionary = {}
-var base_pack: Dictionary = {}
+## The rules as installed, without the effect extension: only merging another
+## extension needs them. Once merged they are read from their verified file
+## again instead of staying in memory twice (76 MB).
+var base_pack: Dictionary:
+	get: return _base if not _base.is_empty() or _base_file.is_empty() else _checked_json(_base_file, sha256).get("value", {})
+	set(value): _base = value
+var _base: Dictionary = {}
+var _base_file: String = ""
 var effects_sha256: String = ""
 var status: String = "세공·제련·연금 규칙 팩을 설치하세요."
 var sha256: String = ""
@@ -63,7 +70,10 @@ func load_verified(path: String, digest: String) -> Dictionary:
 	var validation: Dictionary = validate(value)
 	if not bool(validation.get("ok",false)): return _error(str(validation.get("error","규칙 팩 오류")))
 	pack = value
-	base_pack = value.duplicate(true)
+	# The same rows, in a Dictionary of its own: the runtime keeps its indexes and
+	# the set cache in `pack` itself and writes to no row.
+	_base = value.duplicate()
+	_base_file = path
 	effects_sha256 = ""
 	sha256 = digest
 	status = "523 규칙 팩 설치됨 · " + digest.left(12)
@@ -73,56 +83,42 @@ func install(path: String, digest: String) -> Dictionary:
 	var candidate: Dictionary = _checked_json(path,digest)
 	if not candidate.get("ok",false): return _error(str(candidate.get("error","규칙 팩 오류")))
 	if candidate.value.get("schema") == EFFECT_SCHEMA: return install_effects(path,digest)
-	var previous_pack: Dictionary = pack
-	var previous_sha: String = sha256
-	var previous_base: Dictionary = base_pack
-	var previous_effects: String = effects_sha256
+	var previous: Array = [pack, sha256, _base, _base_file, effects_sha256]
 	var checked: Dictionary = load_verified(path,digest)
 	if not bool(checked.get("ok",false)): return checked
 	var folder: String = ROOT + "/" + digest
 	var code: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
 	if code != OK:
-		pack = previous_pack
-		sha256 = previous_sha
-		base_pack = previous_base
-		effects_sha256 = previous_effects
-		return _error("규칙 팩 설치 폴더에 쓸 수 없습니다.")
+		return _put_back(previous, "규칙 팩 설치 폴더에 쓸 수 없습니다.")
 	var destination: String = folder + "/rules.json"
 	if ProjectSettings.globalize_path(path) != ProjectSettings.globalize_path(destination):
 		code = DirAccess.copy_absolute(ProjectSettings.globalize_path(path),ProjectSettings.globalize_path(destination))
 		if code != OK:
-			pack = previous_pack
-			sha256 = previous_sha
-			base_pack = previous_base
-			effects_sha256 = previous_effects
-			return _error("규칙 팩 복사가 실패했습니다.")
+			return _put_back(previous, "규칙 팩 복사가 실패했습니다.")
 	if FileAccess.get_sha256(destination) != digest:
-		pack = previous_pack
-		sha256 = previous_sha
-		base_pack = previous_base
-		effects_sha256 = previous_effects
-		return _error("설치한 규칙 팩 검증이 실패했습니다.")
+		return _put_back(previous, "설치한 규칙 팩 검증이 실패했습니다.")
 	var temporary: String = POINTER + ".tmp"
 	var output: FileAccess = FileAccess.open(temporary,FileAccess.WRITE)
 	if output == null:
-		pack = previous_pack
-		sha256 = previous_sha
-		base_pack = previous_base
-		effects_sha256 = previous_effects
-		return _error("규칙 팩 설치 기록을 저장할 수 없습니다.")
+		return _put_back(previous, "규칙 팩 설치 기록을 저장할 수 없습니다.")
 	output.store_string(JSON.stringify({"schema":Common.SCHEMA,"sha256":digest}))
 	output.flush()
 	var written: Error = output.get_error()
 	output.close()
 	if written != OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary),ProjectSettings.globalize_path(POINTER)) != OK:
-		pack = previous_pack
-		sha256 = previous_sha
-		base_pack = previous_base
-		effects_sha256 = previous_effects
-		return _error("규칙 팩 활성화 기록의 원자 저장이 실패했습니다.")
+		return _put_back(previous, "규칙 팩 활성화 기록의 원자 저장이 실패했습니다.")
+	_base_file = destination
 	status = "523 규칙 팩 설치됨 · " + digest.left(12)
 	_load_installed_effects()
 	return {"ok":true,"sha256":digest}
+
+func _put_back(previous: Array, message: String) -> Dictionary:
+	pack = previous[0]
+	sha256 = previous[1]
+	_base = previous[2]
+	_base_file = previous[3]
+	effects_sha256 = previous[4]
+	return _error(message)
 
 func load_effects_verified(path: String, digest: String) -> Dictionary:
 	var checked: Dictionary = _checked_json(path,digest)
@@ -130,6 +126,7 @@ func load_effects_verified(path: String, digest: String) -> Dictionary:
 	var merged: Dictionary = merge_effects(base_pack,sha256,checked.value)
 	if not merged.get("ok",false): return _error(str(merged.error))
 	pack = merged.pack
+	if not _base_file.is_empty(): _base = {}
 	effects_sha256 = digest
 	status = "523 규칙 · 효과 보완 설치됨 · " + sha256.left(12) + " / " + digest.left(12)
 	return {"ok":true,"sha256":sha256,"effects_sha256":digest}
@@ -158,6 +155,8 @@ func install_effects(path: String, digest: String) -> Dictionary:
 	output.close()
 	if code != OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(pointer+".tmp"),ProjectSettings.globalize_path(pointer)) != OK: return _error("효과 보완 활성화 기록의 원자 저장이 실패했습니다.")
 	pack = merged.pack
+	_base_file = base_file
+	_base = {}
 	effects_sha256 = digest
 	status = "523 규칙 · 효과 보완 설치됨 · " + sha256.left(12) + " / " + digest.left(12)
 	return {"ok":true,"sha256":sha256,"effects_sha256":digest}
