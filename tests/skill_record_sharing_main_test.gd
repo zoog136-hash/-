@@ -7,6 +7,7 @@ extends SceneTree
 ## path writes into a shared record (its bytes change).
 ##   godot --headless --path . --script res://tests/skill_record_sharing_main_test.gd -- --source523-pack=<root>
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const KEPT = preload("res://scripts/resources/kept_table_sharing.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -59,6 +60,16 @@ func _runtime() -> void:
 			break
 	check(shared, "world and HUD rows are the catalog's own records, not copies")
 	var before: String = _digest(records)
+	# Equal parts of the records are one object once the tables are shared
+	# (kept_table_sharing.gd): a write into one of them reaches other skills.
+	var own: Array = records.duplicate()
+	var parts: Array = _parts(records)
+	while KEPT.step(w, 100000): pass
+	var kept: Array = _parts(records)
+	evidence["parts, objects before and after"] = [parts[0], parts[1], kept[1]]
+	check(kept[0] == parts[0] and kept[1] < parts[0] / 2, "equal parts of the skill records are shared: %s" % [evidence["parts, objects before and after"]])
+	check(_same_records(records, own) and _same_records(hud_rows, own), "every record is still the same object")
+	check(_digest(records) == before, "sharing changes no value")
 	evidence["records"] = records.size()
 	# The digest sees a nested write (checked on a copy, never the catalog).
 	var probe: Array = records.duplicate(true)
@@ -90,8 +101,67 @@ func _runtime() -> void:
 	for other: String in ["기사", "요정", "마법사"]:
 		if other != job: w.call("_on_job_class_selected", other); break
 	w.call("_on_job_class_selected", job)
+	await _grow(w, service)
 	for i: int in 30: await process_frame
+	check(_same_records(records, own) and _same_records(hud_rows, own), "the records are never replaced")
 	check(_digest(records) == before, "no runtime path wrote into a shared skill record")
 	check(is_same(w.get("skills_db")[0], records[0]), "the world still reads the catalog's records")
 	w.queue_free()
 	await process_frame
+
+static func _same_records(rows: Array, own: Array) -> bool:
+	return rows.size() == own.size() and range(own.size()).all(func(index: int) -> bool: return is_same(rows[index], own[index]))
+
+## [filled Dictionaries and Arrays inside the records, how many objects they are]
+static func _parts(records: Array) -> Array:
+	var count: int = 0
+	var objects: Array = []
+	var stack: Array = []
+	for record: Dictionary in records: stack.append_array(record.values())
+	var seen: Dictionary = {}
+	while not stack.is_empty():
+		var value: Variant = stack.pop_back()
+		if not (value is Dictionary or value is Array) or value.is_empty(): continue
+		count += 1
+		stack.append_array(value.values() if value is Dictionary else value)
+		var alike: Array = seen.get_or_add(hash(value), [])
+		if not alike.any(func(known: Variant) -> bool: return is_same(known, value)):
+			alike.append(value)
+			objects.append(value)
+	return [count, objects.size()]
+
+## What changes a character's skills: learning, a card's stage, a level.
+func _grow(w: Node, service: Variant) -> void:
+	w.call("_on_job_class_selected", "요정")
+	var catalog: Variant = service.catalog
+	var learned: int = 0
+	for record: Dictionary in catalog.class_records():
+		if not catalog.permitted(record): continue
+		catalog.learned[str(record.id)] = 1
+		learned += 1
+	catalog.revision += 1
+	service.refresh_buffs_after_learning(str(catalog.learned.keys()[0]))
+	catalog.stat("hp")
+	for i: int in 5: await process_frame
+	# 트리플 애로우, whose card adds to the shot, from stage 0 to 3 in play.
+	var card: Dictionary = SOURCE.related("BuffCard", "SpellClassID", 350).filter(func(row: Dictionary) -> bool: return int(row.BuffCardDeckID) == 41)[0]
+	w.skill_cards523.state.cards[str(int(card.ID))] = {"level":3, "exp":0}
+	w.skill_cards523.revision += 1
+	catalog.stat("hp")
+	check(catalog.stage_waits(), "a card's stage is prepared in play")
+	for i: int in 600:
+		if not catalog.stage_waits(): break
+		await process_frame
+	check(not catalog.stage_waits() and not catalog._staged_records.is_empty(), "and taken: %d records" % catalog._staged_records.size())
+	var level: int = w.level
+	w.experience = w.exp_need
+	w.call("_check_level_up")
+	check(w.level == level + 1, "a level is gained")
+	var cast: int = 0
+	for record: Dictionary in catalog.class_records():
+		if cast >= 12 or bool(record.get("runtime_blocked", false)) or not catalog.owned(record): continue
+		w.call("_cast_job_skill", str(record.get("name", "")), false)
+		cast += 1
+		for i: int in 3: await process_frame
+	evidence["learned, cast after"] = [learned, cast]
+	check(learned > 20 and cast == 12, "skills were learned and cast: %d, %d" % [learned, cast])

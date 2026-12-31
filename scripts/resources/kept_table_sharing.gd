@@ -28,6 +28,9 @@ const TABLES: Array = [
 	["equipment523/store/pack/bonuses", true],
 	["equipment523/store/pack/items", true],
 	["equipment523/store/pack/bindings", true],
+	# A list of records that the skill catalog holds, too: each record stays the
+	# same object (spell_group_conversion compares them).
+	["hud/job_skills", true],
 ]
 ## Containers still to visit, and the texts in use.
 static var _stack: Array = []
@@ -55,8 +58,8 @@ static func step(world: Object, budget_usec: int = BUDGET_USEC) -> bool:
 		_world = world.get_instance_id()
 		for row: Array in TABLES:
 			var table: Variant = _table(world, row[0])
-			if not table is Dictionary or (table as Dictionary).is_empty(): continue
-			if row[1]: _rows.append([table, (table as Dictionary).keys(), true])
+			if not (table is Dictionary or table is Array) or table.is_empty(): continue
+			if row[1]: _rows.append([table, _places(table), true])
 			else: _stack.append(table)
 	if _stack.is_empty() and _rows.is_empty() and not _add_land(): return false
 	var started: int = Time.get_ticks_usec()
@@ -94,8 +97,11 @@ static func _share_row() -> void:
 	if not (value is Dictionary or value is Array) or value.is_read_only(): return
 	# The table's own rows stay as they are. A large part is shared piece by
 	# piece: one step must fit into a frame.
-	if row[2] or _entries(value, LARGE) >= LARGE: _rows.append([value, value.keys() if value is Dictionary else range(value.size()), false])
+	if row[2] or _entries(value, LARGE) >= LARGE: _rows.append([value, _places(value), false])
 	else: holder[key] = SHARED.intern(value, _equal, 12)
+
+static func _places(value: Variant) -> Array:
+	return value.keys() if value is Dictionary else range(value.size())
 
 ## Entries in a value and all it holds, counted up to `limit`.
 static func _entries(value: Variant, limit: int) -> int:

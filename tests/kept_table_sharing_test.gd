@@ -14,7 +14,10 @@ class Store extends RefCounted:
 	var pack: Dictionary = {}
 class Equipment extends RefCounted:
 	var store := Store.new()
+class Hud extends RefCounted:
+	var job_skills: Array[Dictionary] = []
 class World extends Node:
+	var hud: Hud
 	var patch523_equipment: Holder
 	var titles: Titles
 	var equipment523: Equipment
@@ -51,6 +54,8 @@ func made(rows: int) -> World:
 	world.titles.source.quests = locked
 	world.equipment523 = Equipment.new()
 	world.equipment523.store.pack = {"tables": {"ItemBonus": table(40).values()}, "bonuses": table(40), "_equipment523_set_cache": table(2)}
+	world.hud = Hud.new()
+	world.hud.job_skills.assign(table(600).values())
 	return world
 
 func finish(world: World, budget: int = 1000) -> int:
@@ -69,6 +74,9 @@ func run() -> void:
 	var result: Dictionary = item.Result
 	var ruled: PackedByteArray = var_to_bytes(world.equipment523.store.pack)
 	var ruled_row: Dictionary = world.equipment523.store.pack.tables.ItemBonus[7]
+	var skills: Array[Dictionary] = world.hud.job_skills
+	var skill_bytes: PackedByteArray = var_to_bytes(skills)
+	var skill: Dictionary = skills[599]
 	var memory: int = OS.get_static_memory_usage()
 	var turns: int = finish(world)
 	var saved: int = memory - OS.get_static_memory_usage()
@@ -81,6 +89,8 @@ func run() -> void:
 	var rules: Dictionary = world.equipment523.store.pack
 	check(var_to_bytes(rules) == ruled and is_same(rules.tables.ItemBonus[7], ruled_row) and is_same(rules.tables.ItemBonus[7].Result, rules.bonuses["row:8"].Result), "the equipment rules share equal parts, their rows stay")
 	check(not is_same(rules._equipment523_set_cache["row:0"].Result, rules._equipment523_set_cache["row:1"].Result), "what the runtime writes into the rules is left alone")
+	check(is_same(world.hud.job_skills, skills) and skills.is_typed() and var_to_bytes(skills) == skill_bytes, "a list of rows keeps itself, its type and its values")
+	check(is_same(skills[599], skill) and not is_same(skills[599], skills[598]) and is_same(skill.Result, skills[598].Result), "its rows stay, their equal parts are shared")
 	item["Written"] = 1
 	check(not held.data["items"]["row:8"].has("Written"), "a write stays in its row")
 	check(saved > 1500000, "less memory: %d KB" % (saved / 1024))
@@ -88,10 +98,19 @@ func run() -> void:
 	check(KEPT._stack.is_empty() and KEPT._rows.is_empty() and KEPT._equal.is_empty() and KEPT._names.is_empty(), "nothing is held afterwards")
 	check(not KEPT.step(world), "and it is over")
 	lands(world)
+	# The list is taken at all: alone in its world, it uses less.
+	var only: World = World.new()
+	only.hud = Hud.new()
+	only.hud.job_skills.assign(table(600).values())
+	memory = OS.get_static_memory_usage()
+	finish(only)
+	var saved_skills: int = memory - OS.get_static_memory_usage()
+	check(saved_skills > 200000, "a list of rows is shared as well: %d KB" % (saved_skills / 1024))
+	only.free()
 	# A new game world has tables of its own.
 	var next: World = made(20)
 	KEPT.step(next, 0)
-	check(KEPT._rows.size() == 4, "the next world's tables are taken: %d" % KEPT._rows.size())
+	check(KEPT._rows.size() == 5, "the next world's tables are taken: %d" % KEPT._rows.size())
 	finish(next)
 	check(is_same(next.patch523_equipment.recipes["row:1"].Result, next.patch523_equipment.recipes["row:2"].Result), "and shared")
 	KEPT.reset()
