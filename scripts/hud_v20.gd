@@ -374,7 +374,8 @@ func _build_v20_status() -> void:
 	content.add_child(v20_mp_text)
 
 	v20_stat_text = Label.new()
-	v20_stat_text.text = "⚔ 42    ◈ 19    ✦ 24    ⚡ 5"
+	# Its text comes with the first stat update. A sample text with symbols the
+	# game's font lacks loaded the system's whole emoji font (10 MB on a PC).
 	v20_stat_text.add_theme_font_size_override("font_size", 14)
 	v20_stat_text.add_theme_color_override("font_color", Color(0.90, 0.83, 0.67, 1.0))
 	_place(v20_stat_text, 101.0, 78.0, 349.0, 100.0)

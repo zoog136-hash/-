@@ -12,7 +12,8 @@ extends RefCounted
 ##   COLLECTION_IDS  the six that take 물에 젖은 equipment, which only 낚시 상자 give.
 ##                   What was registered and its effect are kept.
 ##   SLOT            낚싯대: a worn rod goes back to the bag, nothing can wear one.
-## Kept: owned rods, fish, boxes and potions, and every quest.
+## Kept: owned rods, fish, boxes and potions, and every quest (its progress,
+## rewards and record).
 const DECISION := "사용자 결정 2026-12-31 · 낚시 제외"
 const NOTICE := "낚시는 사용하지 않습니다 · 물품은 가방에 보관됩니다"
 const SLOT := "fishing_rod"
@@ -21,6 +22,12 @@ const NPC_CLASS_IDS: Array[int] = [9341,9351,9371]
 const MERCHANT_IDS: Array[int] = [2231]
 const RECIPE_IDS: Array[String] = ["patch523:210551","patch523:212188","patch523:212198","patch523:214234"]
 const COLLECTION_IDS: Array[int] = [35981,35991,36001,36011,36021,36031]
+## The fishing 업적 the list shows. They still give their rewards in turn, and a
+## line goes once its reward was received (사용자 결정 2026-12-31). The other
+## fishing quests (pass, account) belong to no tab of the quest window.
+const ACHIEVEMENT_IDS: Array[int] = [
+	86091,86101,86111,86121,86131,86511,86521,86531,86541,86551,86561,86571,86581,86591,86601,89221,89231,89241,
+	89251,89261,89271,89281,89291,89301,89311,89321,89331,89341,89351,89361]
 ## Original BonusType names of the fishing stats (낚시 숙련도, 낚시 성공률 …).
 const BONUS_PREFIX := "Fishing"
 
