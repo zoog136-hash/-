@@ -3539,7 +3539,8 @@ func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	applied.append("aim")
 
 ## 마나 드레인 348: its own chance and the share of the target's MP it takes. No
-## row says share of what; the target's MP at that moment is 해석.
+## row says share of what; the target's MP at that moment is 해석. A game without
+## the pack keeps the same numbers from the skill's profile.
 func _apply_mana_drain(record: Dictionary) -> void:
 	var spell_id: int = int(record.reference_drain_spell)
 	var share: int = _spell_value(spell_id, "SpellDrainMP")

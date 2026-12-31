@@ -157,7 +157,7 @@ func effect_problem(record: Dictionary) -> String:
 	match mode:
 		"attack":
 			var any: bool = int(res.get("power",0)) > 0 or int(res.get("hits",0)) > 0 or not res.get("reference_debuff",{}).is_empty() \
-				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") \
+				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") or res.has("mana_drain523") \
 				or res.has(service.WEAK_ELEMENTAL.KEY) \
 				or (str(res.get("gunner523","")) in ["break"] and not GUNNER.numbers(67461, "SpellBuffGroup").is_empty())
 			if not any: return "attack without damage or debuff"
