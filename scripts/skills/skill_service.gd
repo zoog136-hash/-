@@ -888,7 +888,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var target: TwilightMonster = null
 	var dash_only := false
 	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
-	if mode in ["attack", "status", "turn_undead"] and not ground_area:
+	# TargettingType 34, "술자가 바라보는 방향" (대시 17514): whoever is selected.
+	if str(skill.get("id", "")) == FACING_DASH: dash_only = true
+	elif mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
 			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
 		if not is_instance_valid(target) or target.dead:
@@ -1003,10 +1005,7 @@ func _turn_off_on_retry(record: Dictionary) -> bool:
 	world._update_hud()
 	return true
 
-## The cast of a press with nothing selected (NoTargetTransformSpellClassID
-## 114532, 117774, or a move that needs no target, IgnoreSelectSigleObjectTarget):
-## CastRange cells ahead, with that spell's cost, reuse delay and self buffs.
-## RequiredBuffClassID of that spell: 썬더 그랩 122712 asks for BuffClass 63583, the
+## RequiredBuffClassID of a cast without a target: 썬더 그랩 122712 asks for BuffClass 63583, the
 ## worn part of 체인소드 마스터리 55693.
 const FORWARD_BUFF_OWNERS: Dictionary = {63583:55693}
 func _forward_learned(skill: Dictionary) -> bool:
@@ -1014,6 +1013,10 @@ func _forward_learned(skill: Dictionary) -> bool:
 	var owner: int = int(FORWARD_BUFF_OWNERS.get(source523._spell_value(int(skill.get("no_target523", 0)), "RequiredBuffClassID"), 0))
 	return owner <= 0 or catalog._spell_learned(owner) and catalog.enabled(catalog.by_id[source523.record_for_spell(owner)])
 
+const FACING_DASH: String = "lmref_6e19a7d5eb0b5b38"
+## The cast of a press with nothing selected (NoTargetTransformSpellClassID
+## 114532, 117774, or a move that needs no target, IgnoreSelectSigleObjectTarget):
+## CastRange cells ahead, with that spell's cost, reuse delay and self buffs.
 func _forward_cast(skill: Dictionary) -> Dictionary:
 	var spell_id: int = int(skill.get("no_target523", 0))
 	if spell_id <= 0 or not _forward_learned(skill): return {}
@@ -1406,6 +1409,8 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 			# 데스 샷: only its second shot 44302 has the stun rows.
 			if bool(skill.get("status_on_last_hit", false)) and hit < hits - 1:
 				for field: String in ["status", "source_debuff"]: hit_skill.erase(field)
+			# 래피드 샷(트루퍼): its NextSpellClassID 60144 runs once, after the last shot.
+			if bool(skill.get("tail_on_last_hit", false)) and hit < hits - 1: hit_skill.erase("approx_tail523")
 		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
@@ -3578,7 +3583,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 		"heal":
 			if Status.needs_cleanse(world.player, skill.get("statuses", [])): return true
 			return not _cleanse_only(skill) and float(world.hp) / float(world._effective_max_hp()) <= float(skill.get("auto_hp_threshold", .65))
-		"convert": return float(world.mp) / float(world._effective_max_mp()) <= .35 and float(world.hp) / float(world._effective_max_hp()) > .55
+		"convert": return float(world.mp) / float(world._effective_max_mp()) <= .35 and (int(skill.get("hp", 0)) <= 0 or float(world.hp) / float(world._effective_max_hp()) > .55)
 		"cleanse": return world.player.is_poisoned()
 		"detect": return not estimated_nodes.hidden_targets(skill).is_empty()
 		"attack":
