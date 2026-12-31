@@ -107,7 +107,7 @@ func guardian_attack(enemy: TwilightMonster, from: Vector2) -> Dictionary:
 	var choices: Array = []
 	for kind: String in ["spirit", "ranged"]:
 		if distance <= float(rule[kind].cells) and not waits.has("guardian:" + kind) and (kind != "spirit" or not spirit_magic().is_empty()):
-			choices.append({"kind":kind, "weight":rule[kind].weight, "reuse":rule[kind].reuse})
+			choices.append({"kind":kind, "weight":rule[kind].weight, "reuse":rule[kind].reuse, "motion":rule[kind].motion})
 	if distance <= float(rule.melee_cells): choices.append_array(_guardian_level(rule).melee)
 	var total: int = 0
 	for choice: Dictionary in choices: total += int(choice.weight)

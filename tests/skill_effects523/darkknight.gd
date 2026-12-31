@@ -13,9 +13,12 @@ func run(suite) -> void:
 	level_and_boss()
 	users()
 	revenge()
+	revenge_swords()
 	revenge_rolls()
 	revenge_auto()
 	undead()
+	dimension()
+	soul()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 ## The slowest of the slows on the target, in percent of its speed.
@@ -32,6 +35,12 @@ func at(offset: Vector2, level: int = 90):
 ## strike lands. After arrange().
 func sure() -> void:
 	for plate: Dictionary in t.catalog._resolved_reference(t.record(CALYPSO)).approx_child.plates: plate["source_hit_chance"] = 1.0
+
+## 34862 is SpellTypeID 3: worn from the next tick on while it is learned.
+func wear() -> void:
+	t.skills._keep_always_on()
+	t.check(t.world.active_skill_buffs.has(REVENGE), "카운터 리벤지 is on by itself")
+func row_of(spell: int) -> Dictionary: return t.SOURCE.row("SpellClass", spell)
 
 ## An evasion opens 88902 on the slot; `lands`: its hit is certain.
 func evade(enemy, lands: bool = true) -> void:
@@ -207,7 +216,9 @@ func revenge() -> void:
 	var rule: Dictionary = t.SOURCE.row("SpellCounterRevengeCategory", int(value(56964, "CounterRevenge")))
 	var enemy = at(Vector2(64, 0))
 	enemy.set("stun_resistance", 0)
-	t.check(t.cast(REVENGE) and skills.stages.is_empty(), "카운터 리벤지 starts, nothing open yet")
+	var asleep: bool = t.world.active_skill_buffs.is_empty() and not t.cast(REVENGE)
+	wear()
+	t.check(asleep and int(row_of(34862).SpellTypeID) == 3 and not t.cast(REVENGE) and skills.stages.is_empty(), "카운터 리벤지 is a passive: on without a press, nothing open yet")
 	skills.on_evaded(enemy, "melee")
 	t.check(skills.stages.has(id) and is_equal_approx(float(skills.stages[id].left), float(rule.EmitTimeout) / 1000.0) and not bool(skills.stages[id].by_hand), "an evasion opens 88902 for EmitTimeout, AUTO may use it (IsAuto)")
 	var stage: Dictionary = skills.stage_skill(t.record(REVENGE), true)
@@ -251,16 +262,48 @@ func revenge() -> void:
 	t.check(skills.stages.is_empty() and is_equal_approx(float(t.world.skill_cooldowns["evade_stage:88902"]), float(rule.NextActivateCoolTime) / 1000.0), "it closes after 5 s; 9 s from one opening to the next")
 	skills.on_evaded(enemy, "melee")
 	t.check(skills.stages.is_empty(), "an evasion within the 9 s opens nothing")
-	# Without the last tier, and without the buff.
-	t.arrange(TIERS.slice(0, 2), "한손검")
-	enemy = at(Vector2(64, 0))
-	t.cast(REVENGE)
-	skills.on_evaded(enemy, "melee")
-	t.check(skills.stages.is_empty(), "the lower tiers open no stun")
+	# It never runs out, and dispelled it is back at the next tick.
+	t.pass_time(40.0)
+	t.check(t.world.active_skill_buffs.has(REVENGE), "still on after 40 s")
 	t.arrange(TIERS, "한손검")
 	enemy = at(Vector2(64, 0))
 	skills.on_evaded(enemy, "melee")
 	t.check(skills.stages.is_empty(), "nor an evasion without the buff")
+
+## The 리벤지 소드 of the lower tiers (88882, 88892), and the potion rows of the
+## three buffs: one BuffGroup, so 10 and 8 % once whatever is learned.
+func revenge_swords() -> void:
+	var skills = t.skills
+	for tier: Array in [[1, 88882, 34862, 54352], [2, 88892, 89142, 77212]]:
+		t.arrange(TIERS.slice(0, tier[0]), "한손검")
+		var enemy = at(Vector2(64, 0))
+		wear()
+		t.check([skills.stat("potionFlat"), skills.stat("potionPct")] == [value_of(tier[3], "HPPotionIncreaseStatic"), value_of(tier[3], "HPPotionIncreasePercent") / 10000.0], "%d potions: %s" % [tier[3], [skills.stat("potionFlat"), skills.stat("potionPct")]])
+		evade(enemy)
+		var stage: Dictionary = skills.stage_skill(t.record(REVENGE), true)
+		var row: Dictionary = row_of(tier[1])
+		if stage.is_empty(): t.check(false, "%d opens" % tier[1]); continue
+		t.check(int(stage.stage_spell523) == int(value(tier[2], "PassiveCastSpellClassID")) and stage["items"] == {"흑마법 결정체":int(row.SpellMaterialItemAmount)} and is_equal_approx(float(stage.range), float(row.CastRange) * 32.0) and not stage.approx_child.has("next"), "%d: material and range, no stun" % tier[1])
+		var plain: float = 0.0
+		var dealt: float = 0.0
+		var rounds: int = 200
+		for i: int in rounds:
+			t.world.skill_cooldowns.clear()
+			t.world.skill_global_cooldown = 0.0
+			evade(enemy)
+			enemy.hp = enemy.max_hp
+			plain += int(t.world._normal_hit_damage_roll(enemy, "melee", {}, -1).damage)
+			t.world.inventory["흑마법 결정체"] = 10
+			if not t.cast(REVENGE, enemy, true): t.check(false, "%d is used" % tier[1]); return
+			dealt += enemy.max_hp - enemy.hp
+		var base: float = value(tier[1], "SpellDamageBase") + 1.0
+		t.evidence["sword %d" % tier[1]] = [snappedf(plain / rounds, 0.1), base, snappedf(dealt / rounds, 0.1)]
+		t.check(absf(dealt - plain - base * rounds) < 0.1 * dealt, "%d: 99 + 1 and the weapon, %s" % [tier[1], t.evidence["sword %d" % tier[1]]])
+
+func value_of(buff: int, name: String) -> float:
+	for entry: Dictionary in t.catalog.source523.buff_data(buff).bonuses:
+		if str(entry.type.Name) == name and int(entry.link.get("MinSpellLevel", 0)) == 0: return float(entry.bonus.Value)
+	return 0.0
 
 ## 88902 rolls its hit once for everything after it (no IgnoreAttackResult row);
 ## 39831 follows its damage; 65121 only a stun that landed.
@@ -275,7 +318,7 @@ func revenge_rolls() -> void:
 		enemy.stun_resistance = 0
 		if case == "immune": enemy.status_immunities.append("stun")
 		if case == "miss": enemy.magic_resistance = 10000
-		t.cast(REVENGE)
+		wear()
 		var seen: Dictionary = {"hit":0, "stun":0, "slow":0, "beside":0, "without a stun":0, "without a hit":0}
 		var expected: float = 0.0
 		for i: int in 200:
@@ -312,7 +355,7 @@ func revenge_auto() -> void:
 	t.arrange(TIERS, "한손검")
 	var world = t.world
 	var enemy = at(Vector2(64, 0))
-	t.cast(REVENGE)
+	wear()
 	var slots: Array = world.quickslots.duplicate(true)
 	for i: int in world.quickslots.size(): world.quickslots[i] = {}
 	world.quickslots[0] = {"kind":"skill", "id":REVENGE, "skill_id":str(t.record(REVENGE).id), "auto":true}
@@ -331,11 +374,10 @@ func revenge_auto() -> void:
 	world.inventory["흑마법 결정체"] = 0
 	t.skills.on_evaded(enemy, "melee")
 	t.check(not world._run_auto_combat_quickslots(), "not without its material")
-	# The open strike never keeps the buff from being cast again.
+	# A dispelled buff is back at the next tick, and AUTO never presses for it.
 	world.active_skill_buffs.erase(REVENGE)
-	t.check(not t.skills.stages.is_empty() and not t.skills.strikes_now(t.record(REVENGE)) and t.skills.auto_wants(t.record(REVENGE)), "the buff that ended is wanted again")
-	world.selected_monster = null
-	t.check(t.cast(REVENGE, null, true) and world.active_skill_buffs.has(REVENGE), "and cast, without a target")
+	t.check(not t.skills.stages.is_empty() and not t.skills.strikes_now(t.record(REVENGE)) and not t.skills.auto_wants(t.record(REVENGE)), "nothing to press while it is off")
+	wear()
 	t.check(t.skills.strikes_now(t.record(REVENGE)), "the strike is open again for what is left of its 5 s")
 	world.selected_monster = null
 	world.quickslots = slots
@@ -364,3 +406,100 @@ func undead() -> void:
 			enemy.magic_resistance = 500
 	t.check(kept == [buff_value(54232, "MoveSpeedDecrease"), -5.0, -500.0 * buff_value(54232, "MagicResistDecreasePercent") / 100.0, 2.0, -60.0], "54232: slow 35 %%, stun resistance, MR -20 %% (at least 60), reuse: %s" % [kept])
 	near_rate(laid, rounds, 0.5 * minf(value(88712, "SpellHitProbabilityBase") / 1000000.0 + 0.03 * float(t.world.level - enemy.monster_level), 0.8), "다크 언데드")
+
+## 다크 디멘션 57004: the mark stays SaveLocation 5 s; its second press 89262 goes
+## back free after 1 s (SpellSuccessCooltime); unused, the 12 s reuse is reset.
+func dimension() -> void:
+	var name: String = "다크 디멘션"
+	var world = t.world
+	var held: float = value(57004, "SaveLocation")
+	for aimed: bool in [true, false]:
+		t.arrange([name], "한손검")
+		var id: String = str(t.record(name).id)
+		var enemy = at(Vector2(200, 0)) if aimed else null
+		var from: Vector2 = world.player.global_position
+		t.check(t.cast(name, enemy) and from.distance_to(world.player.global_position) > 60.0 and t.skills.stages[id].mark == from and float(t.skills.stages[id].left) == held, "a mark for 5 s where the dash began")
+		var reuse: float = t.reuse(name)
+		world.skill_global_cooldown = 0.0
+		var mp: int = world.mp
+		var stones: Dictionary = world.inventory.duplicate()
+		t.check(not t.cast(name, null, true), "not within the first second")
+		t.pass_time(1.1)
+		t.check(not t.skills.auto_wants(t.record(name)), "AUTO leaves it to the player")
+		world.selected_monster = null
+		t.check(t.skills.cast(t.record(name), true) and world.player.global_position == from and world.mp == mp and world.inventory == stones and t.reuse(name) == reuse and t.skills.stages.is_empty(), "back to the mark once, free, the reuse runs on")
+	t.check(str(t.resolved(name).desc).contains("적 타겟팅 해제") and str(t.resolved(name).desc).contains("%.0f초 안에 다시 누르면" % held), "the text tells both: %s" % t.resolved(name).desc)
+	# Unused: the mark goes and the skill is ready again.
+	t.arrange([name], "한손검")
+	t.check(t.cast(name) and t.reuse(name) > held, "used again")
+	t.pass_time(held + 0.2)
+	t.check(t.skills.stages.is_empty() and t.reuse(name) == 0.0, "after %.0f s the mark is gone and the reuse is reset, %s left" % [held, t.reuse(name)])
+	# A level or another weapon within the 5 s changes nothing about it.
+	t.check(t.cast(name), "before a level")
+	t.pass_time(1.1)
+	t.catalog.revision += 1
+	world.level += 1
+	world.skill_global_cooldown = 0.0
+	t.check(t.skills.cast(t.record(name), true) and t.skills.stages.is_empty(), "a level gained does not close it")
+	# Too far for 89262's own range, or another map: refused, still there.
+	t.check(t.cast(name), "and again")
+	t.pass_time(1.1)
+	world.skill_global_cooldown = 0.0
+	world.player.global_position += Vector2(float(t.SOURCE.row("SpellClass", 89262).CastRange) * 32.0 + 200.0, 0)
+	var there: Vector2 = world.player.global_position
+	t.check(not t.skills.cast(t.record(name), true) and world.player.global_position == there and not t.skills.stages.is_empty(), "beyond 15 cells it refuses")
+	world.player.global_position = t.ground
+	dimension_stairs()
+
+## The mark belongs to its floor. Walking the stairs 481 (Land 75 -> 76) lays
+## another ground within 15 cells of the old coordinates: 89262 refuses there.
+func dimension_stairs() -> void:
+	var name: String = "다크 디멘션"
+	var world = t.world
+	var home: Dictionary = {"land":int(world.field_map.native_land.ID), "cell":cell()}
+	var control: RefCounted = world._aden_play_controller()
+	var stairs: Dictionary = t.SOURCE.row("Portal", 481)
+	var foot: Vector2i = Vector2i(int(stairs.SourceX), int(stairs.SourceY))
+	t.arrange([name], "한손검")
+	t.check(control.enter_source_land(75, [foot.x, foot.y, foot.x, foot.y], ["*"]) and int(world.field_map.native_land.ID) == 75, "on Land 75: %s" % control.problem)
+	t.check(t.cast(name) and not t.skills.stages.is_empty(), "a mark on Land 75")
+	t.pass_time(1.1)
+	world.skill_global_cooldown = 0.0
+	control.step_source_portal()
+	world.portal_cooldown = 0.0
+	var there: Vector2 = world.field_map.coordinates.to_world(Vector2(foot))
+	for back: int in [2, 1, 0]:
+		world.player.global_position = there + Vector2(0, 32.0 * back)
+		control.step_source_portal()
+	var arrived: Vector2 = world.player.global_position
+	t.check(int(world.field_map.native_land.ID) == 76 and control.last_walk_in_portal.get("ok", false), "walked down to Land 76: %s" % control.last_walk_in_portal)
+	var stage: Dictionary = t.skills.stages.get(str(t.record(name).id), {})
+	t.check(not stage.is_empty() and arrived.distance_to(stage.mark) < float(stage.skill.range), "the old coordinates are within its range")
+	t.check(not t.skills.cast(t.record(name), true) and world.player.global_position == arrived, "and it does not go there")
+	t.pass_time(5.0)
+	t.check(t.skills.stages.is_empty() and t.reuse(name) == 0.0, "the mark ends with its 5 s and resets the reuse")
+	t.check(control.enter_source_land(home.land, [home.cell.x, home.cell.y, home.cell.x, home.cell.y], ["*"]) and int(world.field_map.native_land.ID) == home.land, "back: %s" % control.problem)
+	t.check(world.player.global_position.distance_to(t.ground) < 48.0, "on the same ground")
+	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
+
+func cell() -> Vector2i: return t.world.field_map.world_to_cell(t.world.player.global_position) + t.world.field_map.coordinates.origin
+
+## 88862 / 89102 SpellWeaponBasedDamage: each strike is the weapon attack plus its dice.
+func soul() -> void:
+	var name: String = "다크 소울"
+	for row: Array in [[[name], 88862], [[name, "다크 소울(어벤져)"], 89102]]:
+		t.arrange(row[0], "한손검")
+		var stack: RefCounted = t.skills.stackable
+		var effect: Dictionary = stack.spec_for(t.record(name)).effect
+		var enemy = at(Vector2(32, 0))
+		var plain: float = 0.0
+		var dealt: float = 0.0
+		var rounds: int = 400
+		for i: int in rounds:
+			enemy.hp = enemy.max_hp
+			plain += int(t.world._normal_hit_damage_roll(enemy, "melee", {}, -1).damage)
+			stack._plate_hit({"id":str(t.record(name).id), "skill":stack.cast_skill(t.record(name)), "effect":effect})
+			dealt += enemy.max_hp - enemy.hp
+		var dice: float = value(row[1], "SpellDamageBase") + value(row[1], "SpellDamageDiceNumber") * (value(row[1], "SpellDamageDiceSpotCount") + 1.0) / 2.0
+		t.evidence["soul %d" % row[1]] = [snappedf(plain / rounds, 0.1), dice, snappedf(dealt / rounds, 0.1)]
+		t.check(int(effect.spell_id) == row[1] and value(row[1], "SpellWeaponBasedDamage") == 1.0 and absf(dealt - plain - dice * rounds) < 0.1 * dealt, "%d: the weapon and its dice, %s" % [row[1], t.evidence["soul %d" % row[1]]])

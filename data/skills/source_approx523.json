@@ -508,6 +508,7 @@
     },
     "beside_note": "스킬 대체·발동 주문을 읽는 곳이 아직 없어 공개 프로필이 그 부분을 계속 실행하는 패시브. 원본 능력치 행만 함께 더하고, 그 행이 대신하는 추정 수치(drop)는 뺀다.",
     "beside": {
+      "lmref_e461060a774030cd": {"name": "카운터 리벤지", "class": "암흑기사", "why": "회피·반격 16512와 리벤지 소드 88882는 항상 켜진 버프가 실행. 물약 회복은 54352 행", "skip_spell_bonus": ["CounterRevenge", "PassiveCastSpellClassID", "PassiveCastSpell"]},
       "lmref_114ca183187d5706": {"name": "다크 블레이드(어벤져)", "class": "암흑기사", "why": "스킬 대체 36192, 발동 AttackType 42"},
       "lmref_282127c807eac151": {"name": "세인트 블로우(디바인)", "class": "신성검사", "why": "SaintBlowDecreaseStackCount", "drop": ["referenceReach"]},
       "lmref_33161671bb022567": {"name": "헤라클레스", "class": "광전사", "why": "액티브: 충격파는 공개 프로필. STR·무게는 원본 상시 패시브 113962", "drop": ["str", "weight"]},
