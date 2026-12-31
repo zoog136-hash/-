@@ -943,6 +943,10 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if attack_forms.refuses(skill):
 		if manual: world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
+	# Only a pull (체인 그랩, pressed again): nothing is paid for one that stays.
+	if is_instance_valid(target) and target.shows_boss_marker() and str(skill.get("approx_child", {}).get("effect", "")) == "pull" and not skill.approx_child.has("next"):
+		if manual: world.hud.show_message("보스는 끌어올 수 없습니다")
+		return false
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -3481,8 +3485,8 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			_approx_target_effect(record, "success", target)
 		"pull":
-			# The existing pull rule: a boss does not move.
-			if not is_instance_valid(target) or target.dead or target.is_boss: return
+			# The existing pull rule: a boss does not move, a field boss included.
+			if not is_instance_valid(target) or target.dead or target.shows_boss_marker(): return
 			PUBLIC_COMBAT._pull(world, target, 1024.0, 32.0 * int(child.get("stop_cells",1)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"lost_hp":

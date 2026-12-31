@@ -588,6 +588,17 @@ func chain_grab() -> void:
 		target.global_position = t.ground + Vector2(200, 0)
 		t.check(t.cast(name, target, true), "pressed again")
 		t.check(target.global_position.distance_to(t.world.player.global_position) < 40.0 and t.world.hp == 1000 - int(row.HPCost) and 200 - int(t.world.inventory["명예 코인"]) == int(row.SpellMaterialItemAmount) and not t.skills.stages.has(id), "it stands before the caster for %d HP and %d 명예 코인: %.0f px" % [row.HPCost, row.SpellMaterialItemAmount, target.global_position.distance_to(t.world.player.global_position)])
+		# A field boss is not drawn: the press says so and takes nothing.
+		target.global_position = t.ground + Vector2(60, 0)
+		target.field_boss_presentation = true
+		t.skills.stages.clear()
+		if t.check(b.cast_until(name, target, func() -> bool: return t.skills.stages.has(id)), name + " opens it on a boss"):
+			t.world.inventory["명예 코인"] = 200
+			t.world.hp = 1000
+			t.world.skill_global_cooldown = 0.0
+			target.global_position = t.ground + Vector2(200, 0)
+			t.check(not t.cast(name, target, true) and target.global_position == t.ground + Vector2(200, 0) and t.world.hp == 1000 and int(t.world.inventory["명예 코인"]) == 200, "a field boss stays, free of charge: " + t.world.hud.message_label.text)
+			t.check(t.world.hud.message_label.text == "보스는 끌어올 수 없습니다", "and says why")
 		target.free()
 	learn([GRAB])
 	var plain: TwilightMonster = foe()
@@ -610,18 +621,29 @@ func chain_pull() -> void:
 	var beyond = t.spawn(Vector2(0, 320))
 	var boss = t.spawn(Vector2(-160, 10))
 	boss.is_boss = true
+	var field_boss = t.spawn(Vector2(-160, -10))
+	field_boss.field_boss_presentation = true
+	var rooted = t.spawn(Vector2(-160, 30))
+	rooted.source_host_stationary = true
 	var places: Array = crowd.map(func(actor) -> Vector2: return actor.global_position)
 	t.attack(struck)
 	t.check(crowd.map(func(actor) -> Vector2: return actor.global_position) == places, "OFF nothing moves")
 	t.check(t.skills.cast(record, true) and t.skills.original_procs.is_on(id), "switched ON: %s" % t.world.hud.message_label.text)
-	var kept: Array = [inside.global_position, beyond.global_position, boss.global_position]
+	var stays: Array = [inside, beyond, boss, field_boss, rooted]
+	var kept: Array = stays.map(func(actor) -> Vector2: return actor.global_position)
+	# SiegeTargetKind NoOne: nobody is drawn in a siege.
+	var siege: Object = t.world.ai_users.siege
+	siege.run = {"test":true}
+	t.skills.original_procs._pull_in(t.skills.original_procs.options().filter(func(option: Dictionary) -> bool: return option.has("pull"))[0].pull)
+	siege.run = {}
+	t.check(crowd.map(func(actor) -> Vector2: return actor.global_position) == places, "nothing moves in a siege")
 	for i: int in 40:
 		t.attack(struck)
 		if float(t.world.skill_cooldowns.get("proc523:" + id + ":0", 0)) > 0.0: break
 	var pulled: Array = crowd.filter(func(actor) -> bool: return actor.global_position.distance_to(t.ground) < 40.0)
 	t.evidence["체인소드 마스터리(임팩트) pulls"] = pulled.size()
 	t.check(pulled.size() == 4 and pulled.all(func(actor) -> bool: return actor.hp == actor.max_hp - 1), "the four nearest, for one point: %d" % pulled.size())
-	t.check([inside.global_position, beyond.global_position, boss.global_position] == kept, "not one within 3 cells, beyond 6, or a boss")
+	t.check(stays.map(func(actor) -> Vector2: return actor.global_position) == kept, "not one within 3 cells, beyond 6, a boss, a field boss, or one that cannot move")
 	t.check(is_equal_approx(float(t.world.skill_cooldowns["proc523:" + id + ":0"]), float(b.SOURCE.row("SpellClass", 123962).CastDelay) / 1000.0), "again after 4 s")
 	t.skills.toggles.clear()
 

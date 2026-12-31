@@ -588,13 +588,15 @@ func _weakened(option: Dictionary, target: TwilightMonster) -> bool:
 ## 체인소드 마스터리(임팩트) ON 97092 -> 123962 -> 123942 -> 123952: the nearest
 ## monsters outside the inner radius, "3칸 초과 6칸 내 NPC 최대 4인", are drawn to
 ## the caster for the one point of damage of the row. A boss does not move, as
-## in every pull here. 추정: which four (the node 1172 is not in the tables).
+## in every pull here, nor does one that cannot leave its place (123952 has no
+## IgnoreCannotMoveTarget). SiegeTargetKind 434 NoOne: not in a siege. 추정: which four (the node 1172 is not in the tables).
 func _pull_in(pull: Dictionary) -> void:
 	var world: Node = service.world
+	if world.ai_users.battle() != null: return
 	var from: Vector2 = world.player.global_position
 	var near: Array[TwilightMonster] = []
 	for child: Node in world.monsters_root.get_children():
-		if not child is TwilightMonster or child.dead or child.is_boss or child.is_queued_for_deletion() or bool(child.get_meta("is_player_combatant", false)): continue
+		if not child is TwilightMonster or child.dead or child.shows_boss_marker() or child.source_host_stationary or child.walkless_body() or child.is_queued_for_deletion() or bool(child.get_meta("is_player_combatant", false)): continue
 		var away: float = child.global_position.distance_to(from)
 		if away > float(pull.beyond) * CELL and away <= float(pull.cells) * CELL and world._has_line_of_sight_world(from, child.global_position): near.append(child)
 	near.sort_custom(func(a: TwilightMonster, b: TwilightMonster) -> bool: return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from))
