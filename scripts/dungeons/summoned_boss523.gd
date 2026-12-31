@@ -64,7 +64,7 @@ static func refusal(world: Node, npc: int, area: Rect2i) -> String:
 	if region.is_empty() or not _has_body(npc) or not population._form_ready(region, region.source_m_key): return NOT_NOW
 	return ""
 
-## After the item is paid.
+## Just before the item is paid; call_off() when the payment is refused.
 static func call_boss(world: Node, npc: int, area: Rect2i) -> void:
 	var population: Object = world.field_population
 	var region: Dictionary = _region(population, npc, area)
@@ -72,6 +72,10 @@ static func call_boss(world: Node, npc: int, area: Rect2i) -> void:
 	state.merge({"phase":"alive", "ready_at":0.0, "hp":-1, "position":[], "home":[], "until":Time.get_unix_time_from_system() + STAY_SECONDS}, true)
 	state.erase("form")
 	_place(population, region)
+
+static func call_off(world: Node, npc: int) -> void:
+	var slot: Dictionary = _slot(world.field_population, npc)
+	if not slot.is_empty(): over(world.field_population, slot)
 
 static func _place(population: Object, region: Dictionary) -> void:
 	var slot: Dictionary = _slot(population, int(region[MARK]))

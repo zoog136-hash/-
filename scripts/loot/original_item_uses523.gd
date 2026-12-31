@@ -593,10 +593,13 @@ static func _use_summon(world: Node, use: Dictionary) -> Dictionary:
 	if not _inside(world, int(_item_value(D.definition_id(str(use.id)), "ConsumeTerritoryClassID"))): return _refuse(WRONG_AREA + " · 아이템 보존")
 	var problem: String = SUMMONED_BOSS.refusal(world, int(use.rule.npc), use.rule.rect)
 	if not problem.is_empty(): return _refuse(problem + " · 아이템 보존")
-	var result: Dictionary = _commit(world, use, {})
-	if not result.ok: return result
+	# Called before the payment, so that every save that holds the paid item also
+	# holds the boss (as _use_alignment). It stands up in a later frame.
 	SUMMONED_BOSS.call_boss(world, int(use.rule.npc), use.rule.rect)
-	world._request_play_save()
+	var result: Dictionary = _commit(world, use, {})
+	if not result.ok:
+		SUMMONED_BOSS.call_off(world, int(use.rule.npc))
+		return result
 	result["message"] = SUMMON_DONE % _named(use)
 	return result
 
