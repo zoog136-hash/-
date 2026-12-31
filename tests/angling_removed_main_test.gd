@@ -10,6 +10,8 @@ const AREAS=preload("res://scripts/maps/current523_map_areas.gd")
 const TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const ROWS=preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
 const ROD: int=303021
+const EMBLEMS: Array[String]=["patch523:209931","patch523:209941","patch523:209951","patch523:210321","patch523:210331","patch523:210341",
+	"patch523:210351","patch523:210361","patch523:210371","patch523:210381","patch523:210391","patch523:210401"]
 const KNIGHT_HELMET: int=215724
 
 func result_marker() -> String:return "ANGLING_REMOVED_MAIN_RESULT"
@@ -23,6 +25,7 @@ func exact(_archive: String) -> void:
 	await _collections()
 	await _old_save()
 	await _slot()
+	await _emblems()
 
 func _lands() -> Array:return SOURCE.rows("Land").filter(func(row: Dictionary) -> bool:return str(row.Name).contains("낚시터")).map(func(row: Dictionary) -> int:return int(row.ID))
 
@@ -37,8 +40,9 @@ func _recipes_and_shop() -> void:
 	ck(w.patch523_equipment.recipes.size()==all.size()-REMOVED.RECIPE_IDS.size() and w.crafting.recipes.has(NECKLACE_RECIPE),"every other recipe stays: %d of %d" % [w.patch523_equipment.recipes.size(),all.size()])
 	# A recipe that makes or needs an item only fishing uses would be a dead end.
 	var left: Array=w.crafting.recipes.keys().filter(func(id: Variant) -> bool:
-		return str(id).begins_with("patch523:") and _angling_item(int(w.crafting.recipes[id].result.get("source_item_class_id",0))))
-	ck(left.is_empty(),"no remaining recipe makes a fishing item: "+str(left))
+		return str(id).begins_with("patch523:") and _angling_item(int(w.crafting.recipes[id].result.get("source_item_class_id",0))) and not str(id) in EMBLEMS)
+	ck(left.is_empty(),"no remaining recipe but the 엠블럼 makes a fishing item: "+str(left))
+	ck(EMBLEMS.all(func(id: String) -> bool:return w.crafting.recipes.has(id)),"the 12 엠블럼 recipes stay")
 	var runtime: Object=w.source_shop
 	var goods: Array=SOURCE.rows("MerchantGoods").filter(func(row: Dictionary) -> bool:return int(row.MerchantsID) in REMOVED.MERCHANT_IDS)
 	ck(goods.size()==4 and goods.all(func(row: Dictionary) -> bool:return not runtime.merchant_class_problem(row.merged({"DialogActionTypeID":1}),SOURCE.row("ItemClass",int(row.ItemClassID))).is_empty() and not runtime.quote_merchant(int(row.ID)).get("ok",false)),"마르코 sells nothing: %d" % goods.size())
@@ -118,3 +122,33 @@ func _slot() -> void:
 	ck(switched.get("ok",false) and int(switched.get("missing",-1))==0,"a SET that named a rod still switches: "+str(switched))
 	ck(w.switch_equipment_set(0).get("ok",false) and w.equipped_items.keys()==before.keys(),"and back")
 	h._close_workspace()
+
+## A real character holds 낚시 꿈나무 I and 뱃지 II, III from the 업적: both
+## next emblems are made, and the 호칭 follows the best one held.
+func _emblems() -> void:
+	if not ck(grant(306431,1,"엠블럼 낚시 꿈나무 I") and grant(355441,1,"뱃지 II") and grant(355451,1,"뱃지 III") and grant(303031,3,"낚시 주화"),"the rewards of the first 업적 are held"):return
+	ck(w._save_game(true)==OK,"saved with the rewards")
+	w._load_game(true);await frames()
+	_title(1881,"낚시 꿈나무 I")
+	for step: Array in [[EMBLEMS[0],307101,306431,355441,1921],[EMBLEMS[1],307111,307101,355451,1931]]:
+		h._close_workspace();await CALM.wait(self)
+		h._navigate("crafting");await frames()
+		controller._production_window.select_recipe(step[0]);await frames()
+		if not await tap(_pressing("_craft_requested"),"제작 of %s" % step[0]):return
+		for _page: int in 3:
+			var accept: Control=_pressing("_accept")
+			if accept!=null and not await tap(accept,"the craft confirmation"):return
+		await frames()
+		if not ck(_uid_of(step[1])!="" and _uid_of(step[2])=="" and _uid_of(step[3])=="","#%d is made from the emblem and the 뱃지 (%s)" % [step[1],str(h.message_label.text)]):return
+		_title(step[4],"#%d" % step[1])
+	h._close_workspace()
+	ck(w._save_game(true)==OK,"the emblem is saved")
+	w._load_game(true);await frames()
+	_title(1931,"낚시 꿈나무 III after load")
+	var coins: String=_uid_of(303031)
+	ck(coins!="" and int(w.inventory.get(str(w.item_instances[coins].name),0))==3,"the 낚시 주화 are kept")
+
+func _title(id: int, label: String) -> void:
+	w.item_appellation523._checked_ms=-100000
+	var active: Dictionary=w.item_appellation523.active()
+	ck(int(active.get("id",0))==id and not str(active.get("name","")).is_empty(),"%s gives its 호칭: %s" % [label,str(active)])

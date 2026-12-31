@@ -6,8 +6,9 @@ extends RefCounted
 ##   NPC_CLASS_IDS   마르코 (낚시 상점), 낚시터 텔레포터 폴, 기란 마을 텔레포터 (it only
 ##                   stands in 낚시터). A character saved there moves to Giran town.
 ##   MERCHANT_IDS    마르코's goods: 낚싯대 3, 마르코의 성장 비약.
-##   RECIPE_IDS      낚시 휘장 12, 종합 코인 선택 상자 paid with 낚시 메달 (other ways to
-##                   the box stay), 낚시터 이용권 2, 암흑룡의 낚싯대.
+##   RECIPE_IDS      종합 코인 선택 상자 paid with 낚시 메달 (other ways to the box
+##                   stay), 낚시터 이용권 2, 암흑룡의 낚싯대. The 12 엠블럼 recipes
+##                   stay: they are the one use of the 뱃지 the fishing 업적 give.
 ##   COLLECTION_IDS  the six that take 물에 젖은 equipment, which only 낚시 상자 give.
 ##                   What was registered and its effect are kept.
 ##   SLOT            낚싯대: a worn rod goes back to the bag, nothing can wear one.
@@ -18,10 +19,7 @@ const SLOT := "fishing_rod"
 const LAND_IDS: Array[int] = [49661,49671]
 const NPC_CLASS_IDS: Array[int] = [9341,9351,9371]
 const MERCHANT_IDS: Array[int] = [2231]
-const RECIPE_IDS: Array[String] = [
-	"patch523:209931","patch523:209941","patch523:209951","patch523:210321","patch523:210331","patch523:210341",
-	"patch523:210351","patch523:210361","patch523:210371","patch523:210381","patch523:210391","patch523:210401",
-	"patch523:210551","patch523:212188","patch523:212198","patch523:214234"]
+const RECIPE_IDS: Array[String] = ["patch523:210551","patch523:212188","patch523:212198","patch523:214234"]
 const COLLECTION_IDS: Array[int] = [35981,35991,36001,36011,36021,36031]
 ## Original BonusType names of the fishing stats (낚시 숙련도, 낚시 성공률 …).
 const BONUS_PREFIX := "Fishing"
