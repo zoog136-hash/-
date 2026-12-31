@@ -167,7 +167,7 @@ func effect_problem(record: Dictionary) -> String:
 			var any: bool = not res.get("stats",{}).is_empty() or int(res.get("reference_shield",0)) > 0 or float(res.get("counter_chance",0)) > 0 \
 				or res.has("approx_self_child") or res.has("source523") or res.has("reference_pulse") or res.has("skill_stats") \
 				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck") \
-				or replaces_weapon_spells(res)
+				or replaces_weapon_spells(res) or bool(res.get("reference_magic_normal", false)) # 매직 마스터: the staff strikes with magic
 			if not any: return mode + " without stats"
 	return ""
 
