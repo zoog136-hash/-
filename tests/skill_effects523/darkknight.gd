@@ -16,6 +16,7 @@ func run(suite) -> void:
 	revenge_rolls()
 	revenge_auto()
 	undead()
+	soul()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 ## The slowest of the slows on the target, in percent of its speed.
@@ -364,3 +365,23 @@ func undead() -> void:
 			enemy.magic_resistance = 500
 	t.check(kept == [buff_value(54232, "MoveSpeedDecrease"), -5.0, -500.0 * buff_value(54232, "MagicResistDecreasePercent") / 100.0, 2.0, -60.0], "54232: slow 35 %%, stun resistance, MR -20 %% (at least 60), reuse: %s" % [kept])
 	near_rate(laid, rounds, 0.5 * minf(value(88712, "SpellHitProbabilityBase") / 1000000.0 + 0.03 * float(t.world.level - enemy.monster_level), 0.8), "다크 언데드")
+
+## 88862 / 89102 SpellWeaponBasedDamage: each strike is the weapon attack plus its dice.
+func soul() -> void:
+	var name: String = "다크 소울"
+	for row: Array in [[[name], 88862], [[name, "다크 소울(어벤져)"], 89102]]:
+		t.arrange(row[0], "한손검")
+		var stack: RefCounted = t.skills.stackable
+		var effect: Dictionary = stack.spec_for(t.record(name)).effect
+		var enemy = at(Vector2(32, 0))
+		var plain: float = 0.0
+		var dealt: float = 0.0
+		var rounds: int = 400
+		for i: int in rounds:
+			enemy.hp = enemy.max_hp
+			plain += int(t.world._normal_hit_damage_roll(enemy, "melee", {}, -1).damage)
+			stack._plate_hit({"id":str(t.record(name).id), "skill":stack.cast_skill(t.record(name)), "effect":effect})
+			dealt += enemy.max_hp - enemy.hp
+		var dice: float = value(row[1], "SpellDamageBase") + value(row[1], "SpellDamageDiceNumber") * (value(row[1], "SpellDamageDiceSpotCount") + 1.0) / 2.0
+		t.evidence["soul %d" % row[1]] = [snappedf(plain / rounds, 0.1), dice, snappedf(dealt / rounds, 0.1)]
+		t.check(int(effect.spell_id) == row[1] and value(row[1], "SpellWeaponBasedDamage") == 1.0 and absf(dealt - plain - dice * rounds) < 0.1 * dealt, "%d: the weapon and its dice, %s" % [row[1], t.evidence["soul %d" % row[1]]])
