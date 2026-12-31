@@ -545,6 +545,9 @@
    "args": ["--castle-sieges"],
    "reason": "Needs the original definitions, maps 13225 and 13496 and the bodies of their gates, statues and towers on actual Main: 기란 성 is declared for 10,000 명예 코인 (free with another castle) and 아덴 성 only by 기란 성's holder, both sieges run on their own ground from the camps through both walls, the four seals and the tower to the crown, their buff, the way home, the inner castle and the castle's own 전리품. Without the pack only the calendar of the three castles runs."
   },
+  "siege_spell_ban_main_test": {
+   "reason": "원본 팩 필요: 원본에서 공성 지역 사용이 금지된 스킬 21개를 켄트·기란·아덴 공성 지역의 경계 안팎과 공성 전후에 실제 Main에서 확인한다."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -778,6 +781,9 @@
   },
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
+  },
+  "shop_tab_switch_main_test": {
+   "reason": "Tabs, cards, names, prices and notes of the original 상점 on actual Main: after a tab change the open window must show what a newly built one shows. Without the pack only the card limits run (partial)."
   },
   "shop_card_detail_main_test": {
    "reason": "The cards and the 상품 상세 popup of the original shop need the original products, limits, texts, draw pools and UI: every shown level, count, time, goods line and share is compared with the purchase rules on actual Main. Without the pack only the wording runs (partial)."
@@ -1028,6 +1034,9 @@
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
+  },
+  "original_storage_transfer_main_test": {
+   "reason": "원본 창고 창에서 장바구니로 맡기고 찾은 개수와 저장 파일이 맞는지, 저장이 실패하거나 확실하지 않을 때 아이템이 옮겨지지 않는지 실제 Main에서 터치로 확인한다."
   },
   "warehouse_cart523_main_test": {
    "reason": "창고의 원본 장바구니를 터치로 확인한다: 담은 것만 한 번에 맡기고 찾는지, 1/10/100/직접 입력이 개수를 바꾸는지, 맡기기와 찾기가 섞이지 않는지, 잠긴 아이템이 거절되는지, 일괄 보관이 먼저 묻는지."

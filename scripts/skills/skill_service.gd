@@ -46,6 +46,7 @@ const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
+const SIEGE = preload("res://scripts/siege523/castle_rules.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
 ## The original pictures of running states (stun, sleep, auras).
@@ -733,6 +734,9 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
 			if announce: world._skill_zone_blocked(true)
 			return false
+	if _siege_refuses(str(base.get("id", ""))):
+		if announce: world.hud.show_message(SIEGE.text.callv(SIEGE.NO_SIEGE_SPELL))
+		return false
 	var reason := ""
 	if world.halphas_star.combat.frozen(world.player) or not world.halphas_star.combat.charge.is_empty():reason="자체 동빙 또는 차징 중"
 	elif spell_move.busy(): reason = "원본 이동 효과 진행 중"
@@ -766,6 +770,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		world.skill_cooldowns[str(skill.id) + ":missing"] = 30.0
 		original_procs.tell("%s · %s" % [skill.name, reason])
 	return reason.is_empty()
+
+## CannotUseSiegeZone: a new cast of these skills is refused on the ground of a
+## siege that runs. The skill's own row decides for its upgrades and stages too;
+## what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
+## Asked at a press and for an AUTO candidate only; away from a siege it ends at
+## the castles' own state.
+func _siege_refuses(id: String) -> bool:
+	var users: Variant = world.get("ai_users")
+	return users is Object and users.has_method("on_siege_ground") and users.siege_running() \
+		and SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) and users.on_siege_ground()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
@@ -4095,6 +4109,8 @@ var _cast_group_index_size: int = -1
 
 func cast_group_of(skill: Dictionary) -> int:
 	var source: Variant = skill.get("source523")
+	var changed: Dictionary = changed_cast(skill)
+	if not changed.is_empty(): return int(changed.group)
 	if source is Dictionary and source.has("cast_group_effective"): return int(source.cast_group_effective)
 	var row: Variant = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row") if catalog != null and catalog.source523 != null else null
 	return int(row.get("CastGroupID", 0)) if row is Dictionary and (row.get("CastGroupID") is int or row.get("CastGroupID") is float) else 0
@@ -4116,16 +4132,35 @@ func cast_group_peers(group: int) -> Array:
 			_cast_group_index[key].append(record)
 	return _cast_group_index.get(group, [])
 
+## The class's SpellChangeCastGroup row {delay_ms, group} while the spell it
+## needs is in force: 매직 마스터 47372 as a buff, any other by being learned.
+const MAGIC_MASTER: int = 47372
+func changed_cast(skill: Dictionary) -> Dictionary:
+	var source: Variant = skill.get("source523")
+	if not source is Dictionary or not source.has("changed_cast"): return {}
+	var changed: Dictionary = source.changed_cast
+	var record: Dictionary = catalog.by_id.get(catalog.source523.record_for_spell(int(changed.needs)), {})
+	if record.is_empty(): return {}
+	return changed if (world.active_skill_buffs.has(str(record.name)) if int(changed.needs) == MAGIC_MASTER else catalog.owned(record)) else {}
+
 ## A cast's reuse delay with the cooldown options applied.
 func cooldown_seconds(skill: Dictionary) -> float:
+	var changed: Dictionary = changed_cast(skill)
+	if not changed.is_empty() and int(changed.delay_ms) > 0: skill = skill.merged({"cooldown":float(changed.delay_ms) / 1000.0}, true)
 	if _keeps_reuse(skill): return float(skill.get("cooldown", 0))
 	return float(skill.get("cooldown", 0)) * world._skill_cooldown_factor() * clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+
+## What the windows multiply a record's own reuse delay by.
+func reuse_factor(skill: Dictionary) -> float:
+	if _keeps_reuse(skill): return 1.0
+	var changed: Dictionary = changed_cast(skill)
+	var plain: float = float(skill.get("cooldown", 0))
+	return world._skill_cooldown_factor() * (float(changed.delay_ms) / 1000.0 / plain if not changed.is_empty() and plain > 0.0 else 1.0)
 
 ## 앱솔루트 배리어: "스킬 쿨타임 감소 능력치의 영향을 받지 않는다" (its text; no row).
 const FIXED_REUSE: int = 591
 func _keeps_reuse(skill: Dictionary) -> bool:
 	return catalog.source523 != null and str(skill.get("id", "")) == catalog.source523.record_for_spell(FIXED_REUSE)
-func reuse_factor(skill: Dictionary) -> float: return 1.0 if _keeps_reuse(skill) else world._skill_cooldown_factor()
 
 ## 인비지블리티 346: however BuffClass 252 ends, its FinalSpell 103271 forbids the
 ## next cast for 5 s ("인비지블리티 후유증"). The cloak it forbids too has no

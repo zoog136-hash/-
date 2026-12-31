@@ -164,6 +164,10 @@ func castle_war(id: int) -> RefCounted:
 
 func siege_running() -> bool:return wars.any(func(castle: RefCounted) -> bool:return castle.running())
 
+func on_siege_ground() -> bool:
+	for castle: RefCounted in wars:if castle.on_siege_ground():return true
+	return false
+
 ## Whether the player holds this castle (0: any).
 func owns_castle(id: int=0) -> bool:
 	for castle: RefCounted in wars:if (id==0 or castle.castle==id) and castle.owned():return true

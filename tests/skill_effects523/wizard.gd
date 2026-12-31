@@ -15,6 +15,7 @@ func run(test) -> void:
 	chosen_debuff()
 	guardian()
 	texts()
+	magic_master()
 
 ## 37901 puts the node row 37921 in the place of 63; its fear is 67054.
 func disintegrate_rows() -> void:
@@ -210,3 +211,32 @@ func texts() -> void:
 	t.check(t.skills.more_mp_percent() == 0, "매직 마스터 alone keeps the limit")
 	rows.as_class(JOB, ["매직 마스터", "매직 마스터(에이션트)"], "지팡이")
 	t.check(t.skills.more_mp_percent() == 10 and [EFFECTS.int_mp_percent(45), EFFECTS.int_mp_percent(60), EFFECTS.int_mp_percent(45, 10), EFFECTS.int_mp_percent(60, 10), EFFECTS.int_mp_percent(99, 10)] == [30, 30, 30, 40, 40], "에이션트: 40 %% at most, by INT: %d" % t.skills.more_mp_percent())
+
+## 매직 마스터 47372: "공격 마법 재사용 대기시간 감소", "일부 스킬 그룹 변경
+## (디버프형 : 특수)" while it is on, and no other number of its own.
+func magic_master() -> void:
+	const MASTER := "매직 마스터"
+	var world: Node = t.world
+	var named := func(spell: int) -> String: return str(t.catalog.by_id[t.catalog.source523.record_for_spell(spell)].name)
+	var strikes: Array = [62, 47, 51, 60, 63].map(func(spell: int) -> Array: return [named.call(spell), spell])
+	var weak: String = named.call(372)
+	var shown: Dictionary = {}
+	for tier: Array in [[MASTER], [MASTER, "매직 마스터(에이션트)"]]:
+		rows.as_class(JOB, tier + strikes.map(func(part: Array) -> String: return part[0]) + [weak], "지팡이")
+		for on: bool in [false, true]:
+			if on: t.check(t.cast(MASTER) and world.active_skill_buffs.has(MASTER), "%s is on" % tier[-1])
+			for part: Array in strikes:
+				var change: Dictionary = {}
+				for row: Dictionary in rows.SOURCE.related("SpellChangeCastGroup", "SpellClassID", part[1]):
+					if int(row.CharacterClassID) == 3: change = row
+				var wanted: float = float(change.CastDelay if on else rows.SOURCE.row("SpellClass", part[1]).CastDelay) / 1000.0
+				t.check(rows.spell(part[1], "RequiredChangeCastGroupSpellClassID") == 47372.0 and is_equal_approx(t.skills.cooldown_seconds(t.resolved(part[0])), wanted), "%s, %s on %s: %s s" % [part[0], tier[-1], on, wanted])
+				world.mp = 5000
+				t.check(t.cast(part[0], t.spawn(Vector2(96, 0))) and absf(t.reuse(part[0]) - wanted) < 0.001, "and so it waits: %s" % t.reuse(part[0]))
+				shown["%s %s" % [part[0], on]] = t.reuse(part[0])
+			t.check(t.skills.cast_group_of(t.resolved(weak)) == (3 if on else 1), "위크니스 is 특수 while it is on")
+			t.check([t.skills.stat("sp"), t.skills.stat("castSpeed"), t.skills.stat("magicHit")] == [0.0, 0.0, 0.0], "no SP, haste or hit of its own")
+			t.check((world._current_attack_kind() == "magic") == on, "the staff strikes with magic while it is on")
+		world.active_skill_buffs.clear()
+		t.skills.hit_stats_dirty = true
+	t.evidence["매직 마스터: reuse off, on"] = shown

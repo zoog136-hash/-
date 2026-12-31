@@ -321,6 +321,12 @@ func _here() -> bool:
 	var w: Node = world()
 	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == land() and w.field_map.has_method("set_closed_cells") and zone().has_point(player_cell())
 
+## While this siege runs, the player stands on the original's own siege ground:
+## SiegeZoneData as it is, without the margin of zone().
+func on_siege_ground() -> bool:
+	if not running() or world().field_map == null or int(world().field_map.data.get("source_land_id",-1)) != land() or not world().current523_aden_source_active(): return false
+	return (rules().get("zone",Rect2i()) as Rect2i).has_point(player_cell())
+
 ## Puts the siege on the ground while the player is there, and takes it away
 ## when the player leaves; the war itself goes on by the clock.
 func _place() -> void:
