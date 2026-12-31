@@ -6202,7 +6202,7 @@ func _on_player_poison_tick(damage_value: int) -> void:
 		damage_value = int(round(damage_value * (1.0 - clampf(original_skills.hit_stat("poisonDamageReductionPct"), 0.0, 100.0) / 100.0)))
 		if damage_value <= 0: return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
-	hp = maxi(0, hp - poison_damage)
+	hp = ENCHANT_AURA523.hp_after(self, poison_damage)
 	player.show_poison_damage(poison_damage)
 	hud.append_log("독 피해 %d" % poison_damage)
 	if hp <= 0:
@@ -6215,7 +6215,7 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0:
 		return
 	var bleed_damage: int = _source_dot_damage(damage_value,"bleed")
-	hp = maxi(0, hp - bleed_damage)
+	hp = ENCHANT_AURA523.hp_after(self, bleed_damage)
 	player.show_bleed_damage(bleed_damage)
 	hud.append_log("출혈 피해 %d" % bleed_damage)
 	if hp <= 0:
@@ -6383,7 +6383,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
 	_ph = FRAME_HITCH.detail_next("pchit.guardian_equip", _ph)
-	hp = maxi(0, hp - reduced)
+	hp = ENCHANT_AURA523.hp_after(self, reduced)
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
@@ -18611,7 +18611,7 @@ func apply_patch523_healing(amount: int, potion: bool = false) -> void:
 
 func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 	if amount <= 0 or hp <= 0: return
-	hp = maxi(0,hp-amount)
+	hp = ENCHANT_AURA523.hp_after(self, amount)
 	player.show_status_text(label+" "+str(amount))
 	hud.append_log("%s 피해 %d · TWILIGHT 자체 결합식" % [label,amount])
 	if hp <= 0:

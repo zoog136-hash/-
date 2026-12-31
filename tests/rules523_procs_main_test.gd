@@ -12,7 +12,7 @@ const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const ORIGIN = {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}
 ## Options no owner may take: no receiver for their rows (see the PR).
-const REFUSED := {1122:"이레이즈 이뮨 투 함", 15351:"셰이프 체인지", 16608:"실렌의 가호", 18892:"복종의 맹세", 24151:"이지스 브레이크"}
+const REFUSED := {1122:"이레이즈 이뮨 투 함", 15351:"셰이프 체인지", 18892:"복종의 맹세", 24151:"이지스 브레이크"}
 
 func job() -> String: return "기사"
 func marker() -> String: return "RULES523_PROCS"
@@ -81,6 +81,7 @@ func cases() -> void:
 	turn_undead()
 	rampage()
 	guarder()
+	siren()
 	isabel()
 	mythic_draws()
 	unworn()
@@ -562,6 +563,50 @@ func guarder() -> void:
 	var amounts: Array = taken.keys()
 	check(amounts.any(func(lost: int) -> bool: return lost > 100 and taken.has(lost - 100) and taken[lost] > taken[lost - 100]), "a monster's ranged spell hit loses 100 now and then: %s" % taken)
 	caster.free()
+
+## 실렌의 가호 (#271258 and three more): 5 % when hit, 4 s in which no hit goes
+## below the HP it fired at, again after 12 s.
+func siren() -> void:
+	var plans: Array = []
+	for index: int in SOURCE.row_count("InvokeOption"):
+		var row: Dictionary = SOURCE.row_at("InvokeOption", index)
+		if ATTACK.defensive(row) and int(row.InvokeOptionTypeID) == 2 and bool(PROC.plan(int(row.Param1)).self_buff.hold_hp): plans.append(int(row.ID))
+	check(plans.has(16608) and plans.has(16618), "실렌's two options hold HP: %s" % [plans])
+	evidence["hold_hp"] = plans
+	for armor: int in [271278, 271298, 271318, 271258]:
+		if wear(armor, 0).is_empty(): return
+		for option: int in [16608, 16618]: check(int(option_row(option, "defence").get("probability", 0)) == 50000, "#%d: option %d at 5%%" % [armor, option])
+	world.max_hp = 1000000
+	world.hp = 500000
+	var fired_at: int = -1
+	for i: int in 2000:
+		world.skill_cooldowns.clear()
+		world.hp = 500000 - i
+		ATTACK.on_damaged(world, 100, "magic" if i % 2 == 1 else "melee")
+		if ATTACK.fired.any(func(entry: Dictionary) -> bool: return int(entry.spell) == 89788): fired_at = world.hp; break
+	if not check(fired_at > 0 and AURA.buff_value(world, "slow_ignore_pct") == 60, "it fires when hit, with 60%% slow ignored: %d" % fired_at): return
+	var cooldown: Array = world.skill_cooldowns.keys().filter(func(key: String) -> bool: return key.ends_with("|89788"))
+	check(cooldown.size() == 1 and is_equal_approx(float(world.skill_cooldowns[cooldown[0]]), 12.0), "again after 12 s")
+	var attacker: TwilightMonster = spawn(Vector2(30, 0))
+	attacker.melee_accuracy = 100000
+	attacker.magic_accuracy = 100000
+	for i: int in 40: world._on_player_hit(attacker, 200000, ["melee", "ranged", "magic"][i % 3], true)
+	world._on_player_poison_tick(5000000)
+	world._on_player_bleed_tick(5000000)
+	world.apply_patch523_secondary_damage(5000000, "시험")
+	check(world.hp >= fired_at, "no hit, poison, bleeding or other damage goes below it: %d of %d" % [world.hp, fired_at])
+	world.hp = fired_at + 1000
+	world.apply_patch523_secondary_damage(400, "시험")
+	check(world.hp == fired_at + 600, "HP healed above it is lost as usual: %d" % (world.hp - fired_at))
+	world.hp = 100
+	world.apply_patch523_secondary_damage(400, "시험")
+	check(world.hp == 100, "HP spent below it neither falls nor rises: %d" % world.hp)
+	world.hp = fired_at
+	AURA.tick(world, 4.1)
+	world.apply_patch523_secondary_damage(1000, "시험")
+	check(world.hp == fired_at - 1000, "after 4 s damage counts again: %d" % (world.hp - fired_at))
+	attacker.free()
+	clean()
 
 func isabel() -> void:
 	if wear(226972, 0).is_empty(): return

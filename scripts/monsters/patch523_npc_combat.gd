@@ -663,9 +663,10 @@ func modifier(name: String) -> float:
 	if player_buffs.is_empty(): return 0.0
 	var result: float = 0.0
 	for buff: Dictionary in player_buffs.values(): result += float(buff.values.get(name,0))
-	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 / 실렌 armour.
+	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 armour and,
+	# while its 슈퍼 아머 runs, 실렌 armour.
 	if name == "MoveSpeedDecrease" and result > 0.0 and world != null and world.has_method("_equipment_original_defense_sum"):
-		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct")),100.0)/100.0
+		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct"))+AURA.buff_value(world,"slow_ignore_pct"),100.0)/100.0
 	return result
 
 func blocks(name: String) -> bool:
