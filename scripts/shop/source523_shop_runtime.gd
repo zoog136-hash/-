@@ -873,25 +873,6 @@ func served_here(id: int) -> bool:
 	if purchase.is_empty(): return false
 	return _window(catalog.record("DateTimes_Korean", int(purchase.get("EffectiveFromId", 0))), catalog.record("DateTimes_Korean", int(purchase.get("EffectiveToId", 0)))).ok
 
-## [from, until): how long served_here keeps its answers for all of `ids`
-## around now. Only a sale window's edge (_window) changes them by itself.
-func served_span(ids: Array) -> Array[int]:
-	var now: int = _now()
-	var span: Array[int] = [-(1 << 62), 1 << 62]
-	for id: int in ids:
-		if CashMarket.listed(id) or MARKET.package_offer(id): continue
-		var purchase: Dictionary = catalog.record("MarketPurchase_Korean", id)
-		if purchase.is_empty(): continue
-		var first: int = _date(catalog.record("DateTimes_Korean", int(purchase.get("EffectiveFromId", 0))))
-		var last: int = _date(catalog.record("DateTimes_Korean", int(purchase.get("EffectiveToId", 0))))
-		if first < 0 or last <= first: continue
-		var edges: Array[int] = [first - 172800, first + 172800, last - 172800, last + 172800]
-		if calendar_offset_minutes != null: edges = [first - int(calendar_offset_minutes) * 60, last - int(calendar_offset_minutes) * 60]
-		for edge: int in edges:
-			if edge <= now: span[0] = maxi(span[0], edge)
-			else: span[1] = mini(span[1], edge)
-	return span
-
 func quote(id: int, quantity: int = 1) -> Dictionary:
 	return _quote(id, quantity, false)
 
