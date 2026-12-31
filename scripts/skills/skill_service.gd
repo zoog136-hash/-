@@ -5,6 +5,7 @@ const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
+const TURN_ROWS = preload("res://scripts/crafting/equipment_proc_spell523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
 const WEAK_ELEMENTAL = preload("res://scripts/skills/weak_elemental523.gd")
@@ -860,6 +861,12 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	skill["cast_time"] = float(skill.get("cast_time", .42))
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill, manual)
+	if mode == "teleport":
+		# The same rule as the 순간이동 scroll, before anything is paid.
+		var refusal: String = world.consumable_service.teleport_refusal()
+		if not refusal.is_empty():
+			world.hud.show_message(refusal)
+			return false
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"original","id":str(record.id)})
 		return false # Selection has not cast or spent anything yet.
@@ -943,13 +950,19 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 			if manual: world.hud.show_message("소환할 수 있는 자리가 없습니다")
 			return false
 	if mode == "teleport":
-		teleport_landing = world._random_walkable_position(world.player.global_position, 96, 600)
+		# 80 states no distance ("임의의 장소"): anywhere the 순간이동 scroll lands.
+		teleport_landing = world.consumable_service._random_destination()
 		if not teleport_landing.is_finite():
 			world.hud.show_message("이동 가능한 위치가 없습니다")
 			return false
 	if not camouflage.rule(skill).is_empty(): return camouflage.cast(skill, manual, func() -> bool: return _commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing))
 	if loading and mode == "teleport" and world.has_method("travel_map_point"):
 		var commit: Callable = func() -> Dictionary:
+			# The map was read meanwhile: held or stunned since then, nothing is paid.
+			var late: String = world.consumable_service.teleport_refusal()
+			if not late.is_empty():
+				world.hud.show_message(late)
+				return {"ok":false}
 			return {"ok":_commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing)}
 		var outcome: Dictionary = await world.travel_map_point(teleport_landing,commit)
 		return outcome.get("ok",false)
@@ -958,7 +971,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 ## A target_circle whose rows run on its target (the public profiles and the
 ## original chains) is aimed; every other area plays around the caster.
 static func _targeted_area(skill: Dictionary) -> bool:
-	return str(skill.get("shape", "")) == "target_circle" and (PUBLIC_COMBAT.uses_local_effect(skill) or skill.has("approx_child"))
+	return str(skill.get("shape", "")) == "target_circle" and (skill.has("aimed523") or PUBLIC_COMBAT.uses_local_effect(skill) or skill.has("approx_child"))
 
 ## Original RemoveBuffWhenRetry (쉐도우 하이딩, 인비지블리티, 카므플라주): a
 ## second press takes the buff off, before any cost or reuse check.
@@ -2202,9 +2215,10 @@ static func presentation_id(skill: Dictionary) -> String:
 func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if not is_instance_valid(target) or target.dead or not target.is_undead(): return 0.0
 	if target.status_immunities.has("turnUndead") or target.status_immunities.has("turn_undead"): return 0.0
-	# The original formula is undisclosed. These bounds, the upgrade bonus and
-	# the default boss exclusion are explicitly CUSTOM_BALANCE in balance.json.
-	var chance := clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
+	# The original rows; without them the bounds and the upgrade bonus of
+	# balance.json (CUSTOM_BALANCE), as the boss exclusion is in both.
+	var rows: Dictionary = skill.get("turn523", {})
+	var chance: float = clampf(Status.row_chance(catalog.source523.level_rows(int(rows.spell_id)), float(rows.chance), target, world), 0.0, float(rows.high)) if not rows.is_empty() else clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
 	if target.is_boss: chance *= clampf(float(skill.get("turn_boss_factor", 0)), 0, 1)
 	return chance
 
@@ -2243,6 +2257,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 		_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 		_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 		world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 저항")
+		_turn_failed(skill, target)
 		return
 	# Use the NPC death signal/drop/XP path, with no weapon lifesteal, critical
 	# roll or recursive on-hit proc attached to this instant-death effect.
@@ -2250,9 +2265,19 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "success", target.combat_hit_position())
-	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
+
+## SideEffectProbability of a 턴 언데드 that failed: 31521 on the monster, with
+## its picture (8987). The same buff again only starts anew.
+func _turn_failed(skill: Dictionary, target: TwilightMonster) -> void:
+	var rows: Dictionary = skill.get("turn523", {})
+	if not rows.has("side_chance") or world.rng.randf() >= float(rows.side_chance): return
+	var buff: Dictionary = TURN_ROWS._buff(int(rows.side_buff), true)
+	if buff.is_empty(): return
+	status.set_native_equipment_modifiers(target, {"buff":{"source_buff":buff.raw}, "source_spell":{"ID":int(rows.spell_id)}}, float(rows.side_seconds), buff.modifiers, {})
+	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
+	world.hud.append_log(target.monster_name + " 강화 %d초" % int(rows.side_seconds))
 
 ## The skill's own original SpellBonus calculation flags (player_skills523
 ## ORIGINAL_IGNORE_FLAGS): magic_resistance, damage_reduction, reduction_percent.
