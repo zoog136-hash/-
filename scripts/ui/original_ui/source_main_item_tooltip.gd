@@ -20,6 +20,7 @@ const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const OPTIONS=preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
+const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd")
 const MEMBER="UI/ToolTip/ToolTip_CommonType.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 ## Common_Slot: Btn, Sp_SlotBg, Sp_IconSample only.
@@ -43,6 +44,16 @@ const DETAIL_SET_LIST_OFFSET: int=38380
 ## text color (the authored SetBuff gold stays for the reached ones).
 const SET_INACTIVE_COLOR: Array=[209,201,184]
 const DETAIL_MAX_ROWS: int=13
+## The Panel_set Text_Title of the bag detail (its font measures the rows),
+## the width right of the value column's place in the 316-wide list, and the
+## authored width of Text_Desc (further right stand the side buttons).
+const DETAIL_TITLE_OFFSET: int=40928
+const DETAIL_VALUE_WIDTH: float=252.0
+const DETAIL_CLASS_WIDTH: float=144.0
+const ROW_FONT_SIZE: int=14
+## UITextData "클래스": the name of the bag detail's authored sample row
+## ("클래스 / 요정/환술사").
+const CLASS_TITLE_ID: int=19
 ## Controls that have no local owner or are handled by a different member.
 const DETAIL_HIDDEN: Array[String]=["ItemInfo/ListView_SetBuff",
 	"ToolTip_Button/BasicInfo","ToolTip_Button/Collection_On","ToolTip_Button/Collection_Off","ToolTip_Button/SetBuff_On","ToolTip_Button/SetBuff_Off",
@@ -72,6 +83,8 @@ var _closer: Node
 ## pack has the whole bag tooltip.
 var member: String=MEMBER
 var _detail_available: bool=false
+## The font of the bag detail's rows (null without the pack).
+var _detail_font: FontFile
 var _detail_probability_available: bool=false
 ## Each shown Panel_set row of the bag detail: [row root, its bound names].
 var _row_parts: Array=[]
@@ -79,6 +92,32 @@ var _row_parts: Array=[]
 ## SetBuff_On / BasicInfo toggle); reset when another item opens.
 var _set_view: bool=false
 var _open_args: Array=[]
+## More rows than the list shows: the rows stand in the original list's own
+## clip and a drag moves them. `_list_rows` holds every row, `_row_parts` the
+## built ones (those further down are built when they come near).
+var _list_origin: Node2D
+var _list_rows: Array=[]
+var _list_height: float=0.0
+var _list_step: float=0.0
+var _list_shift: float=0.0
+var _list_scroll: float=0.0
+## The popup's scene record while it is open, read once for all its rows.
+var _row_reads: Dictionary={}
+
+## The drag of a list that holds more rows than it shows. Never handles the
+## event, as the outside closer.
+class ListDrag extends Node:
+	var popup: WeakRef
+	var _held: bool=false
+	func _input(event: InputEvent) -> void:
+		# A touch also arrives as an emulated mouse event: one of them counts.
+		if event.device==InputEvent.DEVICE_ID_EMULATION:return
+		var owner: Variant=popup.get_ref() if popup!=null else null
+		if owner==null or owner.get("_scene")!=get_parent():return
+		if event is InputEventScreenTouch or (event is InputEventMouseButton and (event as InputEventMouseButton).button_index==MOUSE_BUTTON_LEFT):
+			_held=event.pressed and owner.call("list_has_point",event.position)
+		elif _held and (event is InputEventScreenDrag or event is InputEventMouseMotion):
+			owner.call("drag_list",event.relative.y)
 
 ## The client's popup has no X: a tap outside its panel closes it. The tap
 ## is not consumed (the input is never marked handled), so the button, item or slot
@@ -156,6 +195,8 @@ func configure(pack: RefCounted) -> Dictionary:
 	var detail_root := _detail_tree(pack)
 	_detail_available = _has_detail(detail_root)
 	_detail_probability_available = _offset_node(detail_root, DETAIL_PROBABILITY_OFFSET).get("classname") == "Button"
+	var title: Dictionary=_offset_node(detail_root,DETAIL_TITLE_OFFSET)
+	_detail_font=pack.font(title.options.fontResource) if title.get("options",{}).get("fontResource") is Dictionary else null
 	_tree=NamedTree.new(pack,MEMBER_SCOPES)
 	return {"ok":true,"configured":true,"bag_detail":_detail_available}
 
@@ -243,13 +284,37 @@ static func stats(record: Dictionary) -> String:
 	for row: Array in stat_rows(record):lines.append("%s %s" % [row[0],row[1]])
 	return "\n".join(lines)
 
-## Description lines for the popup's rows (at most `width` characters each).
-static func text_rows(text: String, width: int=20) -> Array:
+## The bag detail's first row: the classes an equipment is limited to (its
+## ItemClassLimit rows, Class.DescID names, "/" as in the authored sample).
+## Without a limit, or with every class listed, there is no row. Names that do
+## not fit in the authored Text_Desc continue in further rows. The third
+## entry marks them: they keep the authored place beside "클래스".
+static func class_rows(item_class_id: int, font: FontFile=null) -> Array:
+	var ids: Array=CLASS_FILTER.classes_of(item_class_id)
+	if ids.is_empty() or ids.size()>=CLASS_FILTER.CLASSES.JOB_NAMES.size() or IDENTITY.SOURCE.related("ItemEquipSlot","ItemClassID",item_class_id).is_empty():return []
+	var heading: String=str(IDENTITY.SOURCE.row("UITextData_Korean",CLASS_TITLE_ID).get("Description",""))
+	if heading.is_empty():return []
+	var rows: Array=[]
+	var line: String=""
+	for id: Variant in ids:
+		var name: String=_desc(IDENTITY.SOURCE.row("Class",int(id)).get("DescID"))
+		if name.is_empty():return []
+		if not line.is_empty() and font!=null and METRICS.width(font,line+"/"+name+"/",ROW_FONT_SIZE)>DETAIL_CLASS_WIDTH:
+			rows.append(["",line+"/",true])
+			line=name
+		else:line=name if line.is_empty() else line+"/"+name
+	rows.append(["",line,true])
+	rows[0][0]=heading
+	return rows
+
+## Description lines for the popup's rows (at most `width` characters each,
+## and with `font` no wider than the value column).
+static func text_rows(text: String, width: int=20, font: FontFile=null) -> Array:
 	var rows: Array=[]
 	for paragraph: String in text.split("\n",false):
 		var line: String=""
 		for word: String in paragraph.strip_edges().split(" ",false):
-			if not line.is_empty() and (line+" "+word).length()>width:
+			if not line.is_empty() and ((line+" "+word).length()>width or (font!=null and METRICS.width(font,line+" "+word,ROW_FONT_SIZE)>DETAIL_VALUE_WIDTH)):
 				rows.append(["",line]);line=word
 			else:line=word if line.is_empty() else line+" "+word
 		if not line.is_empty():rows.append(["",line])
@@ -488,9 +553,12 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 			enhancements.append([prefix+str(line[0]),line[1]])
 	enhancements.append_array(accessory_rows(actions.get("accessory_enhancement", {})))
 	var invokes: String = str(actions.get("accessory_invoke_text", ""))
-	var rows: Array = enhancements + values + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
-	rows=rows.slice(0,DETAIL_MAX_ROWS if detail else MAX_ROWS)
-	var set_page: Array=set_lines.slice(0,DETAIL_MAX_ROWS) if _set_view else []
+	var font: FontFile=_detail_font if detail else null
+	var classes: Array=class_rows(item_class_id,font) if detail else []
+	var rows: Array = classes + enhancements + values + text_rows(invokes, 28 if detail else 20, font) + text_rows(story, 28 if detail else 20, font)
+	if not detail:rows=rows.slice(0,MAX_ROWS)
+	var set_page: Array=set_lines if _set_view else []
+	var keep_scroll: float=_list_scroll if is_open() and item_reference==reference and _list_rows==(set_page if _set_view else rows) else 0.0
 	if _set_view:
 		spec["ItemInfo/ListView_BasicInfo"]={"visible":false}
 		spec["ItemInfo/ListView_SetBuff"]={"visible":true}
@@ -520,9 +588,13 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	_out=out
 	reference=item_reference
 	_row_parts=[[_scene,_out]] if (not set_page.is_empty() if _set_view else not rows.is_empty()) else []
-	var extra: int=_add_set_rows(set_page.slice(1)) if _set_view else _add_rows(rows.slice(1))
+	var shown_rows: Array=set_page if _set_view else rows
+	# One row more than the list shows whole: its cut edge is in view.
+	var extra: int=_add_page_rows(shown_rows,1,DETAIL_MAX_ROWS+1 if detail else MAX_ROWS)
 	# Both popups: CommonType's Text_Title is 92 wide, the bag detail's 60.
 	var column: Dictionary=_align_value_column(rows) if not _set_view else {}
+	if detail:_center_registration_label()
+	if detail and shown_rows.size()>DETAIL_MAX_ROWS:_open_list(shown_rows,float(column.get("shift",0.0)),keep_scroll)
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
@@ -532,7 +604,7 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		if located.get("ok",false):
 			picture=NativeIcons.show_item(located.player,located.offset,info,hud)
 	var closer: bool=_attach_outside_closer()
-	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture,"category":category,"value_column":column,"set_rows":set_lines,"set_view":_set_view}
+	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture,"category":category,"value_column":column,"set_rows":set_lines,"set_view":_set_view,"scrolls":_list_origin!=null}
 	return last_result
 
 func _attach_outside_closer() -> bool:
@@ -563,25 +635,85 @@ static func _button_at(node: Node, point: Vector2) -> bool:
 		if _button_at(child,point):return true
 	return false
 
+## Rows `from` up to (not with) `to` of the shown page; how many were built.
+func _add_page_rows(rows: Array, from: int, to: int) -> int:
+	return _add_set_rows(rows.slice(from,to),from) if _set_view else _add_rows(rows.slice(from,to),from)
+
+## 등록 is authored above its count "(12)"; without the count its label stands
+## like the other side buttons' one label: 1 px above the button's middle.
+func _center_registration_label() -> void:
+	var button: Dictionary=NamedTree.locate(_scene,_out,"ToolTip_Button/Registration_On/Button")
+	var label: Dictionary=NamedTree.locate(_scene,_out,"ToolTip_Button/Registration_On/Label")
+	if not button.get("ok",false) or not label.get("ok",false):return
+	var face: Variant=button.player.source_nodes.get(button.offset)
+	var text: Variant=label.player.source_nodes.get(label.offset)
+	if face is Node2D and text is Node2D:text.position.y=face.position.y-1.0
+
+## Puts the built rows into the original list's own clip, so that a drag can
+## move them.
+func _open_list(rows: Array, shift: float, scroll: float) -> void:
+	var list: Node2D=_row_node(_row_parts[0],"ListView_SetBuff" if _set_view else "ListView_BasicInfo") if not _row_parts.is_empty() else null
+	var clip: Control=list.find_child("SourceClipRect",true,false) as Control if list!=null else null
+	if clip==null:return
+	_list_origin=clip.get_node("SourceClippedOrigin")
+	_list_rows=rows
+	_list_height=clip.size.y
+	_list_step=DETAIL_ROW_STEP
+	_list_shift=shift
+	for index: int in range(1,_row_parts.size()):_into_list(index)
+	_scroll_list(scroll)
+	var drag:=ListDrag.new()
+	drag.name="ItemTooltipListDrag"
+	drag.popup=weakref(self)
+	_scene.add_child(drag)
+
+func _into_list(index: int) -> void:
+	var panel: Node2D=_row_node(_row_parts[index],"ListView_SetBuff/Panel_set" if _set_view else "ListView_BasicInfo/Panel_set")
+	if panel==null:return
+	panel.reparent(_list_origin,false)
+	panel.position.y+=_list_step*float(index)
+	(_row_parts[index][0] as Node2D).position=Vector2.ZERO
+
+func list_has_point(point: Vector2) -> bool:
+	if not is_open() or not is_instance_valid(_list_origin) or button_at(point):return false
+	var clip: Control=_list_origin.get_parent()
+	return Rect2(Vector2.ZERO,clip.size).has_point(clip.get_global_transform_with_canvas().affine_inverse()*point)
+
+## A finger's move of `delta` canvas pixels; up shows the rows below.
+func drag_list(delta: float) -> void:
+	if not is_open() or not is_instance_valid(_list_origin):return
+	var scale: float=absf((_list_origin.get_parent() as Control).get_global_transform_with_canvas().get_scale().y)
+	if scale>0.0:_scroll_list(_list_scroll-delta/scale)
+
+func _scroll_list(scroll: float) -> void:
+	_list_scroll=clampf(scroll,0.0,maxf(0.0,_list_step*float(_list_rows.size())-_list_height))
+	var wanted: int=mini(_list_rows.size(),ceili((_list_scroll+_list_height)/_list_step)+1)
+	while _row_parts.size()<wanted:
+		var index: int=_row_parts.size()
+		if _add_page_rows(_list_rows,index,index+1)==0:break
+		if not _set_view and _is_value_row(_list_rows[index]):_row_label(_row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc").position.x+=_list_shift
+		_into_list(index)
+	_list_origin.position.y=(_list_origin.get_parent() as Control).size.y-_list_scroll
+
 ## Further rows: the same original Panel_set (its own Text_Title/Text_Desc),
 ## stacked under the first one with the list's item margin.
-func _add_rows(rows: Array) -> int:
+func _add_rows(rows: Array, first: int=1) -> int:
 	if rows.is_empty() or not is_open():return 0
 	# Each further row is the original ListView_BasicInfo with its Panel_set
 	# (same member, same coordinates) moved down by one list step.
 	var detail: bool=member==DETAIL_MEMBER
-	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_LIST_OFFSET if detail else LIST_OFFSET]})
+	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_LIST_OFFSET if detail else LIST_OFFSET]},true)
 	var added: int=0
 	for index: int in rows.size():
 		var out: Dictionary={}
-		var built: Dictionary=row_tree.scene_of(member,{"ListView_BasicInfo/Panel_set/Text_Compare":{"visible":false},"ListView_BasicInfo/Panel_set/Text_Title":{"role":"source_text","text":str(rows[index][0])},"ListView_BasicInfo/Panel_set/Text_Desc":{"role":"source_text","text":str(rows[index][1])}},out)
+		var built: Dictionary=row_tree.scene_of(member,{"ListView_BasicInfo/Panel_set/Text_Compare":{"visible":false},"ListView_BasicInfo/Panel_set/Text_Title":{"role":"source_text","text":str(rows[index][0])},"ListView_BasicInfo/Panel_set/Text_Desc":{"role":"source_text","text":str(rows[index][1])}},out,_row_reads)
 		if not built.get("ok",false):
 			last_rows_problem=str(built.get("error",built.get("code","")))+str(built.get("details",""))
 			break
 		var row: Node2D=built.scene
 		_scene.add_child(row)
 		_row_parts.append([row,out])
-		row.position=Vector2(0.0,(DETAIL_ROW_STEP if detail else ROW_STEP)*float(index+1))
+		row.position=Vector2(0.0,(DETAIL_ROW_STEP if detail else ROW_STEP)*float(first+index))
 		added+=1
 	return added
 
@@ -592,21 +724,21 @@ static func _set_text(row: Array) -> Dictionary:
 
 ## Further 세트효과 rows: the original ListView_SetBuff Panel_set, stacked
 ## like the basic rows.
-func _add_set_rows(rows: Array) -> int:
+func _add_set_rows(rows: Array, first: int=1) -> int:
 	if rows.is_empty() or not is_open():return 0
 	# The row tree starts at ListView_SetBuff itself: its rule has no ItemInfo.
-	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_SET_LIST_OFFSET]})
+	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_SET_LIST_OFFSET]},true)
 	var added: int=0
 	for index: int in rows.size():
 		var out: Dictionary={}
-		var built: Dictionary=row_tree.scene_of(member,{"ListView_SetBuff":{"visible":true},"ListView_SetBuff/Panel_set/Text_Desc":_set_text(rows[index])},out)
+		var built: Dictionary=row_tree.scene_of(member,{"ListView_SetBuff":{"visible":true},"ListView_SetBuff/Panel_set/Text_Desc":_set_text(rows[index])},out,_row_reads)
 		if not built.get("ok",false):
 			last_rows_problem=str(built.get("error",built.get("code","")))+str(built.get("details",""))
 			break
 		var row: Node2D=built.scene
 		_scene.add_child(row)
 		_row_parts.append([row,out])
-		row.position=Vector2(0.0,DETAIL_ROW_STEP*float(index+1))
+		row.position=Vector2(0.0,DETAIL_ROW_STEP*float(first+index))
 		added+=1
 	return added
 
@@ -619,24 +751,38 @@ func _add_set_rows(rows: Array) -> int:
 ## rows (no name) keep the authored place.
 func _align_value_column(rows: Array) -> Dictionary:
 	var labels: Array=[]
+	var font: FontFile=null
+	var font_size: int=0
 	var widest: float=0.0
 	var authored: float=-1.0
 	for index: int in mini(rows.size(),_row_parts.size()):
-		if str(rows[index][0]).is_empty():continue
+		if not _is_value_row(rows[index]):continue
 		var title: Node2D=_row_label(_row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
 		var value: Node2D=_row_label(_row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
 		if title==null or value==null:continue
-		if authored<0.0:authored=float(title.original_options.widgetOptions.size[0])
-		widest=maxf(widest,METRICS.width(title.original_font,str(rows[index][0]),int(title.original_options.fontSize)))
+		if authored<0.0:
+			authored=float(title.original_options.widgetOptions.size[0])
+			font=title.original_font
+			font_size=int(title.original_options.fontSize)
 		labels.append(value)
+	# Every named row counts, those of a long list not built yet too.
+	for row: Array in rows:
+		if font!=null and _is_value_row(row):widest=maxf(widest,METRICS.width(font,str(row[0]),font_size))
 	var shift: float=maxf(0.0,ceilf(widest-authored)) if authored>=0.0 else 0.0
 	for value: Node2D in labels:value.position.x+=shift
 	return {"title_width":authored,"widest":widest,"shift":shift,"rows":labels.size()}
 
-static func _row_label(part: Array, suffix: String) -> Node2D:
+## A row whose value stands in the moved value column: a named one, but not
+## the class names.
+static func _is_value_row(row: Array) -> bool:
+	return not str(row[0]).is_empty() and row.size()<3
+
+static func _row_node(part: Array, suffix: String) -> Node2D:
 	var located: Dictionary=NamedTree.locate(part[0],part[1],suffix)
-	if not located.get("ok",false):return null
-	var owner: Node=located.player.source_nodes.get(located.offset)
+	return located.player.source_nodes.get(located.offset) as Node2D if located.get("ok",false) else null
+
+static func _row_label(part: Array, suffix: String) -> Node2D:
+	var owner: Node=_row_node(part,suffix)
 	var label: Variant=owner.get_meta("source_text") if is_instance_valid(owner) and owner.has_meta("source_text") else null
 	return label as Node2D if label is Node2D and is_instance_valid(label) else null
 
@@ -650,6 +796,10 @@ func close() -> void:
 	_closer=null
 	_out={}
 	_row_parts=[]
+	_list_origin=null
+	_list_rows=[]
+	_list_scroll=0.0
+	_row_reads={}
 	reference=""
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()

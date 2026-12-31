@@ -220,6 +220,40 @@ func current_group()->int:
   for id:int in groups:
    if ELEMENTS.get(str(groups[id].Name),'')==school:return id
  return 0
+## Every group in force. 드래곤 마스터리(임팩트) 67051 (DualMasterSpellGroup): "두
+## 가지 각성 효과 선택 가능". The second one is the extra save field 'second' of
+## the class row: absent it means none, a reader without it ignores it, and it
+## rests while 임팩트 is not owned. A value that is no other group of the class
+## is no choice either, never a damaged save.
+const DUAL_CHOICE:Dictionary={'투사':67051}
+func current_groups()->Array[int]:
+ var result:Array[int]=[current_group()]
+ var second:int=_second(state.classes.get(str(world.job_class),{}))
+ if second!=0 and second!=result[0] and owns_dual():result.append(second)
+ return result
+func owns_dual()->bool:return _learned_of(DUAL_CHOICE)
+func _second(row:Dictionary)->int:
+ var second:int=_source_id_value(row.get('second'))
+ var class_id:int=int(CLASS_IDS.get(str(world.job_class),-1))
+ return second if settings.any(func(entry:Dictionary)->bool:return int(entry.GameClassID)==class_id and int(entry.SpellGroupID)==second) else 0
+## The choice `group` would push out, 0 when none.
+func pushed_out()->int:
+ if not owns_dual():return current_group()
+ var chosen:Array[int]=current_groups()
+ return chosen[0] if chosen.size()==2 else 0
+## The class row after choosing `group`: with 임팩트 it stands beside the last
+## choice and the older one gives way (추정: no row tells which); without it, it
+## replaces the first and a resting second stays.
+func _chosen_row(job:String,group:int,count:int)->Dictionary:
+ var row:Dictionary=state.classes.get(job,{}).duplicate(true)
+ var first:int=current_group()
+ if owns_dual() and first!=0:
+  row['group']=current_groups()[-1];row['second']=group
+ else:
+  row['group']=group
+  if _second(row)==group:row.erase('second')
+ row['count']=count
+ return row
 func source_id(record:Dictionary)->int:
  return _resolve_source_id(record,false)
 
@@ -407,16 +441,18 @@ func chosen_passive_buffs()->Array[int]:
 func allows(record:Dictionary)->bool:
  var id:int=_resolve_source_id(record,true)
  if not members.has(id) or not bool(members[id].IsRequireSpellGroupMastery):return true
- return int(members[id].SpellGroupID)==current_group() or _all_groups()
+ return int(members[id].SpellGroupID)==current_group() or _all_groups() or current_groups().has(int(members[id].SpellGroupID))
 ## 아우라키아 64661 (BuffClass 67651 ActivateAllMasterSpellGroup): "4대 드래곤 각성
 ## 효과 동시 적용".
 const ALL_GROUPS:Dictionary={'투사':64661}
-func _all_groups()->bool:
- if not ALL_GROUPS.has(str(world.job_class)):return false
+func _all_groups()->bool:return _learned_of(ALL_GROUPS)
+## Whether the skill `table` names for this class is learned: hits ask this.
+func _learned_of(table:Dictionary)->bool:
+ if not table.has(str(world.job_class)):return false
  var catalog:RefCounted=world.original_skills.catalog
  var source523:Variant=catalog.get('source523')
  if source523==null:return false
- var id:String=source523.record_for_spell(int(ALL_GROUPS[str(world.job_class)]))
+ var id:String=source523.record_for_spell(int(table[str(world.job_class)]))
  return not id.is_empty() and int(catalog.learned.get(id,0))>0 and not catalog.level_locked(catalog.by_id[id])
 ## SpellGroup 408~438 (Awakening_Valakas ...) all read "용언": told apart by dragon.
 const DRAGONS:Dictionary={408:'발라카스',418:'파푸리온',428:'안타라스',438:'린드비오르'}
@@ -457,7 +493,7 @@ func quote(group:int,item:int=26)->Dictionary:
  for row:Dictionary in candidates():
   if int(row.SpellGroupID)==group:selected=row;break
  if selected.is_empty():return {'error':'현재 직업에 없는 계열입니다.'}
- if group==current_group():return {'error':'이미 선택한 계열입니다.'}
+ if current_groups().has(group):return {'error':'이미 선택한 계열입니다.'}
  if selected.CheckSpellLearned and not owns_source(int(selected.CheckLearnSpellClassID)):return {'error':'원본 ID가 확인된 선행 보유스킬이 필요합니다: %d' % int(selected.CheckLearnSpellClassID)}
  if free_choice() and not opening_problem().is_empty():return {'error':opening_problem()}
  var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+int(not free_choice())
@@ -512,7 +548,7 @@ func commit(plan:Dictionary)->String:
  if not fresh.get('error','').is_empty():return fresh.error
  if fresh.get('token')!=plan.get('token') or fresh.get('amount')!=plan.get('amount'):return '상태가 변경되었습니다. 비용을 다시 확인하세요.'
  busy=true
- var staged:Dictionary=state.duplicate(true);staged.classes[fresh.job]={'group':fresh.group,'count':fresh.count}
+ var staged:Dictionary=state.duplicate(true);staged.classes[fresh.job]=_chosen_row(fresh.job,int(fresh.group),int(fresh.count))
  var skills:Dictionary=world.original_skills.catalog.export_state()
  var school:String=ELEMENTS.get(str(groups[int(fresh.group)].Name),'')
  if not school.is_empty():skills.schools[fresh.job]=school

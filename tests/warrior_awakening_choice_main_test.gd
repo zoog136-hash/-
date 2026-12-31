@@ -63,8 +63,59 @@ func _awakenings() -> void:
 	world._load_game(true)
 	await frames(4)
 	check(not world.source_save_blocked and groups.current_group() == chosen and on.call().size() == 1,"the reload keeps the choice")
+	await _two(on)
 	# A save from before the choice existed.
 	var old: Dictionary = groups.export_state()
 	old.classes.erase("투사")
 	groups.restore(old)
 	check(not groups.save_blocked and groups.current_group() == 0,"an old save has none, and none is made up")
+
+## 드래곤 마스터리(임팩트): "두 가지 각성 효과 선택 가능".
+func _two(on: Callable) -> void:
+	var catalog = world.original_skills.catalog
+	var groups = world.spell_group_conversion
+	var impact: String = catalog.source523.record_for_spell(67051)
+	var names := {408:"각성(발라카스)",418:"각성(파푸리온)",428:"각성(안타라스)",438:"각성(린드비오르)"}
+	var buttons := {408:"Fire",418:"Water",428:"Ground",438:"Wind"}
+	var marks := {408:"Fire",418:"Ground",438:"Water",428:"Wind"}
+	var single: Dictionary = groups.export_state()
+	check(not single.classes["투사"].has("second"),"one choice writes no second field: %s" % single.classes["투사"])
+	catalog.learned[impact] = 1
+	catalog.revision += 1
+	var first: int = groups.current_group()
+	check(groups.current_groups() == [first],"임팩트 alone adds nothing")
+	var order: Array = names.keys().filter(func(id: int) -> bool: return id != first)
+	var held: Array = [first]
+	for id: int in order:
+		var view: Node = await _open_conversion("Btn_Property")
+		if not check(view != null and is_instance_valid(view._scene),"the panel opens"): return
+		for mark: int in marks: check(_shown(view,"Apply_" + marks[mark]) == held.has(mark),"적용중 of %s: %s" % [names[mark], held.has(mark)])
+		await _hit(view._scene,buttons[id] + "Off")
+		if not await _accept(view,26): return
+		held = held.slice(-1) + [id]
+		check(groups.current_groups() == held and on.call().size() == 2 and held.all(func(one: int) -> bool: return on.call().has(names[one])),"two at once, the older one gives way: %s" % [on.call()])
+	check(not groups.quote(held[0]).get("error","").is_empty() and not groups.quote(held[1]).get("error","").is_empty(),"neither is chosen twice")
+	check(world._save_game(true) == OK,"saved")
+	groups.state = {"schema":1, "source_snapshot":"patch523", "classes":{}}
+	world._load_game(true)
+	await frames(4)
+	check(not world.source_save_blocked and groups.current_groups() == held,"the reload keeps both")
+	# Without 임팩트 the second rests; it is back with it.
+	catalog.learned.erase(impact)
+	catalog.revision += 1
+	check(groups.current_groups() == [held[0]] and on.call() == [names[held[0]]] and int(groups.state.classes["투사"].second) == held[1],"without 임팩트 the first alone")
+	catalog.learned[impact] = 1
+	catalog.revision += 1
+	check(groups.current_groups() == held,"with it again both")
+	# A second that is no group of the class is none, and the save stays good.
+	var kept: Dictionary = groups.export_state()
+	for wrong: Variant in [5, 999999, "x", null, -1.5, held[1] + 0.7, held[0]]:
+		var odd: Dictionary = kept.duplicate(true)
+		odd.classes["투사"].second = wrong
+		groups.restore(odd)
+		check(not groups.save_blocked and groups.current_groups() == [held[0]],"second %s is no choice" % [wrong])
+	# What a version without the field reads: validate() asks for group and count only.
+	groups.restore(single)
+	check(groups.current_groups() == [first],"a save with one choice is as it was")
+	catalog.learned.erase(impact)
+	catalog.revision += 1
