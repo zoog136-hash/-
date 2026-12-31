@@ -224,6 +224,8 @@ func _stage() -> Dictionary:
 func _frame_spec(joined: bool) -> Dictionary:
 	var spec: Dictionary={}
 	spec["FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
+	# A second full background, authored hidden and never shown (3 MB).
+	spec["FullFrameType_A/Img_bg2"]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TabMenu"]={"visible":not joined}
