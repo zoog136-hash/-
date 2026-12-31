@@ -61,9 +61,14 @@ func knight() -> void:
 	status_row(replaced("쇼크 스턴", 55344), 55344)
 	var far = t.spawn(Vector2(90, 0))
 	t.check(t.cast("쇼크 스턴", far), "three cells away is in the range of 55344")
-	# One stun roll per cast, the replacing one: 70 % of what hits.
+	# One stun roll per cast, the replacing one: 70 % of what hits, less the
+	# target's resistance, plus the learned stun accuracy. A stun lowers that
+	# resistance for the next press, so each press meets a target without it.
+	t.skills.status.clear()
 	var hits: float = t.skills.hit_chance(t.resolved("쇼크 스턴"), far)
-	t.success_rate("쇼크 스턴(베테랑)", hits * 0.7, 400, func() -> bool:
+	var stuns: float = 0.7 * (1.0 - t.skills.status.roll_resistance(t.resolved("쇼크 스턴"), far) / 100.0) + t.skills.stat("stunAccuracy") / 100.0
+	t.success_rate("쇼크 스턴(베테랑)", hits * stuns, 400, func() -> bool:
+		t.skills.status.clear()
 		far.stun_remaining = 0.0
 		far.hp = far.max_hp
 		t.skills.impact(t.resolved("쇼크 스턴"), far)
