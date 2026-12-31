@@ -546,7 +546,7 @@ func commit(staged: Dictionary, message: String) -> Dictionary:
 	if staged.has("crafting_log"): world.crafting_log = staged.crafting_log
 	state = staged[SAVE_KEY]
 	busy = false
-	world._update_hud("protection523_runtime.commit")
+	world._update_hud()
 	world.hud.show_message(message)
 	world.hud.append_log(message)
 	if is_instance_valid(world.player): world.player.show_status_text("가호")
