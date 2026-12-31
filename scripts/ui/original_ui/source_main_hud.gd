@@ -2762,10 +2762,10 @@ func menu_tile(section: String) -> Dictionary:
 	var state: Variant=hud.get("character_state") if hud!=null else null
 	return _menu_tiles.tile(section,int(state.get("stat_points",0)) if state is Dictionary else 0)
 
-## The original MainMenu_DominationStone tile, or {} without the pack scene.
-func domination_menu_tile(activate: Callable) -> Dictionary:
-	var window: RefCounted=_domination()
-	return window.menu_tile(activate) if window!=null else _fail("source_domination_window_pack_scope_unavailable")
+## The original MainMenu_DominationStone tile. It is one of the menu tiles: the
+## window's script (130 ms on a PC) is read when the window is opened.
+func domination_menu_tile() -> Dictionary:
+	return menu_tile("domination_stone")
 
 func bind_world_map(image_adapter: RefCounted, context_provider: Callable, input_handler: Callable) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null

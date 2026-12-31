@@ -4,8 +4,8 @@ extends RefCounted
 ## its Tab_Power (three List_Stone slots, Power_Effect lists), Tab_Fusion
 ## (FusionBox slots, grade checks, 일괄 등록/초기화/합성 시작) and Tab_Quest
 ## (tower, floor and quest ListViews with the original row scenes, refresh and
-## accept buttons). HelpBox_DominationStone is the help overlay and
-## MainMenu_DominationStone the menu tile. Every rule, roll, cost and save
+## accept buttons). HelpBox_DominationStone is the help overlay; the menu tile
+## is one of source_main_menu_tiles. Every rule, roll, cost and save
 ## stays in world.domination_stones (scripts/domination); this file only
 ## mounts original nodes and routes their buttons.
 ## The 합성 tab's stone inventory (DominationStone_Inventory) lists the bag
@@ -71,7 +71,6 @@ const ROW_OPTION="UI/DominationStone/DominationStone_List_OptionEffect_Text.csb"
 const ROW_TOWER="UI/DominationStone/DominationStone_Quest_List_Tower.csb"
 const ROW_FLOOR="UI/DominationStone/DominationStone_Quest_List_Floor.csb"
 const ROW_QUEST="UI/DominationStone/DominationStone_Quest_List_Quest.csb"
-const MENU_TILE="UI/CsbFile/MainMenu/MainMenu_DominationStone.csb"
 const HELP="UI/CsbFile/Help/HelpBox_DominationStone.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const SLOT_BUTTON=15728
@@ -1318,11 +1317,6 @@ func _close_help() -> void:
 		_help.hide()
 		_help.queue_free()
 	_help=null
-
-## The original MainMenu_DominationStone tile for the existing menu grid.
-func menu_tile(activate: Callable) -> Dictionary:
-	if _pack==null or not _pack.manifest.get("scenes",{}).has(MENU_TILE):return _fail("source_domination_menu_tile_missing")
-	return _scene_of(MENU_TILE,{"Panel/Button":{"activate":activate},"Panel/Sp_Event":{"visible":false},"Panel/Sp_New":{"visible":false},"Panel/Img_Disabled":{"visible":false}},{})
 
 func _select_tab(tab: String) -> Dictionary:
 	var old: String=_tab

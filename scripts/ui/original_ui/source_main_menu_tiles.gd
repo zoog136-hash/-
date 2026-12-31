@@ -22,6 +22,7 @@ const MEMBERS: Dictionary={
 	"guardians":"UI/CsbFile/MainMenu/MainMenu_SkillTree.csb",
 	"half_elixir":"UI/CsbFile/MainMenu/MainMenu_Elixir.csb",
 	"titles":"UI/CsbFile/MainMenu/MainMenu_Title.csb",
+	"domination_stone":"UI/CsbFile/MainMenu/MainMenu_DominationStone.csb",
 	# totems: 토템 삭제 (사용자 결정 2026-12-08), no menu tile.
 	"weapon_mastery":"UI/CsbFile/MainMenu/MainMenu_Mastery.csb",
 	"skill_card523":"UI/CsbFile/MainMenu/MainMenu_SkillCard.csb",
