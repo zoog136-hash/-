@@ -13395,8 +13395,8 @@ func _manual_item_input_pending() -> bool:
 	var pointer: Node = hud.pointer_transfer
 	return is_instance_valid(pointer) and pointer.pointer != -2 and pointer.source.get("entry",{}).get("kind") == "item"
 
-## The item names of the taps still to run. AUTO leaves these items to the
-## taps; every other item, an HP potion above all, does not wait for them.
+## The item names of the taps still to run. AUTO waits for them, except that
+## it still drinks an HP potion the player has not tapped: the fight goes on.
 func _waiting_tap_items() -> Dictionary:
 	var names: Dictionary = {}
 	for entry: Array in _manual_use_queue: names[_parse_enhancement_target(str(entry[1])).name] = true
@@ -13480,7 +13480,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var source_id: int = int(record.get("source_item_class_id", 0))
 		if source_id in [310, ORIGINAL_ITEM_USES.CURE] and not player.is_poisoned(): continue
 		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
-			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
+			if tapped.is_empty() and not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
 				seen[seen_key] = true
 				candidates.append({"item":item,"reference":selected_reference,"priority":2,"secondary_summon_scroll":true})
 			continue
@@ -13496,6 +13496,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		var supported: Dictionary = _quickslot_selected_auto_item(selected,record)
 		var spec: Dictionary = supported.get("spec", {})
+		if not tapped.is_empty() and spec.get("kind") != "hp": continue
 		if spec.is_empty() or (self_mode_enabled and CONSUMABLE_AUTO.is_timed_buff(spec)): continue
 		record = supported.record
 		if spec.get("kind") == "hp" and float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0:

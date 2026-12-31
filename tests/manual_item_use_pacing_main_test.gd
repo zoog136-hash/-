@@ -23,7 +23,7 @@ extends SceneTree
 ## 6. what happens while taps wait (independent review): a map loading takes
 ##    the taps behind its scroll, a window takes the taps on the slots it
 ##    covers, one the player opened takes none that came before it, AUTO still
-##    drinks, a loaded save starts without them, a level gained shows at once.
+##    drinks an HP potion, a loaded save starts without them, a level gained shows at once.
 ## Recorded: the longest frame and the frames used for each case.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -276,6 +276,14 @@ func _while_taps_wait(w: Node) -> void:
 		w._run_auto_item_quickslots(0.1)
 		ck(_used(w, POTION) == 1, "AUTO: a tapped potion is left to its tap: %d used" % _used(w, POTION))
 		w._manual_use_queue = []
+	if ck(_two_slots(w, 121713), "AUTO: boxes stored"):
+		w.quickslots[1]["auto"] = true
+		for waits: bool in [true, false]:
+			w._manual_use_queue = [["quickslot", w.quickslots[0].id, "", w.quickslots[0], null]] if waits else []
+			w.auto_item_clock = 0.0; w._auto_box_wait = 0.0; w._manual_item_use_frame = -1
+			w._run_auto_item_quickslots(0.1)
+			ck(_used(w, 121713) == (0 if waits else 1), "AUTO: a box waits for the taps (%s): %d used" % [waits, _used(w, 121713)])
+		w._finish_background_save(true)
 		w.set_consumable_auto_settings({"hp_enabled":false})
 	if ck(_two_slots(w, POTION), "level: items stored"):
 		w.exp_need = 1; w.experience = 0
