@@ -217,10 +217,12 @@ func _prepared(attack: Dictionary) -> void:
 		world.rng.seed = seed_value
 		again.append([amplify_before(attack, false), world.rng.state])
 	check(got == again, "prepared or not, the same scales and random sequence")
-	# A change while preparing starts over with the new state.
+	# A change while preparing starts over with the new state. (A new level alone
+	# leaves nothing to prepare: skill_level_keep_main_test.)
 	world.level += 1
+	catalog.revision += 1
 	catalog._refresh_resolved_cache()
-	service._prepare_one()
+	check(catalog.resolved_cache.is_empty() and service._prepare_one() and service._prepare_at < service._prepare_records.size(), "preparing is under way")
 	catalog.learned.erase("pass_scale_a"); catalog.learned.erase("pass_scale_b")
 	while service._prepare_one(): pass
 	while service._prepare_one(): pass

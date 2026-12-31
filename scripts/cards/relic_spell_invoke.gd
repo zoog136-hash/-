@@ -49,11 +49,16 @@ static func attach(profile: Dictionary, definitions: Dictionary) -> Dictionary:
 	if links.is_empty(): return {}
 	return {"option_id":int(expected.option_id),"option_type":str(expected.type),"consumer":str(expected.consumer),"mode":str(expected.mode),"attack_type":str(attack.Name),"by_spell":false,"main_only":bool(option.Param4),"allow_miss":bool(option.Param5),"weapon_group":group,"weapons":weapons,"weapon_names":weapon_names,"links":links,"source_option":option}
 
+static var next_level: int = 1 << 30 # as in relic_spell_effects.gd
+
 static func _pick(rows: Array, level: int, character_level: int) -> Dictionary:
 	var result: Dictionary = {}
 	var rank: int = -1
 	for row: Dictionary in rows:
-		if row.spell_level > level or row.character_level > character_level: continue
+		if row.spell_level > level: continue
+		if row.character_level > character_level:
+			next_level = mini(next_level, int(row.character_level))
+			continue
 		var candidate: int = int(row.spell_level) * 10000 + int(row.character_level)
 		if candidate > rank: result = row; rank = candidate
 		elif candidate == rank and int(result.bonus_id) != int(row.bonus_id): return {}

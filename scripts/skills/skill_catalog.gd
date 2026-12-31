@@ -94,7 +94,7 @@ func configure(owner: Node) -> void:
 	_raw = {}
 	_staged_records = {}
 	records.clear();by_id.clear();by_name.clear();source_built_ids.clear()
-	resolved_cache.clear();resolved_signature="";stat_signature=""
+	resolved_cache.clear();_resolved_until.clear();resolved_signature="";stat_signature=""
 	revision += 1
 	relations = read_json("relations.json")
 	var master: Dictionary = read_json("master.json")
@@ -403,8 +403,12 @@ func _host_minimum_level_for(record: Dictionary) -> int:
 func level_locked(record: Dictionary) -> bool:
 	# The new source learning threshold is for learning/UI only. Historical
 	# owned spell execution retains its existing host level policy.
-	return (record.get("reference_approx523",false) or record.get("local_design",false) \
-		or record.get("class_learning_levels",{}).has(str(world.job_class))) and int(world.level)<_host_minimum_level_for(record)
+	if not (record.get("reference_approx523",false) or record.get("local_design",false) \
+		or record.get("class_learning_levels",{}).has(str(world.job_class))): return false
+	var minimum: int = _host_minimum_level_for(record)
+	if int(world.level) >= minimum: return false
+	_next_level = mini(_next_level, minimum)
+	return true
 
 
 func permitted(record: Dictionary) -> bool:
@@ -628,12 +632,53 @@ func _projection_signature() -> String:
 func _refresh_resolved_cache() -> String:
 	var signature: String = _projection_signature()
 	if signature != resolved_signature:
+		var keep: bool = keep_over_levels and not resolved_signature.is_empty()
 		if _refresh_stages():
+			keep = false
 			_stat_read_signature = ""
 			signature = _projection_signature()
 		resolved_signature = signature
-		resolved_cache.clear()
+		# The level is the signature's last part.
+		var others: String = signature.left(signature.rfind("|"))
+		var level: int = int(world.level)
+		if keep and others == _resolved_others and level >= _resolved_level:
+			for id: String in _resolved_until.keys():
+				if int(_resolved_until[id]) <= level: _forget_resolved(id)
+			# A hit takes a kept one for one that can run (may_run_in_pass).
+			for id: String in _resolved_until.keys():
+				if not enabled(by_id[id]): _forget_resolved(id)
+		else:
+			resolved_cache.clear()
+			_resolved_until.clear()
+		_resolved_others = others
+		_resolved_level = level
 	return signature
+
+## A skill reads the character's level only as "this level or more": the rows of
+## player_skills523, relic_spell_effects and relic_spell_invoke and
+## level_locked() note the lowest one not reached. Below it a resolved skill
+## stays as it is over a level-up (knight, all 142 skills: 55-70 ms on PC in the
+## frame of the level-up; 5 of the levels 75-120 change one or three of them).
+const LEVEL_READERS: Array[GDScript] = [SOURCE523, RELIC_LEVELS.EFFECTS, RELIC_LEVELS.EFFECTS.INVOKE]
+const NO_LEVEL: int = 1 << 30
+var keep_over_levels: bool = true # Test switch.
+var _next_level: int = NO_LEVEL
+var _resolved_until: Dictionary = {} # id -> the level that may change it
+var _resolved_others: String = ""
+var _resolved_level: int = 0
+
+func _forget_resolved(id: String) -> void:
+	resolved_cache.erase(id)
+	_resolved_until.erase(id)
+
+## The lowest level noted since the last call.
+func _take_next_level() -> int:
+	var next: int = _next_level
+	_next_level = NO_LEVEL
+	for reader: GDScript in LEVEL_READERS:
+		next = mini(next, int(reader.next_level))
+		reader.next_level = NO_LEVEL
+	return next
 
 func _resolved_reference(record: Dictionary) -> Dictionary:
 	_refresh_resolved_cache()
@@ -646,12 +691,17 @@ func _resolve_in_current_cache(record: Dictionary) -> Dictionary:
 	# not acquire native effects merely by carrying a known ID.
 	if not id.is_empty() and by_id.has(id) and (is_same(by_id[id],record) or by_id[id] == record):
 		if not resolved_cache.has(id):
+			var noted: int = _take_next_level()
 			var result: Dictionary = _resolve_uncached(by_id[id])
 			# elf_original523: the rows' amount replaced the text; its note goes last.
 			if result.has("heal_note") and not str(result.get("runtime_desc", "")).ends_with(str(result.heal_note)):
 				for field: String in ["desc", "runtime_desc"]: result[field] = str(result.get(field, "")) + " " + str(result.heal_note)
 			var identity: Dictionary = by_id.get(str(result.get("relic_resolved_id", id)), {})
-			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, enabled(record))
+			var runs: bool = enabled(record)
+			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, runs)
+			# One that could not run (no shield in hand) is read again at any level.
+			_resolved_until[id] = mini(_take_next_level(), _swaps_until) if runs else 0
+			_next_level = mini(noted, _resolved_until[id])
 		return resolved_cache[id]
 	return _resolve_uncached(record)
 
@@ -660,7 +710,8 @@ func resolve(record: Dictionary) -> Dictionary:
 	return _resolved_reference(record).duplicate(true)
 
 func _relic_signature() -> String:
-	return "|relic:%d|%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools), _stages_seen]
+	# The level stays last (_refresh_resolved_cache).
+	return "|relic:%d|%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), hash(world.equipped_items.get("weapon", {})), hash(schools), _stages_seen, int(world.level)]
 
 ## ---- Enhancement stages (spell_stages523) ----
 var _stages = SOURCE523.STAGES.new()
@@ -924,16 +975,20 @@ func _resolve_with(record: Dictionary) -> Dictionary:
 ## SpellTransformID replacements in force now, each followed to its end.
 var _swaps: Dictionary = {}
 var _swaps_signature: String = ""
+var _swaps_until: int = 1 << 30 # the level that may change them
 func spell_swaps() -> Dictionary:
 	if world == null or source523.bindings.is_empty(): return {}
 	var signature: String = _projection_signature()
 	if signature != _swaps_signature:
 		_swaps_signature = signature
+		var noted: int = _take_next_level()
 		var asked: Dictionary = {} # one skill can have many replacements
 		var owns: Callable = func(id: String) -> bool:
 			if not asked.has(id): asked[id] = by_id.has(id) and enabled(by_id[id])
 			return asked[id]
 		_swaps = source523.spell_swaps(owns, _spell_learned, source_weapon_type_id(), possible_owned_records())
+		_swaps_until = _take_next_level()
+		_next_level = mini(noted, _swaps_until)
 	return _swaps
 
 func _spell_learned(spell_id: int) -> bool:

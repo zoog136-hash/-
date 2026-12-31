@@ -155,12 +155,19 @@ static func identity_matches(record: Dictionary, profile: Dictionary) -> bool:
 	for key: String in profile.identity_fields: identity[key] = record.get(key)
 	return _hash(identity) == str(profile.binding.host_identity_sha256)
 
+## The lowest character level asked for and not reached (skill_catalog
+## _take_next_level: until then a new level changes nothing read here).
+static var next_level: int = 1 << 30
+
 static func _selected(rows: Array, level: int, character_level: int) -> Dictionary:
 	# Rows at different character/spell thresholds replace one another. Scoped
 	# applications and class-dependent rows are deliberately not generalized.
 	var result: Dictionary = {}
 	for effect: Dictionary in rows:
-		if effect.application != 0 or effect.target != 0 or effect.character_class != 0 or effect.spell_level > level or effect.character_level > character_level: continue
+		if effect.application != 0 or effect.target != 0 or effect.character_class != 0 or effect.spell_level > level: continue
+		if effect.character_level > character_level:
+			next_level = mini(next_level, int(effect.character_level))
+			continue
 		var key: String = str(effect.name_value)
 		var rank: int = int(effect.character_level) * 100 + int(effect.spell_level)
 		if not result.has(key) or rank > int(result[key].rank):

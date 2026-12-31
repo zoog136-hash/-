@@ -1737,6 +1737,10 @@ static func approx_parts(spec: Dictionary, learned: Dictionary) -> Array:
 		parts[part]["rows" if source.has("stat") else "invokes"].append(source)
 	return parts.values()
 
+## The lowest level a row asked for and the character had not reached yet
+## (skill_catalog _take_next_level).
+static var next_level: int = 1 << 30
+
 ## Rows that apply at this level/weapon: per bonus type, only the highest
 ## CharacterLevel threshold at or below the level (replacement, not a sum).
 static func approx_level_rows(entries: Array, level: int, weapon: int, spell_weapons: Array) -> Array:
@@ -1744,7 +1748,9 @@ static func approx_level_rows(entries: Array, level: int, weapon: int, spell_wea
 	var best: Dictionary = {}
 	for entry: Dictionary in entries:
 		var limit := int(entry.get("level",0))
-		if limit > level: continue
+		if limit > level:
+			next_level = mini(next_level, limit)
+			continue
 		if not entry.get("weapons",[]).is_empty() and weapon not in entry.weapons: continue
 		var key := "%s|%s|%s|%s" % [str(entry.get("type",entry.get("option_type",""))),str(entry.get("stat","")),str(entry.get("attack_kinds","")),str(entry.get("by_spell",""))]
 		if not best.has(key) or limit > int(best[key].level): best[key] = {"level":limit,"rows":[entry]}
