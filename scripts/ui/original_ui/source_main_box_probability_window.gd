@@ -61,6 +61,9 @@ static func is_skill_draw(record: Dictionary) -> bool:
 static func has_probability(record: Dictionary) -> bool:
 	return is_bag(record) or is_skill_draw(record)
 
+static func _item_name(id: int, item: Dictionary) -> String:
+	return IDENTITY.GUARDIAN_STONE_NAME if id==IDENTITY.GUARDIAN_STONE else str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?")))
+
 static func _draw_rows(record: Dictionary, class_id: int) -> Array:
 	var spec: Dictionary=CASH.definition(int(record.get("source_item_class_id",0)))
 	var found: Array=[]
@@ -72,7 +75,7 @@ static func _draw_rows(record: Dictionary, class_id: int) -> Array:
 			var item: Dictionary=DROPS.cached_definition(str(id)).get("native_record",{})
 			if item.is_empty():item=DROPS.definition_id(str(id)).get("native_record",{})
 			found.append({"item_class_id":id,"amount":1,"given":false,
-				"name":str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?"))),
+				"name":_item_name(id,item),
 				"percent":100.0*float(entry.probability)/float(draw.total) if int(draw.total)>0 else -2.0})
 	return found
 
@@ -115,7 +118,7 @@ static func bag_rows(record: Dictionary, class_id: int) -> Array:
 		var item: Dictionary=DROPS.cached_definition(str(id)).get("native_record",{})
 		if item.is_empty():item=DROPS.definition_id(str(id)).get("native_record",{})
 		var enchant: int=int(reward.enchant) if reward.get("enchant")!=null else 0
-		var name: String=str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?")))
+		var name: String=_item_name(id,item)
 		found.append({"item_class_id":id,"amount":int(reward.get("amount",1)),"given":given,
 			"name":"%s%s%s" % ["+%d " % enchant if enchant>0 else "",str(BLESSING.get(int(reward.get("bless_raw",1)),"")),name],
 			"percent":-1.0 if given else (100.0*float(raw)/float(denominator) if denominator>0 else -2.0)})
