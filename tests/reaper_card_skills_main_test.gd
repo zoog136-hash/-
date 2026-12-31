@@ -44,6 +44,7 @@ func use(name: String) -> void:
 		world._invalidate_equipment_static()
 		world.active_skill_buffs.clear(); skills.shields.clear(); skills.summons.clear()
 		var before: Array = numbers()
+		world.doll_motion.state = "waiting"
 		var kept: Dictionary = world.equipped_catalog.duplicate(true)
 		for press: int in 2:
 			world.skill_cooldowns.clear(); world.skill_global_cooldown = 0.0
@@ -53,7 +54,7 @@ func use(name: String) -> void:
 		check(world.equipped_catalog == kept, "the worn cards stay")
 		check(world.active_skill_buffs.has(name) and absf(float(world.active_skill_buffs[name].remaining) - 1800.0) < 1.0, "%s lasts 1800 s" % name)
 		if not worn: check(world.hud.message_label.text.contains("장착한 " + category), "without a card it says so: " + world.hud.message_label.text)
-		elif category == "마법인형": check(str(world.doll_motion.record.get("sourceId", "")) == str(card.sourceId) if "record" in world.doll_motion else true, "the worn doll is called")
+		elif category == "마법인형": check(world.doll_motion.state != "waiting", "the worn doll is called again")
 	await process_frame
 
 ## What a save of an older version still holds of them.
