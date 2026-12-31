@@ -281,8 +281,10 @@ func let_go() -> void:
 		var target = t.spawn(Vector2(96, 0))
 		var after = t.spawn(Vector2(-300, 0))
 		after.aggro_remaining = 9.0
+		var strike: int = after.motion.begin_attack(0.6, Vector2.RIGHT)
 		var used: bool = t.cast(line[1][0], target)
 		t.check((t.read_value(line[3], "RemoveSelectedBySpell") == 1 or stops(line[3])) and used and after.aggro_remaining == 0.0, "%s (%d) shakes off its pursuers: %s, %s left" % [line[1][-1], line[3], used, after.aggro_remaining])
+		t.check(strike >= 0 and after.motion.active, "%s: a strike already begun goes on" % line[1][-1])
 		if line[1][0] == "할루시네이션": t.check(t.world._is_player_translucent() and not t.world.is_player_concealed(), "its caster is drawn half transparent, not hidden")
 	# 사이드 그랩(레퀴엠) without a target: the dash 93043 has the row.
 	job("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
