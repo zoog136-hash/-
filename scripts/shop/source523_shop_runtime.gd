@@ -1265,11 +1265,20 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
-## Goods not listed or sold: the item does nothing in this game (decision
-## 2026-12-24). MerchantGoods ID → why. An item already owned stays.
+## Goods not listed or sold: the item does nothing in this game (decisions
+## 2026-12-24 and 2026-12-31). MerchantGoods ID → why. An item already owned
+## stays, and the merchant who buys the item back (DialogActionTypeID 2) still does.
 const HIDDEN_USELESS_GOODS: Dictionary = {
 	51991:"마리엘라의 축복 #344221: underwater breathing, and there is no drowning rule",
+	3681:NO_DROWNING, 10563:NO_DROWNING, 17094:NO_DROWNING, 45432:NO_DROWNING,
+	3691:NO_CLAN_HOUSE, 10573:NO_CLAN_HOUSE, 17104:NO_CLAN_HOUSE, 45442:NO_CLAN_HOUSE,
+	19292:"동물 소환 주머니 #142772: the original names no animal, odds or effect (NpcSummonSet 1972 is not in the client)",
+	35832:"수호자의 성수 #223832: frees a unicorn that does not appear, with no result in the tables",
+	10971:"라이트닝 블레이즈 주문서 #30551: only works inside a siege",
+	18124:"전장의 신화 #133074: only works on the world siege's Land",
 }
+const NO_DROWNING: String = "에바의 축복 #1128: underwater breathing, and there is no drowning rule"
+const NO_CLAN_HOUSE: String = "혈맹 귀환 주문서 #762: leads to a clan house, and no clan owns one"
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
 	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON

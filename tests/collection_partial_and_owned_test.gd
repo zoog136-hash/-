@@ -139,7 +139,7 @@ func _partial_item_book() -> void:
 	_give(host,3,100)
 	book.mark_registrable_dirty()
 	var summary: Dictionary=book.registrable_summary()
-	check(summary.any and summary.collections.has("120") and summary.tabs.has("Btn_Event"),"3 of 20 held: the collection is registrable (red dot)")
+	check(summary.any and summary.collections.has("120") and summary.tabs.has("Btn_UnIdentified"),"3 of 20 held: the collection is registrable (red dot)")
 	var row: Dictionary=_row_of(book.rows("Btn_All"),"120")
 	check(row.cards[0].possible and int(row.cards[0].progress)==0 and int(row.cards[0].amount)==20,"the slot is possible with 3 of 20 held")
 	check(WINDOW.registrable(row) and _row_of(WINDOW.registrable_first(book.rows("Btn_All")),"120")==row and str(WINDOW.registrable_first(book.rows("Btn_All"))[0].id)=="120",

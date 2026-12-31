@@ -64,11 +64,19 @@ static func finish(prefix: String) -> void:
 ## said how long windows took to build but not which windows.
 const REPORT_ROWS: int = 24
 static var _totals: Dictionary = {}
+## The last window opened or rebuilt, for the memory record; read with take_window.
+static var _last_window: String = ""
+
+static func take_window() -> String:
+	var name: String = _last_window
+	_last_window = ""
+	return name
 
 static func _add_total(prefix: String, spent: int) -> void:
 	# ui.trace.<kind>.<position>.<screen>.<action>.
 	var parts: PackedStringArray = prefix.split(".", false)
 	if parts.size() != 6: return
+	if parts[2] == "window": _last_window = parts[4]
 	var row: Array = _totals.get_or_add("%s.%s.%s" % [parts[2], parts[4], parts[5]], [0, 0, 0])
 	row[0] += 1
 	row[1] += spent
