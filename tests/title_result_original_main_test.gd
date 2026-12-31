@@ -178,8 +178,9 @@ func exercise() -> void:
 		check(screen.shown.success==success and titles.state.achieved.size()==before+int(success),"it shows the saved result")
 		check(str(stage.name) in screen.shown.result and world.character_display_name in screen.shown.letter,"its own title and character: "+str(screen.shown))
 		if not success:
-			# The same saved result once more, skipped from its first frame.
-			var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,window,root.get_visible_rect().size*0.5)
+			# The same saved result once more, skipped from its first frame. The
+			# World runs meanwhile and draws random numbers of its own.
+			var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,window,root.get_visible_rect().size*0.5,true)
 			check(DOUBLE_TAP.good(skipped) and screen.is_open() and screen.current_clip()=="Fx_FailLoop","two quick taps open the letter down to its result: %s %s" % [skipped,screen.current_clip()])
 			await preload("res://tests/support/touch_calm.gd").wait(self)
 			var shown: Dictionary=screen.shown
