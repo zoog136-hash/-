@@ -8,8 +8,8 @@ extends Node
 ##
 ## Kept, always:
 ##   - the seeds this build's receipt names, and the game pack's own;
-##   - the newest complete earlier add-on seed: a sealed update that starts
-##     before its own add-on is installed reads it (startup_bake_carry.gd);
+##   - until this build is proven (below), the newest complete earlier add-on
+##     seed, with the seed it only changes when it is such an addition;
 ##   - seeds recorded after this build's own: an add-on installed ahead of the
 ##     update it belongs to.
 ## Removed: other seed folders the add-on record lists. A folder it does not
@@ -21,6 +21,13 @@ extends Node
 ## them, and never on a start that recovered from failed starts. Only time in
 ## play counts. Opening the add-on installer ends it until the next start: the
 ## player may be installing a folder the plan names.
+##
+## Proven: an earlier start of this same build with these same seeds loaded the
+## world, missed none of the bakes they hold and then stored a save. That start
+## writes PROOF next to the add-on record; the next start that also misses none
+## removes the earlier seed as well. Nothing needs it then: a later update that
+## starts before its own add-on reads this build's seeds, and an APK running
+## without its update builds what its seeds lack, as on any missing seed.
 ##
 ## How: the plan is logged before anything is removed. Then one file at a time
 ## on a worker thread, with a pause between files. A folder loses its index
@@ -34,6 +41,7 @@ const GUARD := preload("res://scripts/boot/boot_guard.gd")
 const EXIT_TASKS := preload("res://scripts/boot/exit_task_drain.gd")
 const ADDONS := "source523_addons.json"
 const DESCRIPTOR := "source523_pack.json"
+const PROOF := "startup_seed_proof.json"
 const NODE_NAME := "StartupSeedCleanup"
 ## Play settles first, then a file every PAUSE_SECONDS (about 500 per seed).
 const START_SECONDS := 60.0
@@ -55,6 +63,17 @@ var _opened: bool = false
 var _freed: int = 0
 var _skipped: int = 0
 var _stopped: bool = false
+## This build and these seeds, as PROOF names them.
+var _build: String = ""
+var _proven: bool = false
+## This start may still write PROOF, once the world has stored a save.
+var _proving: bool = false
+var _world: Node
+var _writes: int = 0
+## One process proves a build at most once and never uses its own proof.
+static var _proved_here: bool = false
+## A variable only so tests can use their own file.
+static var build_info: String = SEEDS.BUILD_INFO_PATH
 
 ## The loading screen finished the game scene (loading_screen.gd).
 static func on_game_ready(tree: SceneTree) -> void:
@@ -74,6 +93,10 @@ static func begin(tree: SceneTree, installed: String) -> Node:
 	node.name = NODE_NAME
 	node.base = installed
 	node.pins = own
+	node._build = build_id()
+	var clean: bool = not node._build.is_empty() and missed_own().is_empty()
+	node._proven = clean and not _proved_here and proven(installed, own, node._build)
+	node._proving = clean and not node._proven and not _proved_here
 	# The installer pauses the tree while it is open; this must still see it.
 	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child(node)
@@ -87,6 +110,26 @@ static func sealed_pins() -> PackedStringArray:
 		if not row is Dictionary or not SEEDS._sha(row.get("index_sha256")): return PackedStringArray()
 		own.append(str(row.index_sha256))
 	return own
+
+## The running build: its version stamp changes with every update. "" without one.
+static func build_id() -> String:
+	var bytes: PackedByteArray = SEEDS._bounded_bytes(build_info, 4096)
+	return "" if bytes.is_empty() else SEEDS._hash(bytes)
+
+## The bakes this build's seeds hold that this start still had to do without.
+## The log keeps the first names only; more misses than names count as one.
+static func missed_own() -> PackedStringArray:
+	var summary: Dictionary = LOG.summary()
+	var missed: PackedStringArray = []
+	for row: Array in summary.missed:
+		for index: String in SEEDS._published.get("indexes", {}):
+			if SEEDS._published.indexes[index].has(row[0]) and not missed.has(row[0]): missed.append(row[0])
+	if int(summary.cache_misses) > (summary.missed as Array).size(): missed.append("unlisted")
+	return missed
+
+static func proven(installed: String, own: PackedStringArray, build: String) -> bool:
+	var proof: Dictionary = _json(installed.path_join(PROOF))
+	return not own.is_empty() and not build.is_empty() and proof.get("build") == build and _seed_list(proof.get("startup")) == own
 
 static func _json(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path) or FileAccess.get_size(path) > 4 * 1024 * 1024: return {}
@@ -109,8 +152,8 @@ static func _complete(directory: String, entries: Dictionary) -> bool:
 	return true
 
 ## {ok, reason, own, pack, previous, ahead: kept; remove: oldest first}.
-## Reads only; runs on a worker thread.
-static func plan(installed: String, own: PackedStringArray) -> Dictionary:
+## `is_proven`: no earlier seed is kept. Reads only; runs on a worker thread.
+static func plan(installed: String, own: PackedStringArray, is_proven: bool = false) -> Dictionary:
 	var folder: String = installed.path_join(SEEDS.FOLDER)
 	if own.is_empty(): return {"ok": false, "reason": "no_sealed_receipt"}
 	for index: String in own:
@@ -158,12 +201,27 @@ static func plan(installed: String, own: PackedStringArray) -> Dictionary:
 		if (generations[at] as Array).all(func(row: Dictionary) -> bool: return row.complete):
 			kept = at
 			break
+	# An add-on can carry only the bakes it changes: the older folders that hold
+	# all of those names and more are what it was added to.
+	var last: int = kept
+	while last >= 0 and last + 1 < generations.size() and _only_changes(generations[last], generations[last + 1]): last += 1
+	if is_proven: last = -1
 	var previous: PackedStringArray = []
 	for at: int in range(generations.size() - 1, -1, -1):
 		for row: Dictionary in generations[at]:
-			if at == kept: previous.append(row.index)
+			if at <= last and at >= kept: previous.append(row.index)
 			else: remove.append(row.index)
 	return {"ok": true, "reason": "", "own": own, "pack": pack, "previous": previous, "ahead": ahead, "remove": remove}
+
+static func _names(generation: Array) -> Dictionary:
+	var names: Dictionary = {}
+	for row: Dictionary in generation: names.merge(row.names)
+	return names
+
+static func _only_changes(newer: Array, older: Array) -> bool:
+	var changed: Dictionary = _names(newer)
+	var base_names: Dictionary = _names(older)
+	return changed.size() < base_names.size() and base_names.has_all(changed.keys())
 
 static func _short(list: PackedStringArray) -> String:
 	var out: PackedStringArray = []
@@ -171,8 +229,11 @@ static func _short(list: PackedStringArray) -> String:
 	return ",".join(out)
 
 func _process(delta: float) -> void:
-	if done: return
 	if _installer_busy(): _stopped = true
+	if _proving and not _stopped: _watch_save()
+	if done:
+		if not _proving or _stopped: queue_free()
+		return
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task): return
 		EXIT_TASKS.untrack(_task)
@@ -187,6 +248,24 @@ func _process(delta: float) -> void:
 	if get_tree().paused: return
 	_wait -= delta
 	if _wait <= 0.0: _next()
+
+## Waits for the world of this start to store a save; its own counter goes up
+## only after the written file was read back and matched.
+func _watch_save() -> void:
+	var world: Node = get_tree().current_scene
+	var runtime: Variant = world.get("equipment_collections") if world != null else null
+	var writes: Variant = runtime.get("save_writes") if runtime is Object else null
+	if not writes is int: return
+	if world != _world:
+		_world = world
+		_writes = writes
+	elif writes > _writes and not str(runtime.get("_last_payload_hash")).is_empty():
+		_proving = false
+		# A bake first read in play may have been missed since the start.
+		if not missed_own().is_empty(): return
+		_proved_here = true
+		var stored: bool = _write_json(base.path_join(PROOF), {"build": _build, "startup": Array(pins)})
+		LOG.mark("startup_seed_proven", {"stored": stored, "own": _short(pins)})
 
 func _installer_busy() -> bool:
 	var pack: Node = get_node_or_null("/root/Source523Pack")
@@ -212,7 +291,9 @@ func _next() -> void:
 	if plan_result.is_empty():
 		var installed: String = base
 		var own: PackedStringArray = pins
-		_start(func() -> void: _store({"plan": plan(installed, own)}))
+		_proven = _proven and missed_own().is_empty()
+		var is_proven: bool = _proven
+		_start(func() -> void: _store({"plan": plan(installed, own, is_proven)}))
 	elif _folders.is_empty(): _finish("finished")
 	elif not _opened:
 		var directory: String = _directory()
@@ -231,7 +312,7 @@ func _advance(result: Dictionary) -> void:
 	_wait = pause_seconds
 	if result.has("plan"):
 		plan_result = result.plan
-		LOG.mark("startup_seed_cleanup_plan", {"ok": plan_result.ok, "reason": plan_result.reason, "own": _short(plan_result.get("own", PackedStringArray())),
+		LOG.mark("startup_seed_cleanup_plan", {"ok": plan_result.ok, "reason": plan_result.reason, "proven": _proven, "missed": ",".join(missed_own()).left(120), "own": _short(plan_result.get("own", PackedStringArray())),
 			"pack": _short(plan_result.get("pack", PackedStringArray())), "previous": _short(plan_result.get("previous", PackedStringArray())),
 			"ahead": _short(plan_result.get("ahead", PackedStringArray())),
 			"remove": _short(plan_result.get("remove", PackedStringArray()))})
@@ -281,19 +362,23 @@ func _forget(index: String) -> bool:
 	var record: Dictionary = _json(path)
 	if not record.get("startup") is Array: return false
 	record.startup = (record.startup as Array).filter(func(value: Variant) -> bool: return value != index)
+	return _write_json(path, record)
+
+static func _write_json(path: String, value: Dictionary) -> bool:
 	var pending: String = path + ".pending"
 	var file := FileAccess.open(pending, FileAccess.WRITE)
 	if file == null: return false
-	file.store_string(JSON.stringify(record, "\t", true))
+	file.store_string(JSON.stringify(value, "\t", true))
 	file.flush()
 	var status: Error = file.get_error()
 	file.close()
+	# A full disk can cut the file short without an error (save_file_writer.gd).
+	if status == OK and FileAccess.get_size(pending) != JSON.stringify(value, "\t", true).to_utf8_buffer().size(): status = ERR_FILE_CANT_WRITE
 	return status == OK and DirAccess.rename_absolute(pending, path) == OK
 
 func _finish(reason: String) -> void:
 	done = true
 	LOG.mark("startup_seed_cleanup", {"result": reason, "freed_mb": _freed >> 20, "left": _folders.size() + _skipped})
-	queue_free.call_deferred()
 
 func _exit_tree() -> void:
 	if _task < 0: return
