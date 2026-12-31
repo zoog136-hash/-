@@ -213,20 +213,24 @@ func _projected_row(raw: Dictionary, item_class_id: int, uid: String, registrati
 	var count: int = 0
 	var matches_held: bool = false
 	var started: int = 0
+	# The saved entries of this collection, looked up once for its cards.
+	var registered: Dictionary = state.registered.get(cid, {})
+	var linked: Dictionary = state.legacy_links.get(cid, {})
+	var partial: Dictionary = state.partial.get(cid, {}) if state.get("partial") is Dictionary else {}
 	for card: Dictionary in raw.cards:
 		var id: String = str(card.id)
-		var done: bool = card_registered(cid, id)
+		var done: bool = registered.has(id) or linked.has(id)
 		if done: count += 1
-		var progress: int = card_progress(cid, id)
+		var progress: int = int(partial[id].get("progress", 0)) if not done and partial.has(id) else 0
 		if progress > 0: started += 1
-		var option: Dictionary = _shown_option(card, cid)
+		var option: Dictionary = _shown_option(card, cid) if registered.has(id) or partial.has(id) else card.items[0]
 		var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
 		var possible: Dictionary = {}
 		if not done and focus_match:
 			possible = _held_option(card.items,item_class_id,uid,cid,id) if registration_only else _cheap_option(card,item_class_id,uid,cid)
 		if registration_only: focus_match = not possible.is_empty()
 		if item_class_id > 0 and not possible.is_empty():option=possible; matches_held=true
-		cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":state.legacy_links.get(cid, {}).has(id),
+		cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":linked.has(id),
 			"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),"progress":progress})
 	return {"matches_held":matches_held,"row":{"id":cid,"owner":"item_book523","name":str(raw.name),"tab":str(raw.tab),"level":int(raw.level),"recommend":bool(raw.recommend),
 		"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"cards":cards,"effects":[],
@@ -249,6 +253,16 @@ var listed_projections: int = 0
 func listed_rows(tab_button: String) -> Array:
 	if not ready(): return []
 	_index_bag()
+	_update_listed()
+	if not _listed_tabs.has(tab_button):
+		var found: Array = []
+		for cid: String in _listed:
+			if tab_button == "Btn_All" or _listed[cid].tab_button == tab_button: found.append(_listed[cid].row)
+		_listed_tabs[tab_button] = found
+	return _listed_tabs[tab_button]
+
+## Brings the kept rows up to the present bag index and saved entries.
+func _update_listed() -> void:
 	var saved: Dictionary = {}
 	for section: String in ["registered","legacy_links","partial"]:
 		var entries: Variant = state.get(section)
@@ -278,12 +292,6 @@ func listed_rows(tab_button: String) -> Array:
 		_listed_tabs.clear()
 		listed_projections += again.size()
 		for cid: String in again: _listed[cid] = {"tab_button":str(again[cid].tab_button),"row":_projected_row(again[cid], 0, "", false).row}
-	if not _listed_tabs.has(tab_button):
-		var found: Array = []
-		for cid: String in _listed:
-			if tab_button == "Btn_All" or _listed[cid].tab_button == tab_button: found.append(_listed[cid].row)
-		_listed_tabs[tab_button] = found
-	return _listed_tabs[tab_button]
 
 static func _changed_keys(before: Dictionary, after: Dictionary) -> Array:
 	var changed: Array = []
@@ -331,13 +339,22 @@ func registrable_summary(load_tables: bool = true) -> Dictionary:
 	var found: Dictionary = {}
 	if source.ready and preserved_raw == null:
 		_index_bag()
-		for raw: Dictionary in source.tab_rows("Btn_All"):
-			var cid: String = str(raw.id)
-			for card: Dictionary in raw.cards:
-				if card_registered(cid, str(card.id)) or _cheap_option(card, 0, "", cid).is_empty(): continue
+		# Once the window listed its rows, only those of changed items are
+		# asked again; the menu's red dot reads their answer.
+		if not _listed.is_empty():
+			_update_listed()
+			for cid: String in _listed:
+				if not _listed[cid].row.cards.any(func(card: Dictionary) -> bool: return card.possible): continue
 				found[cid] = true
-				tabs[str(raw.tab_button)] = true
-				break
+				tabs[_listed[cid].tab_button] = true
+		else:
+			for raw: Dictionary in source.tab_rows("Btn_All"):
+				var cid: String = str(raw.id)
+				for card: Dictionary in raw.cards:
+					if card_registered(cid, str(card.id)) or _cheap_option(card, 0, "", cid).is_empty(): continue
+					found[cid] = true
+					tabs[str(raw.tab_button)] = true
+					break
 	var growth: bool = _growth96_registrable()
 	if growth: tabs["Btn_Level"] = true
 	if not found.is_empty() or growth: tabs["Btn_All"] = true
@@ -586,6 +603,8 @@ func _plain_stock(item_class_id: int) -> Dictionary:
 ## An alternative the bag holds at least one copy of (일부 등록), or {}.
 func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "", cid: String = "") -> Dictionary:
 	if not _bag_valid: _index_bag()
+	# Nearly every card asks for items the bag does not hold.
+	if not card.items.any(func(option: Dictionary) -> bool: return _bag.has(int(option.item_class_id))): return {}
 	var partial: Dictionary = partial_entry(cid, str(card.id)) if not cid.is_empty() else {}
 	for option: Dictionary in card.items:
 		if item_class_id>0 and int(option.item_class_id)!=item_class_id:continue
@@ -903,6 +922,10 @@ func link_legacy() -> int:
 	for cid: String in state.legacy_links:
 		for card: String in state.legacy_links[cid]:
 			for receipt: Variant in state.legacy_links[cid][card].get("legacy_receipt_ids", []): linked[str(receipt)] = true
+	# Nothing left to link: the names of every collection are not needed.
+	if not progress.progress.values().any(func(slots: Variant) -> bool:
+		return slots is Dictionary and slots.values().any(func(ids: Variant) -> bool:
+			return ids is Array and ids.any(func(id: Variant) -> bool: return not linked.has(str(id))))): return 0
 	var definitions: Dictionary = {}
 	for row: Dictionary in legacy.definitions(): definitions[str(row.get("id", ""))] = row
 	var names: Dictionary = {}
