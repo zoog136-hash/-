@@ -1159,8 +1159,13 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	# also starts a buff, a stack or a follow-up.
 	var self_vitals: bool = mode in ["heal","convert","cleanse"] and not area and not local_effect and not dash_end.is_finite() \
 		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
-	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
-	var spending: Variant = {} if area_has_materials or self_has_materials else null
+	# An attack registered on a target, single or around it, pays the same; its
+	# impact publishes what the hit changes.
+	var aimed: bool = registers and not area and not dash_end.is_finite() and kept_buffs.is_empty() \
+		and skill.get("source_next523",{}).is_empty() and _aimed_cast_pays_only(skill) and world.has_method("_try_publish_skill_material_hud")
+	var light: bool = self_vitals or aimed
+	var light_has_materials: bool = light and not skill.get("items", {}).is_empty()
+	var spending: Variant = {} if area_has_materials or light_has_materials else null
 	var stage: int = FRAME_HITCH.now()
 	var paid: bool = spend(skill, spending, area_quote)
 	stage = FRAME_HITCH.detail_next("cast.pay", stage)
@@ -1177,17 +1182,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if not skill.has("stage_spell523"): set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	# A plain single-target cast pays only vitals. The damage and status
-	# callbacks still publish their own changes at impact.
-	var direct: bool = mode == "attack" and registers and not area and not local_effect \
-		and str(skill.get("shape","single")) == "single" and not dash_end.is_finite() \
-		and skill.get("items",{}).is_empty() and skill.get("source_next523",{}).is_empty() \
-		and kept_buffs.is_empty() and world.has_method("_try_publish_skill_material_hud")
-	var concealed_before: bool = (area or direct or self_vitals) and world.is_player_concealed()
-	self_vitals = self_vitals and not concealed_before and (not self_has_materials or spending.get("native_material_only", false))
-	var self_before: Array = _shown_effects() if self_vitals else []
-	direct = direct and not concealed_before
-	var paid_revision: int = world.ownership_revision if direct else -1
+	var concealed_before: bool = (area or light) and world.is_player_concealed()
+	light = light and not concealed_before and (not light_has_materials or spending.get("native_material_only", false))
+	var shown_before: Array = _shown_effects() if light else []
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
@@ -1274,26 +1271,23 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
-	var stacks_before: int = hash(stacks) if light_area_hud or direct else 0
-	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
-	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
+	var stacks_before: int = hash(stacks) if light_area_hud else 0
+	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud else 0
+	var npc_buffs_before: int = world.player_npc_buff_signature() if light_area_hud and native_material_only else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
 	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	stage = FRAME_HITCH.detail_next("cast.effects", stage)
-	# A direct self effect can publish the live stats and paid materials
-	# without refolding the bag or refreshing unrelated card ownership.
-	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
-		if direct:
-			if paid_revision != world.ownership_revision or npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
-				world._update_hud()
-		elif not native_material_only:
+	# Such a cast can publish the live stats and paid materials without
+	# refolding the bag or refreshing unrelated card ownership.
+	if light_area_hud and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
+		if not native_material_only:
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
 			world._update_hud()
-	elif self_vitals and self_before == _shown_effects() and world._try_publish_skill_material_hud():
+	elif light and shown_before == _shown_effects() and world._try_publish_skill_material_hud():
 		pass
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
@@ -1305,6 +1299,12 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
+
+## False for an attack record that does something to the caster as it is cast
+## (reference_combat523.apply_cast_effects, temporary_buff).
+static func _aimed_cast_pays_only(skill: Dictionary) -> bool:
+	return not PUBLIC_COMBAT.uses_local_effect(skill) \
+		or not (skill.has("reference_self_buff") or skill.has("reference_deck") or skill.has("reference_cleanse"))
 
 ## The timed effects the shown stats are built from.
 func _shown_effects() -> Array:
