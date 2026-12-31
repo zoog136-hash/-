@@ -415,6 +415,16 @@ func complete_instantly(quest_id: String, level: int, now: int = -1) -> Dictiona
 	claimed[quest_id] = true
 	return {"ok":true, "title":str(quest["title"]), "rewards":(quest["rewards"] as Dictionary).duplicate(true)}
 
+## Whether `saved` is what the exclusion rule writes for this item. The reward
+## plan writes it from the original row, so its source_value is the item's own
+## name ("[튜토리얼][화폐] 뽑기용 화폐"); the rule asked by ID alone writes the
+## marker or the declared name. Both come from one rule: it is asked again with
+## the saved name, and every other field has to be its answer.
+static func _same_exclusion(item_class_id: int, saved: Variant) -> bool:
+	if not saved is Dictionary or not saved.get("source_value") is String: return false
+	var expected: Dictionary = preload("res://scripts/quests/source_dummy523.gd").evidence_fields("ItemClass",item_class_id,saved.source_value)
+	return not expected.is_empty() and JSON.parse_string(JSON.stringify(expected)) == JSON.parse_string(JSON.stringify(saved))
+
 static func validate_saved_state(saved: Variant) -> String:
 	if not saved is Dictionary: return "퀘스트 저장 형식 오류"
 	if int(saved.get("schema_version",1)) not in [1,2]: return "지원하지 않는 퀘스트 저장 버전"
@@ -458,8 +468,7 @@ static func validate_saved_state(saved: Variant) -> String:
 				if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)) or value<1 or value>9007199254740991:return "원본 더미 제외 보상 ID 오류"
 			if excluded_ids.has(int(entry.reward_id)):return "원본 더미 제외 보상 중복 오류"
 			excluded_ids[int(entry.reward_id)]=true
-			var expected: Dictionary=preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(entry.get("item_class_id",0)))
-			if expected.is_empty() or JSON.parse_string(JSON.stringify(expected))!=JSON.parse_string(JSON.stringify(entry.get("evidence"))):return "원본 더미 선언 근거 불일치 · 제외 기록 보존"
+			if not _same_exclusion(int(entry.get("item_class_id",0)),entry.get("evidence")):return "원본 더미 선언 근거 불일치 · 제외 기록 보존"
 	var ledger: Variant = saved.get("repeats",{})
 	if not ledger is Dictionary or ledger.size()>20000: return "반복 퀘스트 기록 형식 오류"
 	for id: Variant in ledger:

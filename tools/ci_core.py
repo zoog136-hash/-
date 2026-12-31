@@ -719,6 +719,8 @@ CHECKS = [
     ('quest_text_window_test', []),
     ('menu_page_reuse_test', []),
     ('quest_category_entries_test', []),
+    ('quest_excluded_reward_main_test', []),
+    ('quest_source523_main_test', []),
     ('quest_category_record_reads_test', []),
     ('player_skills523_policy_test', []),
     ('core_runtime_save_test', []),
@@ -1681,6 +1683,9 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Take quests, save and load again: their own profile.
+    'quest_excluded_reward_main_test',
+    'quest_source523_main_test',
     # The player's loading route from the title through the lobby: a save
     # left by an earlier check makes the lobby offer MigrateLegacy instead of
     # its roster (pack CI 50938428624), so it needs its own empty profile.
@@ -3646,6 +3651,8 @@ def main():
                       'quest_text_window_test':'QUEST_TEXT_WINDOW_RESULT',
                       'menu_page_reuse_test':'MENU_PAGE_REUSE_RESULT',
                       'quest_category_entries_test':'QUEST_CATEGORY_ENTRIES_RESULT',
+                      'quest_excluded_reward_main_test':'QUEST_EXCLUDED_REWARD_RESULT',
+                      'quest_source523_main_test':'QUEST523_MAIN_RESULT',
                       'quest_category_record_reads_test':'QUEST_CATEGORY_RECORD_READS_RESULT',
                       'player_skills523_policy_test':'SKILLS523_POLICY_RESULT',
                       'core_runtime_save_test':'CORE_RUNTIME_SAVE_RESULT',
