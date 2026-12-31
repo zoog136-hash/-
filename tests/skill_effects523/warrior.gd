@@ -27,6 +27,9 @@ func run(test) -> void:
 	all_awakenings()
 	runaway()
 	runaway_by_asura()
+	chain_grab()
+	chain_pull()
+	parry_rows()
 
 func learn(names: Array) -> void: t.arrange(names, "체인소드")
 
@@ -64,7 +67,7 @@ func control(name: String, spell: int, kind: String, axis: int) -> Dictionary:
 	b.near(odds.call(boss), base * float(t.skills.status.rules.boss_chance_factor), name + " on a boss")
 	boss.status_immunities = [kind]
 	t.check(not t.skills.status.can_affect(skill, boss), name + ": an immune boss stays immune")
-	t.check(not skill.has("stages523") and not str(skill.desc).contains("추정") and str(skill.desc).contains("%d%% 확률" % roundi(base * 100.0)), "%s says what it does: %s" % [name, skill.desc])
+	t.check(skill.has("stages523") == not is_nan(b.spell(spell, "SuccessChangeSpellClassID")) and str(skill.desc).contains("다시 누르면") == skill.has("stages523") and not str(skill.desc).contains("추정") and str(skill.desc).contains("%d%% 확률" % roundi(base * 100.0)), "%s says what it does: %s" % [name, skill.desc])
 	return skill
 
 func binds(name: String, target: TwilightMonster, base: float, timer: String) -> void:
@@ -91,7 +94,8 @@ func grab() -> void:
 	whole = target.hp
 	t.check(b.cast_until(GRAB, target, func() -> bool: return target.is_held()), "썬더 그랩(임팩트) holds")
 	t.check(target.hp == whole and is_nan(b.spell(64961, "SpellDamageBase")), "and does no damage")
-	t.check(t.skills.stages.is_empty(), "no chain grab opens by itself")
+	t.check(int(t.skills.stages[str(t.record(GRAB).id)].skill.stage_spell523) == 64911, "and opens its chain grab")
+	t.skills.stages.clear()
 	taken(target, 52962, GRAB)
 	b.live(target, 7.0)
 	t.check(not target.is_held() and t.skills.received_damage(1000, target, "melee") == 1000, "the hold and its damage rows end together")
@@ -540,4 +544,92 @@ func runaway_by_asura() -> void:
 	t.check(behind.aggro_remaining == 0.0, "whoever was after the caster lets go")
 	t.check([t.skills.stat("stunResistance"), t.skills.stat("fearResistance"), t.skills.stat("atk")] == [before[0] + 20.0, before[1] + 20.0, before[2]], "97302: stun and fear resistance 20 %")
 	t.check(float(t.world.active_skill_buffs[ASURA].remaining) == b.spell(123762, "SpellBuffDuration"), "for 6 s")
+	t.world.active_skill_buffs.clear()
+
+## 체인 그랩: 66753 after 브레스 스턴, 64911 / 124072 after 썬더 그랩(임팩트): the
+## next press within 3 s draws the target one cell before the caster.
+func chain_grab() -> void:
+	for case: Array in [[[BREATH], BREATH, 123682], [[GRAB, IMPACT], GRAB, 64961]]:
+		learn(case[0])
+		var name: String = case[1]
+		var id: String = str(t.record(name).id)
+		var target: TwilightMonster = foe("", 0, 60) # held or stunned nearly always
+		var opened: Array = [0, 0, 0, 0]
+		for kind: String in ["", "immune"]:
+			if kind == "immune": target.status_immunities = ["stun", "hold"]
+			for i: int in 300:
+				t.skills.status.clear()
+				target.stun_remaining = 0.0
+				target.hold_remaining = 0.0
+				t.skills.stages.clear()
+				b.cast_full(name, target)
+				var landed: bool = target.is_stunned() or target.is_held()
+				opened[0 if landed else 2] += 1
+				if t.skills.stages.has(id):
+					opened[1 if landed else 3] += 1
+					var next: int = int(t.skills.stages[id].skill.stage_spell523)
+					if next != int(b.spell(case[2], ("Success" if landed else "Fail") + "ChangeSpellClassID")): t.check(false, "%s opens %d" % [name, next]); return
+		t.evidence["체인 그랩 after " + name] = opened
+		t.check(opened[0] > 200 and opened[1] == opened[0] and absf(opened[3] / float(opened[2]) - b.spell(case[2], "FailChangeSpellProbability") / 1000000.0) < 0.1, "always after a success, 40 %% after a failure: %s" % [opened])
+		target.free()
+		target = foe("", 0, 60)
+		target.global_position = t.ground + Vector2(200, 0)
+		t.world.player.global_position = t.ground
+		t.skills.stages.clear()
+		t.check(b.cast_until(name, target, func() -> bool: return t.skills.stages.has(id)), name + " opens it from afar")
+		var row: Dictionary = b.SOURCE.row("SpellClass", int(t.skills.stages[id].skill.stage_spell523))
+		t.check(is_equal_approx(float(t.skills.stages[id].left), float(row.CastDelay) / 1000.0) and bool(t.skills.stages[id].by_hand) and t.skills.stage_skill(t.record(name), true).is_empty(), "for 3 s, and AUTO leaves it alone")
+		t.world.selected_monster = null
+		target.global_position = t.ground + Vector2(900, 0)
+		t.check(not t.cast(name) and t.world.player.global_position == t.ground and t.skills.stages.has(id), "not without a target, and nobody dashes")
+		t.world.inventory["명예 코인"] = 200
+		t.world.hp = 1000
+		t.world.skill_global_cooldown = 0.0
+		target.global_position = t.ground + Vector2(200, 0)
+		t.check(t.cast(name, target, true), "pressed again")
+		t.check(target.global_position.distance_to(t.world.player.global_position) < 40.0 and t.world.hp == 1000 - int(row.HPCost) and 200 - int(t.world.inventory["명예 코인"]) == int(row.SpellMaterialItemAmount) and not t.skills.stages.has(id), "it stands before the caster for %d HP and %d 명예 코인: %.0f px" % [row.HPCost, row.SpellMaterialItemAmount, target.global_position.distance_to(t.world.player.global_position)])
+		target.free()
+	learn([GRAB])
+	var plain: TwilightMonster = foe()
+	for i: int in 30: b.cast_full(GRAB, plain)
+	t.check(t.skills.stages.is_empty(), "썬더 그랩 alone has none")
+
+## 체인소드 마스터리(임팩트) ON 97092: every 4 s an attack draws the monsters 3 to
+## 6 cells away.
+func chain_pull() -> void:
+	const NAME := "체인소드 마스터리 (임팩트)"
+	learn(["체인소드 마스터리", NAME])
+	t.world.player.global_position = t.ground
+	var record: Dictionary = t.record(NAME)
+	var id: String = str(record.id)
+	t.check(t.world._current_attack_range_cells() == 4 and t.skills.stat("meleeHit") > 0.0 and record.has("switch523") and not t.skills.original_procs.is_on(id), "the mastery counts, the pull starts OFF")
+	var struck = t.spawn(Vector2(40, 0))
+	var crowd: Array = []
+	for i: int in 6: crowd.append(t.spawn(Vector2.from_angle(TAU * i / 6.0) * (180.0 + 15.0 * i)))
+	var inside = t.spawn(Vector2(0, 100))
+	var beyond = t.spawn(Vector2(0, 320))
+	var boss = t.spawn(Vector2(-160, 10))
+	boss.is_boss = true
+	var places: Array = crowd.map(func(actor) -> Vector2: return actor.global_position)
+	t.attack(struck)
+	t.check(crowd.map(func(actor) -> Vector2: return actor.global_position) == places, "OFF nothing moves")
+	t.check(t.skills.cast(record, true) and t.skills.original_procs.is_on(id), "switched ON: %s" % t.world.hud.message_label.text)
+	var kept: Array = [inside.global_position, beyond.global_position, boss.global_position]
+	for i: int in 40:
+		t.attack(struck)
+		if float(t.world.skill_cooldowns.get("proc523:" + id + ":0", 0)) > 0.0: break
+	var pulled: Array = crowd.filter(func(actor) -> bool: return actor.global_position.distance_to(t.ground) < 40.0)
+	t.evidence["체인소드 마스터리(임팩트) pulls"] = pulled.size()
+	t.check(pulled.size() == 4 and pulled.all(func(actor) -> bool: return actor.hp == actor.max_hp - 1), "the four nearest, for one point: %d" % pulled.size())
+	t.check([inside.global_position, beyond.global_position, boss.global_position] == kept, "not one within 3 cells, beyond 6, or a boss")
+	t.check(is_equal_approx(float(t.world.skill_cooldowns["proc523:" + id + ":0"]), float(b.SOURCE.row("SpellClass", 123962).CastDelay) / 1000.0), "again after 4 s")
+	t.skills.toggles.clear()
+
+## 패링: BuffClass 76308 while it is learned, 75868 while it is on.
+func parry_rows() -> void:
+	learn([PARRY])
+	var read := func() -> Array: return ["stunResistance", "holdResistance", "fearResistance", "ignoreDamageMotion", "slowResistPct"].map(func(key: String) -> float: return t.skills.stat(key))
+	t.check(read.call() == [b.buff(76308, "SpecialResistance", 6) / 10000.0, 0.0, 0.0, 0.0, 0.0], "learned: %s" % [read.call()])
+	t.check(t.cast(PARRY), "패링 is on")
+	t.check(read.call() == [(b.buff(76308, "SpecialResistance", 6) + b.buff(75868, "SpecialResistance", 6)) / 10000.0, b.buff(75868, "SpecialResistance", 7) / 10000.0, b.buff(75868, "SpecialResistance", 8) / 10000.0, b.buff(75868, "IgnoreDamageMotionDelay"), b.buff(75868, "IgnorePercentOfMoveSpeedDecrease") / 10000.0], "on: %s" % [read.call()])
 	t.world.active_skill_buffs.clear()
