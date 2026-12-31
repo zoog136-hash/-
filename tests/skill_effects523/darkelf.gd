@@ -5,7 +5,8 @@ func run(t) -> void:
 	shadow_shock(t)
 
 ## 쉐도우 쇼크 6283: every 40th landed attack (BuffClass 21713) runs 6293, its damage,
-## its stun of 3-4 s and the AC of BuffClass 21723. The count is an estimate.
+## its stun of 3-4 s and the AC of BuffClass 21723. That
+## the 40 of its row is the "certain number of landed attacks" of the notice is an estimate.
 func shadow_shock(t) -> void:
 	t.arrange(["쉐도우 쇼크"], "이도류")
 	var enemy = t.spawn(Vector2(64, 0))
