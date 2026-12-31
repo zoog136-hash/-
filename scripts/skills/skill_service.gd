@@ -888,7 +888,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var target: TwilightMonster = null
 	var dash_only := false
 	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
-	if mode in ["attack", "status", "turn_undead"] and not ground_area:
+	# TargettingType 34, "술자가 바라보는 방향" (대시 17514): whoever is selected.
+	if bool(skill.get("reference_dash_only", false)) and int(catalog.source523.profiles.get(str(skill.id), {}).get("row", {}).get("TargettingTypeID", 0)) == 34: dash_only = true
+	elif mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
 			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
 		if not is_instance_valid(target) or target.dead:
@@ -1396,6 +1398,8 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 			# 데스 샷: only its second shot 44302 has the stun rows.
 			if bool(skill.get("status_on_last_hit", false)) and hit < hits - 1:
 				for field: String in ["status", "source_debuff"]: hit_skill.erase(field)
+			# 래피드 샷(트루퍼): its NextSpellClassID 60144 runs once, after the last shot.
+			if bool(skill.get("tail_on_last_hit", false)) and hit < hits - 1: hit_skill.erase("approx_tail523")
 		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
@@ -3568,7 +3572,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 		"heal":
 			if Status.needs_cleanse(world.player, skill.get("statuses", [])): return true
 			return not _cleanse_only(skill) and float(world.hp) / float(world._effective_max_hp()) <= float(skill.get("auto_hp_threshold", .65))
-		"convert": return float(world.mp) / float(world._effective_max_mp()) <= .35 and float(world.hp) / float(world._effective_max_hp()) > .55
+		"convert": return float(world.mp) / float(world._effective_max_mp()) <= .35 and (int(skill.get("hp", 0)) <= 0 or float(world.hp) / float(world._effective_max_hp()) > .55)
 		"cleanse": return world.player.is_poisoned()
 		"detect": return not estimated_nodes.hidden_targets(skill).is_empty()
 		"attack":
