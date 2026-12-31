@@ -889,7 +889,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var dash_only := false
 	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
 	# TargettingType 34, "술자가 바라보는 방향" (대시 17514): whoever is selected.
-	if bool(skill.get("reference_dash_only", false)) and int(catalog.source523.profiles.get(str(skill.id), {}).get("row", {}).get("TargettingTypeID", 0)) == 34: dash_only = true
+	if str(skill.get("id", "")) == FACING_DASH: dash_only = true
 	elif mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
 			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
@@ -1006,6 +1006,7 @@ func _turn_off_on_retry(record: Dictionary) -> bool:
 ## The cast of a press with nothing selected (NoTargetTransformSpellClassID
 ## 114532, 117774, or a move that needs no target, IgnoreSelectSigleObjectTarget):
 ## CastRange cells ahead, with that spell's cost, reuse delay and self buffs.
+const FACING_DASH: String = "lmref_6e19a7d5eb0b5b38"
 func _forward_cast(skill: Dictionary) -> Dictionary:
 	var spell_id: int = int(skill.get("no_target523", 0))
 	if spell_id <= 0: return {}

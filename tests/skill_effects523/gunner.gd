@@ -228,6 +228,8 @@ func rapid_shot() -> void:
 
 ## 대시 17514, TargettingType 34: where the caster looks, whoever is selected.
 func dash_direction() -> void:
+	t.check(int(t.SOURCE.row("SpellClass", 17514).TargettingTypeID) == 34, "17514 has no target")
+	t.check(str(t.record("대시").id) == t.skills.FACING_DASH, "the 대시 of 17514")
 	for line: Array in [[["대시"], 105411], [["대시", "대시(트루퍼)"], 60563]]:
 		rows.as_class(JOB, line[0], "라이플")
 		var world: Node = t.world
