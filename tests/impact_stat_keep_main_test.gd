@@ -6,9 +6,11 @@ extends "res://tests/player_hit_worn_hold_main_test.gd"
 ## between two of its monsters, announced or not, or one of them dies.
 ## --bench=1 prints desktop timings of both ways in turn (not phone timings).
 const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const MONSTERS := 6
 var crowd: Array[TwilightMonster] = []
 var service: Object
+var evidence: Dictionary = {}
 
 func storm(changes: Dictionary = {}) -> Dictionary:
 	var skill: Dictionary = {"id":"test_storm", "name":"시험 폭풍", "class":"공용", "mode":"attack", "attack_type":"magic", "shape":"target_circle", "aimed523":true,
@@ -16,8 +18,16 @@ func storm(changes: Dictionary = {}) -> Dictionary:
 	skill.merge(changes, true)
 	return skill
 
-## Without an installed map nothing is in sight: open ground around the player.
+## On the installed map, clear ground from its own cells: anything in sight of
+## the player is asked there. Without one nothing is in sight: open ground.
 func ground() -> void:
+	var ring: Array = []
+	for index: int in MONSTERS: ring.append(Vector2(40, 0).rotated(index * TAU / MONSTERS))
+	if world.field_map != null:
+		var spot: Vector2 = POSITIONS.combat(world, ring)
+		ck(spot.is_finite(), "combat ground on the installed map")
+		if spot.is_finite(): world.player.global_position = spot
+		return
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(-16, -16, 48, 48)
 	grid.cell_size = Vector2.ONE * world.tile_size
@@ -126,6 +136,7 @@ func behavior() -> void:
 				if seed_value == 1 and kind == "spell": seen[name] = [kept[12], kept[13], kept[14], kept[15]]
 	ck(struck > 0 and missed > 0, "hits and misses are covered: %d / %d" % [struck, missed])
 	var real: Array = cases.keys().filter(func(name: String) -> bool: return seen[name] != seen["plain"])
+	evidence.merge({"installed_map":world.field_map != null, "hits":struck, "misses":missed, "changes_that_move_stats":real.size()})
 	ck(real.size() >= 6, "the changes between two monsters move stats: %s" % [real])
 	# One of them dies: its rewards come in the middle of the impact.
 	for dying: int in range(0, MONSTERS):
@@ -134,6 +145,7 @@ func behavior() -> void:
 			var kept: Array = strike(seed_value, storm(), true, 0, Callable(), dying)
 			equal_result(kept, anew, "monster %d dies, seed %d: the same rolls, rewards and result" % [dying, seed_value])
 	sharing()
+	print("IMPACT_STAT_KEEP_EVIDENCE ", JSON.stringify(evidence))
 
 ## The scopes of one impact really share, and what they share is dropped.
 func sharing() -> void:
