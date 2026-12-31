@@ -276,6 +276,8 @@ func _stage() -> Dictionary:
 	_first_opening=false
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
+	# The background under Img_bg_Event, authored hidden and never shown.
+	spec["FullFrameType_A/Img_bg1"]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Btn_Sell_On"]={"visible":true,"activate":Callable(self,"_batch_requested").bind("bag")}
 	spec["Btn_Confirm_On"]={"visible":true,"activate":Callable(self,"_batch_requested").bind("store")}
