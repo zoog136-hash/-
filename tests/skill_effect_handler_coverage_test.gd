@@ -528,9 +528,13 @@ func live_all() -> void:
 			if not c.owned(r) or ALLOWLIST.has(str(r.id)): continue
 			var res: Dictionary = c.resolve(r)
 			var mode: String = str(res.get("mode",""))
-			if RULES.is_passive(res) and not service.stackable.handles(res):
+			if RULES.shown_passive(res) and not service.stackable.handles(res):
 				counts.passive += 1
 				var ok: bool = passive_has_effect(r, res)
+				if res.has("reference_always_on"): # worn as a buff without a press
+					service._keep_always_on()
+					ok = world.active_skill_buffs.has(str(r.name))
+					world.active_skill_buffs.erase(str(r.name))
 				if ok: counts.measured += 1
 				else: silent.append("%s %s(%s) passive %s %s" % [job, str(r.name), str(r.id), mode, str(res.get("stats",{}))])
 				continue

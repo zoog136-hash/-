@@ -16,6 +16,11 @@ static func effect_kind(skill: Dictionary) -> String:
 static func is_passive(skill: Dictionary) -> bool:
 	return str(skill.get("activation", "active")).strip_edges().to_lower() == "passive"
 
+## Shown as a passive: also 카운터 리벤지, always on, whose slot is only pressed
+## for the strike an evasion opens (skill_service._keep_always_on).
+static func shown_passive(skill: Dictionary) -> bool:
+	return is_passive(skill) or bool(skill.get("reference_always_on", false))
+
 static func has_target(effect: String) -> bool:
 	return TARGET_EFFECTS.has(effect)
 

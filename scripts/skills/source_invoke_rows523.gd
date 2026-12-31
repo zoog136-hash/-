@@ -216,9 +216,9 @@ func expire_spell(buff_id: int) -> int:
 
 ## The follow-up an evasion opens under a buff (PassiveCastSpellClassID, 카운터
 ## 리벤지(다크로드) 56964 -> 88902): {spell, seconds it stays open, reuse}, from its
-## SpellCounterRevengeCategory row. Only one that leaves more than its damage: the
-## swords of the lower tiers (88882, 88892) grow with the evaded damage, and no
-## row says how.
+## SpellCounterRevengeCategory row. The swords of the lower tiers (88882, 88892)
+## strike for their own rows (99 + 1 and the weapon): they also grow with the
+## evaded damage, but no row says how, so that part is left out.
 func evade_stage(spell: int) -> Dictionary:
 	_check()
 	if _evade_stages.has(spell): return _evade_stages[spell]
@@ -227,7 +227,7 @@ func evade_stage(spell: int) -> Dictionary:
 	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)
 	var cast: int = int(values.get("PassiveCastSpellClassID", 0))
 	var rule: Dictionary = SOURCE_ROWS.row("SpellCounterRevengeCategory", int(values.CounterRevenge)) if cast > 0 and values.has("CounterRevenge") else {}
-	if not rule.is_empty() and rule.get("AutoEmit") == false and _owner.get_ref()._chain_spells(cast).size() > 1:
+	if not rule.is_empty() and rule.get("AutoEmit") == false:
 		result = {"spell":cast, "seconds":float(rule.EmitTimeout) / 1000.0, "reuse":float(rule.NextActivateCoolTime) / 1000.0}
 	_evade_stages[spell] = result
 	return result
