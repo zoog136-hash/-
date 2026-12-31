@@ -11,6 +11,8 @@ const MONSTERS := 6
 var crowd: Array[TwilightMonster] = []
 var service: Object
 var evidence: Dictionary = {}
+var need: int = 1000
+var blessing: Dictionary = {}
 
 func storm(changes: Dictionary = {}) -> Dictionary:
 	var skill: Dictionary = {"id":"test_storm", "name":"시험 폭풍", "class":"공용", "mode":"attack", "attack_type":"magic", "shape":"target_circle", "aimed523":true,
@@ -40,12 +42,19 @@ func begin(seed_value: int, dying: int) -> void:
 	restore(seed_value)
 	service.stacks.clear()
 	AURA.reset(world)
-	world.level = 60; world.experience = 0; world.exp_need = 1000; world.gold = 1000
+	world.level = 60; world.experience = 0; world.exp_need = need; world.gold = 1000
 	world.stat_points = 0; world.attack_power = 50; world.defense = 10
+	# What a kill pays for and earns besides those.
+	if blessing.is_empty(): blessing = world.ain_service.export_state().duplicate(true)
+	world.ain_service.import_state(blessing.duplicate(true))
+	world.ai_users.state.set_alignment(world.AI_USER_STATE.PLAYER, 100)
 	world._invalidate_equipment_static()
 	world.max_hp = 9000; world.max_mp = 3000; world.hp = 5000; world.mp = 1000
 	for index: int in crowd.size():
 		var monster: TwilightMonster = crowd[index]
+		if monster.get_parent() != world.monsters_root: monster.reparent(world.monsters_root, true)
+		world.monsters_root.move_child(monster, -1) # An area hits them in this order.
+		monster.remove_meta("rewarded_life_id")
 		monster.dead = false; monster.visible = true
 		monster.max_hp = 2000000000; monster.hp = 1 if index == dying else 2000000000
 		monster.mp = 1000
@@ -138,12 +147,22 @@ func behavior() -> void:
 	var real: Array = cases.keys().filter(func(name: String) -> bool: return seen[name] != seen["plain"])
 	evidence.merge({"installed_map":world.field_map != null, "hits":struck, "misses":missed, "changes_that_move_stats":real.size()})
 	ck(real.size() >= 6, "the changes between two monsters move stats: %s" % [real])
-	# One of them dies: its rewards come in the middle of the impact.
+	# One of them dies: its rewards come in the middle of the impact, a level too.
+	for monster: TwilightMonster in crowd: monster.died.connect(world._on_monster_died)
+	var rewarded: int = 0
+	var leveled: int = 0
 	for dying: int in range(0, MONSTERS):
 		for seed_value: int in range(1, 5):
+			# The next kill of the same crowd needs one experience for a level.
+			need = 1 if seed_value % 2 == 0 else 1000
 			var anew: Array = strike(seed_value, storm(), false, 0, Callable(), dying)
 			var kept: Array = strike(seed_value, storm(), true, 0, Callable(), dying)
 			equal_result(kept, anew, "monster %d dies, seed %d: the same rolls, rewards and result" % [dying, seed_value])
+			rewarded += int(kept[5] > 0 or kept[4] > 60)
+			leveled += int(kept[4] > 60)
+	need = 1000
+	evidence.merge({"kills_with_rewards":rewarded, "kills_with_a_level":leveled})
+	ck(rewarded >= 12 and leveled >= 6, "kills pay rewards and levels: %d, %d" % [rewarded, leveled])
 	sharing()
 	print("IMPACT_STAT_KEEP_EVIDENCE ", JSON.stringify(evidence))
 
