@@ -12195,9 +12195,14 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	)
 	experience = int(migrated_exp["experience"])
 	exp_need = int(migrated_exp["exp_need"])
-	hp = int(data.get("hp", hp))
+	# Reading a stat or dropping a saved buff on the way cuts HP and MP to the
+	# maximum known at that moment, before cards, collections and equipment are
+	# back. The saved numbers are therefore applied again once all of them are.
+	var saved_hp: int = int(data.get("hp", hp))
+	var saved_mp: int = int(data.get("mp", mp))
+	hp = saved_hp
 	max_hp = maxi(1, int(data.get("max_hp", max_hp)))
-	mp = int(data.get("mp", mp))
+	mp = saved_mp
 	max_mp = maxi(0, int(data.get("max_mp", max_mp)))
 	hp_recovery_elapsed = clampf(float(data.get("hp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
 	mp_recovery_elapsed = clampf(float(data.get("mp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
@@ -12385,8 +12390,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_restore_equipped_visuals()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
 	_refresh_skill_stealth_visual()
-	hp = clampi(hp, 0, _effective_max_hp())
-	mp = clampi(mp, 0, _effective_max_mp())
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	var map_id: String = str(data.get("map_id", active_map_id))
 	if not maps_by_id.has(map_id):
 		map_id = active_map_id
@@ -12426,6 +12431,10 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
 		original_skills.original_procs.carry_switches()
+	# With the switches and shields back every maximum is final. A buff that ran
+	# out while the game was closed is gone from it, and cuts here.
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	if (source_dungeon_runs.has_experience_award() or dungeon_play.has_experience_award()) and experience >= exp_need: _check_level_up()
 	halphas_star.combat.restore_player()
 	titles.reconcile_powder_stock()
