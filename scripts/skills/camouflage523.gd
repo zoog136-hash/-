@@ -73,15 +73,17 @@ func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
 	buff[MARK] = _view.get_instance_id()
 	_view.begin(service, skill, plan.after, target)
 	world.player.add_child(_view)
-	if plan.release: _release_pursuers(world)
+	if plan.release: release_pursuers(world)
 	if plan.reset:
 		if is_instance_valid(world.world_interactions): world.world_interactions.clear_selection()
 		world.selected_monster = null
 		world.auto_target = null
 	return true
 
-## Everyone who is after the player lets go once.
-static func _release_pursuers(world: Node) -> void:
+## Everyone who is after the player lets go once. `stops`: a strike already
+## begun is broken off too (카므플라주 only: no row or text of the other spells
+## says so, and a boss would lose the reuse time it has paid).
+static func release_pursuers(world: Node, stops: bool = true) -> void:
 	for monster: Node in world.monsters_root.get_children():
 		if not monster is TwilightMonster or monster.dead: continue
 		if bool(monster.get_meta("is_player_combatant", false)):
@@ -91,7 +93,7 @@ static func _release_pursuers(world: Node) -> void:
 		monster.taunt_remaining = 0.0
 		if monster._boss_foes != null: monster._boss_foes.hits.erase(monster._boss_foes.PLAYER)
 		if monster.ai_user_foe != null: continue
-		monster.motion.cancel_attack()
+		if stops: monster.motion.cancel_attack()
 		monster._stop_chasing_concealed_player()
 
 ## The player's own look back at once, without what follows the end (a load).

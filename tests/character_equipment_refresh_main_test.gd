@@ -1,5 +1,6 @@
 extends "res://tests/character_equipped_tap_detail_main_test.gd"
 ## Separate, blank profile. Use installed 523/UI52 and the normal Main entry.
+const SLOTS=preload("res://scripts/ui/original_ui/source_main_character_equipment_bindings.gd")
 const VIEW=preload("res://scripts/ui/original_ui/source_main_character_view.gd")
 
 func run() -> void:
@@ -29,6 +30,10 @@ func run() -> void:
 	await frames()
 	print("EQUIP_REFRESH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+func enhance_shown(view: RefCounted, slot: String) -> String:
+	var node: Node2D=view._live_slots[slot].slot.source_nodes.get(SLOTS.AMOUNT)
+	return str(node.get_meta("source_text").original_options.text) if node!=null and node.visible else ""
 
 func probe(controller: Node) -> void:
 	var ref:=await equip_weapon()
@@ -136,8 +141,26 @@ func probe(controller: Node) -> void:
 	w._equip_reference_in_slot(ref,"weapon")
 	await frames()
 	check(is_instance_valid(button_for(view._scene,"activate",["weapon"])) and is_instance_valid(sibling) and view._scene.get_instance_id()==start_root,"re-equip changes only the weapon")
+	# The worn item's +N on the original gold Text_Amount, only in its slot.
+	var id: String=ref.get_slice("@@@",1)
+	var worn_slot: Node2D=view._live_slots.weapon.slot
+	var helmet_text: Node=view._live_slots.helmet.slot.source_nodes[SLOTS.AMOUNT]
+	check(int(w.item_instances[id].get("level",0))==0 and enhance_shown(view,"weapon")=="" and enhance_shown(view,"helmet")=="","+0 and an empty slot show no number")
+	for level: int in [7,10,0,8]:
+		w.item_instances[id]["level"]=level
+		w.mark_ownership_changed()
+		w._update_hud()
+		check(enhance_shown(view,"weapon")==("+%d" % level if level>0 else ""),"an open page follows +%d: %s" % [level,enhance_shown(view,"weapon")])
+	check(view._live_slots.weapon.slot==worn_slot and view._live_slots.helmet.slot.source_nodes[SLOTS.AMOUNT]==helmet_text and not helmet_text.visible and view._scene.get_instance_id()==start_root,"only the weapon's number changed")
+	w._unequip_item_reference(ref)
+	w._update_hud()
+	check(enhance_shown(view,"weapon")=="","an emptied slot drops the number")
+	w._equip_reference_in_slot(ref,"weapon")
+	w._update_hud()
+	check(enhance_shown(view,"weapon")=="+8","and shows it again when worn")
 	controller.close_character()
 	hud.open_character()
+	check(enhance_shown(view,"weapon")=="+8","a reopened window shows it at once")
 	# Read as it opens: the entrance is 12 frames of the original clip, over
 	# within three slow frames.
 	check(controller.character_is_open() and view._scene.get_instance_id()!=start_root and view._scene.playback_status().playing,"real reopen plays entrance")

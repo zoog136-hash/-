@@ -701,7 +701,7 @@ func _refresh_stages() -> bool:
 
 func _choose_stages(stages: Dictionary) -> bool:
 	_next.erase("roots")
-	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, _stage_basis[1], _stage_basis[2], _stage_basis[3]])
+	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, stages.plain, _stage_basis[1], _stage_basis[2], _stage_basis[3]])
 	if key == int(_next.get("key", _stage_key)): return false
 	_next = {}
 	if key == _stage_key: return false
@@ -912,6 +912,8 @@ func _resolve_with(record: Dictionary) -> Dictionary:
 	if result.has("reference_drain_spell"): source523._apply_mana_drain(result)
 	if str(result.get("mode", "")) == "turn_undead" and result.has("source523"): source523.apply_turn_rows(result, int(source523.active_swap.get(int(result.source523.spell_id), int(result.source523.spell_id))))
 	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
+	elif str(result.get("progression523", {}).get("kind", "")) == "rapid":
+		GUNNER523.rapid_shot(result, source523, source_weapon_type_id(), _spell_learned(GUNNER523.RAPID_TROOPER) and enabled(by_id[source523.record_for_spell(GUNNER523.RAPID_TROOPER)]))
 	if not source523.stages.is_empty():
 		for id: String in family: source523.stage_fields(result, id)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25

@@ -12,7 +12,7 @@ const DISEASE: int = 501
 
 func run() -> void:
 	snapshot_user("user://")
-	check(SKILL_WINDOW.group_button("마법사") == "Btn_MagicMaster" and SKILL_WINDOW.GROUP_CONVERSION_JOBS == ["요정", "마법사"], "both original buttons are shown")
+	check(SKILL_WINDOW.group_button("마법사") == "Btn_MagicMaster" and SKILL_WINDOW.GROUP_CONVERSION_JOBS == ["요정", "마법사", "투사"], "both original buttons are shown")
 	root.size = Vector2i(2408,1080)
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)

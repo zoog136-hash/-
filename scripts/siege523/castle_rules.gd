@@ -165,6 +165,25 @@ static func _read(id: int) -> Dictionary:
 	if out.objects.size() != out.solid.size() or not out.objects.has_all(out.solid) or not out.has("zone"): return {}
 	return out
 
+## SpellBonus CannotUseSiegeZone, and the client's own words for it.
+const NO_SIEGE_ZONE: int = 933
+const NO_SIEGE_SPELL: Array = ["UIErrorTextData_Korean",1591,"공성지역에선 사용할 수 없는 스펠입니다."]
+static var _refused: Dictionary = {}
+static var _refused_generation: int = -1
+
+## Whether the original forbids this SpellClass on a siege ground (a row of
+## value 0, 골든 플레이트 73102, forbids nothing).
+static func refuses_spell(spell: int) -> bool:
+	if spell <= 0 or SOURCE.not_installed(): return false
+	if _refused_generation != SOURCE.cache_generation():
+		_refused_generation = SOURCE.cache_generation()
+		_refused = {}
+	if not _refused.has(spell):
+		_refused[spell] = SOURCE.related("SpellBonus","SpellClassID",spell).any(func(link: Dictionary) -> bool:
+			var bonus: Dictionary = SOURCE.row("Bonus",int(link.get("BonusID",0)))
+			return int(bonus.get("BonusTypeID",0)) == NO_SIEGE_ZONE and int(bonus.get("Value",0)) != 0)
+	return _refused[spell]
+
 ## How many walls lie between the open ground and `cell`.
 static func ward(rules: Dictionary, cell: Vector2) -> int:
 	var behind: int = 0

@@ -43,6 +43,11 @@ func play() -> void:
 			world.level=95
 			world.player.set_auto_enabled(false)
 			world.player.set_physics_process(false)
+			# The field's AI users hunt these monsters too, whenever they like: one
+			# killed between two rounds was still on its way back when the next
+			# round counted. What they kill is checked on its own (hunted()).
+			world.ai_users.set_enabled(false)
+			check(world.ai_users.actors.is_empty(),"no AI user hunts beside the test")
 			for spot: Array in SPOTS: await visit(spot[0],spot[1])
 			await beside()
 	world.queue_free();await process_frame
@@ -83,6 +88,17 @@ func frames_until(slots: Array,seconds: float) -> float:
 		OS.delay_usec(3000)
 		await process_frame
 	return -1.0
+
+## A monster an AI user kills comes back at once as well.
+func hunted(key: String,slots: Array) -> void:
+	var slot: Dictionary=slots[0]
+	if not check(slots.all(living),key+": every monster is there for the AI user"): return
+	var prey: TwilightMonster=slot.monster
+	var life: int=prey.life_id
+	prey.take_damage(99999999,false,"ai_user")
+	check(not living(slot),key+": the AI user's prey is dead")
+	var took: float=await frames_until(slots,20.0)
+	check(took>=0.0 and took<8.0 and (slot.monster!=prey or slot.monster.life_id!=life),"%s: an AI user's kill is refilled at once: %.2f s"%[key,took])
 
 func visit(key: String,count: int) -> void:
 	var pop: Node=world.field_population
@@ -154,6 +170,7 @@ func visit(key: String,count: int) -> void:
 		# own picture is not ready (monster.gd _reject_patch523_spawn).
 		var left: Array=bodies.filter(stuck).map(func(body: TwilightMonster) -> Array:return [body.source_m_npc_id,str(body.get_parent()),snappedf(body.motion.death_clock,0.01),body.is_physics_processing()])
 		check(bodies.size()==count and left.is_empty(),"%s: no body of round %d stays behind as a corpse: %s"%[key,round_id,left])
+	await hunted(key,slots)
 	check(slowest<8.0,"%s refills at once: %.2f s"%[key,slowest])
 	check(reused>0,"%s reuses pooled actors: %d of %d"%[key,reused,count*ROUNDS])
 	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"reused":reused,"rounds":ROUNDS}

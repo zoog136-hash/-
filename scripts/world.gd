@@ -14123,7 +14123,7 @@ func _refresh_skill_stealth_visual() -> void:
 ## 플라즈마 다이브: only drawn like the hidden player, nobody loses sight of it.
 func _is_player_translucent() -> bool:
 	for value: Variant in active_skill_buffs.values():
-		if value is Dictionary and int(value.get("skill_stats", {}).get("translucent", 0)) > 0: return true
+		if value is Dictionary and int(value.get("translucent", value.get("skill_stats", {}).get("translucent", 0))) > 0: return true
 	return false
 
 func _break_invisibility() -> void:
