@@ -133,7 +133,9 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 		var refs: Array=pages[page]
 		var missing: Array=refs.filter(func(reference: Dictionary) -> bool:return not _cached(pack,reference))
 		if missing.is_empty():continue
-		var leased: bool=PAGE_CACHE.acquire_page(key,owner)!=null
+		# Frames cut before on this device need no page at all.
+		var needs_page: bool=missing.any(func(reference: Dictionary) -> bool:return not pack.frame_is_cooked(reference))
+		var leased: bool=not needs_page or PAGE_CACHE.acquire_page(key,owner)!=null
 		if not leased:
 			var path: String=pack.root.path_join("originals").path_join(page)
 			var work: Dictionary={"key":key,"path":path,"bytes":int(entry.get("bytes",0)),"sha":digest,"modified":FileAccess.get_modified_time(path)}
