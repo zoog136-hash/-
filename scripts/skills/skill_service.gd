@@ -112,6 +112,7 @@ func clear() -> void:
 	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
+	_was_invisible = false
 	dominated.clear()
 	_drains.clear()
 	estimated_nodes.clear()
@@ -145,6 +146,7 @@ func tick(delta: float) -> void:
 	var stage: int = FRAME_HITCH.now()
 	local_runtime.tick(delta)
 	if not expire_spells.is_empty(): _tick_expire_spells(delta)
+	_tick_invisibility()
 	if not dominated.is_empty(): _tick_dominated(delta)
 	if not _drains.is_empty(): _tick_drains(delta)
 	stage = FRAME_HITCH.detail_next("skills.local", stage)
@@ -2668,9 +2670,10 @@ func heal(skill: Dictionary, amount: int) -> void:
 		effective=maxi(0,int(round(float(effective)*(1.0+maxf(0.0,world._equipment_inven_sum("healing_magic_pct"))/100.0))))
 	var source_heal_input: int = effective
 	effective = EQUIPMENT523_COMBAT.magical_heal(world._all_equipped_records(),effective)
-	effective = world.patch523_npc_spells.extensions.healing(effective,false)
+	var whole: bool = str(skill.get("mode", "")) == "heal" and _ignores_heal_decrease(skill)
+	effective = world.patch523_npc_spells.extensions.healing(effective,false,whole)
 	var generation: int = int(world.combat_generation)
-	world.apply_patch523_healing(source_heal_input,false)
+	world.apply_patch523_healing(source_heal_input,false,whole)
 	if generation != int(world.combat_generation): return
 	if bool(skill.get("overflow_shield", false)) and before + effective > maximum:
 		var cap := int(maximum * float(skill.get("shield_cap_percent",100)) / 100.0)
@@ -2678,6 +2681,10 @@ func heal(skill: Dictionary, amount: int) -> void:
 	if str(skill.get("mode", "")) == "heal" and not skill.get("stats", {}).is_empty() and not skill.get("stealth_after", false): apply_buff(skill)
 	_emit_fx(str(skill.id), "impact", world.player.global_position)
 	if not skill.has("_late_effect"): _emit_verified_source_effect(skill, "impact", world.player.global_position)
+
+## 풀 힐 47412 IgnoreHPHealDecreasePercent: "회복 마법량 감소 효과 무시".
+func _ignores_heal_decrease(skill: Dictionary) -> bool:
+	return catalog != null and catalog.source523 != null and catalog.source523._spell_value(_cast_spell(skill), "IgnoreHPHealDecreasePercent") == 1
 
 func break_attack_buffs() -> void:
 	end_buffs("break_on_attack")
@@ -4111,7 +4118,37 @@ func cast_group_peers(group: int) -> Array:
 
 ## A cast's reuse delay with the cooldown options applied.
 func cooldown_seconds(skill: Dictionary) -> float:
+	if _keeps_reuse(skill): return float(skill.get("cooldown", 0))
 	return float(skill.get("cooldown", 0)) * world._skill_cooldown_factor() * clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+
+## 앱솔루트 배리어: "스킬 쿨타임 감소 능력치의 영향을 받지 않는다" (its text; no row).
+const FIXED_REUSE: int = 591
+func _keeps_reuse(skill: Dictionary) -> bool:
+	return catalog.source523 != null and str(skill.get("id", "")) == catalog.source523.record_for_spell(FIXED_REUSE)
+func reuse_factor(skill: Dictionary) -> float: return 1.0 if _keeps_reuse(skill) else world._skill_cooldown_factor()
+
+## 인비지블리티 346: however BuffClass 252 ends, its FinalSpell 103271 forbids the
+## next cast for 5 s ("인비지블리티 후유증"). The cloak it forbids too has no
+## receiver here.
+const INVISIBILITY: String = "인비지블리티"
+var _was_invisible: bool = false
+func _tick_invisibility() -> void:
+	var on: bool = world.active_skill_buffs.has(INVISIBILITY)
+	if _was_invisible and not on and world.hp > 0:
+		var seconds: float = float(catalog.source523._spell_value(103271, "SpellBuffDuration"))
+		if seconds > 0.0: world.skill_cooldowns[INVISIBILITY] = maxf(float(world.skill_cooldowns.get(INVISIBILITY, 0.0)), seconds)
+	_was_invisible = on
+
+## 매직 마스터(에이션트) 47402 -> BuffClass 82411 AddMPConsumeMaxPercent: how many
+## points more INT may take off the MP cost ("MP 소모 감소 최대 제한 확장").
+func more_mp_percent() -> int:
+	if catalog == null or catalog.source523 == null: return 0
+	var record: Dictionary = catalog.by_id.get(catalog.source523.record_for_spell(47402), {})
+	if record.is_empty() or not catalog.owned(record): return 0
+	var more: int = 0
+	for entry: Dictionary in catalog.source523.buff_data(catalog.source523._spell_value(47402, "BuffClassID")).get("bonuses", []):
+		if str(entry.type.get("Name", "")) == "AddMPConsumeMaxPercent" and int(entry.link.get("MinSpellLevel", 0)) == 0: more += int(entry.bonus.Value)
+	return more
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:
