@@ -1,4 +1,5 @@
 extends RefCounted
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 ## What an open 컬렉션 window shows, as sorted lines: every visible picture,
 ## text and button with its place, look and action, and the scroll position of
 ## every list (not the drifting particles of the background). Two windows that show the same give the same lines.
@@ -16,6 +17,11 @@ static func _walk(node: Node, z: int, lines: PackedStringArray) -> void:
 	if node is CanvasItem:
 		# The background's drifting particles are where their clock is.
 		if not node.visible or node.has_meta("source_particle"):return
+		# A bless glint / curse smoke is wherever its loop is: which one it is and
+		# where it lies are compared, not its moment.
+		if node.has_meta("panel") and str(node.name).begins_with(BLESS_FX.NODE_NAME):
+			lines.append("glint %s at (%.2f,%.2f)" % [node.get_meta("panel"),node.global_position.x,node.global_position.y])
+			return
 		z=z+node.z_index if node.z_as_relative else node.z_index
 		var look: String=""
 		if node is Sprite2D and node.texture!=null:look="picture %d%s" % [node.texture.get_instance_id(),node.get_rect()]
