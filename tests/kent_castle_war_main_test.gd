@@ -444,7 +444,11 @@ func siege_map() -> void:
 	var gate: Vector2=view.siege_pixel(war.cell_point(RULES.data().objects.main.cell),view.siege_picture().info)
 	check(gate.distance_to(Vector2(380,275))<40.0,"the gate lies on the drawn gate: %s"%gate)
 	var sides: Array=view._dot_nodes.filter(func(dot: Sprite2D) -> bool:return dot.visible).map(func(dot: Sprite2D) -> String:return dot.get_meta("siege_side"))
-	check(sides.count("ally")==1+side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead).size() and sides.count("foe")>0,"아군 and 적군 are marked: %s"%[sides])
+	# Someone may stand just off the picture's edge: that one has no dot.
+	var picture: Dictionary=view.siege_picture()
+	var drawn: Rect2=Rect2(Vector2.ZERO,picture.texture.get_size())
+	var allies: Array=side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead and drawn.has_point(view.siege_pixel(actor.global_position,picture.info)))
+	check(sides.count("ally")==1+allies.size() and allies.size()>0 and sides.count("foe")>0,"아군 and 적군 are marked: %s"%[sides])
 	view.toggle_dots("foe")
 	check(not view._dot_nodes.any(func(dot: Sprite2D) -> bool:return dot.visible and dot.get_meta("siege_side")=="foe"),"적군 is turned off")
 	view.toggle_dots("foe")
