@@ -3,10 +3,14 @@ extends "res://tests/elemental_weapon_original_main_test.gd"
 ## one arrow stack. It must not derive the whole character sheet again
 ## (phone 523.2278: hud.publish_stats 224-236 ms inside attack.repeat):
 ##  - paid with the worn shop arrows (already so before);
-##  - with 무형 화살, which names arrows and spends nothing.
+##  - with 무형 화살, which names arrows and spends nothing;
+##  - with a combination applied, as long as the shot leaves it as it is.
 ## The sheet shown after the shot is the one a full publish makes. The shot that
 ## uses up the last arrows still gets that publish: the worn ammunition changes.
 const TRIPLE := "lm_b9f1605d690c64f7"
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const ORIGIN = {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}
+const QUEEN := 244 # 이실로테의 보호 +5 in the bag: 최대 HP +1000
 const ARROWS := "상급 오리하루콘 화살 (각인)" # The worn shop arrows of the phone's save.
 
 func marker() -> String: return "REPEAT_SHOT_PUBLISH"
@@ -36,7 +40,45 @@ func cases() -> void:
 	world.mark_ownership_changed()
 	world._update_hud()
 	shot(target, "무형 화살 without arrows", 0, 0)
+	combination(target)
 	skills.progression.on.erase(TRIPLE)
+
+func give(id: int, amount: int, level: int) -> String:
+	var staged: Dictionary = SUPPLY.stage(world, [{"item_class_id":id, "amount":amount, "bless_raw":1, "enchant":level}], ORIGIN)
+	if not check(staged.get("ok", false), "item #%d is given: %s" % [id, staged.get("error", "")]): return ""
+	var known: Array = world.item_instances.keys()
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
+	world.mark_ownership_changed()
+	for uid: String in world.item_instances:
+		if uid not in known: return uid
+	return ""
+
+func combination(target: TwilightMonster) -> void:
+	world.inventory[ARROWS] = 900
+	world.equipped_ammo = ARROWS
+	var runtime: Object = world.combinations
+	var row: Dictionary = runtime.rows.get(QUEEN, {})
+	if not check(not row.is_empty(), "the combination's row: " + runtime.problem): return
+	var uid: String = ""
+	for slot: Dictionary in row.slots:
+		var need: Dictionary = slot.candidates[0]
+		if int(need.kind) == 24: uid = give(int(need.class_id), 1, int(need.min_enchant))
+		else: world.card_draw_fusion.owned["변신" if int(need.kind) == 14 else "마법인형"]["source:m508:%d:%d" % [1 if int(need.kind) == 14 else 2, int(need.class_id)]] = true
+	runtime.progress.selected_id = QUEEN
+	world._update_hud()
+	check(world._published_combination == QUEEN, "the combination is applied")
+	shot(target, "with a combination", 0, 3)
+	# Its item leaves the bag: the next shot shows the stats without it.
+	var name: String = world.item_instances[uid].name
+	world.item_instances.erase(uid)
+	world.inventory.erase(name)
+	world.mark_ownership_changed()
+	shot(target, "the combination's item is gone", 1, 3)
+	check(world._published_combination == 0, "the combination has ended")
+	runtime.progress.selected_id = 0
+	world.inventory.erase(ARROWS)
+	world.equipped_ammo = ""
 
 func sheet() -> Dictionary:
 	var out: Dictionary = {}

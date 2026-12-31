@@ -382,7 +382,9 @@ func check_material_hud(world: TwilightWorld) -> void:
 	check(not world._try_publish_skill_material_hud(), "a pending stats change still requires the full publish")
 	world.stat_hud_refresh_pending = false
 	world.combinations.progress.selected_id = 1
-	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
+	check(world._try_publish_skill_material_hud(), "a selected combination without effect, as shown, moves no stat")
+	world._published_combination = 1
+	check(not world._try_publish_skill_material_hud(), "a combination that is no longer the shown one takes the full publish")
 
 ## A repeat-skill arrow keeps the published bag digest; any other ownership
 ## edit since that publish takes it again, with the same answer.
