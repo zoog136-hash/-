@@ -318,6 +318,18 @@ func golden_charge() -> void:
 	extras._charge_plate(skill)
 	t.check(is_equal_approx(float(skill.approx_child.next.resist_ignore) - float(plain.approx_child.next.resist_ignore), effects.IgnoreSpecialResistance / 10000.0) and not plain.approx_child.has("scale523"), "15 points of resistance passed, and the record is as it was")
 	extras.held_seconds = 0.0
+	# Trigger 1: the resistances of whoever holds it charged, 3 s at most.
+	var world = t.world
+	var before: Array = [world._stun_resistance_stat(), world._fear_resistance_stat()]
+	extras.hold_charge(str(t.record("하울").id))
+	t.check([world._stun_resistance_stat(), world._fear_resistance_stat()] == before, "another skill gives no resistance")
+	extras.hold_charge(id)
+	t.check([world._stun_resistance_stat() - before[0], world._fear_resistance_stat() - before[1]] == [10, 10], "stun and fear resistance +10 while it is held charged")
+	extras._guard_ends -= int(step.FinalStepMaxStepTime)
+	t.check([world._stun_resistance_stat(), world._fear_resistance_stat()] == before and extras.guard.is_empty(), "for %d ms at most" % int(step.FinalStepMaxStepTime))
+	extras.hold_charge(id)
+	extras.hold_charge("")
+	t.check([world._stun_resistance_stat(), world._fear_resistance_stat()] == before, "and not once it is let go")
 
 ## 골든 플레이트 73112: one buff for each learned 타이탄. Each stands in for the
 ## passive of its own BuffGroup (71722 / 61451 in 1543), so nothing is doubled.

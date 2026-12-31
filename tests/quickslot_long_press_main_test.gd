@@ -30,7 +30,48 @@ func cases() -> void:
 	# Each kind right after each other one.
 	for name: String in [PLAIN, RAGNAROK, "매지컬 샷", "거절된 매지컬 샷", RAGNAROK, "매지컬 샷", PLAIN, "거절된 매지컬 샷", PLAIN]:
 		for way: String in ["let go", "second finger", "off the slot", "app to the back"]: await long_press(name, way)
+	for way: String in ["let go", "off the slot", "app to the back"]: await plate_guard(way)
 	OS.remove_logger(errors)
+
+## 골든 플레이트 held past its step gives stun and fear resistance (ChargeBonus 192,
+## trigger 1) for as long as the finger rests on the slot.
+func plate_guard(way: String) -> void:
+	const NAME := "골든 플레이트"
+	current_job = "광전사"
+	held = "도끼"
+	world.player.global_position = place
+	prepare([NAME])
+	catalog.revision += 1
+	world._invalidate_equipment_static()
+	world.pending_attack.clear()
+	world.player.cancel_attack()
+	world.skill_cooldowns.clear()
+	world.quickslots[world.hud.quickslot_index(2)] = {"kind":"skill", "id":NAME, "skill_id":str(catalog.record_for(NAME).id)}
+	world._publish_player_quickslot_hud()
+	for frame: int in 4: await process_frame
+	var control: Control = world.hud.original_quickslot_control(2)
+	at = control.get_global_transform_with_canvas() * (control.size * 0.5)
+	var known: int = errors.lines.size()
+	var stats := func() -> Array: return [world._stun_resistance_stat(), world._fear_resistance_stat()]
+	var before: Array = stats.call()
+	touch(at, true)
+	await rest(0.25)
+	check(stats.call() == before, way + ": no resistance before the charge is reached")
+	await rest(0.6)
+	check(stats.call() == before.map(func(value: int) -> int: return value + 10), way + ": +10 while it is held: %s, %s" % [before, stats.call()])
+	if way == "off the slot":
+		var move := InputEventScreenDrag.new()
+		move.position = at + Vector2(0, -160)
+		move.relative = Vector2(0, -160)
+		root.push_input(move, true)
+	elif way == "app to the back": world.hud.pointer_transfer.cancel()
+	if way == "let go": touch(at, false)
+	await rest(0.05)
+	check(stats.call() == before, way + ": gone with the press")
+	touch(at, false)
+	check(errors.lines.size() == known, "%s: no script error: %s" % [way, errors.lines.slice(known, known + 2)])
+	world.pending_attack.clear()
+	world.player.cancel_attack()
 
 func magic() -> String: return GUNNER.skill_id(GUNNER.MAGIC)
 

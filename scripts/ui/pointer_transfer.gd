@@ -313,7 +313,9 @@ func _input(event: InputEvent) -> void:
 		if mode != "pending":
 			reset_tap_history()
 			# Moved off the slot: the release casts nothing any more.
-			if source.has("charge_seconds"): hint.hide()
+			if source.has("charge_seconds"):
+				hint.hide()
+				_guard_charge(false)
 		if mode == "scroll" and skill_window:
 			hud.original_skill_window_gesture_scroll(int(source.skill_window_epoch),scroll_delta)
 		elif mode == "scroll":
@@ -423,7 +425,7 @@ func _charge_seconds() -> float:
 	if source.get("from") != "quick" or str(source.entry.get("kind","")) != "skill": return 0.0
 	var extras: Variant = _class_extras()
 	if extras == null: return 0.0
-	return extras.charge_seconds(str(hud.get_parent()._skill_record(str(source.entry.get("skill_id",source.entry.get("id","")))).get("id","")))
+	return extras.charge_seconds(_pressed_skill_id())
 
 func _show_charge() -> void:
 	if hint.visible: return
@@ -432,6 +434,15 @@ func _show_charge() -> void:
 	hint.text = "차징 · 손을 떼면 발동"
 	hint.position = origin-Vector2(60,65)
 	hint.show()
+	_guard_charge(true)
+
+## 골든 플레이트 gives its holder resistances while it stays charged.
+func _guard_charge(on: bool) -> void:
+	var extras: Variant = _class_extras()
+	if extras != null: extras.hold_charge(_pressed_skill_id() if on else "")
+
+func _pressed_skill_id() -> String:
+	return str(hud.get_parent()._skill_record(str(source.entry.get("skill_id",source.entry.get("id","")))).get("id",""))
 
 ## Milliseconds the finger is known to have been held (see down_seen_at).
 func _observed_held_ms() -> int:
@@ -696,6 +707,7 @@ func _finish_gesture() -> void:
 	set_process(false)
 	pointer = -2
 	if mode == "charge": source.charge.drop_charge()
+	if float(source.get("charge_seconds",0.0)) > 0.0: _guard_charge(false)
 	source.clear()
 	mode = ""
 	skill_hold_moved = false

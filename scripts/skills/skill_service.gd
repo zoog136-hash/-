@@ -361,6 +361,7 @@ func stat(key: String) -> float:
 		if key in ["attackSpeed", "castSpeed", "moveSpeedPct"] and haste_outranked(buff): continue
 		if buff.has("skill_id"): result += float(buff.get("skill_stats", {}).get(key, 0))
 	for entry: Dictionary in stacks.values(): result += float(entry.get("stats", {}).get(key, 0)) * float(entry.get("count", 0))
+	if not class_extras.guard.is_empty(): result += class_extras.guard_stat(key)
 	# ConstantData 52701 MaxLifeAttribute.
 	return minf(result, float(ORIGINAL_DEFENSE.max_life())) if key == "lfe" else result
 

@@ -31,8 +31,9 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 ## trigger 11): "스킬 차징 시 스킬 범위 및 대상 인원, 대미지 및 스턴 적중률 증가".
 ## 추정: SpellTargetAreaRadius 4 is the new radius (3 cells without a charge),
 ## the sample count adds to its own 4, DamageScale takes the whole hit before the
-## target's reductions. Not read: the resistances while the finger is down
-## (trigger 1) and the charged picture 23820.
+## target's reductions; the resistances of trigger 1 count from the reached step
+## until the finger is let go, at most FinalStepMaxStepTime. Not shown: the charged
+## picture 23820.
 const PLATE: int = 73102
 var _plate_rows: Dictionary = {}
 var _plate_generation: int = -1
@@ -45,16 +46,34 @@ func plate_charge() -> Dictionary:
 	_plate_rows = {}
 	for step: Dictionary in rows.related("ChargeBonus", "ChargeID", source523._spell_value(PLATE, "ChargeID")):
 		if int(step.Step) != 1: continue
-		_plate_rows = {"step":float(step.Time) / 1000.0, "scale":1.0, "ignore":0.0, "more":0, "cells":0}
+		_plate_rows = {"step":float(step.Time) / 1000.0, "scale":1.0, "ignore":0.0, "more":0, "cells":0, "guard":{}, "guard_ms":int(step.FinalStepMaxStepTime)}
 		for link: Dictionary in rows.related("ChargeEffectBonus", "ChargeBonusID", int(step.ID)):
-			if int(link.ChargeTriggerType) != 11 or int(link.TargetSpellClassID) != PLATE: continue
+			if int(link.TargetSpellClassID) != PLATE: continue
 			var bonus: Dictionary = rows.row("Bonus", int(link.BonusID))
-			match str(rows.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", "")):
+			var type: String = str(rows.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", ""))
+			if int(link.ChargeTriggerType) == 1 and type == "SpecialResistance" and GUARD_STATS.has(int(bonus.BonusApplicationTargetID)):
+				_plate_rows.guard[GUARD_STATS[int(bonus.BonusApplicationTargetID)]] = float(bonus.Value) / 10000.0
+			if int(link.ChargeTriggerType) != 11: continue
+			match type:
 				"DamageScale": _plate_rows.scale = float(bonus.Value) / 1000000.0
 				"IgnoreSpecialResistance": _plate_rows.ignore = float(bonus.Value) / 10000.0
 				"SampleTargetMaxCount": _plate_rows.more = int(bonus.Value)
 				"SpellTargetAreaRadius": _plate_rows.cells = int(bonus.Value)
 	return _plate_rows
+
+## SpecialResistanceType -> skill stat.
+const GUARD_STATS: Dictionary = {6:"stunResistance", 8:"fearResistance"}
+## What the charged slot gives while it is still held; empty otherwise.
+var guard: Dictionary = {}
+var _guard_ends: int = 0
+## The quick slot of this skill reached its step ("" = the press is over).
+func hold_charge(id: String) -> void:
+	guard = plate_charge().get("guard", {}) if _is_plate(id) else {}
+	if not guard.is_empty(): _guard_ends = Time.get_ticks_msec() + int(_plate_rows.guard_ms)
+
+func guard_stat(key: String) -> float:
+	if Time.get_ticks_msec() >= _guard_ends: guard = {}
+	return float(guard.get(key, 0))
 
 func _is_plate(id: String) -> bool:
 	var source523 = service_ref.get_ref().catalog.source523
