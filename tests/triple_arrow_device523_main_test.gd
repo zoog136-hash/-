@@ -167,9 +167,15 @@ func release_pictures() -> Array:
 	return world.player.get_children().filter(func(node: Node) -> bool:
 		return node is PREVIEW and node._is_overlay and int(node._record.get("source_sprite_id", 0)) == 24553)
 
+## A critical hit's own picture (Sprite 16019, 5 nodes) also ends by itself. Two
+## of the last volley were still counted as left over once in about 20 runs.
+func critical_pictures() -> Array:
+	return world.player.get_children().filter(func(node: Node) -> bool:
+		return node is PREVIEW and node._is_overlay and int(node._record.get("source_sprite_id", 0)) == 16019)
+
 func releases_end() -> int:
 	for frame: int in 60:
-		if release_pictures().is_empty(): return frame
+		if release_pictures().is_empty() and critical_pictures().is_empty(): return frame
 		await physics_frame
 	return -1
 

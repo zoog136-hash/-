@@ -6,6 +6,7 @@ extends "res://scripts/skills/class_extra_rows523.gd"
 var service_ref: WeakRef
 var _charged: Dictionary = {}
 var _charged_generation: int = -1
+var _charged_of: RefCounted # the rows they were read from
 ## How long the pressed quick slot was held, for the cast of that press only.
 var held_seconds: float = 0.0
 
@@ -54,7 +55,7 @@ func charge(skill: Dictionary) -> void:
 func _follow_up(spell: int) -> Dictionary:
 	var source523 = service_ref.get_ref().catalog.source523
 	var generation: int = source523.SOURCE_ROWS.cache_generation()
-	if generation != _charged_generation: _charged.clear(); _charged_generation = generation
+	if generation != _charged_generation or not is_same(_charged_of, source523): _charged.clear(); _charged_generation = generation; _charged_of = source523
 	if not _charged.has(spell):
 		var child: Dictionary = source523.approx_child_spell(spell, 2)
 		if not child.has("reason"): child["dash"] = true

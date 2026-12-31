@@ -475,9 +475,13 @@ func _artifact_tick(at: Dictionary) -> void:
 		state = _weekly(state)
 		state.escaros.week_touch[key] = int(state.escaros.week_touch.get(key,0))+1
 		var seconds: int = int(artifact.buff_duration_raw)*60*ARTIFACT_BUFF_MINUTES_PER_UNIT
-		if int(artifact.buff_id)>0 and seconds>0: state.escaros.buffs[str(int(artifact.buff_id))] = float(seconds)
+		var buff: String = str(int(artifact.buff_id))
+		# A touchdown under a running buff only renews its time, which no stat
+		# reads. Standing at an artifact rebuilt the whole HUD for every one.
+		var starts: bool = int(artifact.buff_id)>0 and seconds>0 and float(state.escaros.buffs.get(buff,0.0))<=0.0
+		if int(artifact.buff_id)>0 and seconds>0: state.escaros.buffs[buff] = float(seconds)
 		last_note = "터치다운 · %s (%d회) · %s %d분" % [str(artifact.name),int(state.escaros.touchdowns[key]),str(artifact.buff_name),seconds/60]
-		if world!=null and world.has_method("_update_hud"): world.call("_update_hud")
+		if starts and world!=null and world.has_method("_update_hud"): world.call("_update_hud")
 		_show(last_note)
 
 func _zone_tick(at: Dictionary) -> void:

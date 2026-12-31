@@ -1,5 +1,6 @@
 extends RefCounted
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const HITCH_DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 ## Existing skills only: persisted ON/OFF, explicit native execution and host timing.
 const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
@@ -359,7 +360,7 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 	var buff_ids: Array=_bonus_values(cast_bonuses,"BuffClassID")
 	if buff_ids.size()!=1:return {}
 	var buff_id: int=int(buff_ids[0])
-	var level: int=int(skill.get("relic_spell_effect",{}).get("effective_level",0))
+	var level: int=maxi(int(skill.get("relic_spell_effect",{}).get("effective_level",0)),int(source().stages.get("buff",{}).get(buff_id,0)))
 	var range_damage: int=0
 	var range_level: int=-1
 	var additional: int=0
@@ -575,8 +576,11 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
 		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
-			FRAME_HITCH.count_untrailed("repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost"))
+			var why: String="repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost")
+			var started: int=FRAME_HITCH.now()
+			FRAME_HITCH.count_untrailed(why)
 			service.world._update_hud()
+			HITCH_DRAWS.ran(why,started)
 		FRAME_HITCH.count_untrailed("repeat." + service.cast_mark(skill))
 		return true
 	return false

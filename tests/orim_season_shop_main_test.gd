@@ -202,8 +202,12 @@ func earned() -> bool:
 	for i: int in 600:
 		if w.inventory.has(DROP):break
 		hero().offer=[];hero().pending=0
+		# A refused pickup lets go of the drop; the player taps it again.
+		if i%60==59 and w.loot_pickup.mode=="idle" and is_instance_valid(view) and w.ground_loot.valid_view(view):
+			view.pressed.emit()
+			w.loot_pickup.pickup_button.pressed.emit()
 		await process_frame
-	ck(int(w.inventory.get(DROP,0))==1,"it is picked up under the dungeon's own name")
+	ck(int(w.inventory.get(DROP,0))==1,"it is picked up under the dungeon's own name: "+str(w.hud.message_label.text))
 	run_state().seed=drawing_seed()
 	if not await kill_boss() or not await result_opens("boss"):return false
 	await close_result()

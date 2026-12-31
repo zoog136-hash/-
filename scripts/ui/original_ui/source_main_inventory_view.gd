@@ -431,7 +431,27 @@ func select(reference: String) -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if move_pending():return _chrome.move_to(reference)
 	if multi_pending():return _chrome.toggle_check(reference)
-	return _slots.select_reference(reference)
+	_tap_model=_shown_rows(reference)
+	var selected: Dictionary=_slots.select_reference(reference,_tap_model)
+	_tap_model={}
+	return selected
+
+## The rows the built slots show, for a tap that only moves the selection.
+## Each tap read the whole bag twice (once to check the tapped row, once to
+## repaint). {} when the bag changed since the slots were painted or the tapped
+## stack no longer holds the shown amount: then the bag is read as before.
+var _tap_model: Dictionary={}
+func _shown_rows(reference: String) -> Dictionary:
+	var inputs: Array=_owner_inputs()
+	if inputs.size()!=6 or _bound_inputs.size()!=6 or inputs.slice(0,3)!=_bound_inputs.slice(0,3) or inputs[5]!=_bound_inputs[5] or not _hits.has(reference):return {}
+	var bag: Object=_bag.get_ref()
+	if not bag.has_method("_bag_display_amount") or bag.call("_bag_display_amount",reference)!=int(_hits[reference].owned_row.get("amount",0)):return {}
+	var rows: Dictionary={}
+	var once: Dictionary={}
+	for shown: String in _hits:
+		rows[shown]=_hits[shown].owned_row
+		once[shown]=1
+	return {"ok":true,"owned_by_reference":rows,"owned_reference_counts":once,"displayed_reference_counts":once}
 
 func move_pending() -> bool:
 	return is_open() and _chrome != null and _chrome.move_pending()
@@ -806,7 +826,8 @@ func _on_category_changed(model: Dictionary) -> void:
 
 func _on_selection_changed(_reference: String) -> void:
 	if _parked_until!=0 or _hits.is_empty():return
-	var model: Dictionary=_slots.entries()
+	var tapped: bool=not _tap_model.is_empty()
+	var model: Dictionary=_tap_model if tapped else _slots.entries()
 	if not model.get("ok",false):
 		_fallback(_unsupported_result(model))
 		return
@@ -819,6 +840,10 @@ func _on_selection_changed(_reference: String) -> void:
 		_hits[reference]["shown_selected"]=bag!=null and bag.get("selected_item")==reference
 		_hits[reference]["shown_badge"]=_slots.badge_text(model.owned_by_reference[reference])
 	_marker_key=_marker_inputs()
+	if tapped:
+		# Every built slot was repainted for the new selection and markers.
+		_bound_inputs[3]=bag.get("selected_item")
+		_bound_inputs[4]=_marker_key
 	_sync_glints()
 	if _chrome!=null and is_instance_valid(_inventory_scene):_chrome.refresh_selected_controls(_inventory_scene)
 	_sync_detail_control()

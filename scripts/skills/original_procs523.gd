@@ -88,21 +88,8 @@ static func replaces(id: String) -> bool:
 static func install(catalog) -> void:
 	for id: String in data():
 		var record: Dictionary = catalog.by_id.get(id, {})
-		var local: bool = bool(record.get("local_design", false))
 		var entry: Dictionary = data()[id]
-		# A switch that names the ON `buff` runs the options below, by their "toggle".
-		var listed: bool = entry.get("switch", {}).has("buff")
-		var switched: bool = entry.has("switch") and not listed and record.has("source_approx523")
-		if record.is_empty() or (entry.has("switch") and not listed and not switched): continue
-		if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): continue
-		if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): continue # the local estimate stays
-		for field: String in entry.get("drop", []): record.erase(field)
-		record.merge(entry.get("set", {}).duplicate(true), true)
-		if switched: _install_switch(record, bool(entry.switch.first))
-		if listed: record.merge({"switch523":bool(entry.switch.first), "switch_buff523":int(entry.switch.buff)}, true)
-		if entry.has("summary"):
-			record["desc"] = str(entry.summary) + ("" if local else " · 원본 523 수치, 일부 추정")
-			record["runtime_desc"] = record.desc
+		if not dress(record): continue
 		if entry.has("requires"):
 			if not catalog.relations.has(id): catalog.relations[id] = {}
 			catalog.relations[id]["requires_skill"] = entry.requires.duplicate()
@@ -113,6 +100,28 @@ static func install(catalog) -> void:
 				catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
 				catalog.drop_replaced_stats(catalog.by_id.get(upgrade, {}))
 		catalog.drop_replaced_stats(record)
+
+## The part of install that is one record's own (skill_catalog._stage_record
+## runs it again); false when the entry does not count for it.
+static func dress(record: Dictionary) -> bool:
+	var id: String = str(record.get("id", ""))
+	var entry: Dictionary = data().get(id, {})
+	if entry.is_empty(): return false
+	var local: bool = bool(record.get("local_design", false))
+	# A switch that names the ON `buff` runs the options below, by their "toggle".
+	var listed: bool = entry.get("switch", {}).has("buff")
+	var switched: bool = entry.has("switch") and not listed and record.has("source_approx523")
+	if entry.has("switch") and not listed and not switched: return false
+	if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): return false
+	if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): return false # the local estimate stays
+	for field: String in entry.get("drop", []): record.erase(field)
+	record.merge(entry.get("set", {}).duplicate(true), true)
+	if switched: _install_switch(record, bool(entry.switch.first))
+	if listed: record.merge({"switch523":bool(entry.switch.first), "switch_buff523":int(entry.switch.buff)}, true)
+	if entry.has("summary"):
+		record["desc"] = str(entry.summary) + ("" if local else " · 원본 523 수치, 일부 추정")
+		record["runtime_desc"] = record.desc
+	return true
 
 ## An original passive with an ON spell (ToggleOnSpellClassID): what only the
 ## BuffClass of one state holds starts only in that state (`switch` of the
@@ -171,8 +180,18 @@ func options() -> Array:
 			# A source-built skill has no effect row of its own: the spell it runs.
 			if option.has("spell"): option.skill["source523_effect_row"] = COMBAT_BOOK.SOURCE.row("SpellClass", int(option.spell))
 			option["key"] = "proc523:" + id + ":" + str(option.get("reuse_key", index))
+			if not catalog.source523.stages.is_empty(): _raise(option, catalog.source523)
 			_options.append(option)
 	return _options
+
+## The chance and the wave damage of the skill card's stage. A skill bound in
+## relic_spell_bindings523 has its chance raised by delta_for (_chance).
+func _raise(option: Dictionary, source523) -> void:
+	if option.has("chance") and not option.skill.has("relic_invoke_probability"): option["chance"] = source523.stage_link(int(option.get("link", 0)), float(option.chance) * 1000000.0) / 1000000.0
+	if not option.get("waves", []).any(func(wave: Dictionary) -> bool: return source523.stages.spell.has(int(wave.get("spell", 0)))): return
+	option["waves"] = option.waves.map(func(wave: Dictionary) -> Dictionary:
+		var more: float = source523.stage_add("spell", int(wave.get("spell", 0)), "SpellDamageBase")
+		return wave if more == 0.0 else wave.merged({"base":int(wave.get("base", 0)) + int(more)}, true))
 
 func _usable(option: Dictionary, attack: Dictionary, hit: bool) -> bool:
 	# First: an OFF skill then costs a normal attack next to nothing.
@@ -357,7 +376,7 @@ func on_kill() -> void:
 	for id: String in data():
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
-		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp) + int(catalog.source523.stage_add("buff", int(data()[id].kill.get("buff", 0)), "KillNPCFixedDrainHP")))
 		if not show_drain(id, "KillNPCDrainEffectSpriteID"): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
 
@@ -380,14 +399,15 @@ func on_player_kill(victim: TwilightMonster) -> void:
 		for upgrade: String in rule.get("with", {}):
 			if int(catalog.learned.get(upgrade, 0)) > 0: rule.merge(rule["with"][upgrade], true)
 		if rule.has("level_range") and absi(int(world.level) - victim.monster_level) > int(rule.level_range): continue
-		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
+		var stage: Callable = func(kind: String) -> float: return catalog.source523.stage_add("buff", int(rule.get("buff_class", 0)), kind)
+		if rule.has("chance") and world.rng.randf() >= float(rule.chance) + stage.call("KillPCDrainHPProbability") / 1000000.0: continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
 		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
 			service.triggered_fx += 1
 			service.PUBLIC_COMBAT.temporary_buff(service, skill)
 			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
-		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * (float(rule.get("hp_percent", 0)) + stage.call("KillPCPercentDrainHP")) / 100.0))
 		if rule.has("hp_percent"): show_drain(id, "KillPCDrainEffectSpriteID")
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
 		service.event_counts["proc523:" + id + ":player"] = int(service.event_counts.get("proc523:" + id + ":player", 0)) + 1

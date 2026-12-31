@@ -28,6 +28,17 @@ static var _texture_bytes: int = -1
 ## [frames it ran in, counted, usec, its longest frame's usec].
 const WATCHED: Dictionary = {"population.far_release":"population.far_released"}
 static var _watched: Dictionary = {}
+## The longest-running names of the totals that go into the report.
+const TOTALS: int = 24
+const TOTAL_NAMES: int = 96
+const REFUSED := "hud.material_refused."
+
+## One run of a named work since `started_usec`, slow frame or not: which call
+## published the whole HUD ("hud.full.<caller>") and why a light publish was not
+## enough. Totals of the session; a slow frame's own rows keep their few places.
+static func ran(name: String, started_usec: int) -> void:
+	if not HITCH.enabled or OS.get_thread_caller_id() != HITCH._main_thread: return
+	if _watched.has(name) or _watched.size() < TOTAL_NAMES: _add_watched(name, maxi(0, Time.get_ticks_usec() - started_usec), 1)
 
 ## A fight: the frames with a living boss within the boss bar's range.
 ## A gap longer than this starts another one.
@@ -179,7 +190,14 @@ static func summary() -> Dictionary:
 	var work: Array = []
 	for key: String in _work:
 		for row: Dictionary in _work[key]: work.append({"name":key}.merged(row.duplicate(true)))
-	return {"work":work, "totals":_watched.keys().map(func(key: String) -> Array: return [key] + _watched[key]), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":fights}
+	return {"work":work, "totals":_totals(), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":fights}
+
+static func _totals() -> Array:
+	var rows: Array = _watched.keys().map(func(key: String) -> Array: return [key] + _watched[key])
+	# The refusals take no time of their own and come first.
+	var rank: Callable = func(row: Array) -> int: return int(row[3]) + (1 << 50 if str(row[0]).begins_with(REFUSED) else 0)
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return rank.call(a) > rank.call(b))
+	return rows.slice(0, TOTALS)
 
 ## For the report: numbers, and operation names that pass `label`.
 static func clean(value: Variant, label: Callable, number: Callable) -> Dictionary:
@@ -187,7 +205,7 @@ static func clean(value: Variant, label: Callable, number: Callable) -> Dictiona
 	var result: Dictionary = {"longest":_number_rows(value.get("longest"), LONGEST, 4, number),
 		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[], "totals":[], "work":[]}
 	if value.get("totals") is Array:
-		for row: Variant in (value.totals as Array).slice(0, WATCHED.size()):
+		for row: Variant in (value.totals as Array).slice(0, TOTALS):
 			if row is Array and row.size() == 5 and not str(label.call(row[0])).is_empty(): result.totals.append([row[0]] + (row as Array).slice(1).map(number))
 	if value.get("work") is Array:
 		for raw: Variant in (value.work as Array).slice(0, WORK.size() * WORK_ROWS):

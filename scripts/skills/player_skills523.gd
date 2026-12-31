@@ -42,6 +42,12 @@ const HOST_MATERIAL_ALIASES := {
 	# record's own name (ItemClass 289412, the bound native material).
 	"에테르 결정체":["에테르 결정체 (각인)", "에테르 결정체 (각인) · 원본#289412"]}
 var profiles: Dictionary = {}
+## Enhancement stages whose rows this reader hands on as base rows
+## (spell_stages523.staged); empty on the catalog's first reader.
+const STAGES = preload("res://scripts/skills/spell_stages523.gd")
+var stages: Dictionary = {}
+func _staged_rows(kind: String, id: int, rows: Array) -> Array:
+	return rows if stages.is_empty() else STAGES.at_stage(rows, int(stages[kind].get(id, 0)))
 ## Equal sub-values of the adopted profiles (the same original buff, bonus and
 ## row Dictionaries repeated across skills) are shared once after world entry
 ## (performance, 2026-12-10: ~12.8 MB of 441 profiles). Content is unchanged;
@@ -466,6 +472,8 @@ func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
 			result.weapons.append_array([int(bonus.Value)] if name == "WeaponType" else weapon_group_types(int(bonus.Value)))
 			continue
 		var rows: Array = _receiver_rows(entry, receivers)
+		# 임페리얼 배리어 55671: HP of every second, which only its stages have.
+		if name == "IncreaseHPSec" and entry.has("stage523"): rows = [{"type":name,"stat":"hpPerSecond","value":float(bonus.Value),"level":int(link.get("CharacterLevel",0)),"weapons":[]}]
 		result.rows.append_array(rows)
 		if not rows.is_empty() or name in policy.get("neutral",[]): continue
 		if name == "InvokeOption" and policy.get("neutral_invokes",[]).has(float(bonus.get("BonusApplicationTargetID",0))): continue
@@ -667,7 +675,8 @@ const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],
 	"AttackedMeleeMagicDamageScaleForArmorBreak":["source_magic_attack_taken_pct",1,0.0001],
 	"DamageReductionPercent":["source_reduction_pct",3,0.0001],"DamageReductionDecreasePercent":["source_reduction_decrease_pct",3,0.0001],
 	"MoveSpeedDecrease":["source_move_decrease_pct",3,0.0001],"CannotSee":["source_cannot_see",20,1.0],
-	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0]}
+	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0],
+	"MagicResistDecreasePercent":["source_mr_decrease_pct",3,0.0001],"MagicResistDecreaseMinimum":["source_mr_decrease_min",1,1.0]}
 ## SpecialResistanceType ID -> the host's status name (status_service).
 const RESISTANCE_KINDS := {1:"ice", 4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"fear", 22:"poison", 41:"silence"}
 ## Kinds the host monsters have a resistance value for.
@@ -713,24 +722,91 @@ func _follow_area(row: Dictionary, bonuses: Array) -> Dictionary:
 ## The Bonus rows of a spell and of a buff, as SOURCE_SPELLS / SOURCE_BUFFS
 ## describe them, without the references, costs, invokes and evidence of those
 ## (a spell describes every buff it names): a cast's chain needs the rows only.
-static func spell_rows(spell_id: int) -> Array:
+func spell_rows(spell_id: int) -> Array:
 	var spell: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id) if spell_id >= 0 else {}
 	if spell.is_empty() or not SOURCE_ROWS.declared_exclusion("SpellClass", spell).is_empty(): return []
-	return SOURCE_ROWS.related("SpellBonus", "SpellClassID", spell_id).map(_bonus_row)
+	return _staged_rows("spell", spell_id, SOURCE_ROWS.related("SpellBonus", "SpellClassID", spell_id).map(_bonus_row))
 
-static func buff_data(buff_id: int) -> Dictionary:
+func buff_data(buff_id: int) -> Dictionary:
 	var buff: Dictionary = SOURCE_ROWS.row("BuffClass", buff_id) if buff_id >= 0 else {}
 	var result: Dictionary = {"buff_class":buff, "bonuses":[]}
 	if buff.is_empty(): return result
 	if buff.get("TestBuff") is bool and buff.TestBuff: result["excluded"] = true
 	if not SOURCE_ROWS.declared_exclusion("BuffClass", buff).is_empty(): result["excluded"] = true
-	else: result.bonuses = SOURCE_ROWS.related("BuffBonus", "BuffClassID", buff_id).map(_bonus_row)
+	else: result.bonuses = _staged_rows("buff", buff_id, SOURCE_ROWS.related("BuffBonus", "BuffClassID", buff_id).map(_bonus_row))
 	return result
 
 static func _bonus_row(link: Dictionary) -> Dictionary:
 	var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID)) if _source_integer(link.get("BonusID")) else {}
 	var type: Dictionary = SOURCE_ROWS.row("BonusType", int(bonus.BonusTypeID)) if _source_integer(bonus.get("BonusTypeID")) else {}
 	return {"link":link, "bonus":bonus, "type":type, "unit":SOURCE_ROWS.row("Unit", int(type.UnitID)) if _source_integer(type.get("UnitID")) else {}}
+
+## What the stage of the skill card adds to one number of a spell or buff, over
+## its base row; 0 without a stage. For readers that keep their own base number.
+var _stage_adds: Dictionary = {}
+func stage_add(kind: String, id: int, name: String, target: int = 0) -> float:
+	if stages.is_empty() or not stages[kind].has(id): return 0.0
+	var key: Array = [kind, id, name, target]
+	if not _stage_adds.has(key): _stage_adds[key] = _read_stage_add(kind, id, name, target)
+	return float(_stage_adds[key])
+
+func _read_stage_add(kind: String, id: int, name: String, target: int) -> float:
+	var table: Array = ["SpellBonus", "SpellClassID"] if kind == "spell" else ["BuffBonus", "BuffClassID"]
+	var base: Array = SOURCE_ROWS.related(table[0], table[1], id).map(_bonus_row)
+	var pick: Callable = func(rows: Array) -> float:
+		for entry: Dictionary in rows:
+			if int(entry.link.get("MinSpellLevel", 0)) == 0 and str(entry.type.get("Name", "")) == name and int(entry.bonus.get("BonusApplicationTargetID", 0)) == target: return float(entry.bonus.Value)
+		return 0.0
+	return pick.call(STAGES.at_stage(base, int(stages[kind][id]))) - pick.call(base)
+
+## `value` of the base BuffBonus row `link_id`, as its row of the stage says.
+func stage_link(link_id: int, value: float) -> float:
+	if stages.is_empty() or link_id <= 0: return value
+	var link: Dictionary = SOURCE_ROWS.row("BuffBonus", link_id)
+	var buff: int = int(link.get("BuffClassID", 0))
+	if not stages.buff.has(buff): return value
+	var own: Dictionary = _bonus_row(link)
+	return value + stage_add("buff", buff, str(own.type.get("Name", "")), int(own.bonus.get("BonusApplicationTargetID", 0)))
+
+## Writes what the stage of `id` adds to the numbers of its resolved skill.
+func stage_fields(result: Dictionary, id: String) -> void:
+	for field: Array in STAGES.FIELDS.get(_source_spell(id), []):
+		var more: float = stage_add(field[1], field[2], field[3])
+		if more == 0.0 or not result.has(field[0]): continue
+		result[field[0]] = roundi(float(result[field[0]]) * (1.0 + more / float(field[4])) if int(field[4]) > 0 else float(result[field[0]]) + more)
+
+## The stat rows a stage adds to a passive that does not read its own rows (a
+## public profile, a local design): {rows, weapons} as source_approx_passive
+## writes them, each value over the base row's. Child passives included; `worn`
+## is the non-overlap BuffGroup, of which only the highest tier counts.
+var _stage_extras: Dictionary = {}
+func stage_extras(id: String) -> Array:
+	if stages.is_empty(): return []
+	if not _stage_extras.has(id):
+		var parts: Array = []
+		_stage_extra(int(_source_spell(id)), parts, [], 3)
+		_stage_extras[id] = parts
+	return _stage_extras[id]
+
+func _source_spell(id: String) -> int:
+	return int(id.trim_prefix("m523:spell:")) if id.begins_with("m523:spell:") else int(profiles.get(id, {}).get("row", {}).get("ID", 0))
+
+func _stage_extra(spell: int, parts: Array, weapons: Array, depth: int) -> void:
+	if spell <= 0 or depth <= 0 or int(SOURCE_ROWS.row("SpellClass", spell).get("SpellTypeID", 0)) != 3: return
+	var receivers: Dictionary = approx_rules().get("receivers", {}).merged(approx_rules().get("basic_passives", {}).get("receivers", {}))
+	receivers["CriticalDrainHP"] = {"stat":"criticalDrainHp", "unit":"Value", "scale":1} # 다크 소울(어벤져), its base row in original_procs523
+	var own: Array = weapons + cast_weapon_types(spell, {}, 0)
+	var values: Dictionary = _spell_values(spell)
+	for buff: int in values.get("BuffClassID", []):
+		var rows: Array = []
+		for entry: Dictionary in buff_data(buff).bonuses:
+			if not entry.has("stage523"): continue
+			for row: Dictionary in _receiver_rows(entry, receivers):
+				var raise: float = stage_add("buff", buff, str(row.type), int(entry.bonus.get("BonusApplicationTargetID", 0)))
+				row.value *= raise / float(entry.bonus.Value)
+				if not is_zero_approx(row.value): rows.append(row)
+		if not rows.is_empty(): parts.append({"rows":rows, "invokes":[], "weapons":own, "group":{}, "worn":_exclusive_group(SOURCE_ROWS.row("BuffClass", buff))})
+	for child: int in values.get("SpellClassID", []) + STAGES.PICKED.get(spell, []): _stage_extra(child, parts, own, depth - 1)
 
 ## Statuses the original buff groups of a cleanse (SpellBuffGroup) stand for,
 ## read from their own buffs: 4 stun, 17/1342 hold, 1862 fear.
@@ -778,6 +854,7 @@ static func _control_kind(flags: Dictionary) -> String:
 ## selects original sprites).
 func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {}) -> Dictionary:
 	spell_id = int(swap.get(spell_id, spell_id))
+	spell_id = int(NODE_EFFECTS.get(spell_id, spell_id))
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
 	if int(row.get("SpellCompositionNode",0)) != 0 or int(row.get("SpellCategoryID",0)) == 371: return {"reason":"%d 조건 노드" % spell_id}
@@ -1261,6 +1338,11 @@ const MULTIPLE_SPELLS: Dictionary = {11:[44292, 44302]}
 ## 67054 "(공포 효과)", which its copy 42941 runs by NextSpellClassID.
 const NODE_STATUS_SPELLS: Dictionary = {37921:67054}
 
+## The spell a composition node of an invoked spell runs, where the tables hold
+## no node: 다크 언데드 116354 "#Node" -> 88712 "#효과", whose stage rows name the
+## skill's own card (SpellLevelFrom 34982). 추정: the names and that link say so.
+const NODE_EFFECTS: Dictionary = {116354:88712}
+
 ## The spells a MultipleSpellGroup row fires one after another, [] without one.
 func strike_spells(spell_id: int) -> Array:
 	return MULTIPLE_SPELLS.get(_spell_value(spell_id, "MultipleSpellGroup"), [])
@@ -1495,6 +1577,9 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 				var invoke := _approx_invoke(target, value, level) if not policy.get("invokes",{}).get("own_path",{}).has(owner_id) else {"reason":"발동을 따로 실행"}
 				if invoke.has("reason"): ignored[str(invoke.reason)] = int(ignored.get(str(invoke.reason),0)) + 1
 				else:
+					if invoke.has("every"):
+						for count: Dictionary in buff.bonuses:
+							if str(count.type.Name) == "MaxStackAttackCountForInvokeAttackCountSpell": invoke["every"] = int(count.bonus.Value)
 					if off: invoke["toggle_off"] = true
 					invokes.append(invoke)
 				continue
@@ -1634,7 +1719,7 @@ static func aura_steps(steps: Dictionary, learned: Dictionary) -> int:
 static func approx_owned_rows(spec: Dictionary, learned: Dictionary) -> Array:
 	if spec.has("steps"):
 		var count: int = aura_steps(spec.steps, learned)
-		return spec.steps.rows[count - 1] if count > 0 else []
+		return spec.steps.rows[count - 1] if count > 0 else spec.get("rows",[])
 	var rows: Array = spec.get("rows",[])
 	if rows.any(func(row: Dictionary) -> bool: return row.has("requires")):
 		rows = rows.filter(func(row: Dictionary) -> bool: return row.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0)) > 0))
@@ -2498,7 +2583,7 @@ func _source_profile(spell_id: int, expected_row_sha: String = "") -> Dictionary
 	if detail.get("excluded")==true: return {"reason":"source_TestSpell_true"}
 	var bonuses: Array = []
 	var buff_ids: Array[int] = []
-	for entry: Dictionary in detail.get("bonuses",[]):
+	for entry: Dictionary in _staged_rows("spell", spell_id, detail.get("bonuses",[])):
 		var evidence: Dictionary = _source_evidence(entry)
 		if evidence.is_empty(): return {"reason":"incomplete_spell_bonus"}
 		bonuses.append(evidence)
@@ -2513,7 +2598,7 @@ func _source_profile(spell_id: int, expected_row_sha: String = "") -> Dictionary
 		var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
 		if buff.get("buff_class",{}).is_empty() or buff.get("excluded")==true: return {"reason":"source_buff_unavailable_or_excluded"}
 		var buff_bonuses: Array = []
-		for entry: Dictionary in buff.get("bonuses",[]):
+		for entry: Dictionary in _staged_rows("buff", buff_id, buff.get("bonuses",[])):
 			var evidence: Dictionary = _source_evidence(entry)
 			if evidence.is_empty(): return {"reason":"incomplete_buff_bonus"}
 			buff_bonuses.append(evidence)

@@ -70,6 +70,14 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 			result["on_miss"] = bool(option.get("Param5", false))
 			if int(option.get("Param3", 0)) > 0: result["no_stack"] = true
 			if int(option.get("Param6", 0)) > 0: result["learned"] = source.record_for_spell(int(option.Param6))
+		"count_spell":
+			# The spell of its success option, at every full stack of attacks (the
+			# buff's MaxStackAttackCountForInvokeAttackCountSpell, "every").
+			var success: Dictionary = option_row(int(option.get("SuccessedInvokeOptionID", 0)))
+			result.merge(_cast_fields(int(success.get("Param2", 0))))
+			if result.nodes.is_empty(): return {"reason":"발동 하위 주문 %d 효과 없음" % int(success.get("Param2", 0))}
+			result.merge({"kind":"spell", "every":1, "on_miss":false, "main_target_only":bool(option.get("Param4", false)), "chance":float(success.get("Param1", 0)) / MILLION}, true)
+			result["spell"] = result.nodes[0]
 		"flat_damage":
 			result["flat"] = float(option.get("Param1", 0))
 			if int(option.get("Param2", 0)) > 0:
@@ -274,6 +282,7 @@ func nodes(spell: int) -> Array:
 	return _nodes[spell]
 
 func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
+	spell = int(_owner.get_ref().NODE_EFFECTS.get(spell, spell))
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell)
 	if depth <= 0 or row.is_empty() or row.get("TestSpell") != false or int(row.get("SpellCompositionNode", 0)) != 0 or int(row.get("SpellCategoryID", 0)) == 371: return
 	var source: RefCounted = _owner.get_ref()

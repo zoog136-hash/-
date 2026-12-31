@@ -287,6 +287,15 @@
      "NpcClassID"
     ]
    ]
+  },
+  {
+   "report": "found by reading required_buff523.given_by: NpcAttribute.Value is built on the phone at the first tap on a town NPC that gives a buff (골렘 추적자 카르엔)",
+   "relations": [
+    [
+     "NpcAttribute",
+     "Value"
+    ]
+   ]
   }
  ]
 }

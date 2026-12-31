@@ -280,6 +280,9 @@
   "reconnect_vitals_main_test": {
    "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
   },
+  "card_awakening_hunt_exp_main_test": {
+   "reason": "a kill's experience on worn cards with an awakened skill recounts no worn, card or collection value until a level is gained, on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
@@ -707,6 +710,10 @@
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 과거의 말하는 섬 소환석 2종을 원본 확률의 실패와 성공으로 만들고, 저장·재로드 뒤에도 소환석으로 쓸 수 있는지 확인한다."
   },
+  "guardian_stone_wallet_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 만든 수호석이 수호석 잔액으로 들어가고, 옛 저장의 가방·창고에 따로 쌓인 수호석이 한 번만 합쳐지며, 수호성 창의 활성화에서 소모되는지 확인한다."
+  },
   "field_status_board_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 현황판의 분류 그림, 등록 표시, 화살표가 여는 창과 원본 글을 확인한다."
@@ -768,6 +775,9 @@
   },
   "shop_card_detail_main_test": {
    "reason": "The cards and the 상품 상세 popup of the original shop need the original products, limits, texts, draw pools and UI: every shown level, count, time, goods line and share is compared with the purchase rules on actual Main. Without the pack only the wording runs (partial)."
+  },
+  "shop_holy_water_main_test": {
+   "reason": "축복의 성수(대) of the original shop needs the original offers, prices, coins and items: both offers are bought, refused, received from 보관함, used and read back by a fresh Main. Without the pack only the payment and quantity rule runs (partial)."
   },
   "player_body_redraw_main_test": {
    "reason": "Weapon changes, a held player, a dead save and the class window need the original player bodies, weapons and map on actual Main: the body must be drawn in every frame and an attack must go on. Without the pack only the pose hand-over runs (partial)."
@@ -1248,6 +1258,10 @@
   },
   "magic_master_choice_main_test": {
    "reason": "마법사 디버프 고르기는 원본 창(Nd_MagicMaster), 비용 표, 발동 표가 있어야 열 수 있다: 버튼, 미습득·적용중 표시, 50만·100만 아데나, 저장과 다시 읽기를 실제 Main에서 확인"
+  },
+  "skill_card_stages_main_test": {
+   "timeout": 900,
+   "reason": "스킬 카드 156장(직업마다 12장)의 0·3단계를 원본 단계 행과 강화 창 설명으로 비교한다. 직업마다 모든 스킬을 배운 상태를 카드 수만큼 다시 만들기 때문에 오래 걸린다"
   },
   "auto_hunting523_main_ui_test": {
    "timeout": 600,

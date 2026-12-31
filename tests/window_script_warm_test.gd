@@ -15,6 +15,13 @@ const TAPPED: Array[String] = [
 	"res://scripts/ui/original_ui/source_main_store_window.gd",
 	"res://scripts/ui/renewal_shop.gd",
 	"res://scripts/ui/original_ui/source_main_shop_window.gd",
+	"res://scripts/ui/original_ui/source_main_quest_window.gd",
+	"res://scripts/ui/original_ui/source_main_change_window.gd",
+	"res://scripts/dungeons/source_dungeon_view.gd",
+	"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"res://scripts/ui/original_ui/source_main_attendance_window.gd",
+	"res://scripts/ui/original_ui/source_main_refine_window.gd",
+	"res://scripts/ui/renewal_warehouse.gd",
 ]
 
 class FixtureWorld extends Node:

@@ -23,6 +23,25 @@ const PATHS: Array[String]=[
 	"res://scripts/ui/renewal_shop.gd",
 	"res://scripts/ui/original_ui/source_main_shop_window.gd",
 	"res://scripts/ui/original_ui/source_main_enchant_window.gd",
+	# The other windows of the menu and the bag opened most (30-270 ms each on
+	# a PC); about 10 MB of scripts, which a first open keeps as well.
+	"res://scripts/ui/original_ui/source_main_quest_window.gd",
+	"res://scripts/ui/original_ui/source_main_change_window.gd",
+	"res://scripts/ui/original_ui/source_main_card_fusion_window.gd",
+	"res://scripts/ui/original_ui/source_main_fusion_result_window.gd",
+	"res://scripts/ui/original_ui/source_main_card_collection_window.gd",
+	"res://scripts/ui/original_ui/source_main_card_awakening_window.gd",
+	"res://scripts/dungeons/source_dungeon_view.gd",
+	"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"res://scripts/ui/original_ui/source_main_attendance_window.gd",
+	"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
+	"res://scripts/ui/original_ui/source_main_craft_result_window.gd",
+	"res://scripts/ui/original_ui/source_main_refine_window.gd",
+	"res://scripts/ui/original_ui/source_main_stat_window.gd",
+	"res://scripts/ui/original_ui/source_main_season_shop_window.gd",
+	"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
+	"res://scripts/ui/renewal_warehouse.gd",
+	"res://scripts/ui/renewal_sell.gd",
 ]
 ## Seconds of play after the HUD is bound (startup keeps every window cold).
 const START_SECONDS: float=5.0
