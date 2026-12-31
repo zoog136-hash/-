@@ -249,6 +249,7 @@ func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictio
 		if float(option.get("reuse", 0)) > 0: world.skill_cooldowns[option.key] = float(option.reuse)
 		_count(option)
 		if option.has("strip"): _strip(option, target)
+		if option.has("pull"): _pull_in(option.pull)
 		if option.has("weaken"): _weaken(option, target)
 		if option.has("imprison"): _imprison(option, target)
 		if option.has("stack"): _stack(option)
@@ -581,6 +582,24 @@ func _count(option: Dictionary) -> void:
 func _weakened(option: Dictionary, target: TwilightMonster) -> bool:
 	var entry: Dictionary = service.status.debuffs.get(target.get_instance_id(), {})
 	return service.status.same_life(entry, target) and entry.sources.has(option.key)
+
+## 체인소드 마스터리(임팩트) ON 97092 -> 123962 -> 123942 -> 123952: the nearest
+## monsters outside the inner radius, "3칸 초과 6칸 내 NPC 최대 4인", are drawn to
+## the caster for the one point of damage of the row. A boss does not move, as
+## in every pull here. 추정: which four (the node 1172 is not in the tables).
+func _pull_in(pull: Dictionary) -> void:
+	var world: Node = service.world
+	var from: Vector2 = world.player.global_position
+	var near: Array[TwilightMonster] = []
+	for child: Node in world.monsters_root.get_children():
+		if not child is TwilightMonster or child.dead or child.is_boss or child.is_queued_for_deletion() or bool(child.get_meta("is_player_combatant", false)): continue
+		var away: float = child.global_position.distance_to(from)
+		if away > float(pull.beyond) * CELL and away <= float(pull.cells) * CELL and world._has_line_of_sight_world(from, child.global_position): near.append(child)
+	near.sort_custom(func(a: TwilightMonster, b: TwilightMonster) -> bool: return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from))
+	for victim: TwilightMonster in near.slice(0, int(pull.targets)):
+		service.throw_picture(victim, int(pull.spell))
+		service.PUBLIC_COMBAT._pull(world, victim, float(pull.cells) * CELL, 32.0)
+		victim.take_damage(int(pull.damage), false, "skill_pulse")
 
 ## 실드 크래쉬 (SpellBuffGroup): the shields (buff group) of the target are gone.
 func _strip(option: Dictionary, target: TwilightMonster) -> void:

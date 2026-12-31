@@ -185,7 +185,8 @@ func prepare_estimate(record: Dictionary) -> void:
 ## 123682; 아수라 123542. "effect_spell523" names it, in estimated_nodes523.json
 ## or in the upgrade's patch; its own rows give the range, the damage, the
 ## control and the debuff. Cost, reuse and learning stay with the skill's row.
-## Its follow-up casts (Success / FailChangeSpellClassID) are not opened.
+## Its Success / FailChangeSpellClassID, "체인 그랩" (66753 of 브레스 스턴, 64911
+## and 124072 of 썬더 그랩(임팩트)), open as the follow-up stage.
 ## 나이트메어 66211 -> 101811 (single target): SpellAttackMultiple attacks of the
 ## weapon at the scale of its BuffClass 68791 (InvokeOption 10481, after the
 ## reduction), each that lands returning AttackDrainHP. The modes 101801 (spread)
@@ -227,8 +228,11 @@ func apply_effect_spell(record: Dictionary) -> void:
 		_replace_hit(record, child, "status", row, {})
 		(record.debuff as Dictionary).merge(AREA_BUNDLE.user_rows(self, int(record.source_debuff.buff_id)), true)
 		if _spell_value(spell_id, "IgnoreAttackResult") == 1: record["ignore_attack_result"] = true
+		_apply_changes(record, spell_id)
 		if int(row.get("CastRange", 0)) > 0: record["range"] = float(row.CastRange) * 32.0
 		text = AREA_BUNDLE.debuff_text(record, float(record.status_chance), record.duration_bounds, record.debuff)
+		var grab: Array = record.get("stages523", {}).get("fail", [])
+		if not grab.is_empty(): text += ". 성공하면(실패해도 %d%%) %.0f초 안에 다시 누르면 대상을 앞으로 끌어옵니다" % [roundi(float(grab[1]) * 100.0), float(SOURCE_ROWS.row("SpellClass", int(grab[0])).get("CastDelay", 0)) / 1000.0]
 	if has_effect_sprite(row): record["source523_effect_row"] = row
 	record["desc"] = "%s %s" % [str(record.estimated523.summary), text]
 	record.estimated523["summary"] = record.desc
@@ -2042,10 +2046,8 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 	var combo: Array = values.get("ActiveComboSpell@",[]).duplicate()
 	combo.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) < int(b[1]))
 	if not combo.is_empty(): stages["combo"] = combo.map(func(pair: Array) -> int: return int(pair[0]))
-	for way: String in ["Success","Fail"]:
-		var next: int = _spell_value(spell_id, way + "ChangeSpellClassID")
-		if next > 0: stages[way.to_lower()] = [next, clampf(float(_spell_value(spell_id, way + "ChangeSpellProbability", 1000000)) / 1000000.0, 0.0, 1.0)]
 	if not stages.is_empty(): record["stages523"] = stages
+	_apply_changes(record, spell_id)
 	var forward: int = _spell_value(spell_id, "NoTargetTransformSpellClassID")
 	if forward <= 0 and _spell_value(spell_id, "IgnoreSelectSigleObjectTarget") == 1 and _spell_value(spell_id, "SpellMoveMultiple") > 0: forward = spell_id
 	if forward > 0 and forward != spell_id or forward == spell_id and _spell_value(spell_id, "SpellMoveMultiple") > 0: record["no_target523"] = forward
@@ -2072,6 +2074,11 @@ func lets_go(spell_id: int, depth: int = 2) -> bool:
 		_lets_go[spell_id] = values.get("RemoveSelectedBySpell",[]) == [1] or values.get("BuffClassID",[]).any(_stops_pursuers) \
 			or depth > 0 and values.get("SpellClassID",[]).any(func(child: int) -> bool: return lets_go(child, depth - 1))
 	return _lets_go[spell_id]
+
+func _apply_changes(record: Dictionary, spell_id: int) -> void:
+	for way: String in ["Success","Fail"]:
+		var next: int = _spell_value(spell_id, way + "ChangeSpellClassID")
+		if next > 0: record.get_or_add("stages523", {})[way.to_lower()] = [next, clampf(float(_spell_value(spell_id, way + "ChangeSpellProbability", 1000000)) / 1000000.0, 0.0, 1.0)]
 
 ## Seconds before a follow-up stage can be used: ComboSpellWarmUpTime (트리니티
 ## 250 ms) or the SpellSuccessCooltime of the stage before it (데몰리션 500 ms).

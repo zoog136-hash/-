@@ -1089,7 +1089,8 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	attack_forms.fill_stage(next, spell_id)
 	next["stage_spell523"] = spell_id
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
-	next.erase("approx_transform")
+	# Neither its tier nor the dash of the skill it follows (썬더 그랩, a "grab").
+	for field: String in ["approx_transform", "estimated523"]: next.erase(field)
 	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
 	if not opened_by.is_empty():
 		stages[id]["buff"] = opened_by
@@ -1638,13 +1639,13 @@ func _heart_seeker_source_projectile(skill: Dictionary) -> Dictionary:
 const THROWN: int = 115262
 func _is_thrown(skill: Dictionary) -> bool: return int(skill.get("approx_child", {}).get("effect_spell", 0)) == THROWN
 var _explodes_later: bool = false
-func _throw(target: TwilightMonster) -> bool:
+func throw_picture(target: TwilightMonster, spell: int = THROWN) -> bool:
 	if _triggered_fx_hidden() or not is_instance_valid(world.combat_flights): return false
 	var origin: Vector2 = world.player.combat_projectile_origin()
-	var options: Dictionary = AMMO_FLIGHT.source_spell_flight_options(world, origin, target, _effect_row(THROWN))
+	var options: Dictionary = AMMO_FLIGHT.source_spell_flight_options(world, origin, target, _effect_row(spell))
 	if options.is_empty(): return false
 	# At the place it stands now: a target the hit kills ends a flight aimed at it.
-	options.merge({"aim":target.combat_hit_position(), "hit_radius":INF, "visual_impact":func(point: Vector2) -> void: show_row_effect(_effect_row(THROWN), point, ["impact"])})
+	options.merge({"aim":target.combat_hit_position(), "hit_radius":INF, "visual_impact":func(point: Vector2) -> void: show_row_effect(_effect_row(spell), point, ["impact"])})
 	event_counts["thrown523"] = int(event_counts.get("thrown523", 0)) + 1
 	world.combat_flights.launch(origin, world.player, "melee", Callable(), 1050.0, 0.0, options)
 	return true
@@ -1917,7 +1918,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 				_open_change(skill, false)
 				continue
-			_explodes_later = _is_thrown(skill) and _throw(target)
+			_explodes_later = _is_thrown(skill) and throw_picture(target)
 			run_chain(str(skill.id), skill.approx_child, target, cast_shared, area_cast or str(skill.get("shape","single")) != "single")
 			_explodes_later = false
 			if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
