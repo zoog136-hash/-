@@ -2051,7 +2051,8 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 	if forward > 0 and forward != spell_id or forward == spell_id and _spell_value(spell_id, "SpellMoveMultiple") > 0: record["no_target523"] = forward
 
 ## RemoveSelectedBySpell ("적 타겟팅 해제"): a cast of this spell makes everyone who
-## is after the caster let go. Its own row, or the row of a spell its bundle runs
+## is after the caster let go (추정 for monsters: 104492 "몬스터 타겟 해제" has
+## the same row). Its own row, or the row of a spell its bundle runs
 ## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 and 대시(트루퍼)
 ## 105751 are condition nodes: the spells they pick from, 105411 and 105451,
 ## have the row.
