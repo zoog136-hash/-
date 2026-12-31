@@ -1289,7 +1289,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
 	for acquisition: Dictionary in acquisitions:
 		ITEM_INVENTORY.note_committed_acquisitions(world,acquisition)
-	_publish(world, not card_results.is_empty())
+	_publish(world, not card_results.is_empty(), not skill_results.is_empty())
 	phase = FRAME_HITCH.detail_next("cash.adopt", phase)
 	var message: String = "%s 개봉 · %s" % [item_name, ", ".join(received)]
 	if world.hud.has_method("append_log"): world.hud.append_log(message)
@@ -1320,15 +1320,16 @@ static func _request_save(world) -> void:
 ## frame (as a pickup). Cards change the character sheet (collections,
 ## stats): the full publish then runs one frame later, after the reveal
 ## has been built.
-static func _publish(world, cards: bool) -> void:
+static func _publish(world, cards: bool, skills: bool = false) -> void:
 	if not world.has_method("_queue_inventory_hud_refresh") or not world.is_inside_tree():
 		world.hud.refresh_inventory(world.inventory)
-		if world.has_method("_update_hud"): world._update_hud()
+		if not cards and not skills and world.has_method("publish_bag_change_hud"): world.publish_bag_change_hud("source523_cash_packages._publish")
+		elif world.has_method("_update_hud"): world._update_hud("source523_cash_packages._publish")
 		return
 	world._queue_inventory_hud_refresh()
 	if not cards: return
 	if world.get("card_collections") != null: world.card_collections.invalidate()
-	var full: Callable = Callable(world, "_update_hud")
+	var full: Callable = Callable(world, "_update_hud").bind("source523_cash_packages._publish")
 	var tree: SceneTree = world.get_tree()
 	if not tree.process_frame.is_connected(full): tree.process_frame.connect(full, CONNECT_ONE_SHOT)
 

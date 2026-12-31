@@ -64,9 +64,9 @@ static func buy(world: Object, skill_id: String) -> Dictionary:
 		if held>0:world.inventory[book]=held
 		else:world.inventory.erase(book)
 		OwnershipMark.touch(world)
-		world._update_hud()
+		world._update_hud("host_skill_books523.buy")
 		return {"ok":false,"reason":"스킬북 구매 저장 실패 · 아데나 복구"}
-	world._update_hud()
+	world._update_hud("host_skill_books523.buy")
 	return {"ok":true,"reason":"구매 완료 · 가방에 넣었습니다","skill_id":skill_id,"name":str(record.book_name)}
 
 ## Using such a book in the bag learns its skill (it had no use there

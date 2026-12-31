@@ -101,9 +101,8 @@ static func attempt(world: Node, uid: String) -> Dictionary:
 		return _fail("연마 저장 실패 · 재료·무기 보존","save")
 	world.inventory = staged.inventory; world.item_instances = staged.item_instances
 	world.consumable_service.import_state(staged.consumable_state)
-	if world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
 	if world.hud!=null: world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud("honing523_service.attempt")
 	var name_value: String = str(q.target.name)
 	var detail: String = ("대장간 연마 성공 · %s %s (대미지 +%.0f%%)" % [str(q.rule.epithet.name),name_value,float(q.rule.damage_percent)]) if success else ("대장간 연마 실패 · %s 그대로, 재료 소모" % name_value)
 	return {"ok":true,"success":success,"roll":roll,"probability":int(q.rule.probability),"detail":detail,"target_physical_id":uid}

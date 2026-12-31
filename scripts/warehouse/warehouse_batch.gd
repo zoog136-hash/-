@@ -329,7 +329,7 @@ func _commit() -> String:
 	if deposit: STACK.fold_warehouse(world)
 	else:
 		for moved: Dictionary in moves: world.hud.note_bag_return(moved.name,moved.quantity,moved.id)
-	world._update_hud()
+	world.publish_bag_change_hud("warehouse_batch._commit")
 	world.hud.refresh_service()
 	var text: String = "창고 %s 완료 · %d개 항목" % ["맡기기" if deposit else "찾기",moves.size()]
 	if locked > 0: text += " · 잠긴 아이템 %d개 제외" % locked

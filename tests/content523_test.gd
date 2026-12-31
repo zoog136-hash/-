@@ -168,7 +168,8 @@ class FakeWorld extends Object:
 		saves += 1; return OK
 	func orim_current_land() -> Dictionary: return land
 	var published: int = 0
-	func _update_hud() -> void: published += 1
+	func _update_hud(_by: String = "outside") -> void: published += 1
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	var alive: int = 3
 	func content523_spawn_metrics() -> Dictionary: return {"ok":true,"alive":alive}
 	func content523_enter_land(land_id: int, bounds: Array, waive: Array) -> Dictionary:

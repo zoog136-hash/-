@@ -223,7 +223,7 @@ func _commit_same_land(index: int, source: Dictionary, offer: Dictionary) -> Dic
 		var skill: Dictionary=world.original_skills.catalog.resolve(record)
 		world.original_skills.trigger("on_skill",null,skill)
 		world.original_skills.pose_cast(skill)
-	world._refresh_skill_stealth_visual();world._update_hud()
+	world._refresh_skill_stealth_visual();world._update_hud("symbol_travel._commit_same_land")
 	return {"ok":true,"message":"기억 장소로 순간이동했습니다 · "+str(marks()[index].name)}
 
 ## An original 523 random-teleport scroll (a physical or plain 523 stack).
@@ -311,5 +311,5 @@ func _cross(offer: Dictionary, source: Dictionary) -> Dictionary:
 		var record: Dictionary=world.original_skills.catalog.record_for(str(source.id))
 		world.original_skills.vfx.emit_skill(str(source.id),"impact",world.player.global_position)
 		world.original_skills.trigger("on_skill",null,world.original_skills.catalog.resolve(record))
-		world._update_hud()
+		world._update_hud("symbol_travel._cross")
 	return {"ok":true,"message":"기억한 지역·위치로 이동했습니다 · 입장 %d 아데나" % int(landing.gold)}

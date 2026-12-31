@@ -128,7 +128,7 @@ func settle(_before: Dictionary, proposed: Dictionary, quote: Dictionary, persis
 	install(records)
 	if exp_gain > 0:
 		world.hud.append_log("몬스터 도감 경험치 +%d · TWILIGHT 자체 환산" % exp_gain)
-		world._update_hud()
+		world._update_hud("monsterbook523_items.settle")
 	return true
 
 func install(records: Dictionary) -> void:

@@ -697,7 +697,7 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 		if payload.has("item_use_cooldowns"): world.item_use_cooldowns = payload.item_use_cooldowns
 		world.deferred_save.cancel()
 		world.hud.refresh_inventory(world.inventory)
-		world._update_hud()
+		world._update_hud("source523_item_effects._try_use_plain_impl")
 		_emit_sprite(world, int(prepared.get("consume_sprite_id",0)))
 		world.hud.show_message(str(prepared.message))
 		world.hud.append_log(str(prepared.message))
@@ -730,7 +730,7 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 	if blessing_charge and not leveled_up: world.publish_ain_use_hud(prepared.has("experience"))
 	else:
 		world.hud.refresh_inventory(world.inventory)
-		world._update_hud()
+		world._update_hud("source523_item_effects._try_use_plain_impl")
 	world.hud.show_message(str(prepared.message))
 	world.hud.append_log(str(prepared.message))
 	return true

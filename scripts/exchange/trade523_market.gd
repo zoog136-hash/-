@@ -905,7 +905,7 @@ func _after_change(catalog_size: int=-1,item_db_size: int=-1) -> void:
 	var owner: Object=world.get("hud")
 	if owner!=null and owner.has_method("refresh_inventory"):owner.call("refresh_inventory",world.inventory)
 	phase=FRAME_HITCH.detail_next("trade.after_bag",phase)
-	if world.has_method("_update_hud"):world.call("_update_hud")
+	if world.has_method("publish_bag_change_hud"):world.publish_bag_change_hud("trade523_market._after_change")
 	FRAME_HITCH.detail("trade.after_hud",phase)
 
 static func _fail(message: String) -> Dictionary:

@@ -58,7 +58,7 @@ static func commit(runtime: Object, ids: Array) -> Dictionary:
 	world.item_instances=candidate.item_instances
 	Supply.note_committed_acquisitions(world,issued.acquired_classes)
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud("domination_stone_dismantle.commit")
 	return {"ok":true,"amount":checked.amount,"item_class_id":FRAGMENT_ID}
 
 static func _fail(message: String) -> Dictionary:

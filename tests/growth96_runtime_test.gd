@@ -29,7 +29,8 @@ class Host extends Node:
 		if error == OK: writes += 1
 		return error
 	func _invalidate_equipment_static() -> void: pass
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _item_locked(_name: String) -> bool: return token_locked
 
 func check(ok: bool, label: String) -> void:

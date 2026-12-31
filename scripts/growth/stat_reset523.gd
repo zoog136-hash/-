@@ -135,5 +135,5 @@ static func commit(world: Node, uid: String, reviewed: Dictionary) -> Dictionary
 	STACK.clear_proof_cache()
 	world.deferred_save.cancel()
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("stat_reset523.commit")
 	return {"ok":true, "points":plan.points, "reason":"스탯 초기화 완료 · 보너스 스탯 +%d" % plan.points}

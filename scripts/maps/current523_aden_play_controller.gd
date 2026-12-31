@@ -1054,7 +1054,7 @@ func use_source_portal(id: int) -> bool:
 				world.player.camera.reset_smoothing();world.player.camera.force_update_scroll();_renderer.refresh_visible()
 				if OPTIONS.write(prior_options)!=OK:_renderer_problem("포탈 저장 실패 후 위치 설정 복원이 미확정이라 안전 복귀합니다.",_renderer)
 			return false
-		world.set("gold",int(quote.changes.gold));world.call("_update_hud")
+		world.set("gold",int(quote.changes.gold));world.call("_update_hud", "current523_aden_play_controller.use_source_portal")
 	settings=checkpoint
 	world.player.clear_click_path(); world.player.velocity = Vector2.ZERO; world.player.set_touch_vector(Vector2.ZERO)
 	world.portal_cooldown = 2.0
@@ -2017,8 +2017,8 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	FRAME_HITCH.detail("land.regional_slots",mark)
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
-	if save_changes.has("gold"):world.call("_update_hud")
-	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
+	if save_changes.has("gold"):world.call("_update_hud", "current523_aden_play_controller._commit_source_destination")
+	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud", "current523_aden_play_controller._commit_source_destination")
 	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
 	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
 		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")

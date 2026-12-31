@@ -1200,7 +1200,7 @@ func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> v
 	if not last_sale.ok:return
 	hud.append_log(last_sale.reason)
 	sell_list.clear()
-	world._update_hud()
+	world.publish_bag_change_hud("source_main_store_window._batch_confirmed")
 	hud.refresh_inventory(world.inventory)
 	refresh()
 
@@ -1233,7 +1233,7 @@ func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) ->
 	last_sale=_diamonds.execute(world,row,q)
 	hud.show_message(last_sale.reason)
 	if not last_sale.ok:return
-	world._update_hud()
+	world.publish_bag_change_hud("source_main_store_window._diamond_sell")
 	hud.refresh_inventory(world.inventory)
 	if is_open():_refresh_grid(world)
 
@@ -1290,7 +1290,7 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 		if sold.get("ok",false):
 			# The client's sentence names no amount: the log keeps it.
 			hud.append_log(str(sold.get("reason","")))
-			world.call("_update_hud")
+			world.publish_bag_change_hud("source_main_store_window.sell")
 			hud.refresh_inventory(world.get("inventory"))
 	else:world.call("_sell_shop_item",name,amount,id)
 	var paid: int=int(world.get("gold"))-gold_before
@@ -1407,7 +1407,7 @@ func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictio
 	# keeps the owner's line that says so.
 	hud.show_message(Texts.original(PURCHASED) if result.get("ok",false) and result.get("delivered",true) and not result.get("bought_less",false) else str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
-		world.call("_update_hud")
+		world.publish_bag_change_hud("source_main_store_window._finish_purchase")
 		hud.refresh_inventory(world.get("inventory"))
 		if not cart.is_empty() and _general_purchase():
 			# Keep the order review, bundle size and price. No owned count

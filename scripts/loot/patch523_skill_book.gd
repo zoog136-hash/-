@@ -133,6 +133,6 @@ static func use(world: Node, record: Dictionary, spec: Dictionary) -> bool:
 	world.original_skills.refresh_buffs_after_learning(skill_id)
 	world._refresh_speed_modifiers()
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("patch523_skill_book.use")
 	world.hud.show_message(str(skill.name)+" 습득 · 원본 주문 #"+str(int(spec.spell_class_id)))
 	return true

@@ -440,7 +440,7 @@ func _act() -> void:
 			_: return
 		result_label.text = str(result.get("reason", "거래를 완료했습니다"))
 		if result.ok:
-			hud.get_parent()._update_hud()
+			hud.get_parent().publish_bag_change_hud("source523_shop_panel._act")
 			hud.refresh_inventory(hud.get_parent().inventory)
 			if result.has("order_id"):
 				mode.select(4)

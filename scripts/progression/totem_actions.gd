@@ -170,7 +170,7 @@ func execute(action: String, id: int, material_id: int, expected_revision: int) 
 	world._invalidate_equipment_static()
 	world.totem_combat.reconcile()
 	busy = false
-	world._update_hud()
+	world._update_hud("totem_actions.execute")
 	world.hud.refresh_totems()
 	world.hud.show_message(message)
 	world.hud.append_log(message)

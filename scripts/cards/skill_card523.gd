@@ -1008,7 +1008,7 @@ func _commit_world(payload: Dictionary) -> void:
 	if deferred != null and deferred.has_method("cancel"): deferred.cancel()
 	var hud: Variant = world.get("hud")
 	if hud != null and is_instance_valid(hud) and hud.has_method("refresh_inventory"): hud.refresh_inventory(world.inventory)
-	if world.has_method("_update_hud"): world.call("_update_hud")
+	if world.has_method("_update_hud"): world.call("_update_hud", "skill_card523._commit_world")
 
 func _refresh_skills() -> void:
 	if world.has_method("_refresh_speed_modifiers"): world.call("_refresh_speed_modifiers")

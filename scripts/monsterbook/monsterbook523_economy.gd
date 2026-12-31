@@ -45,7 +45,7 @@ func _exchange(amount: int) -> Dictionary:
 	if not runtime.catalog.valid_state(proposed) or not runtime.persist(proposed,{"gold":int(world.gold)-cost}): return {"ok":false,"message":"저장 실패 · 아데나와 다이아 유지"}
 	world.gold -= cost
 	runtime.catalog.import_state(proposed)
-	world._update_hud()
+	world._update_hud("monsterbook523_economy._exchange")
 	return {"ok":true,"message":"다이아 %d개 교환 완료 · %d 아데나 소모" % [amount,cost]}
 
 func experience_amount(reward: Dictionary) -> int:

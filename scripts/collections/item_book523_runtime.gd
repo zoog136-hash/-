@@ -886,7 +886,7 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 			var done: bool = complete(cid)
 			var lines: PackedStringArray = completion_lines(source.effects_of(cid),before,stats.totals) if done and stats != null and stats.get("totals") is Dictionary else PackedStringArray()
 			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),done,lines)
-	if world.has_method("_update_hud"): world._update_hud()
+	if world.has_method("_update_hud"): world._update_hud("item_book523_runtime.execute")
 	if not filled:
 		return {"ok":true,"completed":false,"partial":true,"progress":progress,"required":int(option.amount),
 			"message":"일부 등록 · %s (%d/%d)" % [str(source.collection(cid).name), progress, int(option.amount)]}

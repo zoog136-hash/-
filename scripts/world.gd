@@ -6845,8 +6845,8 @@ func _on_blessing_target_requested(scroll_reference: String, target_reference: S
 	if int(inventory.get(_parse_enhancement_target(scroll_reference).name, 0)) < 1:
 		hud.show_message("축복 주문서가 없습니다")
 		return
+	# It publishes what it changed; a refusal changes nothing.
 	consumable_service.call("apply_bless_scroll", scroll_reference, target_reference)
-	_update_hud("on_blessing_target_requested")
 
 func _item_requests_map_loading(reference: String) -> bool:
 	if not current523_aden_source_active(): return false
@@ -10819,9 +10819,9 @@ var bag_change_publish_enabled: bool = true
 ## the last full publish still hold, so the bag, weight, wallet and counts are
 ## published without deriving about 60 stats from 27 worn items again. Anything
 ## that could move a stat takes the full publish.
-func publish_bag_change_hud() -> void:
+func publish_bag_change_hud(by: String = "publish_bag_change_hud") -> void:
 	if _enhancement_batch_open(): return # once, in enhancement_batch_commit
-	if not _try_publish_bag_change_hud(): _update_hud("publish_bag_change_hud")
+	if not _try_publish_bag_change_hud(): _update_hud(by)
 
 func _try_publish_bag_change_hud() -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
@@ -10834,6 +10834,8 @@ func _try_publish_bag_change_hud() -> bool:
 	if previous.get("job_class") != job_class or previous.get("level") != level or previous.get("stat_points") != stat_points: return false
 	var before: Dictionary = previous.item_instances
 	if is_same(before, item_instances) or not _worn_items_as_published(before): return false
+	# The last worn arrows left the bag, or came back to it.
+	if _current_ammo_name() != str(previous.get("weapon_ammo", "")): return false
 	_counted_bag_debit = {}
 	var phase: int = FRAME_HITCH.now()
 	_merge_native_stacks()
@@ -10886,6 +10888,9 @@ func _worn_items_as_published(before: Dictionary) -> bool:
 		if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
 		var uid: String = str(worn.get("instance_id", ""))
 		if before.has(uid) != item_instances.has(uid) or before.get(uid) != item_instances.get(uid): return false
+	# Domination stones of slots 2 and 3 are worn, but not in equipped_items.
+	for uid: Variant in domination_stones.state.get("slots", []):
+		if before.get(uid) != item_instances.get(uid): return false
 	return true
 
 func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh_bag: bool=false, growth_only: bool=false) -> void:

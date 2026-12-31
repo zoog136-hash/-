@@ -155,7 +155,7 @@ func _commit(plan: Dictionary, resources: Dictionary) -> Dictionary:
 	transaction_blocked = error != OK
 	busy = false
 	world._refresh_speed_modifiers()
-	world._update_hud()
+	world._update_hud("mastery_runtime._commit")
 	if is_instance_valid(view): view.refresh()
 	if error != OK: return {"ok":false,"committed":true,"reason":"saved_but_activation_failed"}
 	return {"ok":true,"backup_path":backup,"kind":plan.kind}

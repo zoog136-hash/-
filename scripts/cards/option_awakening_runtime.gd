@@ -743,7 +743,7 @@ func refresh_summon_timers() -> void:
 	if expired:
 		world.hp=mini(world.hp,world._effective_max_hp());world.mp=mini(world.mp,world._effective_max_mp())
 		world._request_deferred_save()
-		world.call_deferred("_update_hud")
+		world.call_deferred("_update_hud", "option_awakening_runtime.refresh_summon_timers")
 
 func _use_source_summon_scroll(item_id: int,physical_id: String) -> Dictionary:
 	if physical_id.is_empty() or _available_source_scroll(item_id,"",physical_id).is_empty():

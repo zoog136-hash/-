@@ -195,7 +195,7 @@ func _choose(skill: Dictionary) -> bool:
 		if slot is Dictionary and str(slot.get("kind", "")) == "skill" and BULLET_ORDER.has(SPELLS.spell_of(str(slot.get("skill_id", "")))) and bool(slot.get("auto", false)):
 			slot["auto"] = chosen and str(slot.skill_id) == str(skill.id)
 	service.world.hud.show_message(str(skill.name) + (" 선택" if chosen else " 선택 해제"))
-	service.world._update_hud()
+	service.world._update_hud("gunner_runtime523._choose")
 	service.world._request_deferred_save()
 	return true
 
@@ -229,7 +229,7 @@ func _switch_zero(skill: Dictionary) -> bool:
 		_upkeep = 0.0
 	else: service.toggles[str(skill.id)] = false
 	service.world.hud.show_message(str(skill.name) + (" ON" if on else " OFF"))
-	service.world._update_hud()
+	service.world._update_hud("gunner_runtime523._switch_zero")
 	if on: _picture(ON_PICTURE, service.world.player.global_position)
 	service.world._request_deferred_save()
 	return true
@@ -242,7 +242,7 @@ func _pay_zero() -> bool:
 	if STACK.busy or STACK.save_paused(): return false
 	service.toggles[id] = false
 	service.world.hud.show_message("앱솔루트 제로 OFF · " + _unpaid())
-	service.world._update_hud()
+	service.world._update_hud("gunner_runtime523._pay_zero")
 	return true
 
 ## Why the 정제석 were not taken: too few, locked, or held by a save.

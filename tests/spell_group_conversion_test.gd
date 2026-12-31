@@ -29,7 +29,8 @@ class Fixture extends Node:
  var writes:int=0
  var payload:Dictionary={}
  func _item_locked(name:String,id:String='')->bool:return bool(ui_preferences.item_locks.get(name+('@@@'+id if not id.is_empty() else ''),false))
- func _update_hud()->void:pass
+ func _update_hud(_by: String = "outside")->void:pass
+ func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
  func _save_game(_quiet:bool,staged:Dictionary)->Error:
   writes+=1
   if fail_write:return ERR_CANT_CREATE

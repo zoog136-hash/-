@@ -176,7 +176,8 @@ class View extends Node:
 	func _effective_max_mp()->int:return host._effective_max_mp()
 	func _format_seconds_short(v: float)->String:return host._format_seconds_short(v)
 	func _refresh_speed_modifiers()->void:host._refresh_speed_modifiers()
-	func _update_hud()->void:host._update_hud()
+	func _update_hud(by: String = "outside")->void:host._update_hud(by)
+	func publish_bag_change_hud(by: String = "outside") -> void: host.publish_bag_change_hud(by)
 	func _save_game(_quiet: bool,overrides: Dictionary)->Error:
 		var owner_script: GDScript=load("res://scripts/quests/quest_reusable523.gd")
 		if committed or base_stamp!=owner_script.stamp(host) or not C.same(owner_script.ownership(host,record,str(proof.get("physical_id",""))),proof):return ERR_INVALID_DATA

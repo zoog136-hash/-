@@ -90,7 +90,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
 	service.pose_cast(row)
-	world._update_hud();world._request_deferred_save()
+	world._update_hud("local_skill_runtime.cast");world._request_deferred_save()
 	return true
 
 func stat(key: String) -> float:

@@ -129,6 +129,6 @@ static func use(world: Node,record: Dictionary,physical_id: String="")->Dictiona
  world.card_draw_fusion.import_state(payload.card_draw_fusion)
  world.deferred_save.cancel();world._invalidate_equipment_static()
  world.card_collections.invalidate()
- world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
+ world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud("quest_fixed_cards523.use")
  world.hud.show_message("원본 지정 카드 획득 · "+str(exact.record.name)+(" · 중복" if duplicate else " · 신규"))
  return {"handled":true,"ok":true,"saved":true,"consumed":1,"category":exact.category,"identity":exact.identity,"duplicate":duplicate,"results":outcome.get("results",[])}

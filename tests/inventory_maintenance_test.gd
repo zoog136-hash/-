@@ -47,7 +47,8 @@ class Host extends Node:
 	func _find_catalog_item_record(name: String) -> Dictionary: return loot_catalog.by_name.get(name,{})
 	func _enhancement_kind_for_record(_record: Dictionary) -> String: return ""
 	func _item_locked(name: String,id: String) -> bool: return ui_preferences.item_locks.get(name+("@@@"+id if id != "" else ""),false)
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _save_game(_quiet: bool,override: Dictionary = {}) -> Error:
 		if fail_write: return ERR_CANT_CREATE
 		saved = override.duplicate(true)

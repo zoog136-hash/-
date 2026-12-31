@@ -211,6 +211,6 @@ func _commit(offer: Dictionary) -> Dictionary:
 	w.portal_cooldown = 2.0
 	if offer.spawn: s.bring(offer.id, offer.opponent)
 	w.hud.refresh_inventory(w.inventory)
-	w._update_hud()
+	w._update_hud("pvp_revenge._commit")
 	w.hud.append_log("복수 이동 · %s · 다이아 %d · %s" % [offer.name, offer.cost, count_text(int(offer.used) + 1, offer.limit)])
 	return {"ok":true,"saved":true,"reason":words(ARRIVED),"cost":offer.cost,"used":int(offer.used) + 1}

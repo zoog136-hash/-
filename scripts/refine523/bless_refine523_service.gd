@@ -112,7 +112,7 @@ static func _apply(world: Node, overrides: Dictionary, acquisitions: Dictionary)
 	SUPPLY.note_committed_acquisitions(world,acquisitions)
 	if world.hud!=null:
 		world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud("bless_refine523_service._apply")
 
 static func dissolve(world: Node, uids: Array, expected_quote: Dictionary = {}) -> Dictionary:
 	var quote: Dictionary = dissolve_quote(world,uids)

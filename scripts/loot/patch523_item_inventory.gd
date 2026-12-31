@@ -199,7 +199,7 @@ static func commit(world: Node, grants: Array, origin: Dictionary) -> bool:
 	world.gold = int(result.overrides.gold)
 	note_committed_acquisitions(world,result.get("acquired_classes",{}))
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("patch523_item_inventory.commit")
 	return true
 
 ## A stage only proposes ownership changes. Publishers call this once the
