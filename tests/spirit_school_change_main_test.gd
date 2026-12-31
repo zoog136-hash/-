@@ -65,7 +65,7 @@ func _rules() -> void:
 	var pins: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(layout.INDEX))
 	check(pins.source_manifest_sha256 == layout.COMPLETE.MANIFEST_SHA and pins.compiled_layouts.size() == 2 and pins.compiled_layouts.has(layout.ROW) and pins.compiled_layouts.has(layout.MEMBER),"paid selector and payment row belong to the complete UI")
 	var window_script: Script = SKILL_WINDOW
-	check(window_script.get_script_constant_map().get("GROUP_CONVERSION_JOBS",[]) == ["요정","마법사"],"the original 속성 변경 (Btn_Property) is shown to the 요정 again, 디버프 to the 마법사 (2026-12-31)")
+	check(window_script.get_script_constant_map().get("GROUP_CONVERSION_JOBS",[]) == ["요정","마법사","투사"],"the original 속성 변경 (Btn_Property) is shown to the 요정 again, 디버프 to the 마법사 (2026-12-31)")
 	var hud_text: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("func open_spell_group_conversion() -> void:"),"the original button has its own HUD entry")
 	var hud_script: Script = load("res://scripts/ui/renewal_hud.gd")

@@ -193,6 +193,30 @@ static func _writer_shared_fields(data: Dictionary, frozen_proofs: bool) -> Dict
 	if not proofs.is_empty(): result["consumable_state"] = proofs
 	return result
 
+## Takes the bag and warehouse rows out of a writer's `data`, so the projections
+## below do not deep-copy them. An unchanged row of World's save is the read-only
+## row of the last one (save_provenance_trim._kept_rows), never one of the live
+## game; a copy is unlocked and new, and save_json then wrote every record of the
+## bag again on each account save. Every other row is still copied. Only the top
+## levels of `data` are replaced, never the caller's.
+static func _lift_rows(data: Dictionary) -> Dictionary:
+	var rows: Dictionary={}
+	if data.get("item_instances") is Dictionary:
+		rows["bag"]=_writer_rows(data.item_instances)
+		data["item_instances"]={}
+	if data.get("warehouse") is Dictionary and data.warehouse.get("instances") is Dictionary:
+		rows["warehouse"]=_writer_rows(data.warehouse.instances)
+		data["warehouse"]=data.warehouse.duplicate(false)
+		data.warehouse["instances"]={}
+	return rows
+
+static func _writer_rows(rows: Dictionary) -> Dictionary:
+	var out: Dictionary={}
+	for uid: Variant in rows:
+		var row: Variant=rows[uid]
+		out[uid]=row if row is Dictionary and (row as Dictionary).is_read_only() else _copy(row)
+	return out
+
 ## data is owned by the caller (already a private copy). The sealed body is
 ## built as _project(shared, state) from this very data, so validate() need
 ## not re-prove that identity with three sorted JSON copies of the save.
@@ -213,8 +237,11 @@ static func _seal(data: Dictionary, compact_consumer: bool = false, frozen_proof
 	var cursor: Dictionary=_legacy_cursor(data,false)
 	if not cursor.ok: return cursor
 	data["character_source_cursor"]=cursor.cursor
+	var rows: Dictionary=_lift_rows(data) if compact_consumer else {}
 	var shared: Dictionary=_writer_shared_fields(data, frozen_proofs)
 	var state: Dictionary=private_fields(data)
+	if rows.has("bag"): state["item_instances"]=rows.bag
+	if rows.has("warehouse"): shared.warehouse["instances"]=rows.warehouse
 	account.shared=shared
 	selected.state=state
 	var sealed: Dictionary=_project(shared,state,compact_consumer)

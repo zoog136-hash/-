@@ -390,6 +390,7 @@ func hit_stats() -> Dictionary:
 		and is_same(_hit_stats_weapon, world.equipped_items.get("weapon")) and is_same(_hit_stats_worn, world.active_skill_buffs) \
 		and _hit_stats_count == world.active_skill_buffs.size() and not index.stat_signature.is_empty(): return _hit_stats
 	refresh_relic_buffs()
+	runaway.refresh()
 	catalog._ensure_stat_index()
 	_hit_stats = {}
 	_add_hit_stats(catalog.static_stat_totals)
@@ -878,6 +879,8 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		# skill owners on their own dispatch path.
 		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
 	var skill: Dictionary = resolved.duplicate(true)
+	var farther: float = runaway.farther(skill)
+	if farther > 0.0: skill["range"] = float(skill.get("range", 0)) + farther
 	if str(skill.get("mode", "")) == MARK_RETURN: return _return_to_mark(skill)
 	elf523.prepare_cast(skill)
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
@@ -1282,6 +1285,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		Status.cleanse(world.player, ["stun", "hold", "fear"])
 		camouflage.release_pursuers(world, false)
 	_leave_mark(skill, origin)
+	if _cast_spell(skill) == runaway.ASURA: runaway.start(runaway.ASURA_START)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
 	# A self recovery shows its rows once the cast's buffs, speed refresh and
@@ -3267,6 +3271,7 @@ func _approx_dash(target: TwilightMonster, stop_cells: int = 1) -> void:
 var _urakan := preload("res://scripts/skills/urakan523.gd").new()
 var move_attack := preload("res://scripts/skills/move_attack523.gd").new()
 var camouflage := preload("res://scripts/skills/camouflage523.gd").new(self)
+var runaway := preload("res://scripts/skills/warrior_runaway523.gd").new(self)
 var _approx_effects_deferred: bool = false
 var _approx_effect_queue: Array = []
 
@@ -3678,7 +3683,8 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
-	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
+	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
+	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
 ## 88902, IsAuto true).

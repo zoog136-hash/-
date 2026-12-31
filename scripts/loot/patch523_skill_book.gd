@@ -45,7 +45,7 @@ static func source_limit_problem(world: Node, spec: Dictionary) -> String:
 		# already requires (spell_group_conversion.allows).
 		var groups: Variant = world.get("spell_group_conversion")
 		if groups == null or not str(groups.problem).is_empty() or not groups.members.has(int(spec.get("spell_class_id",0))): return "원본 스펠 그룹 마스터리 조건 · 학습 엔진 지원 확인 필요"
-		if int(groups.members[int(spec.spell_class_id)].get("SpellGroupID",-1)) != int(groups.current_group()): return "원본 스펠 그룹(계열) 조건 불일치 · 계열을 바꾼 뒤 학습하세요 (직업 조건)"
+		if not groups.current_groups().has(int(groups.members[int(spec.spell_class_id)].get("SpellGroupID",-1))): return "원본 스펠 그룹(계열) 조건 불일치 · 계열을 바꾼 뒤 학습하세요 (직업 조건)"
 	for row: Dictionary in ordinary:
 		# TWILIGHT 근사: a LimitBuffCardID row holds while that card is owned (card_requirement523).
 		if int(row.get("CharacterPolymorphGradeID",0)) != 0 or not preload("res://scripts/cards/card_requirement523.gd").satisfied(world,int(row.get("LimitBuffCardID",0))): continue
