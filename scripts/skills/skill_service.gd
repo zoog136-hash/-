@@ -898,7 +898,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 			if not forward.is_empty():
 				skill = forward
 				dash_only = true
-			elif (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash_without_target", false))) and unselected: dash_only = true
+			elif (estimated_nodes.kind(skill) == "grab" and _forward_learned(skill) or bool(skill.get("reference_dash_without_target", false))) and unselected: dash_only = true
 			else:
 				# A refused manual cast must say why (the quick slot otherwise looks dead).
 				if manual: world.hud.show_message(_target_refusal(skill))
@@ -918,7 +918,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
 	if mode == "attack" and target != null and not ground_area: original_procs.prepare_leap(skill, target)
-	if not ground_area and (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash", false))):
+	# 썬더 그랩 122872 strikes from where the caster stands: only its cast without a
+	# target moves.
+	if not ground_area and (estimated_nodes.kind(skill) == "grab" and dash_only or bool(skill.get("reference_dash", false))):
 		# A pressed dash/grab that has no free path says why (no silent slot).
 		if world.field_map == null and not skill.get("reference_dash", false):
 			if manual: world.hud.show_message("이동할 수 있는 경로가 없습니다")
@@ -1004,9 +1006,17 @@ func _turn_off_on_retry(record: Dictionary) -> bool:
 ## The cast of a press with nothing selected (NoTargetTransformSpellClassID
 ## 114532, 117774, or a move that needs no target, IgnoreSelectSigleObjectTarget):
 ## CastRange cells ahead, with that spell's cost, reuse delay and self buffs.
+## RequiredBuffClassID of that spell: 썬더 그랩 122712 asks for BuffClass 63583, the
+## worn part of 체인소드 마스터리 55693.
+const FORWARD_BUFF_OWNERS: Dictionary = {63583:55693}
+func _forward_learned(skill: Dictionary) -> bool:
+	var source523 = catalog.source523
+	var owner: int = int(FORWARD_BUFF_OWNERS.get(source523._spell_value(int(skill.get("no_target523", 0)), "RequiredBuffClassID"), 0))
+	return owner <= 0 or catalog._spell_learned(owner) and catalog.enabled(catalog.by_id[source523.record_for_spell(owner)])
+
 func _forward_cast(skill: Dictionary) -> Dictionary:
 	var spell_id: int = int(skill.get("no_target523", 0))
-	if spell_id <= 0: return {}
+	if spell_id <= 0 or not _forward_learned(skill): return {}
 	var source523 = catalog.source523
 	var row: Dictionary = Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id)
 	var forward: Dictionary = skill.duplicate(true)

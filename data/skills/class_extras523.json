@@ -8,6 +8,12 @@
    "rows": "SpellClass 86711 AmmoClassID 256481 (Bonus 1569881), IgnoreWeaponRangeForChangeAttack 1 (Bonus 1840143)",
    "basis": "추정: 86711에는 피해 주사위와 SpellAttackType 행이 없다. 탄환이 있는 다른 공격(트리플 애로우)처럼 무기 공격 1회로 굴리고, 기사 무기이므로 근거리로 본다. 빗나가면 피해만 없고 이어지는 주문은 그대로 실행한다."
   },
+  "lmref_8f924b6a5bd9ab0a": {
+   "name": "하트 시커",
+   "weapon_hit": {"spell": 86758, "ammo": 261738, "attack_type": "melee"},
+   "rows": "SpellClass 86758 AmmoClassID 261738, ChangeAttackExceptInvokeID 25392 / 25442 / 25462",
+   "basis": "추정: 플링과 같다. 피해 주사위와 SpellAttackType 행이 없고 탄환과 ChangeAttack 행만 있어 무기 공격 1회(체인소드, 근거리)로 굴린다."
+  },
   "lmref_60e149ee8774c1ca": {
    "name": "타이탄 스턴",
    "self_regen": {"spell": 49711, "buff": 61991, "hp": 800, "seconds": 1},
