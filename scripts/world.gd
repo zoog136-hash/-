@@ -9,6 +9,7 @@ const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const COUNTED_WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
+const GENDER_CHANGE = preload("res://scripts/characters/gender_change523.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 var character_source_cursor: Dictionary = {}
@@ -98,6 +99,7 @@ const CURRENT523_MAP_TELEPORT = preload("res://scripts/maps/current523_map_telep
 const WALK_PATH_PROGRESS = preload("res://scripts/maps/walk_path_progress.gd")
 const OLD_MAP_RELOCATION523 = preload("res://scripts/maps/old_map_save_relocation523.gd")
 const TUTORIAL523 = preload("res://scripts/content523/tutorial523.gd")
+const REMOVED_FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const CURRENT523_ADEN_REVIEW = preload("res://scripts/maps/current523_aden_review.gd")
 const CURRENT523_ADEN_PLAY = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -336,6 +338,7 @@ var auto_hunting_local: RefCounted = AUTO_HUNTING_LOCAL.new()
 var auto_hunting_move_in_progress: bool = false
 ## Original 523 town NPCs and their original talk (no TWILIGHT dialogue data).
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const REQUIRED_BUFF523 = preload("res://scripts/monsters/required_buff523.gd")
 const LOCAL_CRAFTING = preload("res://scripts/crafting/local_crafting.gd")
 const EXPANDED_CRAFTING = preload("res://scripts/crafting/expanded_crafting.gd")
 var crafting = EXPANDED_CRAFTING.new()
@@ -565,7 +568,7 @@ var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
 	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
 	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
-	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
+	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
 ## Ownership change counter (structure step 2). Replacing the bag or the
@@ -630,6 +633,7 @@ const CARD_ROWS523 = preload("res://scripts/cards/card_row_effects523.gd")
 const TARGET_SCOPE523 = preload("res://scripts/combat/original_target_scope523.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const FORCED_FORM523 = preload("res://scripts/monsters/forced_form523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
@@ -719,7 +723,7 @@ const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
 	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
@@ -3387,6 +3391,8 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		hud.show_message(refusal)
 		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	var boss_buff: int = REQUIRED_BUFF523.given_by(npc) if function.is_empty() else 0
+	if boss_buff > 0 and TOWN_NPCS.nearby(self,npc) and REQUIRED_BUFF523.take(self,npc,boss_buff): return
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
 		return
@@ -6203,7 +6209,7 @@ func _on_player_poison_tick(damage_value: int) -> void:
 		damage_value = int(round(damage_value * (1.0 - clampf(original_skills.hit_stat("poisonDamageReductionPct"), 0.0, 100.0) / 100.0)))
 		if damage_value <= 0: return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
-	hp = maxi(0, hp - poison_damage)
+	hp = ENCHANT_AURA523.hp_after(self, poison_damage)
 	player.show_poison_damage(poison_damage)
 	hud.append_log("독 피해 %d" % poison_damage)
 	if hp <= 0:
@@ -6216,7 +6222,7 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0:
 		return
 	var bleed_damage: int = _source_dot_damage(damage_value,"bleed")
-	hp = maxi(0, hp - bleed_damage)
+	hp = ENCHANT_AURA523.hp_after(self, bleed_damage)
 	player.show_bleed_damage(bleed_damage)
 	hud.append_log("출혈 피해 %d" % bleed_damage)
 	if hp <= 0:
@@ -6384,7 +6390,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
 	_ph = FRAME_HITCH.detail_next("pchit.guardian_equip", _ph)
-	hp = maxi(0, hp - reduced)
+	hp = ENCHANT_AURA523.hp_after(self, reduced)
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
@@ -9371,6 +9377,7 @@ func _apply_loaded_patch523_equipment() -> void:
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
+	patch523_equipment.recipes = REMOVED_FISHING.without_recipes(patch523_equipment.recipes)
 	# Keep existing recipes, IDs and economy unchanged.
 	for key: Variant in crafting.recipes.keys():
 		if str(key).begins_with("patch523:"):
@@ -11490,16 +11497,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
-		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=source_gender_id or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
-		var expected: Dictionary=source_card_visual_options.duplicate(true)
-		var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
-		var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
-		var allowed: bool=false
-		for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
-			if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
-		if not allowed:return ERR_INVALID_DATA
-		expected["m508:1:24504"]=desired
-		if expected!=visual.active_card_options:return ERR_INVALID_DATA
+		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=GENDER_CHANGE.stored_gender(source_gender_id) or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
+		# 클래스 성별 변경 stores the options as they are; else one star option changes.
+		if visual.active_card_options!=source_card_visual_options:
+			var expected: Dictionary=source_card_visual_options.duplicate(true)
+			var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
+			var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
+			var allowed: bool=false
+			for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
+				if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
+			if not allowed:return ERR_INVALID_DATA
+			expected["m508:1:24504"]=desired
+			if expected!=visual.active_card_options:return ERR_INVALID_DATA
 	var peer_shop:Variant=EXPEDITION_LOCAL.REWARD_BRIDGE.shop(self)
 	if collection_override.has("source_shop") and peer_shop==null:return ERR_INVALID_PARAMETER
 	if "--png-review" in OS.get_cmdline_user_args():
@@ -12288,6 +12297,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		# Any other copy of a deleted tutorial Land spot (사용자 결정 2026-11-16).
 		tutorial523["relocated"] = {"from_native_land_id":int(character_source_cursor.native_land_id),"from_source_position":character_source_cursor.get("source_position",[]),"to_native_land_id":TUTORIAL523.ADEN_LAND_ID,"to_source_position":TUTORIAL523.START_VILLAGE.source_position(),"to_village":TUTORIAL523.START_VILLAGE.NAME}
 		character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
+	if REMOVED_FISHING.land(character_source_cursor.get("native_land_id",-1)): character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
 	old_map_relocation523 = data.get(OLD_MAP_RELOCATION523.KEY,{}).duplicate(true) if data.get(OLD_MAP_RELOCATION523.KEY,{}) is Dictionary else {}
 	tutorial523 = data.get(TUTORIAL523.KEY,{}).duplicate(true) if data.get(TUTORIAL523.KEY,{}) is Dictionary else {}
 	class_index = clampi(int(data.get("class_index", class_index)), 0, 3)
@@ -15115,6 +15125,7 @@ func switch_equipment_set(index: int) -> Dictionary:
 		target.erase("bracelet")
 		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
+	target.erase(REMOVED_FISHING.SLOT)
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
 		var worn: Variant = equipped_items.get(pair[0])
@@ -15213,6 +15224,11 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		_update_hud()
 		return
 	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
+	if _equipment_slot_base(record) == REMOVED_FISHING.SLOT:
+		hud.show_message(REMOVED_FISHING.NOTICE)
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
 	var equip_slot: String = _equipment_slot_for_record(record)
 	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
@@ -15337,8 +15353,21 @@ func _transform_source_visual_context() -> Dictionary:
 		context["source_weapon_type"] = preload("res://scripts/animation/source_weapon_banks.gd").local_type(weapon)
 	return context
 
+## PolymorphSet a monster's spell turned the player into, 0 without one
+## (scripts/monsters/forced_form523.gd). Not saved.
+var forced_form523: int = 0
+func set_forced_form523(set_id: int) -> void:
+	if set_id == forced_form523: return
+	forced_form523 = set_id
+	_apply_transform_visual(worn_transform_record())
+
 func _apply_transform_visual(record: Dictionary) -> void:
 	player.source_visual_context = _transform_source_visual_context() if not record.is_empty() else _source_visual_context()
+	if forced_form523 > 0:
+		var forced: Dictionary = FORCED_FORM523.visual_context(forced_form523, _source_visual_context())
+		if FORCED_FORM523.drawable(forced_form523, forced):
+			player.source_visual_context = forced
+			record = FORCED_FORM523.record(forced_form523)
 	if record.is_empty():
 		player.clear_transform_visual()
 		_sync_option_awakening_aura("변신")
@@ -18672,7 +18701,7 @@ func apply_patch523_healing(amount: int, potion: bool = false) -> void:
 
 func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 	if amount <= 0 or hp <= 0: return
-	hp = maxi(0,hp-amount)
+	hp = ENCHANT_AURA523.hp_after(self, amount)
 	player.show_status_text(label+" "+str(amount))
 	hud.append_log("%s 피해 %d · TWILIGHT 자체 결합식" % [label,amount])
 	if hp <= 0:
@@ -19318,7 +19347,7 @@ func _restore_current523_aden_play() -> void:
 		var cursor: Dictionary=character_source_cursor if not character_source_cursor.is_empty() else {"native_land_id":4,"source_position":[]}
 		options.merge(cursor,true)
 	# A deleted tutorial Land (사용자 결정 2026-11-16) is never resumed.
-	if TUTORIAL523.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
+	if TUTORIAL523.land(options.get("native_land_id",-1)) or REMOVED_FISHING.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
 	# Over the 523 host Aden, play mode is how the world is played: it always
 	# resumes (the old picture-pack world no longer exists to fall back to).
 	var host: bool = CURRENT523_HOST.is_host(field_map)

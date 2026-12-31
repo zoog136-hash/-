@@ -98,6 +98,12 @@ func play() -> void:
 	check(world._save_game(true) == OK, "saved before")
 	var stone: String = uid_of(MATERIAL)
 	if not check(world.item_instances.size() >= 12 and world.original_skills.material_plan(skill).get("physical_materials", []).size() == 1, "one stack pays"): return
+	# A lock on that one stack: nothing to pay with, and the reason is the lock.
+	var locks: Dictionary = world.ui_preferences.get_or_add("item_locks", {})
+	var lock: String = str(world.item_instances[uid_of(MATERIAL)].name) + "@@@" + uid_of(MATERIAL)
+	locks[lock] = true
+	check(str(world.original_skills.material_plan(skill).reason).contains("아이템이 잠겨있어"), "a locked original stack: " + str(world.original_skills.material_plan(skill).reason))
+	locks.erase(lock)
 
 	# The whole-bag payment writes the file but is not adopted; the real one then
 	# starts from the same state and must write the same file.

@@ -20,6 +20,11 @@ const RAID_FORMS: Dictionary = {64852: 64862}
 const STONE_FORMS: Dictionary = {65153:65994, 65163:66004, 65173:66014, 65183:66024, 65193:66034,
 	65203:66044, 65213:66054, 65223:66064, 65233:66074, 65243:66084}
 const STONE_BOSS_LEVEL: int = 95
+## A boss brought by a summoning item (scripts/dungeons/summoned_boss523.gd) ->
+## the spawned classes that drop the item, whose spawn row lends it a level:
+## 레버넌트 and 텐타클 (their second forms drop the sticks, 88 and 90), the monsters
+## of 과거의 말하는 섬 (75 for 아르피어's stone, 85 for 커츠's).
+const SUMMONED: Dictionary = {71674:[71731], 74754:[74794], 92632:[91962,91972,92102,92112], 92652:[91992,92012,92022,92122,92132,93082]}
 ## The level a class fights at where its spawn row says `placed`.
 static func spawn_level(npc_id: int, placed: int) -> int:
 	return STONE_BOSS_LEVEL if STONE_FORMS.values().has(npc_id) else placed
@@ -84,10 +89,11 @@ static func is_night(unix_time: int) -> bool:
 	var hour: int = int(Time.get_datetime_dict_from_unix_time(unix_time + 9 * 3600).hour)
 	return hour < DAY_BEGIN_HOUR or hour >= DAY_END_HOUR
 
-## True when `npc_id` is a later form, or the night class, of the spawned class
-## `first`.
+## True when `npc_id` is a later form, the night class, or a boss summoned with
+## an item, of the spawned class `first`.
 static func follows(first: int, npc_id: int) -> bool:
 	if npc_id > 0 and npc_id == night_form(first): return true
+	if SUMMONED.has(npc_id): return first in SUMMONED[npc_id]
 	var form: int = first
 	for _step: int in MAX_CHAIN:
 		form = next_form(form)

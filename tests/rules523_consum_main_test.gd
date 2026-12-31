@@ -55,7 +55,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets", "gather_scroll"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets", "gather_scroll", "summon_items", "laboratories"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -602,6 +602,14 @@ func merchant() -> void:
 	var hidden: Dictionary = world.source_shop.catalog.record("MerchantGoods", 51991)
 	check(int(hidden.get("ItemClassID", 0)) == 344221 and not world.source_shop.merchant_class_problem(hidden, {}).is_empty() and not world.source_shop.quote_merchant(51991, 1).get("ok", false), "벨크 does not list or sell 마리엘라의 축복, which does nothing here")
 	check(str(world.source_shop.quote_merchant(51991, 1).get("reason", "")) == world.source_shop.RETIRED_ITEMS.REASON, "for that reason")
+	# MerchantGoods -> ItemClass of the other goods that do nothing here.
+	var useless: Dictionary = {3681:1128, 10563:1128, 17094:1128, 45432:1128, 3691:762, 10573:762, 17104:762, 45442:762, 19292:142772, 35832:223832, 10971:30551, 18124:133074}
+	for goods: int in useless:
+		var row: Dictionary = world.source_shop.catalog.record("MerchantGoods", goods)
+		check(int(row.get("ItemClassID", 0)) == useless[goods] and int(row.get("DialogActionTypeID", 0)) == 1 and world.source_shop.merchant_class_problem(row, {}) == world.source_shop.RETIRED_ITEMS.REASON, "goods %d is off the shelf" % goods)
+		check(str(world.source_shop.quote_merchant(goods, 1).get("reason", "")) == world.source_shop.RETIRED_ITEMS.REASON, "and is not sold: %d" % goods)
+	for goods: int in [9771, 10061]:
+		check(world.source_shop.merchant_class_problem(world.source_shop.catalog.record("MerchantGoods", goods), {}).is_empty(), "the merchant still buys %d back" % goods)
 	for goods: int in [52001, 52061]:
 		var quote: Dictionary = world.source_shop.quote_merchant(goods, 1)
 		check(quote.get("ok", false), "벨크 sells %d: %s" % [goods, quote.get("reason", "")])
@@ -774,3 +782,139 @@ func chapel_amulets() -> void:
 	var cell: Array = spot.get("cell", [0, 0])
 	check(int(spot.get("land_id", -1)) == int(room.LandID) and cell[0] >= room.StartX and cell[0] <= room.EndX and cell[1] >= room.StartY and cell[1] <= room.EndY and held(id) == 1, "#%d moves to its artifact's room %s and is kept: %s, %s" % [id, room.ID, spot, text])
 	check(float(world.item_use_cooldowns.get("m523:item:%d" % id, 0.0)) == 5.0, "NagvasArtifactUseCoolTime 5 s")
+
+# --- 37: 신념의 소환 막대, 과거의 말하는 섬 소환석과 시간 충전석 ------------------------
+
+const SUMMONED := preload("res://scripts/dungeons/summoned_boss523.gd")
+## The boss standing in its slot, or null after a minute.
+func called(npc: int) -> TwilightMonster:
+	var until: int = Time.get_ticks_msec() + 60000
+	var population: Node = world.field_population
+	population.set_process(true)
+	while Time.get_ticks_msec() < until:
+		var slot: Dictionary = SUMMONED._slot(population, npc)
+		if is_instance_valid(slot.get("monster")) and not slot.monster.dead: break
+		if slot.has("patch523_spawn_hold"): evidence["hold %d" % npc] = slot.patch523_spawn_hold; break
+		world.hp = world._effective_max_hp()
+		await process_frame
+	population.set_process(false)
+	var found: Variant = SUMMONED._slot(population, npc).get("monster")
+	return found if is_instance_valid(found) else null
+
+func summon_items() -> void:
+	var population: Node = world.field_population
+	# [item, boss, Land, level, area, inside, outside]
+	for case: Array in [[182531, 71674, 47914, 88, [32722, 32857, 32757, 32870]], [198114, 74754, 48274, 90, [32715, 32781, 32881, 32947]], [290082, 92632, 49362, 75, [32476, 32989, 32559, 33071]], [290092, 92652, 49362, 85, [32648, 33103, 32733, 33194]]]:
+		var id: int = case[0]
+		var npc: int = case[1]
+		var box: Array = case[4]
+		var row: Dictionary = SOURCE.row("NpcClass", npc)
+		grant(id)
+		await home()
+		var text: String = await use(item_name(id))
+		check(held(id) == 2 and text.contains("사용할 수 없는 지역입니다"), "#%d is kept outside its area: %s" % [id, text])
+		if not await go(case[2], box): continue
+		text = await use(item_name(id))
+		if not check(held(id) == 1 and SUMMONED.alive(population, npc), "#%d is paid and calls its boss: %s" % [id, text]): continue
+		var boss: TwilightMonster = await called(npc)
+		if not check(boss != null, "%d stands: %s" % [npc, evidence.get("hold %d" % npc, "")]): continue
+		var cell: Vector2i = world.field_map.world_to_cell(boss.global_position) + world.field_map.coordinates.origin
+		evidence["summoned %d" % id] = [boss.monster_name, boss.monster_level, boss.max_hp, boss.exp_reward, boss.drop_items.size(), [cell.x, cell.y]]
+		check(boss.source_m_npc_id == npc and boss.monster_level == case[3] and boss.source_523_base_max_hp == int(row.HP) and boss.hp == boss.max_hp and boss.shows_boss_marker() and is_instance_valid(boss.source_m_view), "#%d: its own numbers, level %d, body and boss mark: %s" % [id, case[3], evidence["summoned %d" % id]])
+		check(cell.x >= box[0] and cell.x <= box[2] and cell.y >= box[1] and cell.y <= box[3], "#%d: inside the area: %s" % [id, cell])
+		check(boss.loot_source_identity.get("current_source_admitted") == true and not SOURCE.related("NpcItemDropView", "NpcClassID", npc).is_empty(), "#%d: with its original drops" % id)
+		text = await use(item_name(id))
+		check(held(id) == 1 and text.contains("이미 소환된 보스"), "#%d: one at a time: %s" % [id, text])
+		# Hurt, left behind, saved and met again; then beaten: it does not return.
+		boss.hp = 1000
+		await home()
+		population.import_state(JSON.parse_string(JSON.stringify(population.export_state())))
+		if not await go(case[2], box): continue
+		boss = await called(npc)
+		if not check(boss != null and boss.hp == 1000, "#%d: the same boss after leaving and a save: %s" % [id, boss.hp if boss != null else -1]): continue
+		boss.take_damage(1000000)
+		check(boss.dead and not SUMMONED.alive(population, npc), "#%d: beaten" % id)
+		for i: int in 5: await process_frame
+		check(float(SUMMONED._slot(population, npc).remaining) == INF, "#%d: and stays away" % id)
+		# The second one leaves when its six hours are over.
+		text = await use(item_name(id))
+		var again: TwilightMonster = await called(npc)
+		if not check(held(id) == 0 and again != null and again.hp == again.max_hp, "#%d: the next item brings a new one: %s" % [id, text]): continue
+		var state: Dictionary = SUMMONED._state(population, npc)
+		check(absf(float(state.until) - Time.get_unix_time_from_system() - 21600.0) < 120.0, "#%d: for 6 hours" % id)
+		state["until"] = Time.get_unix_time_from_system() - 1.0
+		population.summoned_until = state.until
+		population.wake_clock = 0.0
+		population._process_step(0.1)
+		for i: int in 3: await process_frame
+		check(not is_instance_valid(again) and population.summoned_until == 0.0 and not SUMMONED.alive(population, npc), "#%d: then it is gone" % id)
+	grant(290202)
+	var play: Object = world.dungeon_play
+	var now: int = int(Time.get_unix_time_from_system())
+	var before: int = int(play.pool(32102, now).bonus)
+	var text: String = await use(item_name(290202))
+	check(held(290202) == 1 and int(play.pool(32102, now).bonus) - before == 3600, "#290202 adds an hour to 과거의 말하는 섬: %d, %s" % [int(play.pool(32102, now).bonus) - before, text])
+	for i: int in 8:
+		grant(290202, 1)
+		await use(item_name(290202))
+	check(int(play.pool(32102, now).bonus) == 28800, "at most 8 hours: %d" % int(play.pool(32102, now).bonus))
+	var kept: int = held(290202)
+	text = await use(item_name(290202))
+	check(held(290202) == kept, "a stone over the limit is kept: %s" % text)
+
+# --- 87: 암흑룡의 실험실, 상급 실험실 ------------------------------------------------
+
+const LAB := preload("res://scripts/dungeons/albino_lab523.gd")
+## The live monsters of the room by NpcClass, once `ready` accepts them or after a
+## minute.
+func in_room(ready: Callable) -> Dictionary:
+	var population: Node = world.field_population
+	var until: int = Time.get_ticks_msec() + 60000
+	var found: Dictionary = {}
+	population.set_process(true)
+	while Time.get_ticks_msec() < until:
+		await process_frame
+		world.hp = world._effective_max_hp()
+		found = {}
+		for slot: Dictionary in population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead: found[slot.monster.source_m_npc_id] = slot.monster
+			if slot.has("patch523_spawn_hold"): evidence["lab hold %s" % slot.region.source_m_key] = slot.patch523_spawn_hold
+		if ready.call(found): break
+	population.set_process(false)
+	return found
+
+func laboratories() -> void:
+	world.level = 95
+	for case: Array in [[236652, 48942], [236662, 48952]]:
+		var land: int = case[1]
+		var dragons: Array = LAB.DRAGONS[land]
+		grant(case[0])
+		for visit: int in 2:
+			await home()
+			world.hp = world._effective_max_hp()
+			var text: String = await use(item_name(case[0]))
+			if not check(land_now() == land and held(case[0]) == 1 - visit, "#%d leads into Land %d and is paid: %s" % [case[0], land, text]): break
+			var room: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.size() >= 3)
+			var standing: Array = room.keys()
+			standing.sort()
+			if not check(standing == dragons, "Land %d, visit %d: the three 암흑룡 and nobody else: %s %s" % [land, visit + 1, standing, evidence]): break
+			check(room.values().all(func(monster: TwilightMonster) -> bool: return monster.monster_level == 88 and monster.source_523_base_max_hp == int(SOURCE.row("NpcClass", monster.source_m_npc_id).HP) and monster.hp == monster.max_hp and is_instance_valid(monster.source_m_view)), "level 88, full HP, their own bodies")
+			check(not world.ai_users.hunting_field(), "no AI user hunts here")
+			for index: int in 2: room[dragons[index]].take_damage(1000000)
+			var left: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.size() == 1)
+			for i: int in 60: await process_frame
+			check(left.keys() == [dragons[2]], "two beaten: they stay away and no boss comes yet: %s" % [left.keys()])
+			if visit == 0:
+				room[dragons[2]].take_damage(1000000)
+				var last: Dictionary = await in_room(func(found: Dictionary) -> bool: return found.keys().any(func(npc: int) -> bool: return npc in LAB.FINALS[land]))
+				if not check(last.size() == 1 and last.keys()[0] in LAB.FINALS[land], "the third brings one of the three bosses: %s" % [last.keys()]): break
+				var boss: TwilightMonster = last.values()[0]
+				evidence["lab %d" % land] = [boss.monster_name, boss.monster_level, boss.max_hp, boss.exp_reward]
+				check(boss.monster_level == 90 and boss.source_523_base_max_hp == int(SOURCE.row("NpcClass", boss.source_m_npc_id).HP) and boss.shows_boss_marker() and boss.loot_source_identity.get("current_source_admitted") == true, "level 90 with its HP, mark and drops: %s" % [evidence["lab %d" % land]])
+				boss.take_damage(1000000)
+				world.field_population.set_process(true)
+				for i: int in 240: await process_frame
+				world.field_population.set_process(false)
+				check(world.field_population.slots.all(func(slot: Dictionary) -> bool: return not is_instance_valid(slot.monster) or slot.monster.dead), "then the room is empty")
+	await home()
+	check(land_now() == 4, "a return scroll or a teleport leads out")

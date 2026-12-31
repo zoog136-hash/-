@@ -125,6 +125,12 @@ func dungeon_bounds() -> Array:
 func names(context: Dictionary) -> Array:
 	return context.get("source_travel_holds", []).map(func(hold: Variant) -> String: return str(hold.get("type", {}).get("Name", hold.get("reason", ""))) if hold is Dictionary else str(hold))
 
+## The level the Land itself asks for (its MinLevel attribute), not its teleport.
+func own_minimum(land_id: int) -> int:
+	for rule: Dictionary in DEF.related("LandAttribute", "LandID", land_id):
+		if str(DEF.row("LandAttributeType", int(rule.LandAttributeTypeID)).get("Name", "")) == "MinLevel": return int(rule.Value)
+	return 0
+
 ## Every map destination: what lets the player in also lets the save reopen.
 func places() -> void:
 	var controller: RefCounted = world._aden_play_controller()
@@ -155,8 +161,8 @@ func places() -> void:
 	var low: Dictionary = state.duplicate()
 	low["level"] = 1
 	var guarded: Dictionary = {}
-	for row: Dictionary in TELEPORT.destinations(): if int(row.get("min_level", 1)) >= 60: guarded = row; break
-	if not guarded.is_empty():
+	for row: Dictionary in TELEPORT.destinations(): if own_minimum(int(row.land_id)) >= 60: guarded = row; break
+	if check(not guarded.is_empty(), "a destination whose own Land has a minimum level"):
 		controller.resume_saved_spot(int(guarded.land_id))
 		var refused: Dictionary = controller._entry_context(int(guarded.land_id), str(DEF.row("Land", int(guarded.land_id)).get("AssetPath", "")), Vector2i(guarded.bounds[0], guarded.bounds[1]), low)
 		controller.resume_saved_spot(-1)

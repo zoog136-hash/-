@@ -217,6 +217,14 @@
    "tables": [
     "SpriteGroupData"
    ]
+  },
+  {
+   "report": "523.2433 release start (sealed OTA on APK 2368): auto schedule rows and the teleport pictures",
+   "tables": [
+    "AutoScheduleCategory",
+    "AutoScheduleLandTeleport",
+    "TeleportEffect"
+   ]
   }
  ],
  "relations": [
@@ -268,6 +276,15 @@
     [
      "ViewNpcSpellAttack",
      "ID"
+    ]
+   ]
+  },
+  {
+   "report": "523.2433 release start: NpcSpecialResistance.NpcClassID built on the phone",
+   "relations": [
+    [
+     "NpcSpecialResistance",
+     "NpcClassID"
     ]
    ]
   }

@@ -254,6 +254,8 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 			while form > 0 and not npc_ids.has(form):
 				npc_ids[form] = true
 				form = forms.next_form(form)
+		# Nor the bosses an item summons (dungeons/summoned_boss523.gd).
+		for boss: int in forms.SUMMONED: npc_ids[boss] = true
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
@@ -332,6 +334,9 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 					else: _filtered("class_selection:" + str(selected.get("reason", "")))
 	if "transform" in kinds:
 		var sprites: Dictionary = transform_sprites()
+		# An add-on cook names a body no card has, too: a forced change (강제 변신).
+		# Every named actor of a run is asked for as each of its --kinds.
+		for id: String in argument("--actors=", "").split(",", false): sprites[int(id)] = true
 		var ids: Array = sprites.keys()
 		ids.sort()
 		_effect_index_stats["transform_bodies_reachable"] = ids.size()
@@ -458,6 +463,20 @@ func transform_sprites() -> Dictionary:
 			if unit.get("Name", "") == "PolymorphSetID": SOURCE._add_set(int(option.get("Value", -1)), [], chains)
 		for chain: Dictionary in chains: out[int(chain.sprite_id)] = true
 	_effect_index_stats["transform_cards"] = cards
+	# The forms a monster's spell forces on the player (forced_form523.gd): a hostile
+	# (TargetKind 3) buff spell whose BuffClass names a PolymorphSet, on an attack row.
+	var cast: Dictionary = {}
+	for attack: Dictionary in DEF.rows("NpcAttack"):
+		if attack.get("IsSpell") == true: cast[int(attack.get("SpellID", 0))] = true
+	for id: int in cast:
+		var spell: Dictionary = DEF.row("SpellClass", id)
+		if int(spell.get("SpellCategoryID", 0)) != 2 or int(spell.get("TargettingTypeID", 0)) != 2 or int(spell.get("TargetKindID", 0)) != 3: continue
+		for link: Dictionary in DEF.related("SpellBonus", "SpellClassID", id):
+			var bonus: Dictionary = DEF.row("Bonus", int(link.get("BonusID", 0)))
+			if DEF.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name") != "BuffClassID": continue
+			var chains: Array = []
+			SOURCE._walk_buff(int(bonus.get("Value", 0)), [], [], chains)
+			for chain: Dictionary in chains: out[int(chain.sprite_id)] = true
 	return out
 
 ## Summoned bodies of every non-test card of a doll / relic deck: the same

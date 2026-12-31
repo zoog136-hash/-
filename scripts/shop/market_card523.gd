@@ -7,6 +7,7 @@ extends RefCounted
 ## The original limit texts of an offer are not shown: they name account and
 ## server limits and daily counts this game does not have.
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
+const GenderChange = preload("res://scripts/characters/gender_change523.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const DAY: int = 86400
 const LIFETIME: int = 111
@@ -64,7 +65,7 @@ static func state(runtime: Object, id: int) -> Dictionary:
 ## Reset hour and calendar of a counted period, as the runtime's _restrictions
 ## reads them for a market offer.
 static func _clock(runtime: Object, id: int, unit: int) -> Array:
-	var cash: bool = CashMarket.listed(id)
+	var cash: bool = CashMarket.listed(id) or id == GenderChange.PURCHASE
 	var calendar: Variant = runtime.calendar_offset_minutes
 	return [int(runtime.period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0)),
 		calendar if calendar != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES]

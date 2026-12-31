@@ -330,6 +330,9 @@ func _show_roster(preferred_id: String = "") -> void:
 			# one when the account saved no selection).
 			if selected_id.is_empty() and not characters.is_empty(): _select(str(characters[0].get("id", "")))
 	if not _original_ready() or not original_skin.active(): _show_row_portraits()
+	# Why the player is here again after 클래스 성별 변경.
+	var farewell: String = preload("res://scripts/characters/gender_change523.gd").take_farewell()
+	if not farewell.is_empty(): status.text = farewell.replace("\n", " ")
 
 func _roster_ready() -> bool:
 	return _profile_problem.is_empty() and snapshot.get("ok", false) == true and not snapshot.get("legacy", false) and not snapshot.get("upgrade", false)

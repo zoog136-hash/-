@@ -347,6 +347,20 @@ static func source_hit_binding(weapon: int) -> Dictionary:
 	if matches.size() != 1: return {"ok":false,"state":"source_primary_hit_action_not_unique","source_weapon_type":weapon}
 	return {"ok":true,"state":"source_declared_optional_hit_awaiting_bank","table":"ListSprAction","action":matches[0].duplicate(true),"source_weapon_type":weapon,"dispatch_policy":"existing_admitted_player_hit_state_only; native_dispatch_unverified"}
 
+## A PolymorphSet that no card wears: the 스파토이 a monster's spell turns the
+## player into (scripts/monsters/forced_form523.gd).
+const FORM_IDENTITY: String = "m523:polymorph:"
+static func _select_form(key: String, set_id: int, context: Dictionary, options_value: Dictionary) -> Dictionary:
+	var loaded: Dictionary = _load_tables(str(options_value.tables_zip))
+	if not loaded.ok: return loaded
+	var chains: Array = []
+	if not _add_set(set_id,[],chains): return fail("current523_source_entity_context_missing_or_not_unique")
+	var fitting: Array = chains.filter(func(chain: Dictionary) -> bool: return int(chain.entity.get("ClassID",0)) in [0,int(context.get("class_id",0))] and int(chain.entity.get("GenderID",0)) in [0,int(context.get("gender_id",0))])
+	if fitting.size() != 1: return fail("current523_source_entity_context_missing_or_not_unique")
+	var visual: Dictionary = card_visual_selection("transform",int(fitting[0].sprite_id),int(context.get("source_weapon_type",0)),options_value)
+	if visual.ok: visual.merge({"origin":"current523_exact_polymorph_set","request_key":key,"typed_chains":fitting,"gameplay_condition":"presentation_only"},true)
+	return visual
+
 static func select_card(key: String, context: Dictionary = {}) -> Dictionary:
 	var configured: Dictionary = options(context)
 	if not configured.ok: return configured
@@ -354,6 +368,7 @@ static func select_card(key: String, context: Dictionary = {}) -> Dictionary:
 	if not DECKS.has(consumer): return fail("current523_existing_card_consumer_required")
 	var source_id: String = key.substr(key.find(":") + 1)
 	if not source_id.begins_with("m508:") and not source_id.begins_with("m523:"): return fail("current523_namespaced_card_required")
+	if consumer == "transform" and source_id.begins_with(FORM_IDENTITY): return _select_form(key,int(source_id.trim_prefix(FORM_IDENTITY)),context,configured.options)
 	var record: Dictionary = BASE.canonical({"source":"lineagem_base508","sourceId":source_id})
 	if record.get("sourceId","") != source_id or not record.get("source_original_card") is Dictionary: return fail("current523_canonical_card_required")
 	var loaded: Dictionary = _load_tables(str(configured.options.tables_zip))
