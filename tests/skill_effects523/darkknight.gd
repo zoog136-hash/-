@@ -17,6 +17,7 @@ func run(suite) -> void:
 	revenge_rolls()
 	revenge_auto()
 	undead()
+	dimension()
 	soul()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
@@ -405,6 +406,83 @@ func undead() -> void:
 			enemy.magic_resistance = 500
 	t.check(kept == [buff_value(54232, "MoveSpeedDecrease"), -5.0, -500.0 * buff_value(54232, "MagicResistDecreasePercent") / 100.0, 2.0, -60.0], "54232: slow 35 %%, stun resistance, MR -20 %% (at least 60), reuse: %s" % [kept])
 	near_rate(laid, rounds, 0.5 * minf(value(88712, "SpellHitProbabilityBase") / 1000000.0 + 0.03 * float(t.world.level - enemy.monster_level), 0.8), "다크 언데드")
+
+## 다크 디멘션 57004: the mark stays SaveLocation 5 s; its second press 89262 goes
+## back free after 1 s (SpellSuccessCooltime); unused, the 12 s reuse is reset.
+func dimension() -> void:
+	var name: String = "다크 디멘션"
+	var world = t.world
+	var held: float = value(57004, "SaveLocation")
+	for aimed: bool in [true, false]:
+		t.arrange([name], "한손검")
+		var id: String = str(t.record(name).id)
+		var enemy = at(Vector2(200, 0)) if aimed else null
+		var from: Vector2 = world.player.global_position
+		t.check(t.cast(name, enemy) and from.distance_to(world.player.global_position) > 60.0 and t.skills.stages[id].mark == from and float(t.skills.stages[id].left) == held, "a mark for 5 s where the dash began")
+		var reuse: float = t.reuse(name)
+		world.skill_global_cooldown = 0.0
+		var mp: int = world.mp
+		var stones: Dictionary = world.inventory.duplicate()
+		t.check(not t.cast(name, null, true), "not within the first second")
+		t.pass_time(1.1)
+		t.check(not t.skills.auto_wants(t.record(name)), "AUTO leaves it to the player")
+		world.selected_monster = null
+		t.check(t.skills.cast(t.record(name), true) and world.player.global_position == from and world.mp == mp and world.inventory == stones and t.reuse(name) == reuse and t.skills.stages.is_empty(), "back to the mark once, free, the reuse runs on")
+	t.check(str(t.resolved(name).desc).contains("적 타겟팅 해제") and str(t.resolved(name).desc).contains("%.0f초 안에 다시 누르면" % held), "the text tells both: %s" % t.resolved(name).desc)
+	# Unused: the mark goes and the skill is ready again.
+	t.arrange([name], "한손검")
+	t.check(t.cast(name) and t.reuse(name) > held, "used again")
+	t.pass_time(held + 0.2)
+	t.check(t.skills.stages.is_empty() and t.reuse(name) == 0.0, "after %.0f s the mark is gone and the reuse is reset, %s left" % [held, t.reuse(name)])
+	# A level or another weapon within the 5 s changes nothing about it.
+	t.check(t.cast(name), "before a level")
+	t.pass_time(1.1)
+	t.catalog.revision += 1
+	world.level += 1
+	world.skill_global_cooldown = 0.0
+	t.check(t.skills.cast(t.record(name), true) and t.skills.stages.is_empty(), "a level gained does not close it")
+	# Too far for 89262's own range, or another map: refused, still there.
+	t.check(t.cast(name), "and again")
+	t.pass_time(1.1)
+	world.skill_global_cooldown = 0.0
+	world.player.global_position += Vector2(float(t.SOURCE.row("SpellClass", 89262).CastRange) * 32.0 + 200.0, 0)
+	var there: Vector2 = world.player.global_position
+	t.check(not t.skills.cast(t.record(name), true) and world.player.global_position == there and not t.skills.stages.is_empty(), "beyond 15 cells it refuses")
+	world.player.global_position = t.ground
+	dimension_stairs()
+
+## The mark belongs to its floor. Walking the stairs 481 (Land 75 -> 76) lays
+## another ground within 15 cells of the old coordinates: 89262 refuses there.
+func dimension_stairs() -> void:
+	var name: String = "다크 디멘션"
+	var world = t.world
+	var home: Dictionary = {"land":int(world.field_map.native_land.ID), "cell":cell()}
+	var control: RefCounted = world._aden_play_controller()
+	var stairs: Dictionary = t.SOURCE.row("Portal", 481)
+	var foot: Vector2i = Vector2i(int(stairs.SourceX), int(stairs.SourceY))
+	t.arrange([name], "한손검")
+	t.check(control.enter_source_land(75, [foot.x, foot.y, foot.x, foot.y], ["*"]) and int(world.field_map.native_land.ID) == 75, "on Land 75: %s" % control.problem)
+	t.check(t.cast(name) and not t.skills.stages.is_empty(), "a mark on Land 75")
+	t.pass_time(1.1)
+	world.skill_global_cooldown = 0.0
+	control.step_source_portal()
+	world.portal_cooldown = 0.0
+	var there: Vector2 = world.field_map.coordinates.to_world(Vector2(foot))
+	for back: int in [2, 1, 0]:
+		world.player.global_position = there + Vector2(0, 32.0 * back)
+		control.step_source_portal()
+	var arrived: Vector2 = world.player.global_position
+	t.check(int(world.field_map.native_land.ID) == 76 and control.last_walk_in_portal.get("ok", false), "walked down to Land 76: %s" % control.last_walk_in_portal)
+	var stage: Dictionary = t.skills.stages.get(str(t.record(name).id), {})
+	t.check(not stage.is_empty() and arrived.distance_to(stage.mark) < float(stage.skill.range), "the old coordinates are within its range")
+	t.check(not t.skills.cast(t.record(name), true) and world.player.global_position == arrived, "and it does not go there")
+	t.pass_time(5.0)
+	t.check(t.skills.stages.is_empty() and t.reuse(name) == 0.0, "the mark ends with its 5 s and resets the reuse")
+	t.check(control.enter_source_land(home.land, [home.cell.x, home.cell.y, home.cell.x, home.cell.y], ["*"]) and int(world.field_map.native_land.ID) == home.land, "back: %s" % control.problem)
+	t.check(world.player.global_position.distance_to(t.ground) < 48.0, "on the same ground")
+	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
+
+func cell() -> Vector2i: return t.world.field_map.world_to_cell(t.world.player.global_position) + t.world.field_map.coordinates.origin
 
 ## 88862 / 89102 SpellWeaponBasedDamage: each strike is the weapon attack plus its dice.
 func soul() -> void:

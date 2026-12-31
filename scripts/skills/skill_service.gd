@@ -125,7 +125,7 @@ func clear() -> void:
 	gunner.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
-	summons.clear()
+	summons.leave() # a map change or a jump: it follows; a load restores its own
 	status.clear()
 	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
@@ -742,7 +742,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif world.has_method("skill_weight_refusal") and not world.skill_weight_refusal(skill).is_empty(): reason = world.skill_weight_refusal(skill)
 	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
 		reason = "원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다"
-	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
+	elif str(skill.mode) == "summon" and (summons.called() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
 	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
 	# switching it OFF (can_disable above): an attack in flight does not refuse it.
 	# Every toggle_proc likewise (audit 2026-12-11).
@@ -864,6 +864,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		# skill owners on their own dispatch path.
 		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
 	var skill: Dictionary = resolved.duplicate(true)
+	if str(skill.get("mode", "")) == MARK_RETURN: return _return_to_mark(skill)
 	elf523.prepare_cast(skill)
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
@@ -1014,7 +1015,7 @@ func _forward_cast(skill: Dictionary) -> Dictionary:
 	var forward: Dictionary = skill.duplicate(true)
 	if int(row.get("ID", 0)) != int(skill.get("approx_transform", {}).get("to_spell", skill.get("source523", {}).get("spell_id", 0))):
 		source523.replace_cast(forward, spell_id, catalog.spell_swaps(), str(world.job_class))
-	forward.merge({"mode":"attack", "shape":"single", "reference_dash":true, "reference_dash_only":true, "dash_distance":float(row.get("CastRange", 0)) * 32.0}, true)
+	forward.merge({"cast_spell523":spell_id, "mode":"attack", "shape":"single", "reference_dash":true, "reference_dash_only":true, "dash_distance":float(row.get("CastRange", 0)) * 32.0}, true)
 	return forward
 
 ## ---- Follow-up stages (연계) -------------------------------------------
@@ -1030,7 +1031,7 @@ var stages: Dictionary = {}
 
 func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
-	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or not stage.has("mark") and stage.signature != catalog._projection_signature(): return {}
 	# Without its buff the slot is the buff's again (AUTO keeps 카운터 리벤지 up).
 	if stage.has("buff") and not world.active_skill_buffs.has(stage.buff): return {}
 	return stage.skill
@@ -1067,7 +1068,10 @@ func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
 		stages[id].warm = maxf(0.0, float(stages[id].warm) - delta)
 		stages[id].left = float(stages[id].left) - delta
-		if float(stages[id].left) <= 0.0: stages.erase(id)
+		if float(stages[id].left) > 0.0: continue
+		# ResetMainSpellCooltimeIfLinkedSpellNotUsed: the mark was not gone back to.
+		if bool(stages[id].get("resets", false)): world.skill_cooldowns.erase(str(stages[id].skill.name))
+		stages.erase(id)
 
 func _open_combo(skill: Dictionary) -> void:
 	stages.erase(str(skill.get("id", "")))
@@ -1076,8 +1080,48 @@ func _open_combo(skill: Dictionary) -> void:
 
 func _open_change(skill: Dictionary, success: bool) -> void:
 	var change: Array = skill.get("stages523", {}).get("success" if success else "fail", [])
-	if change.is_empty() or world.rng.randf() >= float(change[1]): return
+	if change.is_empty() or _goes_back(int(change[0])) or world.rng.randf() >= float(change[1]): return
 	_open_stage(skill, int(change[0]), [], not bool(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("IsAuto", false)))
+
+## 다크 디멘션 57004: SaveLocation keeps where the dash began for 5 s, and its
+## change spell 89262 (TargetSpellPositioning) goes back there, free, once.
+## 추정: a death, a load or a class change drops the mark without resetting the
+## reuse (no row tells).
+const MARK_RETURN: String = "mark_return523"
+func _goes_back(spell: int) -> bool: return catalog.source523._spell_value(spell, "TargetSpellPositioning") == 1
+## Coordinates belong to one ground: every portal and stair lays a new field,
+## all of them "aden_world".
+func _ground() -> Array: return [str(world.active_map_id), world.field_map.get_instance_id() if world.field_map != null else 0]
+func _leave_mark(skill: Dictionary, origin: Vector2) -> void:
+	var change: Array = skill.get("stages523", {}).get("success", [])
+	if change.is_empty() or not _goes_back(int(change[0])): return
+	var id: String = str(skill.id)
+	var cast: int = _cast_spell(skill)
+	var next: Dictionary = catalog.resolve(catalog.by_id[id])
+	for field: String in ["approx_child", "approx_transform", "stages523", "reference_dash", "reference_dash_only", "reference_dash_without_target"]: next.erase(field)
+	next.merge({"mode":MARK_RETURN, "mp":0, "hp":0, "items":{}, "stage_spell523":int(change[0]),
+		"range":float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("CastRange", 0)) * 32.0}, true)
+	stages[id] = {"skill":next, "left":float(catalog.source523._spell_value(cast, "SaveLocation")), "warm":catalog.source523.stage_warm_up(int(change[0])),
+		"by_hand":true, "mark":origin, "map":_ground(),
+		"resets":catalog.source523._spell_value(cast, "ResetMainSpellCooltimeIfLinkedSpellNotUsed") == 1}
+
+func _return_to_mark(skill: Dictionary) -> bool:
+	var stage: Dictionary = stages[str(skill.id)]
+	var refusal: String = ""
+	if stage.map != _ground(): refusal = "공허의 표식이 이 지역에 없습니다"
+	elif world.player.is_held(): refusal = "이동 불가 상태에서는 돌아갈 수 없습니다"
+	elif world.player.global_position.distance_to(stage.mark) > float(skill.range): refusal = "공허의 표식이 너무 멉니다"
+	if not refusal.is_empty():
+		world.hud.show_message(refusal)
+		return false
+	stages.erase(str(skill.id))
+	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
+	world._break_invisibility()
+	end_buffs("break_on_cast", str(skill.name))
+	estimated_nodes.move_to(stage.mark)
+	_let_go(skill)
+	world._update_hud()
+	return true
 
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
@@ -1101,6 +1145,18 @@ func cast_mark(skill: Dictionary) -> String:
 	var id: String = str(skill.get("id", ""))
 	var spell: int = int(catalog.source523.profiles.get(id, {}).get("row", {}).get("ID", 0)) if catalog.source523 != null else 0
 	return str(spell) if spell > 0 else id
+
+## The SpellClass this press runs: the open stage, else the skill's own or the
+## one that replaces it.
+func _cast_spell(skill: Dictionary) -> int:
+	if skill.has("stage_spell523"): return int(skill.stage_spell523)
+	if skill.has("cast_spell523"): return int(skill.cast_spell523) # without a target
+	var own: int = int(catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("ID", 0))
+	return int(catalog.spell_swaps().get(own, own))
+
+## "적 타겟팅 해제" of the spell itself, once per cast.
+func _let_go(skill: Dictionary) -> void:
+	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1161,8 +1217,13 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	# also starts a buff, a stack or a follow-up.
 	var self_vitals: bool = mode in ["heal","convert","cleanse"] and not area and not local_effect and not dash_end.is_finite() \
 		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
-	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
-	var spending: Variant = {} if area_has_materials or self_has_materials else null
+	# An attack registered on a target, single or around it, pays the same; its
+	# impact publishes what the hit changes.
+	var aimed: bool = registers and not area and not dash_end.is_finite() and kept_buffs.is_empty() \
+		and skill.get("source_next523",{}).is_empty() and _aimed_cast_pays_only(skill) and world.has_method("_try_publish_skill_material_hud")
+	var light: bool = self_vitals or aimed
+	var light_has_materials: bool = light and not skill.get("items", {}).is_empty()
+	var spending: Variant = {} if area_has_materials or light_has_materials else null
 	var stage: int = FRAME_HITCH.now()
 	var paid: bool = spend(skill, spending, area_quote)
 	stage = FRAME_HITCH.detail_next("cast.pay", stage)
@@ -1179,19 +1240,13 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if not skill.has("stage_spell523"): set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	# A plain single-target cast pays only vitals. The damage and status
-	# callbacks still publish their own changes at impact.
-	var direct: bool = mode == "attack" and registers and not area and not local_effect \
-		and str(skill.get("shape","single")) == "single" and not dash_end.is_finite() \
-		and skill.get("items",{}).is_empty() and skill.get("source_next523",{}).is_empty() \
-		and kept_buffs.is_empty() and world.has_method("_try_publish_skill_material_hud")
-	var concealed_before: bool = (area or direct or self_vitals) and world.is_player_concealed()
-	self_vitals = self_vitals and not concealed_before and (not self_has_materials or spending.get("native_material_only", false))
-	var self_before: Array = _shown_effects() if self_vitals else []
-	direct = direct and not concealed_before
-	var paid_revision: int = world.ownership_revision if direct else -1
+	var concealed_before: bool = (area or light) and world.is_player_concealed()
+	light = light and not concealed_before and (not light_has_materials or spending.get("native_material_only", false))
+	var shown_before: Array = _shown_effects() if light else []
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
+	_let_go(skill)
+	_leave_mark(skill, origin)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
 	# A self recovery shows its rows once the cast's buffs, speed refresh and
@@ -1276,26 +1331,23 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
-	var stacks_before: int = hash(stacks) if light_area_hud or direct else 0
-	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
-	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
+	var stacks_before: int = hash(stacks) if light_area_hud else 0
+	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud else 0
+	var npc_buffs_before: int = world.player_npc_buff_signature() if light_area_hud and native_material_only else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
 	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	stage = FRAME_HITCH.detail_next("cast.effects", stage)
-	# A direct self effect can publish the live stats and paid materials
-	# without refolding the bag or refreshing unrelated card ownership.
-	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
-		if direct:
-			if paid_revision != world.ownership_revision or npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
-				world._update_hud()
-		elif not native_material_only:
+	# Such a cast can publish the live stats and paid materials without
+	# refolding the bag or refreshing unrelated card ownership.
+	if light_area_hud and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
+		if not native_material_only:
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
 			world._update_hud()
-	elif self_vitals and self_before == _shown_effects() and world._try_publish_skill_material_hud():
+	elif light and shown_before == _shown_effects() and world._try_publish_skill_material_hud():
 		pass
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
@@ -1307,6 +1359,12 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
+
+## False for an attack record that does something to the caster as it is cast
+## (reference_combat523.apply_cast_effects, temporary_buff).
+static func _aimed_cast_pays_only(skill: Dictionary) -> bool:
+	return not PUBLIC_COMBAT.uses_local_effect(skill) \
+		or not (skill.has("reference_self_buff") or skill.has("reference_deck") or skill.has("reference_cleanse"))
 
 ## The timed effects the shown stats are built from.
 func _shown_effects() -> Array:
@@ -3601,7 +3659,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
 			return not world.active_skill_buffs.has(str(skill.name))
-		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
+		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the
 			# damage alone is no reason for AUTO to spend the cast's coins.
@@ -3731,6 +3789,7 @@ func export_state() -> Dictionary:
 
 func import_state(data: Dictionary) -> void:
 	clear()
+	summons.clear()
 	camouflage.drop()
 	original_procs.forget_weapon()
 	toggles = data.get("toggles", {}).duplicate(true)
@@ -3979,12 +4038,14 @@ func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 		world.hud.show_message(str(prepared.get("reason", "원본 이동 효과를 시작할 수 없습니다")))
 		return false
 	if not spend(skill): return false
+	_leave_mark(skill, world.player.global_position)
 	spell_move.commit(prepared)
 	_spell_move_effect = {"skill":skill, "target":weakref(target)}
 	if skill.has("path_cast523"): _emit_verified_source_effect(skill, "cast", world.player.global_position)
 	set_cooldown(skill, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	world._break_invisibility()
+	_let_go(skill)
 	world.selected_monster = target
 	world.hud.append_log("%s · 원본 이동 %s" % [str(skill.name), {"caster_dash":"돌진","target_pull":"끌어오기","target_knockback":"넉백"}.get(str(move.kind), str(move.kind))])
 	return true

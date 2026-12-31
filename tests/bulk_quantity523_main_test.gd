@@ -170,25 +170,27 @@ func _give(item_id: int, amount: int) -> bool:
 	await _save_worker()
 	return check(given and _count(potion if item_id == POTION else coin) == before + amount, "%d of #%d are held: %s" % [amount, item_id, world.hud.message_label.text])
 
-## Slot touch -> keypad (digits, or MAX for -1) -> 확인 -> 확인.
+## Slot touch -> keypad (digits, or MAX for -1) -> 확인 -> 모두 맡기기 / 모두 찾기.
 func _move(side: String, item: String, amount: int, label: String = "") -> bool:
 	var window: RefCounted = ui.storage_window()
 	var rows: Array = window.rows(side).filter(func(row: Dictionary) -> bool: return row.name == item)
 	if not check(not rows.is_empty(), "%s row of %s" % [side, item]): return false
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.count > b.count)
 	if not await _hit(_slot(window, side, STORAGE.reference_of(rows[0])), side + " slot of " + item): return false
-	var popup: RefCounted = ui.drop_confirm_popup()
-	if not check(popup != null and popup.is_open() and popup.stage == "keypad" and popup._maximum == int(rows[0].count), "the keypad offers all %d: %s" % [rows[0].count, popup._maximum if popup != null else 0]): return false
+	var popup: RefCounted = window.calculator
+	if not check(popup.is_open() and popup.maximum == int(rows[0].count), "the keypad offers all %d: %d" % [rows[0].count, popup.maximum]): return false
 	if amount < 0:
-		if not await _hit(_popup_button(popup, "Btn_Max"), "MAX"): return false
+		if not await _hit(_calc_button(popup, "Btn_Max"), "MAX"): return false
 		amount = int(rows[0].count)
 	else:
 		for digit: String in str(amount):
-			if not await _hit(_popup_button(popup, "Btn_No_" + digit), "digit " + digit): return false
-	if not check(popup.count() == amount, "the keypad shows %d (%d)" % [amount, popup.count()]): return false
+			if not await _hit(_calc_button(popup, "Nd_Keypad/Btn_No_" + digit), "digit " + digit): return false
+	if not check(popup.value == amount, "the keypad shows %d (%d)" % [amount, popup.value]): return false
 	if not label.is_empty(): await shot(label + "-keypad")
-	if not await _hit(_popup_button(popup, "Btn_Select"), "keypad 확인"): return false
-	if not label.is_empty(): await shot(label + "-confirm")
+	if not await _hit(_calc_button(popup, "Btn_Select"), "keypad 확인"): return false
+	await frames(2)
+	if not check(window.cart.lines.size() == 1 and int(window.cart.lines[0].quantity) == amount, "the cart holds %d" % amount): return false
+	if not label.is_empty(): await shot(label + "-cart")
 	var before: int = _writes()
 	if not await _warehouse_confirm(): return false
 	await _save_worker()
