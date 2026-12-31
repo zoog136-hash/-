@@ -252,7 +252,7 @@ func only_these_follow_ups_wait() -> void:
 					t.skills.stages.clear()
 	var found: Array = leads.keys()
 	found.sort()
-	t.check(found == [91, 337, 343, 45132, 77641, 77651, 77661, 77671], "only these wait: %s" % [found])
+	t.check(found == [91, 337, 343, 45132, 66261, 77641, 77651, 77661, 77671], "only these wait: %s" % [found])
 
 ## 엘리멘탈 스턴 45192 picks its effect by a condition node; 45302, the same stun
 ## for 매직 미러, states it. Cost, reuse and range are 45192's own.

@@ -6,6 +6,8 @@ func run(t) -> void:
 	nightmare(t)
 	shadow_step(t)
 	shadow_recovery(t)
+	venom(t)
+	assassin(t)
 
 ## 쉐도우 쇼크 6283: every 40th landed attack (BuffClass 21713) runs 6293, its damage,
 ## its stun of 3-4 s and the AC of BuffClass 21723. That
@@ -113,3 +115,87 @@ func shadow_recovery(t) -> void:
 		var used: bool = t.cast(NAME)
 		t.check(used and world.player.is_stunned() == (share > 0.3) and (enemy.aggro_remaining == 0.0) == (share <= 0.3), "at %.0f%% HP: used %s, stunned %s, chased %s" % [share * 100.0, used, world.player.is_stunned(), enemy.aggro_remaining])
 		world.player.clear_status_effects()
+
+## 베놈 마스터리(데스티니): ON, the poison goes on to the monsters within 2 cells
+## after 1 s or as its target dies (66271 -> 66301 -> 66281).
+func venom(t) -> void:
+	const BASE := "베놈 마스터리"
+	const DESTINY := "베놈 마스터리(데스티니)"
+	var world: Node = t.world
+	t.arrange([BASE, DESTINY], "이도류")
+	var id: String = str(t.record(DESTINY).id)
+	t.check(t.record(DESTINY).has("switch523") and not t.skills.original_procs.is_on(id) and t.skills.stat("poisonDamageReductionPct") == 10.0, "starts OFF; its own reduction counts")
+	var target = t.spawn(Vector2(40, 0))
+	var beside := func(offset: Vector2) -> TwilightMonster: return t.spawn(target.global_position - world.player.global_position + offset)
+	var near: Array = []
+	for i: int in 8: near.append(beside.call(Vector2.from_angle(TAU * i / 8.0) * 80.0))
+	var far = beside.call(Vector2(0, 110))
+	var user = beside.call(Vector2(0, 60))
+	user.set_meta("is_player_combatant", true)
+	for actor in [target, far, user] + near: actor.monster_level = int(world.level)
+	var poisoned := func() -> int: return near.filter(func(actor) -> bool: return actor.poison_remaining > 0.0).size()
+	var strike := func() -> bool:
+		for i: int in 400:
+			target.poison_remaining = 0.0
+			t.attack(target)
+			if target.poison_remaining > 0.0: return true
+		return false
+	t.check(strike.call(), "poisoned")
+	t.pass_time(1.5)
+	t.check(poisoned.call() == 0 and not t.skills.venom.waits(), "OFF it stays on its target")
+	t.check(t.skills.cast(t.record(DESTINY), true) and t.skills.original_procs.is_on(id), "switched ON")
+	var total: int = 0
+	var rounds: int = 60
+	for i: int in rounds:
+		for actor in near: actor.poison_remaining = 0.0
+		t.skills.venom.clear()
+		if not strike.call(): t.check(false, "poisoned again"); return
+		if i == 0:
+			t.pass_time(0.8)
+			t.check(poisoned.call() == 0 and t.skills.venom.waits(), "not before 1 s")
+			t.pass_time(0.3)
+		else: t.pass_time(1.1)
+		total += poisoned.call()
+		if near[0].poison_remaining > 0.0 and i < 20: t.check(near[0].poison_remaining >= 8.0 and near[0].poison_remaining <= 20.0, "10 to 20 s: %s" % near[0].poison_remaining)
+	t.evidence["venom spread"] = [total, rounds * near.size()]
+	t.check(absf(total / float(rounds * near.size()) - 0.4) < 0.1 and far.poison_remaining == 0.0 and user.poison_remaining == 0.0, "to 40 %% of those within 2 cells, no one farther and no player: %s" % [t.evidence["venom spread"]])
+	for actor in near: actor.poison_remaining = 0.0
+	t.skills.venom.clear()
+	t.check(strike.call(), "poisoned once more")
+	target.dead = true
+	t.pass_time(0.1)
+	t.check(poisoned.call() > 0 and not t.skills.venom.waits(), "as it dies, at once: %d" % poisoned.call())
+	target.dead = false
+	t.skills.toggles.clear()
+
+## 쉐도우 그랩 66251 -> 66261: a hold leaves the 아머 브레이크 101661 (58 % more
+## melee damage) when that skill is learned.
+func assassin(t) -> void:
+	const DASH := "쉐도우 대시"
+	for armor: bool in [true, false]:
+		t.arrange([DASH, "어쌔신"] + (["아머 브레이크"] if armor else []), "이도류")
+		var id: String = str(t.record(DASH).id)
+		var target = t.spawn(Vector2(120, 0))
+		target.monster_level = 1
+		var held: bool = false
+		for i: int in 40:
+			t.world.player.global_position = t.ground
+			t.skills.status.clear()
+			target.hold_remaining = 0.0
+			target.hp = target.max_hp
+			t.skills.stages.clear()
+			t.cast(DASH, target)
+			if not t.skills.stages.has(id): continue
+			t.world.skill_global_cooldown = 0.0
+			t.pass_time(0.3)
+			t.cast(DASH, target, true)
+			held = target.is_held()
+			t.check(t.world.player.global_position.distance_to(target.global_position + Vector2(32, 0)) < 1.0, "behind the target: %s" % [t.world.player.global_position - target.global_position])
+			# The 아머 브레이크 itself is 99 %.
+			if held and (not armor or t.skills.received_damage(1000, target, "melee") > 1000.0): break
+			if held: continue
+			t.check(t.skills.received_damage(1000, target, "melee") == 1000.0, "no hold, no 아머 브레이크")
+		t.check(held, "the grab holds")
+		var taken: float = t.skills.received_damage(1000, target, "melee")
+		t.evidence["쉐도우 그랩, 아머 브레이크 %s" % armor] = taken
+		t.check((taken > 1500.0) == armor, "아머 브레이크 %s: %s of 1000" % [armor, taken])

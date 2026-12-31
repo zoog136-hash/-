@@ -936,6 +936,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			if sub.has("reason"): return {"reason":"%d 하위 주문 %s" % [spell_id, str(sub.reason)]}
 			if not values.has("_children"): values["_children"] = []
 			values._children.append(sub)
+		# At the end of the depth read, a next spell without any row (아머 브레이크
+		# 77142, a mark) runs nothing: it holds up no effect.
+		elif name == "NextSpellClassID" and SOURCE_ROWS.related("SpellBonus", "SpellClassID", int(entry.bonus.Value)).is_empty(): ignored.append(name)
 		elif name in rule.get("blocking",[]): return {"reason":"%d %s" % [spell_id, name]}
 		elif name in WEAPON_DAMAGE_FLAGS:
 			if int(entry.bonus.Value) == 1: values["_weapon"] = true
@@ -943,7 +946,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# The spell's own original hit count (SpellAttackMultiple: 나이트메어
 		# #발동 4, 썬더 플릭 #발동 2, 디그니티 #공격 #단일 2 ...). Each hit is
 		# its own damage roll (approx_cast_child); it was dropped as ignored.
-		elif name in ["SpellAttackMultiple","NextSpellDelay","CasterMoveLimitMaxRange","TargetMove","TargetMoveLimitCellCount"]: values[name] = int(entry.bonus.Value)
+		elif name in ["SpellAttackMultiple","NextSpellDelay","CasterMoveLimitMaxRange","TargetMove","TargetMoveLimitCellCount","BackwardMovementOfTarget"]: values[name] = int(entry.bonus.Value)
 		elif APPROX_EXTRA_EFFECTS and name == "HPRestorationPercent":
 			# Several level rows: the lowest (가장 보수적인 값).
 			values["HPRestorationPercent"] = mini(int(values.get("HPRestorationPercent", int(entry.bonus.Value))), int(entry.bonus.Value))
@@ -964,8 +967,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# follow-up spell; it stops CasterMoveLimitMaxRange cells before it.
 		base["dash"] = true
 		if int(values.get("CasterMoveLimitMaxRange",1)) > 1: base["stop_cells"] = int(values.CasterMoveLimitMaxRange)
+		if int(values.get("BackwardMovementOfTarget",0)) == 1: base["behind"] = true # 쉐도우 그랩 66251
 	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
-	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage)
+	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage and spell_id not in AFTER_STATUS)
 	if on_landing:
 		for next: Dictionary in follow_plain: _after_landing(next, spell_id)
 	# The follow-up: the bundle's children in order, then its own next spell. A
@@ -990,6 +994,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		if base.get("dash",false):
 			only["dash"] = true
 			if base.has("stop_cells"): only["stop_cells"] = base.stop_cells
+			if base.has("behind"): only["behind"] = true
 		if not ignored.is_empty(): only["ignored"] = (only.get("ignored",[]) as Array) + ignored
 		# The bundle's own condition holds for everything it runs.
 		var cursor: Dictionary = only
@@ -1066,6 +1071,10 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	riders[0]["ignored"] = ignored
 	if base.get("dash",false): riders[0]["dash"] = true
 	return _join_chains(riders + ([base.next] if base.has("next") else []))
+
+## Damage rows whose next spell the original names as after their status, not
+## after the hit: 쉐도우 그랩 66261 -> 104101 "#홀드 이후".
+const AFTER_STATUS: Array[int] = [66261]
 
 ## TWILIGHT 해석: a 0/0 NextSpellClassID of a spell whose status is rolled runs
 ## only on a target that status landed on. The tables name no condition; 쉐도우
