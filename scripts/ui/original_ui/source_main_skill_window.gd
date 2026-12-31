@@ -29,6 +29,7 @@ extends RefCounted
 ## the MagicMaster groups) open the existing 스킬 계열 전환 screen, which
 ## holds the original GameClassSpellGroup choice, cost and save.
 ## Every listed skill is reachable: rows are built only near the view.
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SummonCommands=preload("res://scripts/ui/original_ui/source_main_summon_command_window.gd")
@@ -219,7 +220,9 @@ func _stage() -> Dictionary:
 	var job: String=str(hud.character_state.get("job_class","기사"))
 	var shown_tabs: Array[String]=tabs_for(job)
 	if tab not in shown_tabs:tab="all"
+	var phase: int=FRAME_HITCH.now()
 	_records=_skills(hud)
+	phase=FRAME_HITCH.detail_next("skills.window_list",phase)
 	var ids: Array=_records.map(func(r: Dictionary) -> String: return _id(r))
 	if _selected not in ids:_selected=""
 	var scroll_name: String=str(TABS[tab][3])
@@ -295,6 +298,7 @@ func _stage() -> Dictionary:
 			tab_content.add_child(tab_scene.scene)
 			tab_scenes+=1
 		else:tab_scene.scene.free()
+	FRAME_HITCH.detail("skills.window_nodes",phase)
 	var previous: Node2D=_scene
 	# Skill_All_Layout sits at (1008, 345) in FloatingUiScene.
 	next.position=Vector2(1008.0,-345.0)
@@ -444,6 +448,7 @@ func _scroll_content(scroll_node: Variant) -> Node2D:
 	return null
 
 func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
+	var phase: int=FRAME_HITCH.now()
 	var world: Node=hud.get_parent()
 	var catalog: Object=world.original_skills.catalog
 	# A listed 수호성 skill is an opened one, and never a catalog record.
@@ -467,10 +472,13 @@ func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 	spec["Nd_Icon/Sp_Inven_Slot_Icon_Passive"]={"exclude":not passive,"visible":true}
 	spec["Nd_Icon/Sp_Item_Equip_Spell_Icon"]={"exclude":not record.has("equipment_spell523"),"visible":true}
 	var out: Dictionary={}
+	phase=FRAME_HITCH.detail_next("skills.slot_state",phase)
 	var built: Dictionary=_tree.scene_of(SLOT,spec,out,reads)
 	if not built.get("ok",false):return built
+	phase=FRAME_HITCH.detail_next("skills.slot_nodes",phase)
 	var picture: bool=false
 	var image: Dictionary=Images.describe_guardian_skill(record,world.get("growth")) if guardian else Images.describe_skill(record)
+	phase=FRAME_HITCH.detail_next("skills.slot_image",phase)
 	if image.get("handled",false) and image.get("texture") is Texture2D:
 		var located: Dictionary=NamedTree.locate(built.scene,out,"Nd_Skill_1/Sp_IconSample")
 		if located.get("ok",false):
@@ -481,6 +489,7 @@ func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 		# the same icon-scene path the bag and the quick slot use.
 		var scene_slot: Dictionary=NamedTree.locate(built.scene,out,"Nd_Skill_1/Sp_IconSample")
 		if scene_slot.get("ok",false):picture=NativeIcons.show_item(scene_slot.player,scene_slot.offset,image,hud)
+	FRAME_HITCH.detail("skills.slot_picture",phase)
 	# Dragging over a slot scrolls the list; the slot keeps its tap.
 	var button: Dictionary=NamedTree.locate(built.scene,out,"Btn_Skill_Slot_1")
 	if button.get("ok",false):

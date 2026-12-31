@@ -1413,6 +1413,7 @@ func _open_window(section: String,title: String,description: String) -> void:
 	# The opened section on this frame's slow-frame record (exported as
 	# hitch ui_trace "open.<section>").
 	FRAME_HITCH.count_untrailed("ui.trace.open." + section)
+	var shell_started: int = FRAME_HITCH.now()
 	# Another window opens over the original bag; the bag stays open.
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_character()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_npc_dialogue()
@@ -1439,6 +1440,8 @@ func _open_window(section: String,title: String,description: String) -> void:
 	_sync_screen_focus()
 	workspace.set_back_available(navigation_memory.has_history())
 	call_deferred("_restore_navigation",section)
+	# Closing the previous windows and showing the frame, without the content.
+	FRAME_HITCH.detail("ui.open_shell", shell_started)
 
 func _sync_screen_focus() -> void:
 	if not is_instance_valid(screen_backdrop):return
