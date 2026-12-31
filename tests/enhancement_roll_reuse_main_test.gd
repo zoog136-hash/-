@@ -98,10 +98,18 @@ func refusals(scroll: String) -> void:
 		var had: bool=ring.has(change)
 		var before: Variant=ring.get(change)
 		if change=="record":ring[change]=(before as Dictionary).duplicate(true)
-		else:ring[change]=3 if change=="level" else (0 if change=="source_bless_code" else not bool(before))
+		else:ring[change]=3 if change=="level" else (0 if change=="source_bless_code" else not ring.get(change,false))
 		# Listed, or refused by the rule for what it is now.
 		var again: bool=rows(scroll).any(func(row: Dictionary) -> bool:return row.instance_id==listed[0].instance_id)
-		ck(again if change!="source_bless_code" else again or refused[listed[0].instance_id][1]==world._enhancement_refusal_state(ring),change+": a changed item is asked again")
+		# One blessing field alone is no state the game makes (a blessing sets them
+		# all): the rule itself refuses such a ring, and says so for what it is now.
+		var asked: Variant=refused.get(listed[0].instance_id)
+		ck(again if change not in ["source_bless_code","blessed"] else again or asked is Array and asked[1]==world._enhancement_refusal_state(ring),change+": a changed item is asked again")
+		var kept: String=var_to_str(rows(scroll))
+		var memory: Array=world._enhancement_refused
+		world._enhancement_refused=[[],null,{}]
+		ck(kept==var_to_str(rows(scroll)),change+": the list with remembered refusals is the list without them")
+		world._enhancement_refused=memory
 		if had:ring[change]=before
 		else:ring.erase(change)
 		refused.erase(listed[0].instance_id)
