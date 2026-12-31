@@ -220,6 +220,10 @@ func _cart_by_touch() -> void:
 	await shot("withdraw")
 	await _move("모두 찾기")
 	check(_sides(a) == [7, 243] and _title() == "찾기" and _owned_units() == start, "모두 찾기 takes seven back and the mode stays: %s" % [_sides(a)])
+	var result: String = _message()
+	store._cart_moved_at = Time.get_ticks_msec()
+	check(result.contains("창고 찾기 완료") and await _move("second tap of a double tap") == 0 and _message() == result, "a double tap keeps the result on the screen: %s / %s" % [result, _message()])
+	store._cart_moved_at = -10000
 	check(await _move("모두 찾기, empty") == 0 and _message().contains("일괄 찾기"), "an empty cart names 일괄 찾기: " + _message())
 	await shot("empty_withdraw")
 	await _refusals(a, c)

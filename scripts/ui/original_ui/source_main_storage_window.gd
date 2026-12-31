@@ -89,6 +89,9 @@ var calculator: RefCounted=Calculator.new()
 var _cart_ready: bool=false
 var _first_opening: bool=true
 var _cart_ticket: int=0
+## When the cart last moved: the second tap of a double tap finds it empty.
+var _cart_moved_at: int=-10000
+const DOUBLE_TAP_MSEC: int=1000
 ## All rows of each side, whatever tab is shown: what the cart may still hold.
 var _whole: Dictionary={"bag":[],"store":[]}
 
@@ -652,6 +655,7 @@ func _cart_move() -> Dictionary:
 	# AUTO may have used from a staged stack: the cart holds what is left of it.
 	if not cart.lines.is_empty():refresh()
 	if cart.lines.is_empty():
+		if Time.get_ticks_msec()-_cart_moved_at<DOUBLE_TAP_MSEC:return {"ok":true,"ignored":true}
 		hud.show_message("담은 아이템이 없습니다. 탭 전체를 맡기려면 일괄 보관을 누르세요" if storing else "담은 아이템이 없습니다. 탭 전체를 찾으려면 일괄 찾기를 누르세요")
 		return {"ok":true,"empty":true}
 	_cart_ticket+=1
@@ -677,6 +681,7 @@ func _cart_move() -> Dictionary:
 		text="창고 %s · %d개 항목 완료 · 옮기지 못함: %s%s · %s" % [act,moved,", ".join(kept.slice(0,2).map(_shown_name))," 외 %d개" % (kept.size()-2) if kept.size()>2 else "",why]
 		hud.append_log(text)
 	hud.show_message(text)
+	_cart_moved_at=Time.get_ticks_msec()
 	return result
 
 func _shown_name(row: Dictionary) -> String:
