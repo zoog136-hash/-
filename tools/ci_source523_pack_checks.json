@@ -967,6 +967,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "gender_change523_main_test": {
+   "reason": "원본 상점·성별 변경 창과 표가 필요합니다: 실제 터치로 상점에서 클래스 성별 변경을 사서 확인창을 거쳐 성별이 바뀌고, 다이아가 한 번만 빠지며, 저장이 실패하면 다이아와 성별이 모두 그대로이고, 다시 접속해도 유지되는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "timeout": 600,
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
   "auto_native_stacks523_main_test": {
    "reason": "몬스터가 떨어뜨린 원본 묶음과 장비가 자동 판매·자동 보관·정비·스케줄로 실제로 팔리고 보관되는지, 남길 수량·잠금·이전 수량이 섞인 묶음·저장 실패·재접속에서 수량과 영수증이 맞는지 원본 정의로 확인한다."
   },

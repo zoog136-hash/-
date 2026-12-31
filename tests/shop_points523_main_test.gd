@@ -101,7 +101,7 @@ func _hidden(runtime: RefCounted) -> void:
 			check(not quote.ok and not str(quote.reason).contains("부족") and not str(quote.reason).contains("레벨"), "%d is refused for itself at level %d, not for funds or level: %s" % [id, at, reasons[id]])
 		check(not runtime.served_here(id) and not id in listed, "%d is in no tab, list or search" % id)
 	evidence["hidden"] = reasons
-	check(CASH.HIDDEN_UNBUYABLE.keys() == [1471, 95441, 85582] and not CASH.HIDDEN_UNBUYABLE.has(HELD_OFFER) and HELD_OFFER in listed, "only these three are hidden")
+	check(CASH.HIDDEN_UNBUYABLE.keys() == [1471, 95441] and not CASH.HIDDEN_UNBUYABLE.has(HELD_OFFER) and HELD_OFFER in listed, "only these two are hidden")
 	world.level = 90
 
 func _open_card(id: int) -> bool:

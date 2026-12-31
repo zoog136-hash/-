@@ -3045,6 +3045,24 @@ func _open_original_feature(key: String, args: Array=[]) -> bool:
 	_sync_screen_focus()
 	return true
 
+## 상점's 클래스 성별 변경 (gender_change523.gd): its original window, else the
+## original question alone (each class has at most one other sex).
+func open_gender_change() -> bool:
+	var change: Script=preload("res://scripts/characters/gender_change523.gd")
+	var world: Node=get_parent()
+	var refusal: String=change.refusal(world)
+	if not refusal.is_empty():
+		show_message(refusal)
+		return false
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_available("gender_change"):
+		_open_window("gender_change","클래스 성별 변경","")
+		if _open_original_feature("gender_change"):return true
+		_close_workspace()
+		return false
+	var target: int=change.other(world)
+	return confirm_source_action("클래스 성별 변경",change.sentence(str(world.job_class),target)+"\n"+change.question(),"구매",func(_count: int=1) -> void:
+		load("res://scripts/ui/original_ui/source_main_gender_window.gd").pay(world,target))!=null
+
 ## The original 523 domination stone window (source_main_domination_stone_window).
 func open_domination_stone() -> void:
 	_open_window("domination_stone","지배석","")
