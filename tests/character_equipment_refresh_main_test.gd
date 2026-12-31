@@ -51,6 +51,10 @@ func probe(controller: Node) -> void:
 			if offer.ok:
 				w.player.global_position=offer.position
 				w.player.clear_click_path()
+				# As every jump of the game: a gliding camera shows places without a map,
+				# and the original field closes there.
+				w.player.camera.reset_smoothing()
+				w.player.camera.force_update_scroll()
 				break
 	check(field!=null and not field.is_safe(w.player.global_position),"walkable field outside village")
 	w.player.set_auto_enabled(true)

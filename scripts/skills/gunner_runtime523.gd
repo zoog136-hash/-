@@ -424,11 +424,13 @@ func _begin_charge(skill: Dictionary, seconds: float) -> bool:
 	var ends: Array = []
 	var time: float = 0.0
 	var hold: float = 0.0
-	var faster: float = float(SPELLS.number(DEUS_BUFF, "DecreaseChargeStepTime", true)) if _knows(DEUS) else 0.0
+	var combat: RefCounted = world.halphas_star.combat
+	# With the cards' and the combination's, read once for the whole charge.
+	var faster: float = combat.charge_reduction(float(SPELLS.number(DEUS_BUFF, "DecreaseChargeStepTime", true)) if _knows(DEUS) else 0.0)
 	var steps: Array = SPELLS.SOURCE.related("ChargeBonus", "ChargeID", SPELLS.number(SPELLS.BULLETS[_learned_bullets()[0]][0], "ChargeID"))
 	steps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Step) < int(b.Step))
 	for step: Dictionary in steps:
-		time += world.halphas_star.combat.step_seconds(float(step.Time), faster)
+		time += combat.shortened(float(step.Time), faster)
 		ends.append(time)
 		hold = float(step.FinalStepMaxStepTime) / 1000.0
 	if ends.is_empty(): return false

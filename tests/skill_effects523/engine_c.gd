@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, berserker_rows, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -346,6 +346,63 @@ func howl() -> void:
 	var row: Dictionary = t.skills.invokes.reader.plate(114342)
 	t.evidence["howl"] = hits
 	t.check(hits[-1] >= int(ceilf(float(row.duration) / float(row.interval))) - 1 and hits.size() >= 3, "하울 hits every 0.8 s for 2.6 s: %s" % [hits])
+
+	# 버서커(라이징) 114372, another plate: every 0.6 s for 2.6 s.
+	job("광전사", ["하울", "버서커(라이징)"], "도끼")
+	enemy = t.spawn(Vector2(40, 0))
+	t.check(t.cast("하울", enemy) and enemy.damage_hit_count == 1, "하울(라이징) starts")
+	row = t.skills.invokes.reader.plate(114372)
+	for i: int in 24: t.skills.invokes.tick(0.1)
+	var last: int = 1 + floori(2.41 / float(row.interval))
+	t.check(enemy.damage_hit_count == last, "하울(라이징) hits %d times in 2.4 s: %d" % [last, enemy.damage_hit_count])
+	for i: int in 30: t.skills.invokes.tick(0.1)
+	t.check(enemy.damage_hit_count == last, "and none after 2.6 s: %d" % enemy.damage_hit_count)
+
+## 가이아(버닝 하트) 89702: 20000 more HP while it is on. 샤우팅 and 타이탄 스턴
+## show the rows that hold their sprites. 데스페라도 61471: a potion is damage.
+func berserker_rows() -> void:
+	job("광전사", ["가이아", "버닝 하트"], "도끼")
+	var world = t.world
+	var full: int = world._effective_max_hp()
+	world.hp = full
+	t.check(t.cast("가이아"), "가이아 is cast")
+	var buffs: Array = world.active_skill_buffs.values().filter(func(buff: Dictionary) -> bool: return float(buff.get("skill_stats", {}).get("hp", 0)) > 0.0)
+	var added: int = int(t.original("BuffBonus", 344032))
+	t.check(added == 20000 and buffs.size() == 1 and world._effective_max_hp() >= full + added, "%d more HP: %d, %d" % [added, full, world._effective_max_hp()])
+	world.hp = world._effective_max_hp()
+	for i: int in 51: world._tick_skill_buffs(0.1)
+	t.check(world._effective_max_hp() == full and world.hp == full, "after 5 s both are back: %d / %d" % [world.hp, world._effective_max_hp()])
+	job("광전사", ["가이아"], "도끼")
+	full = world._effective_max_hp()
+	t.check(t.cast("가이아") and world._effective_max_hp() == full, "not without 버닝 하트")
+	job("광전사", ["타이탄 스턴", "샤우팅"], "도끼")
+	draw(true)
+	t.skills.trigger("on_kill", t.spawn(Vector2(40, 0)))
+	t.check(world.active_skill_buffs.has("샤우팅"), "샤우팅 is on")
+	t.check(t.cast("타이탄 스턴", t.spawn(Vector2(40, 0))), "타이탄 스턴 is cast")
+	if rendering:
+		for key: String in ["row_effect:74352:effect", "row_effect:49711:effect", "row_effect:52591:cast"]: t.check(seen(key) == 1, "%s once: %d" % [key, seen(key)])
+	draw(false)
+	job("광전사", ["데스페라도"], "도끼")
+	var b = preload("res://tests/skill_effects523/engine_b.gd").new()
+	b.t = t
+	var ai = b.ai_user(Vector2(40, 0))
+	if ai == null: return
+	for held: bool in [false, true]:
+		ai.potions = 10
+		ai.potion_cooldown = 0.0
+		ai.hp = int(ai.max_hp / 2)
+		if held: t.check(t.skills.status.modifier(ai, "source_potion_heal_decrease_raw") > 0.0 or hold_potions(ai), "데스페라도 is on it")
+		var before: int = ai.hp
+		var raw: float = ai.source_equipment_modifier("source_potion_heal_decrease_raw")
+		t.check(ai.drink_potion() and (ai.hp > before if not held else ai.hp < before) and (raw == 1500000.0) == held, "%s: %d to %d" % ["데스페라도: the potion hurts" if held else "a potion heals", before, ai.hp])
+	b.leave(ai)
+
+func hold_potions(actor) -> bool:
+	for i: int in 200:
+		t.cast("데스페라도", actor)
+		if t.skills.status.modifier(actor, "source_potion_heal_decrease_raw") > 0.0: return true
+	return false
 
 func urakan() -> void:
 	job("뇌신", ["우라칸"], "창")

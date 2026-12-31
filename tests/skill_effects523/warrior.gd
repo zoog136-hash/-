@@ -1,4 +1,406 @@
 extends RefCounted
+## 썬더 그랩, 브레스 스턴 and 아수라 on the effect spells their condition nodes
+## run: 122872, 64961 (임팩트), 123682 and 123542, every number read from them;
+## the critical parry of 패링 (InvokeOption 15378 -> 87898 -> 87308 -> 87298).
 const JOB := "투사"
+const GRAB := "썬더 그랩"
+const IMPACT := "썬더 그랩(임팩트)"
+const BREATH := "브레스 스턴"
+const ASURA := "아수라"
+const ASURA_HOLD := 76188
+const PARRY := "패링"
+const CRITICAL := {"melee":[15378, 15488], "ranged":[15428, 15478]}
+var t
+var b: RefCounted
 
-func run(_t) -> void: pass
+func run(test) -> void:
+	t = test
+	b = preload("res://tests/skill_effects523/engine_b.gd").new()
+	b.t = t
+	grab()
+	breath()
+	asura_and_monsters()
+	asura_and_users()
+	critical_parry()
+	critical_parry_on_a_boss()
+
+func learn(names: Array) -> void: t.arrange(names, "체인소드")
+
+## A monster of the caster's own level, with this resistance against `kind`.
+func foe(kind: String = "", resistance: int = 0, below: int = 0) -> TwilightMonster:
+	var actor: TwilightMonster = b.monster()
+	actor.monster_level = int(t.world.level) - below
+	if not kind.is_empty(): actor.set(kind + "_resistance", resistance)
+	return actor
+
+## The control rows of `spell` in the resolved skill, and its chance by level,
+## resistance and boss.
+func control(name: String, spell: int, kind: String, axis: int) -> Dictionary:
+	var skill: Dictionary = t.resolved(name)
+	var base: float = b.spell(spell, "SpellHitProbabilityBase") / 1000000.0
+	var top: float = b.spell(spell, "SpellHitProbabilityMax") / 1000000.0
+	var low: float = b.spell(spell, "SpellHitProbabilityMin")
+	low = 0.0 if is_nan(low) else low / 1000000.0
+	var step: float = b.spell(spell, "SpellHitProbabilityMultiplier") / 100.0
+	b.near(float(skill.status_chance), base, name + " chance")
+	b.near(float(skill.get("status_level_step", 0.0)), step, name + " by level")
+	t.check(skill.get("duration_bounds", []) == [b.spell(spell, "SpellDebuffMinDuration"), b.spell(spell, "SpellDebuffMaxDuration")], "%s lasts %s" % [name, skill.get("duration_bounds")])
+	b.near(float(skill.range), float(b.SOURCE.row("SpellClass", spell).CastRange) * 32.0, name + " range")
+	t.check(str(skill.status) == kind and int(b.spell(spell, "SpecialResistanceTypeID")) == axis, "%s: %s meets its own resistance" % [name, kind])
+	var ignored: float = b.spell(spell, "IgnoreSpecialResistance", axis)
+	ignored = 0.0 if is_nan(ignored) else ignored / 10000.0
+	var odds := func(target: TwilightMonster) -> float: return t.skills.status.chance(skill, target, t.world)
+	b.near(odds.call(foe()), base, name + " at the same level")
+	b.near(odds.call(foe("", 0, -4)), base - 4.0 * step, name + " four levels above")
+	b.near(odds.call(foe("", 0, -60)), low, name + " far above")
+	b.near(odds.call(foe("", 0, 60)), top, name + " far below")
+	b.near(odds.call(foe(kind, 50)), base * (1.0 - (50.0 - ignored) / 100.0), name + " against resistance 50")
+	var boss: TwilightMonster = foe()
+	boss.is_boss = true
+	b.near(odds.call(boss), base * float(t.skills.status.rules.boss_chance_factor), name + " on a boss")
+	boss.status_immunities = [kind]
+	t.check(not t.skills.status.can_affect(skill, boss), name + ": an immune boss stays immune")
+	t.check(not skill.has("stages523") and not str(skill.desc).contains("추정") and str(skill.desc).contains("%d%% 확률" % roundi(base * 100.0)), "%s says what it does: %s" % [name, skill.desc])
+	return skill
+
+func binds(name: String, target: TwilightMonster, base: float, timer: String) -> void:
+	t.world.rng.seed = 523
+	t.success_rate(name + " at the same level", base, 400, func() -> bool:
+		target.set(timer, 0.0)
+		b.cast_full(name, target)
+		return float(target.get(timer)) > 0.0)
+
+## 122872 and 64961 state no damage: the hold alone, as before (the record's
+## own power 40 was never dealt).
+func grab() -> void:
+	learn([GRAB])
+	control(GRAB, 122872, "hold", 7)
+	var target: TwilightMonster = foe()
+	var whole: int = target.hp
+	binds(GRAB, target, b.spell(122872, "SpellHitProbabilityBase") / 1000000.0, "hold_remaining")
+	t.check(target.hp == whole and is_nan(b.spell(122872, "SpellDamageBase")), "썬더 그랩 does no damage")
+	auto_where_it_can_hold(GRAB, 122872)
+	learn([GRAB, IMPACT])
+	control(GRAB, 64961, "hold", 7)
+	auto_where_it_can_hold(GRAB, 64961)
+	target = foe("", 0, 60)
+	whole = target.hp
+	t.check(b.cast_until(GRAB, target, func() -> bool: return target.is_held()), "썬더 그랩(임팩트) holds")
+	t.check(target.hp == whole and is_nan(b.spell(64961, "SpellDamageBase")), "and does no damage")
+	t.check(t.skills.stages.is_empty(), "no chain grab opens by itself")
+	taken(target, 52962, GRAB)
+	b.live(target, 7.0)
+	t.check(not target.is_held() and t.skills.received_damage(1000, target, "melee") == 1000, "the hold and its damage rows end together")
+	for child: Node in t.world.monsters_root.get_children(): child.free()
+	var moved: float = 0.0
+	for way: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		t.world.player.global_position = t.ground
+		t.world.player.motion.direction = way
+		if t.cast(GRAB): moved = t.ground.distance_to(t.world.player.global_position); break
+	b.near(moved, float(b.SOURCE.row("SpellClass", int(b.spell(29152, "NoTargetTransformSpellClassID"))).CastRange) * 32.0, "without a target it still dashes forward")
+
+## No Min row: the chance is 0 from `base / step` levels above on. AUTO spends
+## nothing there; a cast by hand is still taken.
+func auto_where_it_can_hold(name: String, spell: int) -> void:
+	var gap: int = ceili(b.spell(spell, "SpellHitProbabilityBase") / 10000.0 / b.spell(spell, "SpellHitProbabilityMultiplier"))
+	var skill: Dictionary = t.resolved(name)
+	for item: String in skill.items: t.world.inventory[item] = 1000
+	for above: int in [0, gap - 1, gap, gap + 4]:
+		b.free_reuse()
+		var target: TwilightMonster = foe("", 0, -above)
+		t.check((t.skills.status.chance(skill, target, t.world) > 0.0) == (above < gap), "%s %d levels above: the chance" % [name, above])
+		t.check(t.skills.auto_wants(t.record(name), target) == (above < gap), "AUTO casts %s (%d) %d levels above: %s" % [name, spell, above, above < gap])
+	t.check(t.cast(name, foe("", 0, -gap)), "%s by hand on a target it cannot hold" % name)
+
+## AttackedMelee / DarkDamageScale and CannotTeleport of `buff` on the target.
+func taken(target: TwilightMonster, buff: int, name: String) -> void:
+	for kind: Array in [["melee", "AttackedMeleeDamageScale"], ["dark", "AttackedDarkDamageScale"]]:
+		b.near(t.skills.received_damage(1000, target, kind[0]), 1000.0 * (1.0 + b.buff(buff, kind[1]) / 1000000.0), "%s: %s damage taken" % [name, kind[0]])
+	t.check(t.skills.received_damage(1000, target, "ranged") == 1000, name + ": no more from arrows")
+	t.check(b.buff(buff, "CannotTeleport") == 1.0 and target.source_equipment_modifier("source_cannot_teleport") > 0.0, name + ": no teleport")
+
+func breath() -> void:
+	learn([BREATH])
+	var skill: Dictionary = control(BREATH, 123682, "stun", 6)
+	var dice: Dictionary = skill.get("source_damage_dice", {})
+	t.check([int(skill.power), int(dice.get("number", 0)), int(dice.get("sides", 0)), bool(skill.get("source523_weapon_based", false)), str(skill.attack_type)]
+		== [int(b.spell(123682, "SpellDamageBase")), int(b.spell(123682, "SpellDamageDiceNumber")), int(b.spell(123682, "SpellDamageDiceSpotCount")), b.spell(123682, "SpellWeaponBasedDamage") == 1.0, "melee"], "브레스 스턴: a weapon hit with its base and dice")
+	var target: TwilightMonster = foe()
+	var least: int = 1 << 30
+	for i: int in 100:
+		var before: int = target.hp
+		target.stun_remaining = 0.0
+		t.skills.status.clear()
+		b.cast_full(BREATH, target)
+		if target.hp < before: least = mini(least, before - target.hp)
+	t.evidence["브레스 스턴 least hit"] = least
+	t.check(least >= int(skill.power) + int(dice.get("number", 0)) and least < 1 << 30, "a hit is more than %d: %d" % [int(skill.power), least])
+	binds(BREATH, target, b.spell(123682, "SpellHitProbabilityBase") / 1000000.0, "stun_remaining")
+	t.check(b.cast_until(BREATH, target, func() -> bool: return target.stun_remaining > 0.0), "브레스 스턴 stuns")
+	taken(target, 61891, BREATH)
+	t.check(b.buff(61891, "CannotUseItem") == 1.0 and target.source_equipment_modifier("source_cannot_use_item") > 0.0 and str(skill.desc).contains("아이템 사용 불가"), "브레스 스턴: no items, and its text says so")
+	b.free_reuse()
+	t.world.inventory["명예 코인"] = 1000
+	t.check(not t.skills.auto_wants(t.record(BREATH), target), "AUTO spends no 명예 코인 on a stunned target")
+	b.live(target, 7.0)
+	t.check(not target.is_stunned() and t.skills.received_damage(1000, target, "melee") == 1000, "the stun ends")
+	t.check(t.skills.auto_wants(t.record(BREATH), target), "then AUTO casts it again")
+	target.status_immunities = ["stun"]
+	t.check(not t.skills.auto_wants(t.record(BREATH), target), "nor on an immune one, though it would do damage")
+	target = foe()
+	t.skills.status.set_modifiers(target, "test", 1000.0, {"source_melee_evasion":10000.0})
+	var seen: Array = [0, 0]
+	for i: int in 200:
+		var before: int = target.hp
+		target.stun_remaining = 0.0
+		b.cast_full(BREATH, target)
+		seen[0] += int(target.hp < before)
+		seen[1] += int(target.hp == before and target.is_stunned())
+	t.evidence["브레스 스턴 against evasion, hits and stuns without one"] = seen
+	t.check(b.spell(123682, "IgnoreAttackResult") == 1.0 and seen[0] < 40 and seen[1] > 110, "a missed hit still decides the stun: %s" % [seen])
+	learn([BREATH, GRAB, IMPACT])
+	var both: TwilightMonster = foe("", 0, 60)
+	t.check(b.cast_until(GRAB, both, func() -> bool: return both.is_held()) and b.cast_until(BREATH, both, func() -> bool: return both.stun_remaining > 0.0), "held and stunned")
+	b.near(t.skills.received_damage(1000, both, "melee"), 1000.0 * (1.0 + (b.buff(52962, "AttackedMeleeDamageScale") + b.buff(61891, "AttackedMeleeDamageScale")) / 1000000.0), "their BuffGroups differ: both raise the melee damage")
+
+func strike(others: Array) -> Array:
+	b.free_reuse()
+	t.world.active_skill_buffs.clear()
+	return t.lost(others, func() -> void: t.check(t.cast(ASURA) and t.world.active_skill_buffs.has(ASURA), "아수라 is cast"))
+
+func drain_of(target: TwilightMonster) -> int:
+	return clampi(int(target.max_hp * b.buff(ASURA_HOLD, "PoisonDamageByMaxHP") / 1000000.0), int(b.buff(ASURA_HOLD, "MinPoisonDamage")), int(b.buff(ASURA_HOLD, "MaxPoisonDamage")))
+
+## 123542 on monsters, as every area for enemy users: four of them, its damage,
+## the hold and each second of it a share of their HP for the caster.
+func asura_and_monsters() -> void:
+	learn([ASURA])
+	for item: String in t.resolved(ASURA).items: t.world.inventory[item] = 1000
+	t.check(not t.skills.auto_wants(t.record(ASURA)), "AUTO waits for an enemy within its reach")
+	var far: TwilightMonster = b.monster(Vector2(200, 0))
+	t.check(not t.skills.auto_wants(t.record(ASURA), far), "and within the weapon's, as for every area strike")
+	far.free()
+	var least: int = int(b.spell(123542, "SpellDamageBase") + b.spell(123542, "SpellDamageDiceNumber"))
+	var most: int = int(b.spell(123542, "SpellDamageBase") + b.spell(123542, "SpellDamageDiceNumber") * b.spell(123542, "SpellDamageDiceSpotCount"))
+	var near: Array = [foe(), foe(), foe(), foe(), foe()]
+	b.free_reuse()
+	for item: String in t.resolved(ASURA).items: t.world.inventory[item] = 1000
+	t.check(t.skills.auto_wants(t.record(ASURA), near[0]), "and casts it beside one")
+	t.world.rng.seed = 523
+	var hits: Array = []
+	var held: int = 0
+	for i: int in 60:
+		t.skills.status.clear()
+		for one: TwilightMonster in near: one.hold_remaining = 0.0
+		var seen: Array = strike(near).filter(func(lost: int) -> bool: return lost > 0)
+		if seen.size() > 4: hits.append(-1)
+		hits.append_array(seen)
+		held += near.filter(func(one: TwilightMonster) -> bool: return one.is_held()).size()
+	if not t.check(hits.size() > 200, "아수라 strikes monsters: %d hits" % hits.size()): return
+	t.evidence["아수라 on monsters: hits, held"] = [hits.size(), held, hits.reduce(func(sum: int, lost: int) -> int: return sum + lost, 0) / hits.size()]
+	var above: int = hits.filter(func(lost: int) -> bool: return lost > most).size() # criticals
+	t.check(hits.min() >= least and above < hits.size() / 5, "%d~%d on at most four monsters: %d~%d, %d hits, %d above" % [least, most, hits.min(), hits.max(), hits.size(), above])
+	t.check(absf(held - hits.size() * b.spell(123542, "SpellHitProbabilityBase") / 1000000.0) < 5.0 * sqrt(hits.size() * 0.09) + 1.0, "held at 90 %%: %d of %d" % [held, hits.size()])
+	t.check(t.skills.stat("damageReduction") >= 5 and int(t.world.active_skill_buffs[ASURA].skill_stats.get("atk", 0)) == 20, "the caster's own buff is as before")
+	t.check(str(t.resolved(ASURA).desc).contains("적 4명") and not str(t.resolved(ASURA).desc).contains("추정"), "says whom it holds: %s" % t.resolved(ASURA).desc)
+	for one: TwilightMonster in near: one.free()
+	for size: int in [1000, 20000, 1000000]:
+		var one: TwilightMonster = foe()
+		one.max_hp = size
+		one.hp = size
+		for i: int in 40:
+			if one.is_held(): break
+			one.hp = size
+			strike([one])
+		var seconds: float = one.hold_remaining
+		one.hp = size
+		t.world.hp = 1
+		t.skills.tick(1.0)
+		t.check(size - one.hp == drain_of(one) and t.world.hp == mini(t.world._effective_max_hp(), 1 + drain_of(one)), "%d HP: %d a second to the caster, %d" % [size, drain_of(one), size - one.hp])
+		one.hp = size
+		b.live(one, 6.0)
+		t.check((one.dead or not one.is_held()) and t.skills._drains.is_empty() and size - maxi(one.hp, 0) <= drain_of(one) * int(seconds), "%d HP: nothing after the hold" % size)
+		if is_instance_valid(one): one.free()
+	var boss: TwilightMonster = foe()
+	boss.is_boss = true
+	var node: Dictionary = t.resolved(ASURA).approx_pc_area_after_buff.parts[0].nodes[-1]
+	b.near(t.skills.status.chance(node.merged({"status_chance":node.hit_chance}), boss, t.world), b.spell(123542, "SpellHitProbabilityBase") / 1000000.0 * float(t.skills.status.rules.boss_chance_factor), "아수라 on a boss")
+	boss.status_immunities = ["hold"]
+	for i: int in 20: strike([boss])
+	var whole: int = boss.hp
+	t.skills.tick(1.0)
+	t.check(not boss.is_held() and boss.hp == whole, "an immune boss is neither held nor drained")
+	boss.free()
+
+func user(offset: Vector2) -> TwilightMonster:
+	var actor: TwilightMonster = b.monster(offset)
+	actor.monster_level = int(t.world.level)
+	actor.set_meta("is_player_combatant", true)
+	return actor
+
+## 123542: four enemy users within six cells, the chosen one first.
+func asura_and_users() -> void:
+	learn([ASURA])
+	var row: Dictionary = b.SOURCE.row("SpellClass", 123542)
+	var reach: float = float(row.TargetAreaRadius) * 48.0
+	var close: Array = [40.0, 60.0, 80.0, 100.0, 120.0].map(func(at: float) -> TwilightMonster: return user(Vector2(at, 0)))
+	var out: TwilightMonster = user(Vector2(-reach - 8.0, 0))
+	var hits: Array = [0, 0, 0, 0, 0, 0]
+	var held: int = 0
+	t.world.rng.seed = 523
+	for i: int in 60:
+		t.skills.status.clear()
+		for one: TwilightMonster in close: one.hold_remaining = 0.0
+		t.world.selected_monster = close[4]
+		b.free_reuse()
+		t.world.active_skill_buffs.clear()
+		t.world.inventory["명예 코인"] = 1000
+		var before: Array = (close + [out]).map(func(one: TwilightMonster) -> int: return one.hp)
+		t.skills.cast(t.record(ASURA), true)
+		for index: int in 6: hits[index] += int((close + [out])[index].hp < before[index])
+		held += close.filter(func(one: TwilightMonster) -> bool: return one.is_held()).size()
+	t.evidence["아수라 on five users and one outside"] = [hits, held]
+	t.check(hits[3] == 0 and hits[5] == 0 and [0, 1, 2, 4].all(func(index: int) -> bool: return hits[index] > 0), "%d users, the chosen one among them, none beyond %d cells: %s" % [int(row.TargetLimitCount), int(row.TargetAreaRadius), hits])
+	var node: Dictionary = t.resolved(ASURA).approx_pc_area_after_buff.parts[0].nodes[-1]
+	b.near(float(node.hit_chance), b.spell(123542, "SpellHitProbabilityBase") / 1000000.0, "아수라 chance")
+	b.near(float(node.resist_ignore), b.spell(123542, "IgnoreSpecialResistance", 7) / 10000.0, "아수라 resistance ignored")
+	t.check(node.duration == [b.spell(123542, "SpellDebuffMinDuration"), b.spell(123542, "SpellDebuffMaxDuration")] and node.status_chance_bounds == [0.1, 0.99], "아수라 %s seconds, %s" % [node.duration, node.status_chance_bounds])
+	# A real enemy user, and one who is no enemy.
+	learn([ASURA])
+	var ai = b.ai_user(Vector2(40, 0))
+	if ai == null: return
+	ai.monster_level = int(t.world.level) - 20
+	for i: int in 20:
+		b.free_reuse(); t.world.active_skill_buffs.clear(); t.world.inventory["명예 코인"] = 1000
+		if t.world.ai_users.excluded_from_nearest(ai): t.skills.cast(t.record(ASURA), true)
+	if t.world.ai_users.excluded_from_nearest(ai): t.check(ai.hp == ai.max_hp and not ai.is_held(), "a user who is no enemy is left alone")
+	t.world.ai_users.on_player_hits_ai(ai)
+	t.check(not t.world.ai_users.excluded_from_nearest(ai), "an enemy user")
+	for i: int in 40:
+		if ai.is_held(): break
+		b.free_reuse(); t.world.active_skill_buffs.clear(); t.world.inventory["명예 코인"] = 1000
+		t.skills.cast(t.record(ASURA), true)
+	if t.check(ai.is_held() and ai.source_equipment_modifier("source_cannot_teleport") > 0.0, "is held and does not teleport"):
+		ai.damage_reduction = 0
+		ai.pvp_reduction = 0
+		t.world.active_skill_buffs.clear()
+		var seconds: float = ai.hold_remaining
+		var before: int = ai.hp
+		t.world.hp = 1
+		t.skills.tick(1.0)
+		var drained: int = before - ai.hp
+		t.check(drained == int(b.buff(ASURA_HOLD, "MaxPoisonDamage")), "3%% of 1,000,000 a second is at most %d: %d" % [int(b.buff(ASURA_HOLD, "MaxPoisonDamage")), drained])
+		t.check(t.world.hp == mini(t.world._effective_max_hp(), 1 + drained), "the caster takes all of it: %d" % t.world.hp)
+		for i: int in 100: ai._tick_hold(0.1); t.skills.tick(0.1)
+		var after: int = ai.hp
+		t.check(not ai.is_held() and t.skills._drains.is_empty() and before - after <= drained * int(seconds), "it ends with the hold after %.1f s: %d" % [seconds, before - after])
+	b.leave(ai)
+	t.world.ai_users.state.purple.clear()
+
+## Parries of `kind` until `count` of them, criticals told from the others by
+## the option's own count: [parries, criticals].
+func parries(target: TwilightMonster, kind: String, count: int, each: Callable) -> Array:
+	var seen: Array = [0, 0]
+	var key: String = "invoke:%d" % CRITICAL[kind][0]
+	for i: int in count * 20:
+		if seen[0] >= count: break
+		target.hp = target.max_hp
+		var before: int = int(t.skills.event_counts.get(key, 0))
+		if not t.skills.counter(target, kind, 100): continue
+		var critical: bool = int(t.skills.event_counts.get(key, 0)) > before
+		seen[0] += 1
+		seen[1] += int(critical)
+		each.call(critical)
+	return seen
+
+func slowed(target: TwilightMonster) -> bool: return target.source_523_speed_factor() < 1.0
+
+func parrying() -> void:
+	learn([PARRY])
+	b.cast_full(PARRY, null)
+
+## The evasion itself (20 %) and the 0.8 of its answer have no original row and
+## stay. 10 % of the evasions run 87898: a weapon hit and 200, then 87308 stuns
+## for 1 to 2 s, then 87298 slows for 3 s. Another evasion leaves nothing.
+func critical_parry() -> void:
+	parrying()
+	t.check(str(t.resolved(PARRY).desc).contains("%d%% 확률" % roundi(float(b.SOURCE.row("InvokeOption", 15378).Param1) / 10000.0)), "패링 says so: %s" % t.resolved(PARRY).desc)
+	for kind: String in CRITICAL:
+		for option: int in CRITICAL[kind]: t.check(int(b.SOURCE.row("InvokeOption", option).Param1) == 100000 and int(b.SOURCE.row("InvokeOption", option).Param2) == 87898, "%d runs 87898 at 10 %%" % option)
+	var nodes: Array = t.catalog.source523.invoke_rows.nodes(87898)
+	t.check(nodes.map(func(node: Dictionary) -> int: return int(node.spell_id)) == [87898, 87308, 87298], "damage, stun, slow in their order")
+	var target: TwilightMonster = foe()
+	target.defense_value = 0
+	t.world.rng.seed = 523
+	t.success_rate("패링 evasion", 0.2, 1000, func() -> bool: return t.skills.counter(target, "melee", 100))
+	var answer: int = maxi(1, int(t.world._effective_attack() * float(t.resolved(PARRY).counter_multiplier)))
+	for kind: String in CRITICAL:
+		var stuns: Array = []
+		var wrong: Array = [0, 0]
+		var least: Array = [1 << 30]
+		var slows: Array = [0]
+		var seen: Array = parries(target, kind, 1200, func(critical: bool) -> void:
+			var hurt: int = target.max_hp - target.hp
+			if critical:
+				least[0] = mini(least[0], hurt - answer)
+				stuns.append(target.stun_remaining)
+				slows[0] += int(slowed(target))
+				b.live(target, 3.3)
+				wrong[1] += int(not b.free_of_status(target))
+			else: wrong[0] += int(hurt != answer or not b.free_of_status(target)))
+		t.evidence["패링 critical " + kind] = [seen, least, slows]
+		t.check(seen[0] == 1200 and absf(seen[1] - 120.0) < 42.0, "%s: 10 %% of the evasions are critical: %s" % [kind, seen])
+		t.check(wrong[0] == 0, "%s: an ordinary evasion answers with its own damage alone" % kind)
+		t.check(least[0] > int(b.spell(87898, "SpellDamageBase")), "%s: a weapon hit on top of 200: %d" % [kind, least[0]])
+		t.check(stuns.min() >= b.spell(87308, "SpellDebuffMinDuration") and stuns.max() <= b.spell(87308, "SpellDebuffMaxDuration") and stuns.max() - stuns.min() > 0.5, "%s: 87308 stuns every time, %.2f to %.2f s" % [kind, stuns.min(), stuns.max()])
+		t.check(absf(slows[0] - seen[1] * b.by_level(87298, 0)) < 5.0 * sqrt(seen[1] * 0.16) + 1.0, "%s: 87298 slows at its 80 %%: %d of %d" % [kind, slows[0], seen[1]])
+		t.check(wrong[1] == 0, "%s: all of it is over after 3.3 s" % kind)
+	var slow: Dictionary = nodes[-1]
+	for difference: int in [-30, -15, -10, -5, 0, 10]: b.near(t.skills.status.row_chance(slow, float(slow.hit_chance), foe("", 0, difference), t.world), b.by_level(87298, difference), "87298 at %+d levels" % difference)
+	b.near(float(slow.modifiers.source_move_decrease_pct), b.buff(76598, "MoveSpeedDecrease") / 10000.0, "87298 halves the speed")
+	t.check(slow.duration == [3.0, 3.0], "87298 for 3 s: %s" % [slow.duration])
+	var none: Callable = func(_critical: bool) -> void: pass
+	target.dead = true
+	t.check(parries(target, "melee", 20, none) == [0, 0], "nothing of a dead attacker")
+	target.dead = false
+	t.world.active_skill_buffs.clear()
+	t.check(parries(target, "melee", 20, none) == [0, 0], "nor without the buff")
+	# An enemy user meets the same rows.
+	parrying()
+	var ai = b.ai_user(Vector2(40, 0))
+	if ai == null: return
+	ai.monster_level = int(t.world.level)
+	ai.potions = 1000
+	var stunned: Array = [0]
+	var drank: Array = [0, 0]
+	var met: Array = parries(ai, "melee", 200, func(critical: bool) -> void:
+		if not critical: return
+		stunned[0] += int(ai.is_stunned() and ai.source_equipment_modifier("source_cannot_teleport") > 0.0)
+		ai.potion_cooldown = 0.0
+		drank[0] += int(ai.drink_potion())
+		t.skills.status.clear()
+		ai.stun_remaining = 0.0
+		drank[1] += int(ai.drink_potion()))
+	t.check(met[1] > 5 and stunned[0] == met[1], "an AI user is stunned too, and cannot teleport: %s" % [met])
+	t.check(drank == [0, met[1]], "76228: no potion while it is stunned, one after: %s" % [drank])
+	b.leave(ai)
+
+func critical_parry_on_a_boss() -> void:
+	parrying()
+	var rules: Dictionary = t.skills.status.rules
+	var boss: TwilightMonster = foe()
+	boss.is_boss = true
+	var stuns: Array = []
+	var seen: Array = parries(boss, "melee", 2000, func(critical: bool) -> void:
+		if critical and boss.stun_remaining > 0.0: stuns.append(boss.stun_remaining)
+		boss.stun_remaining = 0.0)
+	t.evidence["패링 critical on a boss"] = [seen, stuns.size()]
+	t.check(absf(stuns.size() - seen[1] * float(rules.boss_chance_factor)) < 5.0 * sqrt(seen[1] * 0.23) + 1.0, "a boss is stunned at %d %%: %d of %d" % [roundi(float(rules.boss_chance_factor) * 100.0), stuns.size(), seen[1]])
+	t.check(not stuns.is_empty() and stuns.max() <= 2.0 * float(rules.boss_duration_factor) + 0.001, "and for %.2f s at most" % (2.0 * float(rules.boss_duration_factor)))
+	var immune: TwilightMonster = foe()
+	immune.status_immunities = ["stun"]
+	var held: Array = [0, 0]
+	seen = parries(immune, "melee", 600, func(critical: bool) -> void:
+		held[0] += int(immune.is_stunned())
+		held[1] += int(critical and slowed(immune)))
+	t.check(held[0] == 0 and seen[1] > 20 and held[1] > 0, "an immune one never, it is only slowed: %s of %s" % [held, seen])
