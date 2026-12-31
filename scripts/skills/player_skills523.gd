@@ -3265,7 +3265,9 @@ func spell_flag_values(spell_id: int) -> Dictionary:
 ## Weapon attack of an attack/status record from its original rows (audit
 ## 2026-12-11): the damage spell's SpellWeaponBasedDamage / UseAmmoDamage adds
 ## the weapon attack to its base + dice; a spell with SpellAttackType 1/2 and
-## no damage rows at all is a plain weapon attack (as 트리플 애로우 #1680).
+## no damage rows at all is a plain weapon attack (as 트리플 애로우 #1680), and so
+## is one that only names what it shoots (AmmoClassID: 저지먼트 41541, 소닉 블레이드
+## 95072, 쉐도우 스텝 101491, 버닝 웨폰 88, 제노사이드 62624; as 다크 블레이드).
 func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: int) -> void:
 	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
 	var dice: Variant = record.get("source_damage_dice")
@@ -3280,9 +3282,10 @@ func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: i
 	if int(flags.attack_type) == 42: record["source_dark_attack"] = true
 	if dice is Dictionary and bool(flags.weapon):
 		record["source523_weapon_based"] = true
-	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
+	elif not dice is Dictionary and mode == "attack" and (int(flags.attack_type) in [1, 2] or _spell_values(spell_id).has("AmmoClassID")) and original_damage_values(spell_id).is_empty():
 		record["source523_weapon_attack"] = true
 		record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
+		_state_element(record, SOURCE_ROWS.row("SpellClass", spell_id), record.get("source523", {}).get("applied", []))
 	else: return
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("weapon_attack")
 func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
@@ -3674,6 +3677,11 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	record.source523["reference_row_values"] = applied
 	if record.source523.get("applied") is Array: record.source523.applied.append_array(applied)
 
+func _state_element(record: Dictionary, hit: Dictionary, applied: Array) -> void:
+	if str(record.get("element", "")) not in SOURCE_ELEMENT_CHANNELS.values() or not hit.has("ElementalTypeID"): return
+	var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
+	if element != str(record.element): record["element"] = element; applied.append("element")
+
 ## TargettingType 2 is cast at a target: the TargetAreaRadius lies around that
 ## target (파이어 볼 51, 프로즌 클라우드 1133, 미티어 스트라이크), and without any
 ## radius it is that target alone (콘 오브 콜드 59). The damage spell states the
@@ -3682,9 +3690,7 @@ func _apply_aim(record: Dictionary, row: Dictionary, applied: Array) -> void:
 	var dice: Variant = record.get("source_damage_dice")
 	if str(record.get("mode", "")) != "attack" or not dice is Dictionary: return
 	var hit: Dictionary = SOURCE_ROWS.row("SpellClass", int(dice.get("damage_spell_id", row.ID)))
-	if str(record.get("element", "")) in SOURCE_ELEMENT_CHANNELS.values() and hit.has("ElementalTypeID"):
-		var element: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", int(hit.ElementalTypeID)).get("Name", "")), record.element))
-		if element != str(record.element): record["element"] = element; applied.append("element")
+	_state_element(record, hit, applied)
 	if int(row.get("TargettingTypeID", 0)) != 2: return
 	var shape: String = str(record.get("shape", "single"))
 	if int(row.get("TargetAreaRadius", 0)) > 0:
