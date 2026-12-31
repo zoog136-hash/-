@@ -577,6 +577,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 		record["source_self_buff523"] = {"buff_id":child.buff_id,"rows":child.rows,"ignored":[]}
 		return
 	if not bindings.get("skills",{}).has(str(record.get("id",""))): return
+	if mode == "counter" and not active_swap.has(int(bindings.skills[str(record.id)].get("spell_id",0))): _tell_evade_stage(record, int(bindings.skills[str(record.id)].get("spell_id",0)))
 	var spec: Dictionary = self_buff(int(bindings.skills[str(record.id)].get("spell_id",-1)), job)
 	if spec.is_empty(): return
 	var local: bool = bool(record.get("reference_approx523",false)) or bool(record.get("local_design",false))
@@ -1516,7 +1517,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if toggled.has(int(entry.bonus.Value)): on_groups.append(int(sub.group.get("id",-1)))
 			children.append(sub)
 			continue
-		if name in direct.get("skip_spell_bonus",[]): continue
+		if name in (basic.get("beside",{}).get(owner_id,{}) if beside else direct).get("skip_spell_bonus",[]): continue
 		if name not in policy.get("spell_bonus_allowed",[]): return {"reason":"주문 보너스 %s" % name}
 		if not _source_integer(entry.bonus.Value): return {"reason":"%s 값" % name}
 		match name:
@@ -2243,8 +2244,8 @@ func _tell_evade_stage(record: Dictionary, spell_id: int) -> void:
 	if stage.is_empty(): return
 	var stun: Dictionary = follow_chain(int(stage.spell), ACTIVE_CHAIN_DEPTH, {})
 	while not stun.is_empty() and str(stun.get("status","")) != "stun": stun = stun.get("next",{})
-	if stun.is_empty(): return
-	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고, %.0f초마다 다시 열립니다." % [float(stage.seconds), float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1]), float(stage.reuse)]
+	var act: String = "을 공격할 수 있고" if stun.is_empty() else "을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고" % [float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1])]
+	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적%s, %.0f초마다 다시 열립니다." % [float(stage.seconds), act, float(stage.reuse)]
 	for field: String in ["desc","runtime_desc"]: record[field] = str(record.get(field, record.get("desc",""))) + text
 
 func _replace_range(record: Dictionary, row: Dictionary, approx: bool) -> void:
