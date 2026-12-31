@@ -51,7 +51,9 @@ const REPORTED_TABLES: Array[String] = [
 	"NagvasArtifact", "NagvasConstant",
 	# not from a report: pvp_message_source523.gd (PVP message emoticons, 조롱 prices)
 	"PVPBook", "SpriteAnimation", "SpriteAnimationAsset"]
-const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"], ["NpcSpecialResistance", "NpcClassID"]]
+const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"], ["NpcSpecialResistance", "NpcClassID"],
+	# not from a report: required_buff523.gd given_by reads it at a tap on a town NPC
+	["NpcAttribute", "Value"]]
 var checks: int = 0
 var failures: Array[String] = []
 
