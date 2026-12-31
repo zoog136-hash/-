@@ -7,6 +7,60 @@ const HELM_CARD="77201"
 
 func result_marker() -> String:return "COLLECTION_ENHANCE_RESULT"
 
+## The +N drawn at `path` under `scene`, "" while hidden.
+func _number_at(scene: Node2D, out: Dictionary, path: String) -> String:
+	var found: Dictionary=book._locate(scene,out,path)
+	var node: Variant=found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
+	return str(node.get_meta("source_text").original_options.text) if node is Node2D and node.is_visible_in_tree() else ""
+
+func _glint_at(scene: Node2D, out: Dictionary, path: String) -> String:
+	var found: Dictionary=book._locate(scene,out,path)
+	return WINDOW.BLESS_FX.shown_panel(found.player.source_nodes[found.offset]) if found.get("ok",false) else "missing"
+
+## The mounted slot of one card.
+func _cell(collection: String, card: String) -> Dictionary:
+	for node: Node in book._scene.find_children("*","Node2D",true,false):
+		if not node.has_meta(WINDOW.LINE_META):continue
+		var line: Dictionary=node.get_meta(WINDOW.LINE_META)
+		for index: int in line.count:
+			if str(line.view.id)==collection and str(line.view.cards[index].id)==card:return line.cells[index]
+	return {}
+
+## Every place that names a requirement or a held copy shows its +N.
+func _numbers(uid: String) -> void:
+	const SLOT_NUMBER="ItemInfo/ND_ItemSlot/Slot/Text_Amount"
+	var held_number: String=WINDOW.HELD_ICON.get_base_dir()+"/Text_Amount"
+	var cell: Dictionary=_cell(BOOK_ID,HELM_CARD)
+	if not ck(not cell.is_empty(),"the card's slot is mounted"):return
+	ck(_number_at(cell.scene,cell.mount.out,"CommonSlot/Text_Amount")=="+5","its slot asks for +5")
+	ck(_number_at(book._scene,book._out,SLOT_NUMBER)=="+5","so does the detail")
+	ck(_number_at(book._scene,book._out,held_number)=="","보유중 +0 shows no number")
+	w.item_instances[uid]["level"]=3
+	w.mark_ownership_changed()
+	w.item_book523._bag_valid=false
+	book.refresh()
+	await frames()
+	ck(_number_at(book._scene,book._out,held_number)=="+3" and _number_at(book._scene,book._out,SLOT_NUMBER)=="+5","보유중 shows its own +3 beside the +5 asked for")
+	w.item_instances[uid]["level"]=0
+	w.mark_ownership_changed()
+	w.item_book523._bag_valid=false
+	book.refresh()
+	await frames()
+	var kinds: Array=book._detail.alternatives.map(func(option: Dictionary) -> int:return int(option.bless))
+	if not ck(kinds.has(1) and kinds.has(2) and book._open_replacement().get("ok",false),"its normal and blessed alternatives open: "+str(kinds)):return
+	await frames()
+	for index: int in kinds.size():
+		var row: Array=[book._replacement.scenes[index],book._replacement.outs[index]]
+		ck(_number_at(row[0],row[1],"CommonSlot/Text_Amount")=="+5","alternative %d shows +5" % index)
+		ck(_glint_at(row[0],row[1],"CommonSlot/Sp_IconSample").is_empty()==(kinds[index]==1),"only a blessed alternative glints")
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--shots=") and DisplayServer.get_name()!="headless":
+			for i: int in 20:await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(argument.trim_prefix("--shots=").path_join("book_replace.png"))
+	book._close_replacement()
+	await frames()
+
 func exact(_archive: String) -> void:
 	controller=h.original_main_ui_controller
 	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and is_instance_valid(controller),"authenticated 523 definitions and UI"):return
@@ -33,6 +87,8 @@ func exact(_archive: String) -> void:
 	var held: Dictionary=book._locate(book._scene,book._out,WINDOW.HELD_ICON)
 	var picture: Node2D=held.player.source_nodes.get(held.offset) if held.get("ok",false) else null
 	ck(is_instance_valid(picture) and picture.is_visible_in_tree() and picture.get_meta("source_sprite").texture!=null,"보유중 shows the held item's picture")
+	await _numbers(uid)
+	button=_root_button(PATH_ENHANCE)
 	book._toggle_market()
 	ck(not button.is_visible_in_tree(),"the prices lie on nothing else")
 	book._toggle_market()
