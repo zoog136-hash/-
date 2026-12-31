@@ -179,14 +179,39 @@ static func _allocator(payload: Dictionary, account: Dictionary) -> Dictionary:
 static func seal_payload(payload: Dictionary) -> Dictionary:
 	return _seal(payload.duplicate(true))
 
+## A deep copy of `view` for the durable writer that shares the bag and
+## warehouse rows a save already keeps for itself: a read-only row is one of
+## save_provenance_trim._kept_rows, never one of the live game. Copying them made
+## every record a new object, so save_json wrote each one as text again on every
+## save. All other rows are copied.
+static func _writer_copy(view: Dictionary) -> Dictionary:
+	var out: Dictionary = view.duplicate(false)
+	var bag: Variant = view.get("item_instances")
+	var stored: Variant = view.warehouse.get("instances") if view.get("warehouse") is Dictionary else null
+	if bag is Dictionary: out["item_instances"] = null
+	if stored is Dictionary:
+		out["warehouse"] = (view.warehouse as Dictionary).duplicate(false)
+		out.warehouse["instances"] = null
+	out = out.duplicate(true)
+	if bag is Dictionary: out["item_instances"] = _writer_rows(bag)
+	if stored is Dictionary: out.warehouse["instances"] = _writer_rows(stored)
+	return out
+
+static func _writer_rows(rows: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for uid: Variant in rows:
+		var row: Variant = rows[uid]
+		out[uid] = row if row is Dictionary and (row as Dictionary).is_read_only() else _copy(row)
+	return out
+
 ## The worker already owns these journals. Normal account projections still
 ## copy from live inputs, and unrelated shared fields keep their usual copy.
 static func _writer_shared_fields(data: Dictionary, frozen_proofs: bool) -> Dictionary:
 	var state: Variant = data.get("consumable_state")
-	if not frozen_proofs or not state is Dictionary: return shared_fields(data)
+	if not frozen_proofs or not state is Dictionary: return _writer_copy(_shared_view(data))
 	var without_proofs := data.duplicate(false)
 	without_proofs.erase("consumable_state")
-	var result := shared_fields(without_proofs)
+	var result := _writer_copy(_shared_view(without_proofs))
 	var proofs: Dictionary = {}
 	for key: String in SHARED_PROOFS:
 		if state.has(key): proofs[key] = state[key]
@@ -213,8 +238,8 @@ static func _seal(data: Dictionary, compact_consumer: bool = false, frozen_proof
 	var cursor: Dictionary=_legacy_cursor(data,false)
 	if not cursor.ok: return cursor
 	data["character_source_cursor"]=cursor.cursor
-	var shared: Dictionary=_writer_shared_fields(data, frozen_proofs)
-	var state: Dictionary=private_fields(data)
+	var shared: Dictionary=_writer_shared_fields(data, frozen_proofs) if compact_consumer else shared_fields(data)
+	var state: Dictionary=_writer_copy(_private_view(data)) if compact_consumer else private_fields(data)
 	account.shared=shared
 	selected.state=state
 	var sealed: Dictionary=_project(shared,state,compact_consumer)
