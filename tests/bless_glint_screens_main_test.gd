@@ -297,7 +297,7 @@ func crafted() -> void:
 		check(not is_instance_valid(scene) or processing(scene)==0,"no glint runs in the closed 캐릭터 정보")
 
 ## 비법서 제작 결과 (Compose_Roulette): its authored Fx_Item_Bless nodes of the
-## blessed cells play in the item's grade panel, the others stay hidden.
+## blessed cells play in the item's grade panel, the others are not built.
 func secret_craft() -> void:
 	var window: RefCounted=preload("res://scripts/ui/original_ui/source_main_gacha_craft_result_window.gd").new()
 	if not check(window.configure(controller._pack,hud).get("ok",false),"비법서 제작 결과 configures"):return
@@ -308,12 +308,13 @@ func secret_craft() -> void:
 	for row: Array in [[0,"Panel_Fx_Unique"],[1,""],[5,"Panel_Fx_Common"]]:
 		var player: Node=window._player(window.P_ITEM+"Item_%d/Fx_Item_Bless" % row[0])
 		var located: Dictionary=TREE.locate(window._scene,window._out,window.P_ITEM+"Item_%d/Fx_Item_Bless" % row[0])
-		var node: Node2D=located.player.source_nodes.get(located.offset)
+		var node: Node2D=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		var visible: bool=node!=null and node.visible
 		var playing: bool=player!=null and bool(player.playback_status().get("playing",false))
 		var panels: Array=[]
 		for name: String in FX.PANELS:
 			if player!=null and player.find_child(name,true,false)!=null:panels.append(name)
-		check(node.visible==(row[1]!="") and playing==(row[1]!="") and (row[1]=="" or panels==[row[1]]),"비법서 cell %d: %s (visible %s, playing %s, %s)" % [row[0],row[1],str(node.visible),str(playing),str(panels)])
+		check(visible==(row[1]!="") and playing==(row[1]!="") and (row[1]=="" or panels==[row[1]]),"비법서 cell %d: %s (visible %s, playing %s, %s)" % [row[0],row[1],str(visible),str(playing),str(panels)])
 	window.close()
 	await frames(3)
 
