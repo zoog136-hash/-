@@ -95,7 +95,7 @@ func run()->void:
  var name:String='fixture-1122';w.ui_preferences.item_locks[name]=true
  check(not s.quote(4,1122).get('error','').is_empty(),'locked material rejected')
  w.ui_preferences.item_locks.clear()
- plan=s.quote(4,1122);check(s.commit(plan).is_empty(),'exact source candle payment')
+ plan=s.quote(4,1122);w.gold+=137;w.inventory['물약']=1;check(s.commit(plan).is_empty(),'exact source candle payment, whatever hunting brought meanwhile');w.gold-=137;w.inventory.erase('물약')
  check(not w.item_instances.has('1122') and not w.inventory.has(name) and w.gold==0,'candle paid once without gold charge')
  check(not s.quote(6,32801).get('error','').is_empty(),'test item not silently enabled')
  check(not s.commit({'group':6,'item':32801}).is_empty() and not s.busy and s.current_group()==4,'excluded material confirmation cannot enter a transaction')

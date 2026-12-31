@@ -196,6 +196,7 @@ func exact(definitions:String,rules:String)->void:
 	w.equipment_collections.test_save_writer=Callable()
 	if ui_ready:touch(window,controller,target_button)
 	else:equipment.quote(w,action)
+	w.gold+=137 # picked up while the window asks
 	var done:Dictionary=touch(window,controller,start_button) if ui_ready else equipment.commit(w,action)
 	ck(done.get("ok",false) and STACK.proof(w,chosen).remaining==1 and STACK.proof(w,sibling).remaining==3 and w.item_instances[target].get("equipment523",{}).has("spirit_smelt"),"selected identical-looking stack alone pays and target gains original option")
 	ck(not equipment.commit(w,action).get("ok",false) and STACK.proof(w,chosen).remaining==1,"a stale repeat cannot spend another unit")

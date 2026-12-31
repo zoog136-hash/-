@@ -27,6 +27,11 @@ static func quote(world: Node, uid: String, owned: Dictionary, spec: Dictionary)
 	return {"uid":uid,"remaining":owned.remaining,"receipt":owned.receipt.duplicate(true),"maximum":maximum,
 		"save":world.base_save_path(),"name":str(owned.get("key",owned.record.name))}
 
+## The box that was asked about: the same owned stack. Its size may change
+## meanwhile (AUTO opens one, a drop joins it).
+static func same_box(one: Dictionary, two: Dictionary) -> bool:
+	return ["uid","receipt","save","name"].all(func(key: String) -> bool: return one.get(key)==two.get(key))
+
 static func prompt(world: Node, offer: Dictionary) -> Dictionary:
 	var accept: Callable=func(count: int) -> void:
 		if count<1 or count>int(offer.maximum) or world.base_save_path()!=offer.save:return
@@ -110,13 +115,13 @@ static func _random_batch(world: Node, uid: String, owned: Dictionary, record: D
 	# is no reason to refuse the opening (its candidate rolls on its own).
 	var pick:=func() -> Dictionary:return CHANCE.draw(spec,class_id,candidate,draws)
 	var finish:=func(rewards: Array) -> void:
-		var current:Dictionary=STACK.proof(world,uid) if not uid.is_empty() else owned
-		if current.is_empty() or quote(world,uid,current,spec)!=offer or current.record!=record or world._item_locked(offer.name,uid) or world._item_locked(offer.name) \
+		var current:Dictionary=STACK.proof(world,uid) if not uid.is_empty() else owned.merged({"remaining":int(world.inventory.get(offer.name,0))},true)
+		if current.is_empty() or int(current.remaining)<count or not same_box(quote(world,uid,current,spec),offer) or current.record!=record or world._item_locked(offer.name,uid) or world._item_locked(offer.name) \
 				or not _eligible(world,record,spec) or STACK.current_class(world)!=class_id or not world.ui_preferences.get("patch523_source_reward_bags_enabled",true) \
 				or world.rng.seed!=candidate.seed or draws!=clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10):
 			world.hud.show_message("개봉 조건이 변경되었습니다 · 상자 보존")
 			return
-		var result:=_commit(world,uid,owned,record,spec,rewards,candidate,origin,count)
+		var result:=_commit(world,uid,current,record,spec,rewards,candidate,origin,count)
 		if result.get("ok",false):
 			world.quest_auto.refresh_context(world)
 			world.hud.refresh_inventory(world.inventory)
@@ -133,7 +138,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	var confirming: bool=input.has("box_quote")
 	var stale: String="선택한 상자가 변경되었습니다 · 다시 선택하세요"
 	var balance: Variant=world.inventory.get(name_key,0)
-	if not STACK.integer(balance) or balance<1 or (confirming and balance<2):
+	if not STACK.integer(balance) or balance<1:
 		return _failure(stale) if confirming else {}
 	if world._item_locked(name_key) or (not uid.is_empty() and world._item_locked(name_key,uid)):
 		return _failure("잠긴 상자입니다 · 잠금을 해제한 뒤 다시 선택하세요") if confirming else {}
@@ -199,7 +204,9 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	var count: Variant=1
 	if confirming:
 		count=input.get("box_count")
-		if maximum<2 or not STACK.integer(count) or count<1 or count>maximum or quote(world,uid,owned,spec)!=input.box_quote:return _failure(stale)
+		# MAX opens what is left of the stack; a typed count must still be there.
+		if STACK.integer(count) and count==input.box_quote.get("maximum"):count=mini(int(count),maximum)
+		if maximum<1 or not STACK.integer(count) or count<1 or count>maximum or not same_box(quote(world,uid,owned,spec),input.box_quote):return _failure(stale)
 	elif maximum>1 and not input.get("one",false):
 		return prompt(world,quote(world,uid,owned,spec))
 	# Match the native owner's aggregate balance check before any rolls.
@@ -274,6 +281,13 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	return _commit(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,openings)
 
+## `request` with the number the same stack holds now: a drop that joined it
+## while the reward was being chosen is no reason to refuse.
+static func current_request(world: Node, request: Dictionary) -> Dictionary:
+	var owned: Dictionary=STACK.proof(world,str(request.get("physical_id",""))) if request.has(STACK.RECEIPT) else {}
+	if owned.is_empty() or owned.receipt!=request[STACK.RECEIPT]:return request
+	return request.merged({"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-int(request.quantity)},true)
+
 static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int, picked: int=0) -> void:
 	var world: Node=owner.get_ref()
 	if not is_instance_valid(world) or not world.is_inside_tree():return
@@ -281,13 +295,14 @@ static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int,
 	if world.base_save_path()!=offer.save:return
 	var accept: Callable=func(count: int) -> void:
 		var owned: Dictionary=STACK.proof(world,offer.uid)
-		if owned.is_empty() or world._item_locked(offer.name) or world._item_locked(offer.name,offer.uid) or owned.remaining!=offer.remaining or owned.receipt!=offer.receipt:
+		if count==offer.maximum and not owned.is_empty():count=mini(count,int(owned.remaining))
+		if owned.is_empty() or world._item_locked(offer.name) or world._item_locked(offer.name,offer.uid) or int(owned.remaining)<count or owned.receipt!=offer.receipt:
 			world.hud.show_message("선택한 상자가 변경되었습니다 · 다시 선택하세요")
 			return
 		var prior: Array=[]
 		prior.resize(count-1)
 		prior.fill(selection)
-		var result: Dictionary=world.consumable_service.claim_owned_original_selection(pending.original_item,pending.ownership_request,selection,prior)
+		var result: Dictionary=world.consumable_service.claim_owned_original_selection(pending.original_item,current_request(world,pending.ownership_request),selection,prior)
 		world.hud.show_message(str(result.get("message",result.get("reason","선택 상자 보존"))))
 	var response:=ask(world,offer,accept,picked)
 	if not response.get("silent",false):world.hud.show_message(response.reason)

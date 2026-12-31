@@ -451,7 +451,8 @@ func quote(group:int,item:int=26)->Dictionary:
   if bool(items[item].get('TestItem',false)) and not policy.allow_test_materials:return {'error':'원본 테스트 재료는 기본 실행 정책에서 사용할 수 없습니다.'}
   consumed=material_instances(item,amount)
   if consumed.size()!=amount:return {'error':'원본 ID가 확인된 잠금 해제 재료가 부족합니다.'}
- var token:String=JSON.stringify([world.job_class,state,world.gold,world.inventory,world.item_instances,world.ui_preferences.get('item_locks',{}),world.original_skills.catalog.export_state()]).sha256_text()
+ # Hunting changes the wallet and the bag: quote() checks that they still pay.
+ var token:String=JSON.stringify([world.job_class,state,world.original_skills.catalog.export_state()]).sha256_text()
  return {'error':'','group':group,'item':item,'amount':amount,'count':count,'job':str(world.job_class),'token':token,'consumed_instances':consumed}
 func material_instances(item:int,amount:int)->Array:
  var result:Array=[];var counts:Dictionary={};var physical_counts:Dictionary={}
