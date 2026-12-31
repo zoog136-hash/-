@@ -149,6 +149,10 @@ var hp: int = 100
 # AI players, helper summons and unspawned catalog rows never opt in.
 var _hunt_scaled: bool = false
 var _hunt_boss: bool = false
+## Of a boss of the towers and the world and master dungeons
+## (monsters/dungeon_boss_rules523.gd): its part of the HP and its drop factors.
+var hp_share: float = 1.0
+var drop_factors: Dictionary = {}
 var _guardian_base_max_hp: int = 100
 var source_523_base_max_hp: int:
 	get: return _guardian_base_max_hp
@@ -160,7 +164,8 @@ var max_hp: int:
 			base = maxi(1,base+world_controller.growth.guardian_combat.npc_max_hp_delta(self))
 		var source523 = _patch523_service()
 		if source523 != null: base = source523.extensions.remaining.maximum_hp(self,base)
-		return maxi(1, base >> 1) if _hunt_boss else base
+		if _hunt_boss: base = base >> 1
+		return maxi(1, base if hp_share == 1.0 else int(base * hp_share))
 	set(value): _guardian_base_max_hp = value
 var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
@@ -467,6 +472,8 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	life_id += 1
 	_hunt_scaled = false
 	_hunt_boss = false
+	hp_share = 1.0
+	drop_factors = {}
 	local_power = false
 	last_attack_row = {}
 	cell_speed = 0.0
@@ -1169,6 +1176,12 @@ func adopt_declared_npc(npc_id: int) -> void:
 		if field in self: set(field, traits.status[field])
 	for kind: String in traits.immune:
 		if not status_immunities.has(kind): status_immunities.append(kind)
+
+func set_hp_share(share: float) -> void:
+	hp_share = share
+	hp = mini(hp, max_hp)
+	hp_bar.max_value = max_hp
+	hp_bar.value = hp
 
 func apply_hunt_balance() -> void:
 	if _hunt_scaled: return

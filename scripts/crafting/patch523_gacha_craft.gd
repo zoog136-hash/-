@@ -47,6 +47,8 @@ const BONUS_TYPES := {2302:"gacha",2312:"material",2322:"material_amount",2332:"
 static var _specs: Dictionary = {}
 static var _retired_tables: Dictionary = {}
 static var _spec_identity: Dictionary = {}
+static var _table_key: Array = []
+static var _table: Dictionary = {}
 
 static func _fail(reason: String, code: String = "refused") -> Dictionary:
 	return {"ok":false,"reason":reason,"code":code}
@@ -120,7 +122,16 @@ static func _drawable(item_class_id: int) -> bool:
 
 ## The draw table for one class: [{group_id, group_weight, row, weight}], where
 ## weight = group_weight × row weight / group total (integers, SCALE² basis).
+## Read only for the caller. The window asks it for every press; the last one
+## asked is kept (a few dozen rows), for as long as the tables are the same.
 static func table(gacha_id: int, class_id: int) -> Dictionary:
+	var key: Array = [gacha_id, class_id, SOURCE.identity()]
+	if key != _table_key:
+		_table = _read_table(gacha_id, class_id)
+		_table_key = key.duplicate(true)
+	return _table
+
+static func _read_table(gacha_id: int, class_id: int) -> Dictionary:
 	var groups: Array = SOURCE.related("GachaCraftGroupProbability","GachaCraftID",gacha_id)
 	if groups.is_empty(): return _fail("원본 비법서 그룹 확률이 없습니다","no_groups")
 	var entries: Array = []; var group_total: int = 0; var notes: Dictionary = {}
@@ -381,7 +392,7 @@ static func quote(world: Node, item_class_id: int, book_uid: String = "") -> Dic
 	elif not material.ok: reason = "%s이(가) 부족합니다 (%d/%d)" % [str(item.material_name),int(material.owned),int(material.need)]
 	elif int(world.gold) < gold_need: reason = "아데나가 부족합니다 (%d/%d)" % [int(world.gold),gold_need]
 	return {"ok":reason.is_empty(),"reason":reason,"code":"short" if not reason.is_empty() else "","item":item,"books_owned":int(books.total),"material":material,
-		"gold_cost":gold_need,"outcomes":outcomes,"total_weight":int(drawn.total),"notes":drawn.notes,"origin":ORIGIN,
+		"gold_cost":gold_need,"outcomes":outcomes,"total_weight":int(drawn.total),"notes":drawn.notes.duplicate(),"origin":ORIGIN,
 		"book_requests":_requests(books.stacks,APPROX_CONSUME_BOOK) if int(books.total) >= APPROX_CONSUME_BOOK else []}
 
 ## Executes one 비법서 제작 (one atomic save: book + material + 아데나 + the

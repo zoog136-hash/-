@@ -3,6 +3,7 @@ class_name TwilightBossDirector
 
 ## Boss cooldown deadlines use the device's local wall clock (Unix timestamps).
 ## Live boss identity and saved HP remain protected across map reloads.
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 var game_seconds: float = 0.0
 var states: Dictionary = {}
 
@@ -42,7 +43,7 @@ func capture(map_id: String, region: Dictionary, monster: TwilightMonster) -> vo
 func died(map_id: String, region: Dictionary) -> void:
 	var state: Dictionary = state_for(map_id, region)
 	state.merge({"phase":"cooldown","hp":-1,"position":[],"home":[],
-		"ready_at":Time.get_unix_time_from_system()+maxf(1.0,float(region.get("respawn_time",86400)))},true)
+		"ready_at":DUNGEON_BOSS.back_at(region,Time.get_unix_time_from_system())},true)
 	state.erase("form")
 
 ## The boss was beaten in a form that changes into `form`

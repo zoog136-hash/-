@@ -78,6 +78,7 @@
     "PierceMeleeDamageReduction": {"stat": "meleeReductionIgnore", "unit": "Value", "scale": 1},
     "PierceRangeDamageReduction": {"stat": "rangedReductionIgnore", "unit": "Value", "scale": 1},
     "PierceMagicDamageReduction": {"stat": "magicReductionIgnore", "unit": "Value", "scale": 1},
+    "PVPSpellByLevelAdditionLevel": {"stat": "pvpStatusLevels", "unit": "Value", "scale": 1, "note": "스킬 성공 레벨. AI 유저 상대에게만. patch523_equipment_combat.status_caster_level이 읽는다."},
     "PiercePVPDamageReduction": {"stat": "pvpReductionIgnore", "unit": "Value", "scale": 1, "note": "AI 유저 상대에게만. world._pvp_stat(pvp_reduction_ignore)."},
     "CriticalMeleeDamage": {"stat": "meleeCritDamage", "unit": "Value", "scale": 1},
     "CriticalRangeDamage": {"stat": "rangedCritDamage", "unit": "Value", "scale": 1},
@@ -124,7 +125,7 @@
   },
   "self_buffs": {
     "note": "시전하는 자기 버프의 능력치를 원본 BuffBonus 행으로 읽는다(player_skills523.self_buff). replaces_local: 자체 프로필을 쓰던 기록은 neutral 밖의 모르는 행이 하나도 없을 때만 원본으로 바꾼다.",
-    "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "PVPSpellByLevelAdditionLevel", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite", "MeleeDamageIncreaseByInt"],
+    "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite", "MeleeDamageIncreaseByInt"],
     "neutral_note": "표시·자동 사냥 제한·다른 플레이어·충돌 무시처럼 능력치가 아니거나, 값의 표나 식이 원본 자료에 없는 행(EquipSlotBonusGroupID, MeleeDamageIncreaseByInt: Formula 82는 인자 5만 있어 버서커스는 기존 추정 0.15를 유지).",
     "neutral_invokes": [18721],
     "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음).",

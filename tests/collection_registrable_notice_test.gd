@@ -35,6 +35,21 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+## The rows the window keeps answer the red dot as a scan of every card does,
+## and only those of the changed items are made again.
+func _same_as_full_scan(book: Object, label: String) -> void:
+	var kept: Dictionary = book.registrable_summary()
+	var scans: int = book.registrable_scans
+	var listed: Dictionary = book._listed
+	check(not listed.is_empty() and book.listed_projections < listed.size() * 2, label + ": the kept rows were brought up to date, not all made again")
+	book._listed = {}
+	book.mark_registrable_dirty()
+	check(book.registrable_summary() == kept, label + ": the same as a scan of every card")
+	book._listed = listed
+	book.mark_registrable_dirty()
+	book.registrable_summary()
+	book.registrable_scans = scans
+
 func _run() -> void:
 	_notice_flow()
 	_wiring()
@@ -94,6 +109,7 @@ func _notice_flow() -> void:
 	summary = book.registrable_summary()
 	check(summary.any and summary.collections.keys() == ["100"] and summary.tabs.has("Btn_Identified") and summary.tabs.has("Btn_All") and not summary.tabs.has("Btn_Event"), "the owned matching item flags its collection and tabs: " + str(summary))
 	check(book.registrable_scans == 2, "a bag change rescans once")
+	_same_as_full_scan(book, "after a bag change")
 	book.any_registrable()
 	check(book.registrable_scans == 2, "and is cached again")
 	spec = window._spec()
@@ -123,6 +139,7 @@ func _notice_flow() -> void:
 	check(done.get("ok", false) and not host.item_instances.has("10"), "the card registers and consumes the item")
 	summary = book.registrable_summary()
 	check(not summary.any and summary.tabs.is_empty(), "after registering nothing is registrable")
+	_same_as_full_scan(book, "after registering")
 	spec = window._spec()
 	check(_ids(window._shown) == ["120","160","110","100","180"] and not spec["ListView_Tab/Btn_Identified/Sp_New"].visible, "the row returns to its place and the tab notice clears")
 	window._pack = NoticePack.new()

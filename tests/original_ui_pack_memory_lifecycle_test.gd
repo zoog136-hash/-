@@ -143,7 +143,10 @@ func verify_originals(data: Dictionary) -> bool:
 		if FileAccess.get_sha256(path) != data.files[member].sha256 or FileAccess.get_size(path) != data.files[member].bytes: return false
 	return FileAccess.get_sha256(data.root.path_join("original_ui.json")) == data.sha
 
-func _initialize() -> void: call_deferred("run")
+func _initialize() -> void:
+	# The lifetimes of decoded pages: no page or frame kept on this device.
+	preload("res://scripts/ui/original_ui/source_page_cook.gd").enabled = false
+	call_deferred("run")
 
 func run() -> void:
 	var directory: String = "user://original_ui_pack_memory_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]

@@ -1105,6 +1105,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	var form_boss: bool = not boss and slot.has("form") and SOURCE_SPAWNS.ui_boss(monster.source_m_npc_id)
 	monster.field_boss_presentation = boss or form_boss
 	if boss or form_boss: FRAME_HITCH.count_untrailed("boss.appeared.%d" % monster.source_m_npc_id)
+	DUNGEON_BOSS.apply(monster, int(field.data.get("source_land_id", -1)), region, boss or form_boss, slot.has("form") and region.has("hidden_monster"))
 	monster.apply_hunt_balance()
 	if (boss or form_boss) and not monster.is_boss: monster._attach_boss_overhead()
 	# A fixed boss without its own drop rows rolls its declared substitute's
@@ -1327,6 +1328,7 @@ func put_away(monster: TwilightMonster) -> bool:
 ## dies. A form that cannot appear (no original body) ends the life as before.
 const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const SUMMONED_BOSS = preload("res://scripts/dungeons/summoned_boss523.gd")
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0

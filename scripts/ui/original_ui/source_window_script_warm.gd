@@ -40,6 +40,11 @@ const PATHS: Array[String]=[
 	"res://scripts/ui/original_ui/source_main_stat_window.gd",
 	"res://scripts/ui/original_ui/source_main_season_shop_window.gd",
 	"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
+	# The 수호성 windows (phone 523.2494: 48 and 17 opens in one record); 120,
+	# 75 and 80 ms on a PC, 1.2 MB together.
+	"res://scripts/ui/original_ui/source_main_guardian_window.gd",
+	"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
+	"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"res://scripts/ui/renewal_warehouse.gd",
 	"res://scripts/ui/renewal_sell.gd",
 ]
