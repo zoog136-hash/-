@@ -702,6 +702,10 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 			if image.get("ok",false) and slot.set_bound_source_visual_result(Equipment.ICON,image).get("ok",false):
 				shown=slot.set_bound_visible(Equipment.ICON,true).get("ok",false)
 		BLESS_FX.apply(icon,glint if shown else {})
+		var enhance: String=Equipment.enhance_text(record)
+		if enhance!=Equipment.enhance_text(row.record):
+			slot.set_bound_text(Equipment.AMOUNT,enhance)
+			slot.set_bound_visible(Equipment.AMOUNT,not enhance.is_empty())
 		row.record=record.duplicate(true)
 	_sync_glints(_page_view)
 	var world: Node=hud.get_parent()

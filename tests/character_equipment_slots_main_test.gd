@@ -28,6 +28,12 @@ func exercise(controller: Node) -> void:
 		var ref: String=physical.name+"@@@"+key
 		w._equip_reference_in_slot(ref,slot)
 		if check(w.equipped_items.get(slot,{}).get("instance_id")==key,"worn "+slot+" "+str(id)):refs[slot]=ref
+	# Every slot's own +N: 1, 2, 3 ... in the order worn.
+	var ranks: Dictionary={}
+	for slot: String in refs:
+		ranks[slot]=ranks.size()+1 if slot!="catalyst" else 0
+		w.item_instances[refs[slot].get_slice("@@@",1)]["level"]=ranks[slot]
+	w.mark_ownership_changed()
 	w._publish_player_hud(false)
 	hud.refresh_inventory(w.inventory)
 	await frames(6)
@@ -41,12 +47,19 @@ func exercise(controller: Node) -> void:
 		if index>0:await swipe(center(view._page_view.input_control()),Vector2(-144,0))
 		if not check(view._page_index==index,"equipment page "+str(index)):return
 		check(lit_dots(view)==[index] and view._dots.size()==4,"page dot %d of 4 is lit: %s" % [index,str(lit_dots(view))])
+		for argument: String in args():
+			if argument.begins_with("--shots=") and DisplayServer.get_name()!="headless":
+				await frames(20)
+				await RenderingServer.frame_post_draw
+				root.get_texture().get_image().save_png(argument.trim_prefix("--shots=").path_join("equip%d.png" % index))
 		for slot: String in WORN[index].values():
 			if not refs.has(slot):continue
 			var control:=button_for(view.presentation().scene,"activate",[slot])
 			if not check(is_instance_valid(control),"mapped "+slot):continue
 			var live: Dictionary=view._live_slots[slot]
 			check(live.page==view._page_view._pages[index].renderer and live.slot.source_nodes[15012].is_visible_in_tree(),"icon "+slot)
+			var number: Node2D=live.slot.source_nodes[6880]
+			check(number.is_visible_in_tree()==(ranks[slot]>0) and (ranks[slot]==0 or number.get_meta("source_text").original_options.text=="+%d" % ranks[slot]),"%s shows its +%d" % [slot,ranks[slot]])
 			await tap(center(control))
 			check(controller.item_tooltip_is_open() and str(controller.item_tooltip().get("reference"))==refs[slot],"detail "+slot)
 			if controller.item_tooltip_is_open():

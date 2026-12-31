@@ -40,6 +40,10 @@ const SLOT_TITLES={"Slot_Helmet":"투구","Slot_Insignia":"휘장","Slot_Weapon"
 const BUTTON=15728
 const BACKGROUND=15316
 const ICON=15012
+## Common_Slot's Text_Amount (18, gold, bottom right), its only number. As in
+## the bag, warehouse and enchant slots it is "+N" on enhanced gear; +0 and
+## gear that cannot be enhanced show none.
+const AMOUNT=6880
 var _pack: RefCounted
 var _side: WeakRef
 var _image_provider: Callable
@@ -54,6 +58,11 @@ func configure(pack: RefCounted, hud: Node, image_provider: Callable) -> Diction
 	_hud=weakref(hud)
 	_image_provider=image_provider
 	return {"ok":true,"page_selection_required":true,"partial_source_scene":true,"complete_screen_contract":false}
+
+## The worn record's +N (world._equipped_items_snapshot enhance_level), or "".
+static func enhance_text(record: Dictionary) -> String:
+	var level: int=int(record.get("enhance_level",0))
+	return "+%d" % level if level>0 else ""
 
 func picture(member: String, offset: int, physical_slot: String, record: Dictionary) -> Dictionary:
 	if not _image_provider.is_valid():return {}
@@ -92,7 +101,11 @@ func build(member: String, extra: RefCounted=null) -> Dictionary:
 		var record: Variant=state.equipped_items.get(physical_slot,{}) if not physical_slot.is_empty() else {}
 		if not record is Dictionary:return _fail("source_equipment_existing_record_invalid")
 		var common_scope: Array[int]=[BUTTON,BACKGROUND]
+		var enhance: String=enhance_text(record)
 		var common_bindings: Dictionary={BUTTON:{"role":"button","activate":Callable(self,"empty_slot").bind(physical_slot,str(slot.source_name))}}
+		if not physical_slot.is_empty():
+			common_scope.append(AMOUNT)
+			common_bindings[AMOUNT]={"role":"source_text","text":enhance,"visible":not enhance.is_empty()}
 		if not record.is_empty():
 			if input_button.disabled:return {"ok":false,"code":"source_equipment_owner_input_unavailable","physical_slot":physical_slot}
 			if not _image_provider.is_valid():return _fail("source_equipment_existing_image_provider_required")
