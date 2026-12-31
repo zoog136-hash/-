@@ -261,6 +261,11 @@ func press(record: Dictionary) -> Dictionary:
 	if r.cooldown > 0.2:
 		world.skill_global_cooldown = 0
 		world._tick_skill_cooldowns(r.cooldown - 0.1)
+		# 타임 클리어 (known here) carries one use during the reuse of two skills;
+		# with it spent they wait like every other.
+		if service.extra_use(resolved):
+			check(str(resolved.name) in ["세인트 스턴", "세인트 컨퓨즈"] and service.ready(resolved), "%s: 타임 클리어 allows one more" % resolved.name)
+			service._load_extra_use()
 		r["ready_before"] = service.ready(resolved)
 		world._tick_skill_cooldowns(0.2)
 		world.skill_global_cooldown = 0
