@@ -304,6 +304,8 @@ func quick_cast(skill_id: String) -> Dictionary:
 	target.global_position = w.player.global_position + Vector2(w.tile_size * 0.3, 0)
 	w.selected_monster = target
 	w.hp = int(w._effective_max_hp() * 0.5); w.mp = w._effective_max_mp()
+	# The drawn card is random: 클리어 also asks for 명예 코인.
+	for material: String in catalog.resolve(record).get("items", {}): w.inventory[material] = maxi(int(w.inventory.get(material, 0)), 1000)
 	var before := {"thp":target.hp, "mp":w.mp, "buffs":w.active_skill_buffs.duplicate(true), "toggles":w.original_skills.toggles.duplicate()}
 	hud.message_label.text = ""
 	w._update_hud(); await frames(1)

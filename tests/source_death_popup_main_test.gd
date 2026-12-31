@@ -18,11 +18,10 @@ var checks: int=0
 var evidence: Dictionary={}
 var aside: Dictionary={}
 var pack_ran: bool=false
-## Item loss on death: the death rules' item match (source_rules.matches_item)
-## accepts no 523 item ("m523:item:<ID>"), so no item can be lost and the
-## item part of the popup cannot be shown. Reported as a partial, not a pass;
-## whether item loss is switched on is left to the user.
-var item_part: bool=false
+## No item is lost on death (user decision 2026-12-24, docs/RULES523_DIFFERENCES_134.md
+## 59 and 75). An ordinary droppable 523 equipment item stays in the bag even at a
+## forced 100% loss chance, and the popup shows no item slot.
+var kept_name: String=""
 
 func _initialize() -> void:run.call_deferred()
 
@@ -104,32 +103,21 @@ func run() -> void:
 	pack_ran=true
 	check(service.source.ready,"real pinned523 source rules")
 	world.level=35;world.exp_need=world.EXP_PROGRESSION.table_requirement(35);world.experience=int(world.exp_need/2)
-	# An eligible original equipment item to lose (as death523_main_test).
+	# What the loss would take first: unlocked, not worn, droppable by its ItemClass.
 	var record: Dictionary={}
-	var stages: Dictionary={"rows":0,"source":0,"droppable":0,"not_test":0,"equipment":0,"single_variant":0,"not_held":0}
 	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
-		var sid: String=str(candidate.get("sourceId",""))
+		var sid: String=str(candidate.get("sourceId","")).trim_prefix("m523:item:")
 		var item_name: String=str(candidate.get("name",""))
-		stages.rows+=1
-		if not service.source.matches_item(candidate,sid):continue
-		stages.source+=1
-		if not bool(service.source.items[sid].IsDroppable):continue
-		stages.droppable+=1
-		if bool(service.source.items[sid].TestItem):continue
-		stages.not_test+=1
-		if world._enhancement_kind_for_record(candidate).is_empty():continue
-		stages.equipment+=1
-		if int(world.catalog_item_variant_count.get(item_name,0))!=1:continue
-		stages.single_variant+=1
-		if world.inventory.has(item_name):continue
-		stages.not_held+=1
+		var row: Dictionary=service.source.item(sid)
+		if not bool(row.get("IsDroppable",false)) or bool(row.get("TestItem",true)):continue
+		if world._enhancement_kind_for_record(candidate).is_empty() or int(world.catalog_item_variant_count.get(item_name,0))!=1 or world.inventory.has(item_name):continue
 		record=candidate;break
-	evidence["fixture_search"]=stages
-	item_part=not record.is_empty()
+	if not check(not record.is_empty(),"an ordinary droppable 523 equipment item"):await finish(world);return
+	kept_name=str(record.name)
+	evidence["kept"]=[kept_name,record.get("sourceId","")]
 	for id: String in world.item_instances:world.item_instances[id].locked=true
-	if item_part:
-		world.inventory[str(record.name)]=1
-		world.item_instances["910001"]={"name":str(record.name),"record":record.duplicate(true),"level":0}
+	world.inventory[kept_name]=1
+	world.item_instances["910001"]={"name":kept_name,"record":record.duplicate(true),"level":0}
 	world.next_item_instance_id=910002
 	service.policy.item_loss_percent=100.0 # Explicit deterministic fixture.
 	service.item_loss_override=100.0 # Also over the original Experience.DropRate.
@@ -150,7 +138,7 @@ func run() -> void:
 	print("SOURCE_DEATH_POPUP_STAGE found ",danger)
 	if not check(danger.is_finite(),"real unsafe walkable foot"):await finish(world);return
 	world.player.global_position=danger
-	# --- A: PvE death with an item loss, after the original delay.
+	# --- A: PvE death, after the original delay.
 	world.hp=1
 	var experience_before: int=world.experience
 	world._on_player_poison_tick(2)
@@ -175,11 +163,8 @@ func run() -> void:
 	check(int(m.exp_lost)==int(entry.exp) and int(entry.exp)>0 and world.experience==experience_before-int(entry.exp),"experience row is the recorded loss")
 	check(text_of(popup,"Desc/Text_Before/Text_Result")==DeathPopup._loss_text(int(entry.exp),world.exp_need),"Text_Before shows -N (x.x%%) of the recorded loss: %s" % text_of(popup,"Desc/Text_Before/Text_Result"))
 	check(not shown(popup,"Desc/Text_After") and not shown(popup,"Desc/Txt_Defrnse") and not shown(popup,"Desc/Txt_Loss"),"no reduction: no after value, 손실 방어 or 추가 손실")
-	if item_part:
-		check(str(entry.item.get("id",""))=="910001" and shown(popup,"ItemInfo/DP_Slot01") and popup.last_result.picture,"lost item fills DP_Slot01 with its original picture")
-		check(not shown(popup,"DP_Slot01/Fx_Item_Defense_Layout") and node_of(popup,"DP_Slot02")==null,"plain loss: no Fx layer, unused slots absent")
-	else:
-		check(entry.get("item",{}).is_empty() and node_of(popup,"DP_Slot01")==null,"no item is lost: the popup shows no item slot")
+	check(entry.get("item",{}).is_empty() and node_of(popup,"DP_Slot01")==null,"no item is lost: the popup shows no item slot")
+	check(int(world.inventory.get(kept_name,0))==1 and str(world.item_instances.get("910001",{}).get("name",""))==kept_name,"%s stays in the bag at a forced 100%% loss" % kept_name)
 	check(not shown(popup,"Restart/Opponent"),"PvE death hides 공격한 대상")
 	check(shown(popup,"Btn_Restart_Center") and not shown(popup,"Btn_Restart") and not shown(popup,"Btn_Request") and not shown(popup,"Btn_Observer_Center"),"only the centre 재시작 is offered")
 	check(shown(popup,"Text_Info") and not shown(popup,"Text_Info_Exception") and not shown(popup,"Text_Info_Ziggurat"),"24시간 보관 notice; no safety-zone or ziggurat line")
@@ -243,8 +228,5 @@ func finish(world: Node) -> void:
 	await process_frame
 	FRESH.restore(aside)
 	var result: Dictionary=PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"original death popup on actual Main")
-	if pack_ran and not item_part:
-		result["skipped"]=true
-		result["skip_reason"]="partial: item loss part not run (the death rules match no 523 item ID, so no item can be lost; switching item loss on is the user's decision)"
 	print("SOURCE_DEATH_POPUP_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
