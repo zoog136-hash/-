@@ -162,6 +162,10 @@ func run() -> void:
 	await frames()
 	if not check(controller.death_popup_is_open(),"original popup opens after the 2 second delay (%s)" % str(world.hud.original_main_ui_status.get("death_popup",{}))):await finish(world);return
 	check(not is_instance_valid(service.death_overlay),"no TWILIGHT overlay over a saved death")
+	# Its pictures were cut during the delay, not in the frame that opens it.
+	var made: Dictionary=preload("res://scripts/ui/original_ui/source_window_prewarm.gd").last_run
+	evidence["prepared"]=made.duplicate()
+	check(made.get("members")==DeathPopup.REQUIRED.size() and made.get("stopped")=="done" and int(made.get("textures",0))>50,"the popup's pictures are prepared during the delay: %s" % str(made))
 	var popup: RefCounted=controller.death_popup()
 	var m: Dictionary=popup.last_result.model
 	var entry: Dictionary=service.state.records[-1]

@@ -41,6 +41,7 @@ const SLOT="UI/FloatingUi/DeathPenalty_Slot.csb"
 const COMMON_SLOT="UI/CommonUi/Common_Slot.csb"
 const PVP_SOURCE=preload("res://scripts/ai_users/pvp_message_source523.gd")
 const EFFECTS=preload("res://scripts/ai_users/pvp_message_settings.gd").EFFECTS
+const PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
 const PANEL="Restart/Panel_Effct/"
 ## Panel_On/Icon_Emotion_1 and _2 of ROOT.
@@ -80,6 +81,12 @@ static func pack() -> RefCounted:
 			external[ROOT]=external.get(ROOT,[])+EMOTICON_NODES
 			_scope_pack.manifest["externally_bound_texture_nodes"]=external
 	return _scope_pack
+
+## Reads the popup's pages on a worker and cuts its pictures a few milliseconds
+## a frame during the original delay (2 s): the frame that opens the popup
+## decoded all of them (PC 0.36 s). An earlier open finds what is ready.
+static func prepare() -> void:
+	PREWARM.warm(pack(),REQUIRED,PREWARM.MAX_BYTES)
 
 func configure(pack: RefCounted, hud: Node, design_size: Vector2) -> Dictionary:
 	if pack==null:return {"ok":false,"handled":false,"code":"source_death_popup_scope_unavailable"}

@@ -675,7 +675,10 @@ func show_death() -> void:
 		var delay: float = popup_delay_override if popup_delay_override >= 0.0 else maxf(0.0,DeathPopup.show_delay())
 		var serial: int = _popup_serial
 		if delay <= 0.0: _open_original_popup(serial)
-		else: world.get_tree().create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
+		else:
+			# From the next frame on: this one holds the death's save.
+			if not world.get_tree().process_frame.is_connected(DeathPopup.prepare): world.get_tree().process_frame.connect(DeathPopup.prepare,CONNECT_ONE_SHOT)
+			world.get_tree().create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
 		return
 	_show_overlay()
 
