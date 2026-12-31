@@ -476,6 +476,10 @@ func percent_purchase() -> void:
 	keypad.cancel()
 	host.item_weight_index.erase(item)
 	max_touch(window,47232,0)
+	# Only another price refuses the reviewed share. A smaller weight limit or a
+	# heavier bag buys the lots that still fit; a changed wallet buys them all.
+	var fits: Dictionary={"capacity":19,"stock":19,"balance":20,"price":0}
+	var untouched: Dictionary=shop.export_state()
 	for change: String in ["cancel","capacity","price","balance","stock","confirm"]:
 		if change=="confirm":max_touch(window,45872,499)
 		touch_source(host,Callable(window,"_buy_requested").bind(0,change!="confirm"))
@@ -505,7 +509,11 @@ func percent_purchase() -> void:
 			var restored: Dictionary=JSON.parse_string(host.saved_json)
 			check(shop.check_load(restored).is_empty() and restored.source_shop.orders["1"].quantity==20,"percentage purchase reloads")
 		else:
-			check(not window.last_purchase.ok and host.saved_json.is_empty() and host.gold==100000+int(change=="balance") and host.inventory[item]==5+int(change=="stock"),"changed "+change+" invalidates preview")
+			var lots: int=fits[change]
+			check(window.last_purchase.ok==(lots>0) and host.saved_json.is_empty()==(lots==0) and host.gold==100000+int(change=="balance")-10*lots and host.inventory[item]==5+int(change=="stock")+3*lots,"changed "+change+" settles %d of 20 lots: %s" % [lots,window.last_purchase.get("reason","")])
+			check(window.last_purchase.get("bought_less",false)==(lots==19),"fewer lots are told: "+change)
+			host.saved_json=""
+			shop.state=untouched.duplicate(true)
 			host.capacity_points=1000
 			shop.unit_price=10
 			host.gold=100000
