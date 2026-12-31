@@ -14042,7 +14042,7 @@ func _run_auto_combat_quickslots() -> bool:
 		# prepare material checks or probe a whole self-centred area.
 		# The record has the base range; a learned form or a bow can reach farther.
 		var distance: float = player.global_position.distance_to(selected_monster.global_position)
-		if distance > SKILL_RULES.range_pixels(skill) and (original_skills == null or distance > original_skills.auto_range(skill)):
+		if distance > SKILL_RULES.range_pixels(skill) and (original_skills == null or not original_skills.auto_reaches(skill, selected_monster, distance)):
 			continue
 		if not _auto_offense_ready(selected_monster):return false
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:

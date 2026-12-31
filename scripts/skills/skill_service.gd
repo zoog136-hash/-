@@ -222,12 +222,15 @@ func tick(delta: float) -> void:
 			buff["upkeep_clock"] = float(buff.get("upkeep_clock", 0.0)) + delta
 			if float(buff.upkeep_clock) >= 1.0:
 				buff.upkeep_clock -= 1.0
-				if not original_procs._pay(id, buff.upkeep_items):
+				if not original_procs._pay(id, buff.upkeep_items, true):
+					# Only a missing material ends it: BuffClass 76802 / 74442 name no
+					# stun, hold or 석화 that does. A save on its way pays next second.
 					var short: String = str(material_plan({"id":id, "mp":0, "hp":0, "items":buff.upkeep_items}).reason)
-					dispel_active_buff(name)
-					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
-					ended = true
-					continue
+					if not short.is_empty():
+						dispel_active_buff(name)
+						original_procs.tell("%s OFF · %s" % [name, short])
+						ended = true
+						continue
 		if buff.get("skill_stats", {}).has("hpPerSecond"):
 			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
 			if float(buff.regen_clock) >= 1.0:
@@ -2671,7 +2674,10 @@ func _keep_always_on() -> void:
 		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)))
 	for record: Dictionary in _always_on:
 		var name: String = str(record.name)
-		if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["remaining"] = float(record.duration)
+		if world.active_skill_buffs.has(name):
+			# An old save's timed one has no "passive": it showed seconds that stood still.
+			world.active_skill_buffs[name]["remaining"] = float(record.duration)
+			world.active_skill_buffs[name]["passive"] = true
 		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
 			apply_buff(catalog.resolve(record), false, false)
 			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
@@ -3700,11 +3706,21 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 
 ## How far AUTO casts this now: the open stage, else the skill as it is learned
 ## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
-func auto_range(record: Dictionary) -> float:
-	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
+func auto_range(record: Dictionary) -> float: return _form_range(_auto_form(record))
+
+## Whether that is far enough. A skill counted in map cells like the weapon's
+## (래피드 샷) reaches wherever AUTO stands still to shoot.
+func auto_reaches(record: Dictionary, target: TwilightMonster, distance: float) -> bool:
+	var skill: Dictionary = _auto_form(record)
+	var cells: int = int(skill.get("range_cells", 0))
+	return cells > 0 and world._weapon_cell_distance(target) <= cells or distance <= _form_range(skill)
+
+func _auto_form(record: Dictionary) -> Dictionary:
+	if not catalog.by_id.has(str(record.get("id", ""))): return {}
 	var stage: Dictionary = stage_skill(record, true)
-	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
-	return float(skill.get("range", 0.0)) + runaway.farther(skill)
+	return stage if not stage.is_empty() else catalog._resolved_reference(record)
+
+func _form_range(skill: Dictionary) -> float: return float(skill.get("range", 0.0)) + runaway.farther(skill) if not skill.is_empty() else 0.0
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
 ## 88902, IsAuto true).

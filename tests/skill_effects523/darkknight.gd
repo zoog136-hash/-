@@ -40,6 +40,10 @@ func sure() -> void:
 func wear() -> void:
 	t.skills._keep_always_on()
 	t.check(t.world.active_skill_buffs.has(REVENGE), "카운터 리벤지 is on by itself")
+	# An old save holds it as a timed buff: its seconds would stand still.
+	t.world.active_skill_buffs[REVENGE].erase("passive")
+	t.skills._keep_always_on()
+	t.check(bool(t.world.active_skill_buffs[REVENGE].get("passive", false)), "an old save's timed one is shown as the passive it is")
 func row_of(spell: int) -> Dictionary: return t.SOURCE.row("SpellClass", spell)
 
 ## An evasion opens 88902 on the slot; `lands`: its hit is certain.
