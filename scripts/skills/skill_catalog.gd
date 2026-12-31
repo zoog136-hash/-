@@ -165,8 +165,13 @@ func configure(owner: Node) -> void:
 	var prepared: Dictionary = {}
 	var taken: Dictionary = {}
 	source_direct_from = "off" if direct_key.is_empty() else ("baked" if not baked.is_empty() else "built")
-	var raw: PackedByteArray = var_to_bytes(by_id) if not source523.profiles.is_empty() else PackedByteArray()
-	_unprepared = [raw.size(), raw.compress(FileAccess.COMPRESSION_ZSTD)] if not raw.is_empty() else []
+	_unprepared = {}
+	if not source523.profiles.is_empty():
+		var by_class: Dictionary = {}
+		for id: String in by_id: by_class.get_or_add(str(by_id[id].get("class", "")), {})[id] = by_id[id]
+		for job: String in by_class:
+			var raw: PackedByteArray = var_to_bytes(by_class[job])
+			_unprepared[job] = [raw.size(), raw.compress(FileAccess.COMPRESSION_ZSTD)]
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
 		var record_id: String = str(record.get("id", ""))
@@ -660,9 +665,9 @@ func _relic_signature() -> String:
 ## ---- Enhancement stages (spell_stages523) ----
 var _stages = SOURCE523.STAGES.new()
 var _stage_key: int = 0
-## Every record as it was before the original rows were read: [size, zstd of
-## var_to_bytes({id: record})]; opened only when a stage changed.
-var _unprepared: Array = []
+## Every record as it was before the original rows were read: class -> [size,
+## zstd of var_to_bytes({id: record})]; opened only when a stage changed.
+var _unprepared: Dictionary = {}
 var _raw: Dictionary = {} # those of the stages in force, until prepared
 var _raw_public: Dictionary = {}
 var _staged_records: Dictionary = {}
@@ -688,8 +693,15 @@ func _refresh_stages() -> bool:
 	var basis: Array = [RELIC_LEVELS.state_key(world) if world != null else 0, str(world.get("job_class")) if world != null else "", _plain523.revision, LEARNING_SOURCE.cache_generation()]
 	if basis == _stage_basis: return false
 	_stage_basis = basis
-	var stages: Dictionary = _find_stages() if _any_stage() else {}
-	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, basis[1], basis[2], basis[3]])
+	var any: bool = _any_stage()
+	if any and may_wait:
+		_next["roots"] = _stage_roots()
+		return false
+	return _choose_stages(_find_stages(_stage_roots()) if any else {})
+
+func _choose_stages(stages: Dictionary) -> bool:
+	_next.erase("roots")
+	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, _stage_basis[1], _stage_basis[2], _stage_basis[3]])
 	if key == int(_next.get("key", _stage_key)): return false
 	_next = {}
 	if key == _stage_key: return false
@@ -706,17 +718,20 @@ func _adopt_stages(key: int, reader: RefCounted, raw: Dictionary, ready: Diction
 	_raw = raw
 	_staged_records = ready
 
-func _find_stages() -> Dictionary:
+func _stage_roots() -> Array:
 	var roots: Array = []
 	for record: Dictionary in class_records():
 		var spell: int = _spell_of(record)
 		if spell > 0: roots.append(spell)
-	var apart: Dictionary = {}
-	for binding: Dictionary in RELIC_LEVELS.EFFECTS.bindings().get("skills", {}).values(): apart[int(binding.spell_id)] = true
 	if _stages.also.is_empty():
 		for rule: Dictionary in _plain523.estimated_rules.values():
 			var runs: Array = [int(rule.get("effect_spell", 0)), int(rule.get("runtime", {}).get("effect_spell523", 0))].filter(func(run: int) -> bool: return run > 0)
 			if not runs.is_empty(): _stages.also[int(rule.spell_id)] = runs
+	return roots
+
+func _find_stages(roots: Array) -> Dictionary:
+	var apart: Dictionary = {}
+	for binding: Dictionary in RELIC_LEVELS.EFFECTS.bindings().get("skills", {}).values(): apart[int(binding.spell_id)] = true
 	var stages: Dictionary = _stages.collect(roots, card_stage, apart)
 	return {} if stages.spell.is_empty() and stages.buff.is_empty() else stages
 
@@ -725,21 +740,32 @@ func _open_raw(stages: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	_raw_public = {}
 	if stages.is_empty() or _unprepared.is_empty(): return result
-	var all: Dictionary = bytes_to_var(_unprepared[1].decompress(int(_unprepared[0]), FileAccess.COMPRESSION_ZSTD))
+	var opened: Dictionary = {}
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	for record: Dictionary in class_records():
 		var id: String = str(record.id)
 		var spell: int = _spell_of(record)
-		if not all.has(id) or not (stages.roots.has(spell) or stages.within.values().any(func(roots: Dictionary) -> bool: return roots.has(spell))): continue
-		result[id] = all[id]
+		if not (stages.roots.has(spell) or stages.within.values().any(func(roots: Dictionary) -> bool: return roots.has(spell))): continue
+		var job: String = str(record.get("class", ""))
+		if not opened.has(job):
+			var packed: Array = _unprepared.get(job, [])
+			opened[job] = {} if packed.is_empty() else bytes_to_var(packed[1].decompress(int(packed[0]), FileAccess.COMPRESSION_ZSTD))
+		if not opened[job].has(id): continue
+		result[id] = opened[job][id]
 		if public_profiles.has(id): _raw_public[id] = public_profiles[id]
 	return result
 
-## While the game runs, the next stages are prepared one skill a frame and then
-## taken at once; until then the former ones count. "", "working" or "taken".
+## While the game runs, the rows are read a little a frame, the next stages are
+## prepared one skill a frame and then taken at once; until then the former
+## ones count. "", "working" or "taken".
+const READ_USEC := 3000
 func stage_step() -> String:
 	may_wait = true
 	if _next.is_empty(): return ""
+	if _next.has("roots"):
+		if not _stages.read_ahead(_next.roots, READ_USEC): return "working"
+		if not _choose_stages(_find_stages(_next.roots)): return "working"
+		return _stages_taken()
 	if not _next.has("raw"):
 		var kept: Dictionary = _raw_public
 		_next["raw"] = _open_raw(_next.reader.stages)
@@ -758,6 +784,9 @@ func stage_step() -> String:
 	_raw_public = _next.public
 	_adopt_stages(_next.key, _next.reader, _next.raw, _next.ready)
 	_next = {}
+	return _stages_taken()
+
+func _stages_taken() -> String:
 	resolved_signature = ""
 	stat_signature = ""
 	return "taken"

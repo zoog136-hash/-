@@ -59,7 +59,7 @@ func cases() -> void:
 	check(seen == 156, "156 cards: %d" % seen)
 	check(idle == missing, "cards without effect: %s, known %s" % [idle, missing])
 	evidence["slowest rebuild usec: stage 0, raised to 3, again at 3"] = slowest
-	evidence["bytes of the records as they were"] = catalog._unprepared[1].size()
+	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, packed: Array) -> int: return sum + packed[1].size(), 0)
 	elf()
 	saved_card()
 	in_play()
@@ -70,7 +70,8 @@ func cases() -> void:
 func prepared_again() -> void:
 	catalog.source523 = catalog.SOURCE523.STAGES.staged(catalog._plain523, {"spell":{}, "buff":{}})
 	var differ: Array = []
-	catalog._raw = bytes_to_var(catalog._unprepared[1].decompress(int(catalog._unprepared[0]), FileAccess.COMPRESSION_ZSTD))
+	catalog._raw = {}
+	for packed: Array in catalog._unprepared.values(): catalog._raw.merge(bytes_to_var(packed[1].decompress(int(packed[0]), FileAccess.COMPRESSION_ZSTD)))
 	catalog._raw_public = catalog.REFERENCE_PROFILES523.profiles()
 	var ids: Array = catalog._raw.keys()
 	for id: String in ids:
@@ -156,17 +157,19 @@ func in_play() -> void:
 	skills.tick(0.01)
 	world.skill_cards523.state.cards = {str(int(card_row(350).ID)):{"level":3, "exp":0}, str(int(card_row(77821).ID)):{"level":3, "exp":0}}
 	world.skill_cards523.revision += 1
+	catalog._stages._generation = -2 # nothing read yet, as at the first card
+	var slowest: int = Time.get_ticks_usec()
 	var before: float = catalog.stat("rangedCrit")
+	slowest = Time.get_ticks_usec() - slowest
 	var frames: int = 0
-	var slowest: int = 0
 	check(catalog.stage_waits(), "a change in play waits")
-	while catalog.stage_waits() and frames < 60:
+	while catalog.stage_waits() and frames < 300:
 		check(catalog.stat("rangedCrit") == before, "the former stage counts until then")
 		var from: int = Time.get_ticks_usec()
 		skills.tick(0.01)
 		slowest = maxi(slowest, Time.get_ticks_usec() - from)
 		frames += 1
-	check(frames > 1 and frames < 30 and catalog.stat("rangedCrit") - before == 15.0, "taken after %d frames: ranged critical +%s" % [frames, catalog.stat("rangedCrit") - before])
+	check(frames > 1 and frames < 200 and catalog.stat("rangedCrit") - before == 15.0, "taken after %d frames: ranged critical +%s" % [frames, catalog.stat("rangedCrit") - before])
 	evidence["frames to a new stage in play, slowest usec"] = [frames, slowest]
 	raise(card_row(350), 0)
 

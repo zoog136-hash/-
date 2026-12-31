@@ -125,10 +125,26 @@ func card_of(spell: int) -> Dictionary:
 ## one of those; "within": a replaced spell -> the roots that run it; "meets":
 ## the spells that lead to one of those (touches).
 var _generation: int = -1
+func _fresh() -> void:
+	if _generation == ROWS.cache_generation(): return
+	_generation = ROWS.cache_generation()
+	for memo: Dictionary in [_parts, _cards, _sources, _reaches]: memo.clear()
+
+## Reads for about `usec` what collect() needs; true when nothing is left.
+func read_ahead(roots: Array, usec: int) -> bool:
+	_fresh()
+	var until: int = Time.get_ticks_usec() + usec
+	for root: int in roots:
+		if _reaches.has(root): continue
+		if Time.get_ticks_usec() >= until: return false
+		for spell: int in reach(root).spell:
+			card_of(spell)
+			var from: int = int(_read(spell).from)
+			if from > 0: card_of(from)
+	return true
+
 func collect(roots: Array, card_stage: Callable, apart: Dictionary) -> Dictionary:
-	if _generation != ROWS.cache_generation():
-		_generation = ROWS.cache_generation()
-		for memo: Dictionary in [_parts, _cards, _sources]: memo.clear()
+	_fresh()
 	var found: Dictionary = {"spell":{}, "buff":{}, "roots":{}, "within":{}, "meets":{}}
 	var stages: Dictionary = {}
 	for root: int in roots: _walk(root, 0, card_stage, apart, stages, found, {}, DEPTH)
