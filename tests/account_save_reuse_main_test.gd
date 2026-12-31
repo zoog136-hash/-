@@ -129,6 +129,11 @@ func play(id: String, other: String) -> void:
 	for index: int in stored:
 		world.warehouse.stacks["맡긴 물건 %d" % index] = 1
 		world.warehouse.instances["stored-%d" % index] = row(index, "맡긴 물건 %d" % index)
+	# Rows of old items without a record are not kept between saves: the writer
+	# must copy them (they would be the live game's own).
+	world.inventory["옛 물건"] = 1; world.warehouse.stacks["옛 맡긴 물건"] = 1
+	world.item_instances["reuse-old"] = {"name": "옛 물건", "level": 1, "element": "", "element_level": 0, "marks": {"list": [1, 2.0]}}
+	world.warehouse.instances["stored-old"] = {"name": "옛 맡긴 물건", "level": 2, "element": "", "element_level": 0, "marks": {"list": [3]}}
 	world.mark_ownership_changed()
 	save("main")
 	for way: String in ["worker", "main"]:
@@ -139,6 +144,10 @@ func play(id: String, other: String) -> void:
 	evidence["records"] = TEXT._record_text.size()
 	evidence["texts_kb"] = int(SIZES.estimate(TEXT._record_text, 0, 100000) / 1024.0)
 	same("unchanged")
+	check(world.item_instances.has("reuse-old") and world.warehouse.instances.has("stored-old") and not TRIM._kept_rows.item_instances.has("reuse-old"), "old items without a record are in both, and not kept")
+	world.item_instances["reuse-old"].marks.list.append(9)
+	same("기록 없는 아이템")
+	check(save("main").item_instances["reuse-old"].marks.list.size() == 3, "its edit is in the file")
 	# Edits in place, with no change mark; the record stays locked.
 	var one: Dictionary = world.item_instances["reuse-1"]
 	one.level = 12
