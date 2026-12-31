@@ -20,6 +20,7 @@ var service: RefCounted:
 var world: Node
 var _owner: WeakRef
 var _children: Dictionary = {}
+var _children_of: RefCounted # the rows they were read from (an enhancement stage has its own)
 
 static var _data: Dictionary = {}
 
@@ -181,7 +182,10 @@ func _row(spell: int) -> Dictionary:
 
 func _child(spell: int) -> Dictionary:
 	if ROWS.not_installed(): return {"reason":"no rows"}
-	if not _children.has(spell): _children[spell] = service.catalog.source523.approx_child_spell(spell, 2)
+	if not is_same(_children_of, service.catalog.source523):
+		_children_of = service.catalog.source523
+		_children.clear()
+	if not _children.has(spell): _children[spell] = _children_of.approx_child_spell(spell, 2)
 	return _children[spell]
 
 func show(spell: int, stage: String, point: Vector2) -> void:

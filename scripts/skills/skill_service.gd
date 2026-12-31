@@ -167,9 +167,9 @@ func tick(delta: float) -> void:
 	progression.tick(delta)
 	public_combat.tick_link(self, delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
-	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
+	if catalog != null and catalog._plain523 != null and catalog._plain523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
-	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog.source523):
+	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog._plain523):
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)

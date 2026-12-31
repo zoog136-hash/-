@@ -61,6 +61,7 @@ func cases() -> void:
 	evidence["slowest rebuild usec: stage 0, raised to 3, again at 3"] = slowest
 	evidence["bytes of the records as they were"] = catalog._unprepared.values().reduce(func(sum: int, one: Array) -> int: return sum + one[1].size(), 0)
 	elf()
+	saved_card()
 	death_reaper()
 	cards.state.cards = kept
 	cards.revision += 1
@@ -126,6 +127,18 @@ func elf() -> void:
 		var worn: Dictionary = skills.local_runtime.elemental_weapon()
 		check(int(worn["equipment523_element_flat_" + str(worn.element)]) == (20 if stage > 0 else 15), "엘리멘탈 웨폰 stage %d: element damage %s" % [stage, worn])
 	raise(card_row(350), 0)
+
+## A card raised in an older save counts as soon as the save is read.
+func saved_card() -> void:
+	learned_only("요정", ["네이쳐스 터치"], "활")
+	raise(card_row(2262), 0)
+	var before: float = catalog.stat("hp")
+	raise(card_row(2262), 3)
+	var saved: Variant = JSON.parse_string(JSON.stringify(world.skill_cards523.export_state()))
+	raise(card_row(2262), 0)
+	world.skill_cards523.import_state(saved)
+	check(is_equal_approx(catalog.stat("hp") - before, 100.0), "네이쳐스 터치 of a read save: HP +%s" % (catalog.stat("hp") - before))
+	raise(card_row(2262), 0)
 
 func death_reaper() -> void:
 	learned_only("사신", ["데스 리퍼"], "사이드")

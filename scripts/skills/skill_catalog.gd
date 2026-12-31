@@ -10,7 +10,7 @@ const LEARNING_SOURCE = preload("res://scripts/resources/current523_definition_r
 ## The original rows of the player's skills. While an enhancement stage is on
 ## this is the reader that hands on its rows (_refresh_stages).
 var source523 = SOURCE523.new()
-var _plain523 = source523
+var _plain523 = source523 # without a stage; the one that profiles are installed in
 const SOURCE_LEARNING=preload("res://scripts/quests/quest_reference_learning.gd")
 var source_quest_knowledge: Dictionary={}
 const ROOT_PATH := "res://data/skills/"
