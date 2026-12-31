@@ -258,7 +258,7 @@ func _commit(next: Dictionary, overrides: Dictionary = {}) -> Dictionary:
 		if overrides.has("ainhasad_state"): world.ain_service.import_state(overrides.ainhasad_state)
 		var hud: Variant = world.get("hud")
 		if hud!=null and is_instance_valid(hud) and hud.has_method("refresh_inventory") and (overrides.has("inventory") or overrides.has("gold")): hud.refresh_inventory(world.inventory)
-		if world.has_method("_update_hud"): world.call("_update_hud")
+		if world.has_method("publish_bag_change_hud"): world.publish_bag_change_hud("content523._commit")
 	return {"ok":true}
 
 ## --- Position ----------------------------------------------------------------
@@ -481,7 +481,7 @@ func _artifact_tick(at: Dictionary) -> void:
 		var starts: bool = int(artifact.buff_id)>0 and seconds>0 and float(state.escaros.buffs.get(buff,0.0))<=0.0
 		if int(artifact.buff_id)>0 and seconds>0: state.escaros.buffs[buff] = float(seconds)
 		last_note = "터치다운 · %s (%d회) · %s %d분" % [str(artifact.name),int(state.escaros.touchdowns[key]),str(artifact.buff_name),seconds/60]
-		if starts and world!=null and world.has_method("_update_hud"): world.call("_update_hud")
+		if starts and world!=null and world.has_method("_update_hud"): world.call("_update_hud", "content523._artifact_tick")
 		_show(last_note)
 
 func _zone_tick(at: Dictionary) -> void:
@@ -548,7 +548,7 @@ func _buff_tick(elapsed: float) -> void:
 		if float(buffs[key])<=0.0:
 			buffs.erase(key)
 			_show("아티팩트 버프 종료")
-			if world!=null and world.has_method("_update_hud"): world.call("_update_hud")
+			if world!=null and world.has_method("_update_hud"): world.call("_update_hud", "content523._buff_tick")
 
 ## --- Elf forest wins (user decision 2026-11-13) ------------------------------
 ## A grade is won by killing every monster that appeared on its Land: after

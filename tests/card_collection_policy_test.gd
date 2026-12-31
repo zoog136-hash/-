@@ -12,7 +12,8 @@ class Host:
  func _effective_max_hp() -> int:return 90
  func _effective_max_mp() -> int:return 15
  func _save_game(_quiet: bool) -> Error:return ERR_CANT_CREATE if reject else OK
- func _update_hud() -> void:pass
+ func _update_hud(_by: String = "outside") -> void:pass
+ func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 var failures: Array[String]=[]
 var checks: int=0
 func check(ok: bool,label: String) -> void:

@@ -77,7 +77,7 @@ static func drop(world: Node, reference: String, requested_position: Vector2, co
 		# The same sentence as an item without an original receipt.
 		if native.get("ok",false): world.hud.show_message("%s %d개를 바닥에 내려놓았습니다" % [str(world._parse_enhancement_target(reference).get("name",reference)),count])
 		else: world.hud.show_message(str(native.get("message",native.get("reason","아이템을 내려놓을 수 없습니다"))))
-		if native.get("ok",false):world._update_hud()
+		if native.get("ok",false):world.publish_bag_change_hud("inventory_ground_transfer.drop")
 		return native.get("ok",false)
 	var parsed: Dictionary = world._parse_enhancement_target(reference)
 	var item_name: String = str(parsed.name)
@@ -163,7 +163,7 @@ static func drop(world: Node, reference: String, requested_position: Vector2, co
 		world.next_item_instance_id=split_id+1
 	elif not id.is_empty(): world.item_instances.erase(id)
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	world._update_hud()
+	world._update_hud("inventory_ground_transfer.drop")
 	world._save_game(true)
 	world.hud.show_message("%s %d개를 바닥에 내려놓았습니다" % [item_name,count])
 	return true

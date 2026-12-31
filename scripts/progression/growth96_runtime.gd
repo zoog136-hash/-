@@ -74,7 +74,7 @@ func install_source(path: String) -> Dictionary:
 	if not error.is_empty(): problem = error
 	save_blocked = not problem.is_empty()
 	_rebuild()
-	if world != null: world._invalidate_equipment_static(); world._update_hud()
+	if world != null: world._invalidate_equipment_static(); world._update_hud("growth96_runtime.install_source")
 	if save_blocked: return fail("원본 정의는 설치했지만 저장 보호는 유지됩니다. 정상 저장을 다시 불러와 주세요. " + problem)
 	return {"ok":true,"message":"원본 정의를 연결했습니다. 아이템이나 수령 기록은 자동 생성하지 않았습니다."}
 
@@ -239,7 +239,7 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	if result != OK: busy = false; return fail("저장하지 못했습니다. 아이템은 그대로 있습니다.")
 	state = next; world.inventory = inventory
 	if changes.has("item_instances"): world.item_instances = changes.item_instances
-	_rebuild(); world._invalidate_equipment_static(); world._update_hud()
+	_rebuild(); world._invalidate_equipment_static(); world._update_hud("growth96_runtime.execute")
 	busy = false
 	return {"ok":true,"message":"적용했습니다.","revision":int(state.revision)}
 

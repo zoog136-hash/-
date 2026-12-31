@@ -467,7 +467,7 @@ func expand_slot(request: Dictionary) -> Dictionary:
 	next["last_slot_receipt"] = {"at":now(),"kind":current.kind,"cost":current.cost,"amount":current.amount,"purchase_id":current.purchase_id}
 	if world._save_game(true,{"inventory":inventory,KEY:next}) != OK:
 		busy = false; return fail("저장 실패 · 다이아와 슬롯을 보존했습니다")
-	state = next; world.inventory = inventory; busy = false; world._update_hud()
+	state = next; world.inventory = inventory; busy = false; world._update_hud("death.expand_slot")
 	return {"ok":true,"message":"복구 슬롯을 확장했습니다"}
 
 ## UITextData_Korean 10962: the adena recovery returns 70 % of the lost
@@ -563,7 +563,7 @@ func recover(request: Dictionary) -> Dictionary:
 		world.consumable_service.import_state(fields.consumable_state)
 		fields.erase("consumable_state")
 	_publish(fields); busy = false
-	world._update_hud()
+	world._update_hud("death.recover")
 	_refresh_alarm()
 	return {"ok":true,"message":"복구했습니다"}
 
@@ -636,7 +636,7 @@ func resurrect() -> Dictionary:
 	_popup_serial += 1
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
-	world._update_hud()
+	world._update_hud("death.resurrect")
 	return {"ok":true,"message":"%s에서 부활했습니다" % (str(restarted.get("reason","")).trim_suffix("로 귀환했습니다.") if restarted.get("ok",false) else "현재 지역 시작 지점")}
 
 func _publish(fields: Dictionary) -> void:

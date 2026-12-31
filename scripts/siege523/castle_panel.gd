@@ -82,6 +82,6 @@ func _offer(id: int, mine: bool) -> void:
 			var result: Dictionary = shop.buy(id,1,shop.Delivery.BAG_OR_BOX)
 			# The runtime's own words: they name the 보관함 when the bag is full.
 			hud.show_message(str(result.get("reason","구매했습니다")))
-			hud.get_parent()._update_hud()
+			hud.get_parent()._update_hud("castle_panel._offer")
 			hud.refresh_inventory(hud.get_parent().inventory)
 			if is_inside_tree(): refresh()))

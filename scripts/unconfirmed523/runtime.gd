@@ -515,7 +515,7 @@ func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) 
 	_held_consumption.clear()
 	_prepared_rewards.clear()
 	rebuild()
-	world._update_hud()
+	world.publish_bag_change_hud("unconfirmed523._publish")
 	world.hud.refresh_inventory(world.inventory)
 	return {"ok":true,"revision":state.revision,"rewards":rewards.duplicate(true),"assumptions":assumptions.duplicate(true)}
 
@@ -617,7 +617,7 @@ func _apply_prepared_state(staged: Dictionary) -> void:
 	busy = false
 	_prepared_rewards.clear()
 	rebuild()
-	world._update_hud()
+	world._update_hud("unconfirmed523._apply_prepared_state")
 	world.hud.refresh_inventory(world.inventory)
 
 func _pass_reward_available(pass_id: int, ctx: Dictionary) -> String:

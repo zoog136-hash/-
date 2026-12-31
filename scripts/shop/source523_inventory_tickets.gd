@@ -422,7 +422,7 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 	# The full publication already invalidates/reconciles card-derived stats
 	# and synchronously updates gameplay speed. Only bag presentation batches.
 	measure=HITCH.now()
-	var publish:Callable=runtime.world._update_hud
+	var publish:Callable=runtime.world._update_hud.bind("source523_inventory_tickets.use_ticket")
 	if prepared.category!=SKILL_BOOKS and runtime.world.has_method("publish_drawn_cards_hud"):
 		publish=runtime.world.publish_drawn_cards_hud.bind(results.any(func(result:Dictionary) -> bool:return result.get("new",true)))
 	if runtime.world.hud.has_method("publish_committed_ticket_hud"):

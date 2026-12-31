@@ -172,6 +172,6 @@ func use(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
  catalog.learned=learned.learned.duplicate(true);catalog.revision+=1
  world.original_skills.refresh_buffs_after_learning(key)
  world.deferred_save.cancel();world._refresh_speed_modifiers()
- world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
+ world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud("quest_skillbooks523.use")
  world.hud.show_message(str(skill.name)+" 원본 학습 완료 · 실행 대기" if learning_only else str(skill.name)+" 습득 · 원본 주문 #"+str(int(spec.spell_class_id)))
  return {"handled":true,"ok":true,"saved":true,"consumed":1,"local_skill_id":key,"physical_id":physical_id,"learning_only":learning_only,"execution_allowed":not learning_only}

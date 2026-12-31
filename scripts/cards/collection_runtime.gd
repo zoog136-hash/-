@@ -493,7 +493,7 @@ func apply_policy(values: Dictionary, context: Variant=null) -> Dictionary:
 	if result!=OK:
 		import_policy(before);set_source_server_context(before_context);world.hp=before_hp;world.mp=before_mp;world._invalidate_equipment_static()
 		return {"ok":false,"error":"저장 실패 · 이전 규칙 유지"}
-	world._update_hud()
+	world._update_hud("collection_runtime.apply_policy")
 	return {"ok":true}
 
 func death_damage_bonus() -> int:return int(round(bonus("death:flat")*float(policy_values.death_damage_per_point))) if estimated() else 0

@@ -59,5 +59,5 @@ static func cancel(world: Node,groups: Array)->int:
 			if (group is int or group is float) and float(group)==float(source.get("BuffGroupID",-1)):matching=true
 		if matching:
 			world.active_item_buffs.erase(key);removed+=1
-	if removed>0:world._refresh_speed_modifiers();world._update_hud()
+	if removed>0:world._refresh_speed_modifiers();world._update_hud("quest_regen523.cancel")
 	return removed

@@ -48,7 +48,8 @@ class Host extends Node2D:
  func _invalidate_equipment_static() -> void:pass
  func _effective_max_hp() -> int:return 10000
  func _effective_max_mp() -> int:return 10000
- func _update_hud() -> void:pass
+ func _update_hud(_by: String = "outside") -> void:pass
+ func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
  func _world_to_cell(point: Vector2) -> Vector2i:return Vector2i(point/32)
  func _has_line_of_sight_world(_a: Vector2,_b: Vector2) -> bool:return true
  func _stat_step_bonus(value: int,baseline: int,step: float) -> int:return int(floor((value-baseline)/step))

@@ -19,6 +19,7 @@ func hud_counts() -> Dictionary:
 	return {"full_hud_refreshes":full_hud_refreshes, "equipment_syncs":equipment_syncs,
 		"character_snapshots":character_snapshots, "max_hp_queries":max_hp_queries, "max_mp_queries":max_mp_queries}
 
+func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 func _update_hud(by: String = "outside") -> void:
 	full_hud_refreshes += 1
 	super._update_hud(by)

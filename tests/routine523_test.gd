@@ -39,7 +39,8 @@ class FakeWorld extends Node:
 		return OK
 	func _catalog_item_from_source_id(_id: String) -> Dictionary: return {}
 	func _request_deferred_save() -> void: pass
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 
 func check(ok: bool, label: String) -> void:
 	if not ok: failures.append(label)

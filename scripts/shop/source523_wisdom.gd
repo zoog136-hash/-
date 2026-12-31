@@ -89,8 +89,8 @@ static func try_use(world,name: String) -> bool:
 	if world._save_game(true)!=OK:
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[name]=count;world.active_item_buffs=old_buffs;world.item_use_cooldowns=old_cooldowns
-		world._update_hud();world.hud.show_message("지혜 물약 저장 실패 · 물약·버프 보존");return true
-	world._update_hud();world.hud.show_message(str(spec.name)+" 사용 · "+str(spec.origin))
+		world._update_hud("source523_wisdom.try_use");world.hud.show_message("지혜 물약 저장 실패 · 물약·버프 보존");return true
+	world._update_hud("source523_wisdom.try_use");world.hud.show_message(str(spec.name)+" 사용 · "+str(spec.origin))
 	return true
 
 static func clear_on_death(world) -> void:

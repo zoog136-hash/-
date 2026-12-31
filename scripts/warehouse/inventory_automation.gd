@@ -530,7 +530,7 @@ func commit_plan(plan: Dictionary) -> Dictionary:
 	var cart: Array = plan.cart.duplicate(true)
 	var problem: String = _move_parts(plan.get("splits",[]),cart)
 	if arriving or not plan.get("splits",[]).is_empty(): STACK.fold_warehouse(world)
-	world._update_hud()
+	world.publish_bag_change_hud("inventory_automation.commit_plan")
 	world.hud.refresh_inventory(world.inventory)
 	world.hud.append_log("자동 정비 · %d항목 · +%d 아데나" % [cart.size(),int(plan.payment)])
 	world.hud.show_message("자동 처리 완료 · %d항목%s" % [cart.size()," · "+problem if not problem.is_empty() else ""])

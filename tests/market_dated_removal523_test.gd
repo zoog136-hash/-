@@ -195,7 +195,8 @@ class CashHost extends Node:
 		return OK
 	func _request_general_save() -> void: pass
 	func _queue_inventory_hud_refresh() -> void: pass
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 
 func _init() -> void: call_deferred("_run")
 

@@ -170,7 +170,7 @@ func _use_held(held: Dictionary, description: String, use: Callable) -> Dictiona
 		var result: Dictionary=use.call()
 		_message(str(result.get("message",result.get("reason",""))))
 		if result.get("ok",false):
-			world()._update_hud()
+			world()._update_hud("source_main_half_elixir_window._use_held")
 			hud().refresh_inventory(world().inventory)
 		refresh())
 	return {"ok":true,"quoted":"held","uid":held.uid}
@@ -361,7 +361,7 @@ func _use_dose(id: String, count: int) -> Dictionary:
 		else _runtime().execute(_runtime().request("charge",id,clampi(count,1,100)))
 	_message(str(result.get("message",result.get("reason",""))))
 	if result.get("ok",false):
-		world()._update_hud()
+		world()._update_hud("source_main_half_elixir_window._use_dose")
 		hud().refresh_inventory(world().inventory)
 	refresh()
 	return result

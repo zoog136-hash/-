@@ -143,11 +143,14 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 			host.inventory=staged.inventory
 			host.item_instances=staged.item_instances
 			host.next_item_instance_id=staged.next_item_instance_id
-			host._invalidate_equipment_static()
 		return status
 
-	func _update_hud() -> void:
-		host._update_hud()
+	func _update_hud(by: String = "outside") -> void:
+		host._invalidate_equipment_static()
+		host._update_hud(by)
+
+	func publish_bag_change_hud(by: String) -> void:
+		host.publish_bag_change_hud(by)
 
 static func commit(world: Node, item: String, rewards: Array, count: int) -> Dictionary:
 	if count==1 and not world.has_method("_save_game_durable"):return Cash.open(world,item,rewards)

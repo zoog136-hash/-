@@ -61,7 +61,8 @@ class Host extends Node:
 		if fail_save: return ERR_CANT_CREATE
 		saves.append(overrides.duplicate(true))
 		return OK
-	func _update_hud() -> void: pass
+	func _update_hud(_by: String = "outside") -> void: pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	var invalidated: int = 0
 	func _invalidate_equipment_static() -> void: invalidated += 1
 

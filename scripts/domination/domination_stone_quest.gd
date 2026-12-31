@@ -150,7 +150,7 @@ static func claim(runtime: Object) -> Dictionary:
 	world.item_instances = issued.overrides.item_instances
 	SUPPLY.note_committed_acquisitions(world,issued.acquired_classes)
 	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud("domination_stone_quest.claim")
 	return {"ok":true,"title":str(quest.title),"rewards":grants}
 
 static func _fail(message: String) -> Dictionary:

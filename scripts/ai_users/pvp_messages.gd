@@ -187,7 +187,7 @@ func mock(id: String, at: int, global_mockery: bool, cost: int) -> Dictionary:
 	else: w.gold = int(offer.changes.gold)
 	w.deferred_save.cancel()
 	if offer.gems and w.hud.has_method("refresh_inventory"): w.hud.refresh_inventory(w.inventory)
-	w._update_hud()
+	w._update_hud("pvp_messages.mock")
 	var name: String = str(offer.record.name)
 	var said: Dictionary = message(service().PLAYER, 2)
 	w.hud.append_log("%s · %s · %s %d" % [SOURCE.words(20573, "상대방 조롱"), name, TELEPORT.DIAMOND if offer.gems else "아데나", offer.cost])

@@ -10,7 +10,8 @@ class Host extends Fixture.Host:
 	var active_skill_buffs: Dictionary={}
 	var option_awakening
 	var hud_updates: int=0
-	func _update_hud() -> void:hud_updates+=1
+	func _update_hud(_by: String = "outside") -> void:hud_updates+=1
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 class Messages extends Node:
 	var message: String=""
 	var refreshes: int=0

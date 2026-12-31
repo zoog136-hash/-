@@ -67,7 +67,8 @@ class World extends Node:
 	var path: String
 	func save_path() -> String:return path
 	func _check_level_up(_quiet: bool) -> void:pass
-	func _update_hud() -> void:pass
+	func _update_hud(_by: String = "outside") -> void:pass
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 	func _refresh_inventory_hud() -> void:pass
 	func _refresh_combat_hud() -> void:pass
 	func _save_game(_quiet: bool,staged: Dictionary) -> Error:

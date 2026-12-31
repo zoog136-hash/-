@@ -426,7 +426,7 @@ static func _use_alignment(world: Node, use: Dictionary) -> Dictionary:
 	# step its damage only.
 	if stages != null:
 		if stages.stage() == held[0]: stages.publish_weapon_step(held[1])
-		else: world._update_hud()
+		else: world._update_hud("original_item_uses523._use_alignment")
 	result["message"] = "%s · 성향치 %+d (%s)" % [_named(use), after - before, users.STATE.alignment_label(after)]
 	return result
 

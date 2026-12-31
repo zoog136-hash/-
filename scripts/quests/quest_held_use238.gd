@@ -50,7 +50,8 @@ class View extends Node:
 	func _source_hp_potion_committed(amount: int) -> void:host._source_hp_potion_committed(amount)
 	func _refresh_speed_modifiers() -> void:host._refresh_speed_modifiers()
 	func speed_buff_outranked(source: Variant) -> bool:return host.speed_buff_outranked(source)
-	func _update_hud() -> void:host._update_hud()
+	func _update_hud(by: String = "outside") -> void:host._update_hud(by)
+	func publish_bag_change_hud(by: String = "outside") -> void: host.publish_bag_change_hud(by)
 	func _find_catalog_item_record(name_value: String) -> Dictionary:return host._find_catalog_item_record(name_value)
 	func _catalog_item_from_source_id(id: String) -> Dictionary:return host._catalog_item_from_source_id(id)
 	func _expected_bag() -> Dictionary:

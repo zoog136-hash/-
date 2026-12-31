@@ -67,7 +67,8 @@ class Host extends Node:
 		return ERR_INVALID_DATA if refuse else OK
 	func _request_general_save() -> void: general_requests += 1
 	func _queue_inventory_hud_refresh() -> void: bag_refreshes += 1
-	func _update_hud() -> void: full_publishes += 1
+	func _update_hud(_by: String = "outside") -> void: full_publishes += 1
+	func publish_bag_change_hud(by: String = "outside") -> void: _update_hud(by)
 
 func check(value: bool, label: String) -> void:
 	checks += 1

@@ -166,7 +166,7 @@ func attempt(identity: String, selected: Dictionary, expected_revision: int, ope
 	progress=next; rng.state=staged.state;world.gold-=paid_gold
 	world.card_draw_fusion.import_state(cards);world.set("equipment_records_dirty",true);world.set("equipment_effects_dirty",true)
 	_effect_stage=-1;busy=false
-	if world.has_method("_update_hud"):world.call_deferred("_update_hud")
+	if world.has_method("_update_hud"):world.call_deferred("_update_hud", "halphas_star_enchant_runtime.attempt")
 	return {"ok":true,"success":success,"level":int(progress.level),"consumed_gold":paid_gold,"consumed_cards":paid_cards,"estimated":true}
 func active() -> bool:
 	return world!=null and not save_blocked and int(progress.level)>0 and technical_problem().is_empty() and world.card_draw_fusion.owned.get(CATEGORY,{}).get(IDENTITY,false)==true and Cards.card_id(world.equipped_catalog.get(CATEGORY,{}))==IDENTITY

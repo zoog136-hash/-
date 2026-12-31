@@ -77,6 +77,6 @@ static func take(world: Node, npc: Dictionary, buff: int) -> bool:
 	world.active_item_buffs[title] = value
 	world.hud.show_message("%s · %s" % [title, world._format_seconds_short(seconds)])
 	world.hud.append_log("%s에게 %s 버프를 받았습니다" % [str(npc.get("name", "카르엔")), title])
-	world._update_hud()
+	world._update_hud("required_buff523.take")
 	world._request_play_save()
 	return true

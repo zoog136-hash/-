@@ -240,7 +240,7 @@ func _show_change() -> void:
 	world.mp = mini(int(world.mp), int(world._effective_max_mp()))
 	if world.get("hud") != null:
 		world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world._update_hud("domination_stone_runtime._show_change")
 
 ## The set of the three equipped stones: {active, set_id, name, title, grade,
 ## entries, desc, kinds} — a set needs one kind in all three slots; its grade

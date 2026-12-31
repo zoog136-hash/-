@@ -125,7 +125,7 @@ static func commit(world: Node,quote: Dictionary)->Dictionary:
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.consumable_service.import_state(payload.consumable_state);world.item_use_cooldowns=payload.item_use_cooldowns
 	# Existing valid-load behavior clears these transient player statuses too.
 	# No persisted source DOT/curse namespace is inferred or erased by name.
-	world.player.clear_poison();world.deferred_save.cancel();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
+	world.player.clear_poison();world.deferred_save.cancel();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud("quest_cure310.commit")
 	var result: Dictionary={"ok":true,"saved":true,"handled":true,"consumed":1,"physical_id":str(quote.physical_id),"source_item_class_id":310,"source_buff_class_id":27,"cleared_owner":"Player.clear_poison","message":"원본 해독제 · 기존 플레이어 독 해제"}
 	result["source_use_context"]={"original_item":NATIVE_FIELDS.full(quote.record).get("source_original_item",{}).duplicate(true),"source_definition_archive":preload("res://scripts/resources/current523_definition_rows.gd").identity(),"physical_id":str(quote.physical_id),"effect_sprite_id":192,"commit_key":JSON.stringify([KIND,quote.get("base_stamp","")]).sha256_text(),"visual_dispatch_owner":"quest_cure310.perform","visual_dispatch_attempted":false,"render_observed":false}
 	return result

@@ -69,7 +69,7 @@ static func use(world: Node, saved: Dictionary) -> bool:
 		world.hud.show_message("회복 저장 실패 · 원본 수량·HP·추첨 상태 보존");return true
 	world.inventory=inventory;world.item_use_cooldowns=cooldowns;world.hp=hp
 	world._source_hp_potion_committed(healed)
-	world.hud.refresh_inventory(world.inventory);world._update_hud()
+	world.hud.refresh_inventory(world.inventory);world._update_hud("quest_hp233_use.use")
 	world.hud.show_message("%s 사용 · HP %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),hp-old_hp])
 	var sprite: int=int(details.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player,D.item_definition(record).get("original_item",{}))

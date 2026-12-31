@@ -909,7 +909,7 @@ func purchase(amount: int, id: int) -> Dictionary:
 	var result: Dictionary=world.get("source_shop").call("buy",id,amount,Runtime.Delivery.BAG_OR_BOX)
 	last_purchase=result
 	if result.get("ok",false):
-		world.call("_update_hud")
+		world.publish_bag_change_hud("source_main_shop_window.purchase")
 		hud.call("refresh_inventory",world.get("inventory"))
 	refresh()
 	if not _show_receipt(hud,world.get("source_shop"),result):
@@ -1087,7 +1087,7 @@ func _publish_claims() -> void:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
 	var world: Object=hud.get_parent()
-	world.call("_update_hud")
+	world.publish_bag_change_hud("source_main_shop_window._publish_claims")
 	hud.call("refresh_inventory",world.get("inventory"))
 
 func _ignore() -> Dictionary:

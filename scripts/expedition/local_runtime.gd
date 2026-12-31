@@ -178,7 +178,7 @@ func exchange_diamonds(amount:int)->Dictionary:
 	if not _backup_before_first_start():return _fail("저장하지 못해 교환하지 않았습니다")
 	var next:Dictionary=state.duplicate(true);next.local_diamonds=diamond_balance()+amount;next.revision=int(next.revision)+1
 	if not _commit(next,{"gold":int(world.gold)-cost}):return _fail(last_error)
-	world.gold-=cost;world.call_deferred("_update_hud")
+	world.gold-=cost;world.call_deferred("_update_hud", "expedition.exchange_diamonds")
 	return {"ok":true,"message":"다이아 %d개 교환 · 아데나 %d 소모"%[amount,cost]}
 
 func buff_options(deck: int) -> Array:
@@ -283,7 +283,7 @@ func start(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionary:
 		job.sim.next_potion = int(job.sim.potion_interval)
 	next.rng_state = str(rng.state); next.jobs.append(job); next.attempts[p.deck] = int(next.attempts.get(p.deck, 0))+1
 	if not _commit(next, {"gold": int(world.gold)-int(p.cost)}): return _fail(last_error)
-	world.gold -= int(p.cost); world.call_deferred("_update_hud")
+	world.gold -= int(p.cost); world.call_deferred("_update_hud", "expedition.start")
 	return {"ok": true, "cost": int(p.cost), "message": "출발했습니다"}
 
 func tick(delta: float) -> void:
@@ -351,7 +351,7 @@ func resurrect(job_id: int) -> Dictionary:
 		job.sim.resurrections = int(job.sim.resurrections)+1; job.sim.last_wall = now(); job.status = "completed" if job.remaining == 0 else "running"
 		next.revision = int(next.revision)+1
 		if not _commit(next, {"gold": int(world.gold)-int(offer.adena)}): return _fail(last_error)
-		world.gold -= int(offer.adena); world.call_deferred("_update_hud")
+		world.gold -= int(offer.adena); world.call_deferred("_update_hud", "expedition.resurrect")
 		return {"ok": true, "message": "부활 완료 · 파견 다이아 50 소모" if offer.dispatch else "부활 완료 · 아데나 %d 소모" % int(offer.adena)}
 	return _fail("해당 탐험이 없습니다.")
 
@@ -412,7 +412,7 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 	next.jobs = next.jobs.filter(func(r: Dictionary) -> bool: return int(r.id) != job_id)
 	next.receipts[str(job_id)] = receipt; next.revision = int(next.revision)+1
 	if not _commit(next, {"card_skill_awakening": skill.state}): return _fail(last_error)
-	world.skill_awakening.progress = skill.state; world.equipment_records_dirty = true; world.call_deferred("_update_hud")
+	world.skill_awakening.progress = skill.state; world.equipment_records_dirty = true; world.call_deferred("_update_hud", "expedition.claim")
 	return {"ok": true, "message": "중단 보상 수령 완료 · 회수율 %.1f%%" % (float(job.sim.policy.abort_recovery_permyriad)/100.0) if abort else "완주 보상 수령 완료", "receipt": receipt}
 
 func storage_view(include_box_actions:bool=true) -> Array:
@@ -467,7 +467,7 @@ func open_box(key: String, expected_revision: int = -1, from_inventory: String =
 	next.rng_state = str(rng.state); next.revision = int(next.revision)+1
 	if not _commit(next, overrides): return _fail(last_error)
 	if overrides.has("inventory"): world.inventory = overrides.inventory
-	world.call_deferred("_update_hud")
+	world.call_deferred("_update_hud", "expedition.open_box")
 	return {"ok": true, "message": "상자 1개를 열었습니다 · 보상 %d번 추첨" % draws, "candidate": outcomes[0], "candidates": outcomes}
 
 func _reward_provider() -> Variant:
@@ -554,7 +554,7 @@ func _inventory_handoff(key:String,item_name:String) -> Dictionary:
 	world.inventory=bag
 	if overrides.has("item_instances"):world.item_instances=overrides.item_instances
 	if overrides.has("gold"):world.gold=int(overrides.gold)
-	world.call_deferred("_update_hud")
+	world.call_deferred("_update_hud", "expedition._inventory_handoff")
 	return {"ok":true,"message":"원본 ID·축복을 확인해 기존 아이템 기능으로 연결했습니다: "+destination,"native_handoff":true}
 
 func receive_card(key:String,item_name:String)->Dictionary:
@@ -585,7 +585,7 @@ func receive_card(key:String,item_name:String)->Dictionary:
 	var next:Dictionary=state.duplicate(true);next.revision=int(next.revision)+1
 	if not _commit(next,{"inventory":bag,"card_draw_fusion":staged.export_state()}):return _fail(last_error)
 	world.inventory=bag;world.card_draw_fusion.import_state(staged.export_state())
-	world.call_deferred("_update_hud")
+	world.call_deferred("_update_hud", "expedition.receive_card")
 	return {"ok":true,"message":"원본 지정 카드 수령: "+str(record.name),"identity":CARDS.card_id(record)}
 
 func inventory_activation(item_name:String) -> Dictionary:
@@ -780,7 +780,7 @@ func _publish_withdraw(next: Dictionary,overrides: Dictionary) -> Dictionary:
 	ITEMS.note_committed_acquisitions(world,_withdraw_acquired)
 	_withdraw_acquired={}
 	install_inventory_definitions()
-	world.call_deferred("_update_hud")
+	world.call_deferred("_update_hud", "expedition._publish_withdraw")
 	return {"ok":true,"message":"인벤토리 수령 완료"}
 
 func _can_withdraw() -> bool:

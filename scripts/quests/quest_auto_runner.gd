@@ -414,7 +414,7 @@ func complete(world: Node, ids: Array[String]) -> bool:
 	for id: String in completed: failures.erase(id)
 	last_completed = completed.duplicate()
 	world.deferred_save.cancel()
-	if world.level != int(before_growth.level) or card_candidate != null: world._update_hud()
+	if world.level != int(before_growth.level) or card_candidate != null: world._update_hud("quest_auto_runner.complete")
 	else:
 		world._refresh_inventory_hud()
 		world._refresh_combat_hud()

@@ -303,7 +303,7 @@ func _claim(ids: Array) -> Dictionary:
 	SUPPLY.note_committed_acquisitions(world,acquisitions)
 	var hud: Variant = world.get("hud")
 	if hud != null and is_instance_valid(hud) and hud.has_method("refresh_inventory"): hud.refresh_inventory(world.inventory)
-	if world.has_method("_update_hud"): world._update_hud()
+	if world.has_method("publish_bag_change_hud"): world.publish_bag_change_hud("routine523_runtime._claim")
 	return {"ok":true,"claimed":ids.duplicate(),"items":grants,"coins":coins,"blessing":blessing,"detail":"미션 보상 %d건 수령" % ids.size()}
 
 static func _refuse(message: String) -> Dictionary:

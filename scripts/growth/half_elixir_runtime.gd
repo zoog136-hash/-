@@ -301,7 +301,7 @@ func execute(command: Dictionary) -> Dictionary:
 	accept(next)
 	rolls.erase(command.nonce)
 	world.hp = mini(world.hp, world._effective_max_hp())
-	world._update_hud()
+	world._update_hud("half_elixir_runtime.execute")
 	return result
 
 func effects() -> Array:
