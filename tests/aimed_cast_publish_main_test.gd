@@ -95,6 +95,7 @@ func run() -> void:
 		if str(record.get("mode", "")) not in MODES: continue
 		var skill: Dictionary = skills.catalog.resolve(record)
 		if SERVICE.is_area_cast(skill) and not SERVICE._targeted_area(skill): continue
+		if not skill.has("cast_time") or not skill.has("range"): continue # not usable without its original row
 		for item: String in skill.get("items", {}): world.inventory[item] = 50
 		var label: String = str(skill.get("name"))
 		match cast(skill, label):
