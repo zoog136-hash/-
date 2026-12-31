@@ -458,6 +458,7 @@ CHECKS = [
     ('original_item_book_controls_main_test', []),
     ('craft_collection_register_main_test', []),
     ('angling_removed_main_test', []),
+    ('angling_quests_main_test', []),
     ('symbol_option_row_order_test', []),
     ('original_ui_card_collection_search_test', []),
     ('original_ui_card_grid_virtual_test', []),
@@ -1667,6 +1668,7 @@ ISOLATED_CHECKS = frozenset({
     'original_item_book_controls_main_test',
     'craft_collection_register_main_test',
     'angling_removed_main_test',
+    'angling_quests_main_test',
     'crafted_item_uses_main_test',
     # Requires an empty profile and reloads its own save.
     'domination_dismantle_main_test',
@@ -3298,6 +3300,7 @@ def main():
                       'original_item_book_controls_main_test':'ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT',
                       'craft_collection_register_main_test':'CRAFT_COLLECTION_REGISTER_MAIN_RESULT',
                       'angling_removed_main_test':'ANGLING_REMOVED_MAIN_RESULT',
+                      'angling_quests_main_test':'ANGLING_QUESTS_MAIN_RESULT',
                       'symbol_option_row_order_test':'SYMBOL_OPTION_ROW_ORDER_RESULT',
                       'original_ui_card_collection_search_test':'ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT',
                       'original_ui_card_grid_virtual_test':'ORIGINAL_UI_CARD_GRID_VIRTUAL_RESULT',

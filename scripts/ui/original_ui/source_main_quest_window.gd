@@ -35,6 +35,7 @@ const GrowthRows=preload("res://scripts/progression/growth96_achievements.gd")
 const QuestSource=preload("res://scripts/quests/source_quest523.gd")
 const ORIM_GOALS=preload("res://scripts/orim523/orim523_goals.gd")
 const FLAGS=preload("res://scripts/quests/quest_view_flags523.gd")
+const ANGLING=preload("res://scripts/content523/angling_removed523.gd")
 const SERVER_PROFILE=preload("res://scripts/loot/current523_server_profile.gd")
 const CRAFT_APPROX=preload("res://scripts/crafting/patch523_craft_approx.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -345,11 +346,12 @@ func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 ## Whether the original list shows this quest now: a bHideUntilGetReward
 ## row once done, and a ServerLimitSetID only on a
 ## server its ServerLimit rows name (a set without rows: the crafting
-## approximation, KR 1). Unknown IDs stay listed.
+## approximation, KR 1); a fishing 업적 until it is received. Unknown IDs stay listed.
 func _listed(world: Object, quest_id: int, completed: bool) -> bool:
 	var flags: PackedInt32Array=FLAGS.of(quest_id)
 	if flags.is_empty():return true
 	if (flags[2] & FLAGS.HIDE_UNTIL_REWARD)!=0 and not completed:return false
+	if completed and quest_id in ANGLING.ACHIEVEMENT_IDS:return false
 	return flags[3]==0 or _server_allows(world,flags[3])
 
 func _server_allows(world: Object, set_id: int) -> bool:
