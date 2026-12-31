@@ -147,6 +147,7 @@ func screen() -> void:
 	if window.is_open():
 		window._close_requested()
 		await frames(5)
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await reopen()
 	await single("6 closed under the result")
 	await kinds()

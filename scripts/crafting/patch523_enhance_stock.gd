@@ -52,13 +52,15 @@ static func stage_seal_balance(world: Node, name: String, instances: Dictionary)
 	return STACK.stage_grant(record,rest,instances,STACK.LEGACY_PLAIN_ORIGIN,true)
 
 static func select_owned(world: Node, name: String, selected: String, count: int, require_physical: bool=false) -> Dictionary:
-	var ids: Array = world.item_instances.keys()
+	var ids: Array = []
+	for uid: Variant in world.item_instances:
+		var held: Variant = world.item_instances[uid]
+		if held is Dictionary and held.get("name") == name: ids.append(uid)
 	ids.sort()
 	var has_receipts: bool = false
 	var refused: String = ""
 	for uid: String in ids:
-		var entry: Variant = world.item_instances[uid]
-		if not entry is Dictionary or entry.get("name") != name: continue
+		var entry: Dictionary = world.item_instances[uid]
 		var receipted: bool = entry.has(STACK.RECEIPT)
 		var quest_reward: bool = entry.has("quest_reward_receipt")
 		has_receipts = has_receipts or receipted or quest_reward
@@ -169,6 +171,8 @@ static func stage(world: Node, owned: Dictionary, quantity: int) -> Dictionary:
 ## STACK.stage_debit for one roll of a 다중 강화 round, without its check of
 ## every owned item: the round's one save makes that check over the whole
 ## result (_save_game, override_error) and takes the round back if it fails.
+## The use journals are not copied for every roll: `stack_use` is the one row
+## the roll writes (consumable_service.publish_native_stack_use).
 static func _stage_in_round(world: Node, owned: Dictionary, quantity: int) -> Dictionary:
 	var uid: String=str(owned.uid)
 	var proof: Dictionary=STACK.proof(world,uid)
@@ -179,8 +183,7 @@ static func _stage_in_round(world: Node, owned: Dictionary, quantity: int) -> Di
 	if not deadline.is_empty():return {"ok":false,"reason":deadline}
 	var bag: Dictionary=world.inventory.duplicate(true)
 	var instances: Dictionary=world.item_instances.duplicate(false)
-	var state: Dictionary=world.consumable_service.export_state()
-	var ledger: Variant=state.get(STACK.USES,{})
+	var ledger: Variant=world.consumable_service.native_stack_validation_state().get(STACK.USES,{})
 	if not ledger is Dictionary:return {"ok":false,"reason":"원본 물리 사용 장부 형식 보존"}
 	var used: int=int(proof.used)+quantity
 	var remaining: int=int(proof.remaining)-quantity
@@ -191,6 +194,4 @@ static func _stage_in_round(world: Node, owned: Dictionary, quantity: int) -> Di
 		instances[uid]=(instances[uid] as Dictionary).duplicate(true)
 		instances[uid][STACK.QUANTITY]=remaining
 		instances[uid].source_native_stack_used_quantity=used
-	ledger[uid]=STACK.ledger_row(proof,used,remaining)
-	state[STACK.USES]=ledger
-	return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances,"consumable_state":state}}
+	return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances},"stack_use":[uid,STACK.ledger_row(proof,used,remaining)]}

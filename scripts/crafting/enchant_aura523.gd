@@ -163,9 +163,9 @@ static func buff_fraction(world: Node, key: String) -> float:
 ## A timed self buff of an equipment proc (equipment_proc_spell523). It keeps
 ## its time after the item is taken off and is renewed, never added twice.
 ## `immune` names player controls, `groups` original BuffGroup IDs refused
-## while it lasts.
-static func grant(world: Node, key: String, seconds: float, values: Dictionary, immune: Dictionary = {}, groups: Dictionary = {}) -> void:
-	_of(world).buffs["proc|" + key] = {"remaining": seconds, "values": values, "immune": immune, "groups": groups}
+## while it lasts, `held_hp` the HP no hit goes below (held_hp()).
+static func grant(world: Node, key: String, seconds: float, values: Dictionary, immune: Dictionary = {}, groups: Dictionary = {}, held_hp: int = 0) -> void:
+	_of(world).buffs["proc|" + key] = {"remaining": seconds, "values": values, "immune": immune, "groups": groups, "held_hp": held_hp}
 	# The speeds follow on the next tick: a grant can come inside a hit, whose
 	# derived stats are held (world._stat_memo_begin).
 	_of(world)["granted"] = true
@@ -176,6 +176,16 @@ static func _publish_immunity(world: Node) -> void:
 	var kinds: Dictionary = {}
 	for buff: Dictionary in _of(world).buffs.values(): kinds.merge(buff.get("immune", {}))
 	world.player.status_immunities = kinds
+
+## The HP a hit of `damage` leaves the player: a running 슈퍼 아머 keeps what they
+## had when it fired. HP already below that (paid for a skill) stays, never rises.
+static func hp_after(world: Node, damage: int) -> int:
+	var left: int = maxi(0, int(world.hp) - damage)
+	var state: Variant = _state.get(world.get_instance_id())
+	if not state is Dictionary or damage <= 0: return left
+	for buff: Dictionary in state.buffs.values():
+		if int(buff.get("held_hp", 0)) > 0 and float(buff.remaining) > 0.0: left = maxi(left, mini(int(world.hp), int(buff.held_hp)))
+	return left
 
 static func blocks_buff_group(world: Node, group: int) -> bool:
 	var state: Variant = _state.get(world.get_instance_id())

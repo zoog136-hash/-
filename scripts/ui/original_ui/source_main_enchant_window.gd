@@ -2484,3 +2484,6 @@ func skip_presentation() -> bool:
 		for player: Variant in _presentation.get("players",[]):Skip.finish(player)
 	else:_screen.skip_presentation()
 	return true
+
+func presentation_scene() -> Variant:
+	return _screen._scene if _screen!=null and _screen.is_open() else _scene

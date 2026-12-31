@@ -395,10 +395,10 @@ func overweight() -> void:
 	check(m.enable_schedule(true,true).ok,"enabled")
 	host.player.set_auto_enabled(true);m.mode_changed(true)
 	m.schedule_started=true
-	# The original limit is above 82% (ConstantData WeightPenaltyLevel2), not 100%.
-	host.weight = 820
-	check(not hunt(m) and host.consumable_service.calls == 0,"82%: hunting continues")
-	host.weight = 821
+	# The limit is above 83% (weight_penalty523), not 100%.
+	host.weight = 830
+	check(not hunt(m) and host.consumable_service.calls == 0,"83%: hunting continues")
+	host.weight = 831
 	host.inventory["HP 물약"] = 0
 	check(hunt(m) and host.consumable_service.calls == 0 and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT and not host.player.auto_enabled,"overweight with nothing to store or sell: CancelByOverWeight, no return")
 	host.player.set_auto_enabled(true);m.mode_changed(true)

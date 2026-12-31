@@ -400,6 +400,10 @@ static func reset_for_test(directory: String, cap: int = CAP_BYTES, echo: bool =
 
 # --- internals ---------------------------------------------------------------
 
+## Told the name of each line that carries memory, after it is stored
+## (memory_map_report.gd note_heap, set by the frame probe).
+static var memory_listener: Callable = Callable()
+
 static func _emit(event: String, stage: String, fields: Dictionary, memory: bool) -> String:
 	_mutex.lock()
 	_start()
@@ -421,6 +425,7 @@ static func _emit(event: String, stage: String, fields: Dictionary, memory: bool
 	_store(line)
 	_mutex.unlock()
 	if _echo: print(PREFIX + line)
+	if memory and memory_listener.is_valid(): memory_listener.call(_clean(stage) + "." + _clean(event) if stage != "-" and not stage.is_empty() else _clean(event))
 	return memory_fields
 
 ## Values never carry spaces, '=' or ':' (keeps lines parseable and keeps the

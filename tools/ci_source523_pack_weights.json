@@ -768,6 +768,7 @@
   "save_path_cost_test": 38.6,
   "save_provenance_trim_test": 37.4,
   "save_record_template_trim_test": 29.8,
+  "reconnect_vitals_main_test": 75.0,
   "save_refusal_recovers_main_test": 38.3,
   "save_snapshot_budget_test": 29.1,
   "save_sync_paths_background_test": 29.0,

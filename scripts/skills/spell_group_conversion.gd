@@ -372,6 +372,32 @@ func owns_source(id:int)->bool:
  for record:Dictionary in world.original_skills.catalog.class_records():
   if source_id(record)==id and world.original_skills.catalog.owned(record):return true
  return false
+## 매직 마스터(에이션트): "발동형 디버프 선택 가능" (DescData 837172). Its four
+## ChildPassiveSpellClassID passives are the 마법사's groups.
+const MAGIC_MASTER:int=47402
+## Why the window's 계열 전환 button cannot open, "" when it can.
+func opening_problem()->String:
+ if problem.is_empty() and world.job_class=='마법사' and not owns_source(MAGIC_MASTER):return '매직 마스터(에이션트)를 배우면 발동 디버프를 고를 수 있습니다.'
+ return problem
+## BuffClass IDs of the chosen debuff's passive (사일런스 101711 → 82721): with
+## 에이션트 and the row's own SpellLearnCheckByID skill learned.
+func chosen_passive_buffs()->Array[int]:
+ var result:Array[int]=[]
+ var group:int=current_group()
+ if world.job_class!='마법사' or group==0 or not owns_source(MAGIC_MASTER):return result
+ var source523:RefCounted=world.original_skills.catalog.source523
+ for entry:Dictionary in source523.spell_rows(MAGIC_MASTER):
+  if str(entry.type.get('Name',''))!='ChildPassiveSpellClassID':continue
+  var child:int=int(entry.bonus.Value)
+  if int(source523.SOURCE_ROWS.row('SpellClass',child).get('SpellGroupID',0))!=group:continue
+  var buffs:Array[int]=[]
+  var learned:bool=true
+  for row:Dictionary in source523.spell_rows(child):
+   match str(row.type.get('Name','')):
+    'BuffClassID':buffs.append(int(row.bonus.Value))
+    'SpellLearnCheckByID':learned=learned and owns_source(int(row.bonus.Value))
+  if learned:result.append_array(buffs)
+ return result
 func allows(record:Dictionary)->bool:
  var id:int=_resolve_source_id(record,true)
  if not members.has(id) or not bool(members[id].IsRequireSpellGroupMastery):return true

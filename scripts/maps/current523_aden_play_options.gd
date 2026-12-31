@@ -1,7 +1,7 @@
 extends RefCounted
 ## Explicit local navigation choice. M raw attributes are never passability.
 const PATH = "user://current523_aden_play.cfg"
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const NONE = "NONE"
 const LEGACY = "TWILIGHT_ADEN_NAVIGATION_V1"
 const SOURCE = "CURRENT523_S32_OWN_ALLOWLIST_V1"

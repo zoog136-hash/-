@@ -68,6 +68,12 @@ static func fingerprint(node: Node, path: String, lines: PackedStringArray) -> v
 	for child: Node in node.get_children():
 		fingerprint(child, path + "/" + str(child.name).get_slice("@", 0), lines)
 
+func settle(window: RefCounted) -> void:
+	for i: int in range(120):
+		if not window.is_open() or not window.skippable():return
+		window.skip_presentation()
+		await process_frame
+
 static func print_of(window: RefCounted) -> Array:
 	var lines := PackedStringArray()
 	if window != null and window.is_open(): fingerprint(window._scene, "root", lines)
@@ -152,10 +158,14 @@ func _run() -> void:
 			window.open_all()
 			await frames(10)
 			open_print = print_of(window)
+			# No tap leaves cards whose reels still turn: settled first, as by a
+			# double tap.
+			await settle(window)
 			window._next()
 			await frames(10)
 			window._next()
 			await frames(10)
+			await settle(window)
 			window._next()
 			await frames(10)
 		check(window == null or not window.is_open(), "draw %d: the window closes" % draw)

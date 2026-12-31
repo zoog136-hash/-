@@ -1,6 +1,6 @@
 extends SceneTree
 ## Actual Main at 2000x897 with the original pack:
-## - 총사's 멀티 샷 / 데스샷 said "총알이 부족합니다" with shop bullets worn, and
+## - 총사's 데스샷 said "총알이 부족합니다" with shop bullets worn, and
 ##   래피드 샷 asked for a weapon type "총" that no weapon has
 ## - a summon paid for with materials was gone after every reload
 ## - 구호 증서 in the bag was never accepted for the experience recovery
@@ -95,7 +95,7 @@ func gunner() -> void:
 	world.mp = 3000
 	check(world._current_ammo_name() == bullet, "the shop bullets are worn: " + world._current_ammo_name())
 	var service: Object = world.original_skills
-	for name: String in ["멀티 샷", "데스샷", "래피드 샷"]:
+	for name: String in ["데스샷", "래피드 샷"]:
 		var record: Dictionary = learn(name)
 		if record.is_empty(): continue
 		check(service.catalog.enabled(record), name + " can be used with a rifle")

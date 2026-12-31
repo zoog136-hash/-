@@ -22,11 +22,14 @@ var reader: RefCounted:
 
 var _by_kind: Dictionary = {}
 var _kinds_of: Dictionary = {}
+## Skill ID -> the strike an evasion opens on its slot (rows evade_stage).
+var _evade_stages: Dictionary = {}
 var _version: int = -1
 ## The lists of the buffs worn lately under one learning state, level and weapon:
 ## a proc's buff that comes and goes in a fight finds its list again.
 var _lists: Dictionary = {}
 var _lists_of: Array = []
+var _chosen: Array = [] # _chosen_debuff of that state
 const LISTS_KEPT := 16
 ## Lists made from the rows (test counter).
 var list_builds: int = 0
@@ -43,6 +46,7 @@ var evade_seconds: float = 0.0
 var last_received: int = 0
 var last_kind: String = "melee"
 var _amplify_options: Dictionary = {}
+var _node_auras: Dictionary = {}
 var _step: String = ""
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
@@ -96,7 +100,7 @@ func _refresh() -> void:
 		var id: String = str(buff.get("skill_id", ""))
 		if id.is_empty(): continue
 		var ids: Array = [int(buff.invoke_buff)] if buff.has("invoke_buff") else _skill_buffs(id, name)
-		if ids.is_empty(): continue
+		if ids.is_empty() and reader.unlinked_invokes(id).is_empty(): continue
 		# A cast buff waits while its skill cannot be used (weapon, level, prerequisite).
 		worn.append([id, buff.has("invoke_buff") or catalog.enabled(catalog.record_for(id)), ids])
 	var weapon: int = catalog.source_weapon_type_id()
@@ -106,23 +110,32 @@ func _refresh() -> void:
 	if known < 0 or state != _lists_of:
 		_lists_of = state
 		_lists.clear()
+		_chosen = _chosen_debuff(weapon)
 	if not _lists.has(worn):
 		if _lists.size() >= LISTS_KEPT: _lists.clear()
 		_lists[worn] = _make_lists(passive, worn, weapon)
 	_kinds_of = _lists[worn][0]
 	_by_kind = _lists[worn][1]
+	_evade_stages = _lists[worn][2]
 
 func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
 	list_builds += 1
 	var catalog = service.catalog
 	var kinds_of: Dictionary = {}
+	var evade_stages: Dictionary = {}
 	var entries: Array = passive.duplicate()
 	for row: Array in worn:
-		for buff_id: int in row[2]:
-			var rows: Array = reader.buff_invokes(buff_id)
+		for rows: Array in row[2].map(func(buff_id: int) -> Array: return reader.buff_invokes(buff_id)) + [reader.unlinked_invokes(row[0])]:
 			for invoke: Dictionary in rows: kinds_of.get_or_add(row[0], {})[str(invoke.kind)] = true
 			if not row[1]: continue
 			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), weapon, []): entries.append(invoke.merged({"skill_id":row[0]}))
+		if row[1] and kinds_of.get(row[0], {}).has("evade_spell"):
+			# The highest owned tier (current_spell stops at the first of 89142 and 56964).
+			var own: int = int(catalog.source523.bindings.get("skills", {}).get(row[0], {}).get("spell_id", 0))
+			var opened: Dictionary = reader.evade_stage(int(catalog.spell_swaps().get(own, own)))
+			if not opened.is_empty(): evade_stages[row[0]] = opened
+	entries.append_array(_switched_auras())
+	entries.append_array(_chosen)
 	# A non-overlap BuffGroup keeps its highest priority, buffs and passives together.
 	var best: Dictionary = {}
 	for invoke: Dictionary in entries:
@@ -141,7 +154,53 @@ func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
 	for index: int in by_kind.get("spell", []).size():
 		var invoke: Dictionary = by_kind.spell[index]
 		if kinds[str(invoke.skill_id)].size() == 2: by_kind.spell[index] = invoke.merged({"against_player":int(invoke.target_kind) == PLAYERS_ONLY})
-	return [kinds_of, by_kind]
+	return [kinds_of, by_kind, evade_stages]
+
+## The debuff a 마법사 chose for 매직 마스터(에이션트) (skill window 디버프).
+func _chosen_debuff(weapon: int) -> Array:
+	var conversion: Variant = service.world.get("spell_group_conversion")
+	if not conversion is RefCounted: return []
+	var result: Array = []
+	for buff_id: int in conversion.chosen_passive_buffs():
+		for invoke: Dictionary in service.catalog.source523.approx_level_rows(reader.buff_invokes(buff_id), int(world.level), weapon, []):
+			result.append(invoke.merged({"skill_id":service.catalog.source523.record_for_spell(conversion.MAGIC_MASTER)}))
+	return result
+
+## The auras of learned ON/OFF skills (original_procs523 "aura"). They are listed
+## while OFF too, so a switch rebuilds nothing; _tick_switched asks for it.
+func _switched_auras() -> Array:
+	var result: Array = []
+	var catalog = service.catalog
+	for id: String in service.ORIGINAL_PROCS.data():
+		var entry: Dictionary = service.ORIGINAL_PROCS.data()[id]
+		if not entry.has("aura") or not catalog.owned(catalog.record_for(id)) or str(catalog.by_id[id].get("trigger", "")) != "aura": continue
+		if not service.original_procs.switches_anyway(catalog.by_id[id]): continue # below its level again
+		if not _node_auras.has(id): _node_auras[id] = _node_aura(int(entry.aura))
+		var aura: Dictionary = _node_auras[id]
+		if aura.is_empty(): continue
+		aura = aura.merged({"skill_id":id, "switched":true})
+		# RequiredChangeCastGroupSpellClassID: the class's change row counts with
+		# that skill learned only (세인트 크로스(디바인) 41611: 6 s → 4 s).
+		if aura.has("changed") and service.progression._owns(str(aura.changed.learned)):
+			aura.reuse = catalog.source523.source_cast_timing({"row":{"CastDelay":int(aura.reuse * 1000.0)}, "cast_groups":aura.changed.groups}, str(world.job_class)).delay_ms / 1000.0
+		result.append(aura)
+	return result
+
+## The Aura_Spell of an ON buff whose spell only runs a composition node
+## (세인트 크로스 14142 → 118154 → node 874, not in the tables): how often it
+## comes, how far it looks and which class change row shortens it are its own
+## rows; what lands stays the host record's. In a siege it has no target at all
+## (SiegeTargetKind 434 NoOne; the switch 118064 is CannotUseSiegeZone too).
+func _node_aura(option_id: int) -> Dictionary:
+	var rows = service.Catalog.SOURCE523.SOURCE_ROWS
+	var row: Dictionary = rows.row("SpellClass", int(ROWS.option_row(option_id).get("Param1", 0)))
+	if row.is_empty(): return {}
+	var result: Dictionary = {"kind":"aura", "option_id":option_id, "cast_spell":int(row.ID), "nodes":[], "reuse":float(row.CastDelay) / 1000.0, "cells":int(row.TargetAreaRadius)}
+	result["no_siege"] = str(rows.row("TargetKind", int(row.SiegeTargetKindID)).get("Name", "")) == "NoOne"
+	for entry: Dictionary in service.catalog.source523.spell_rows(int(row.ID)):
+		if str(entry.type.get("Name", "")) != "RequiredChangeCastGroupSpellClassID": continue
+		result["changed"] = {"learned":service.catalog.source523.record_for_spell(int(entry.bonus.Value)), "groups":rows.related("SpellChangeCastGroup", "SpellClassID", int(row.ID))}
+	return result
 
 ## BuffClass IDs of a skill's own buff, after the owned tiers replaced the
 ## spell (99841 → 55494 → 55514). Skills run by original_procs523 have theirs.
@@ -413,6 +472,13 @@ func answer(invoke: Dictionary, attacker: TwilightMonster) -> bool:
 	service.counter_depth -= 1
 	return true
 
+## The critical option of the skill that has just evaded this attack, when its
+## chance holds, {} otherwise: 패링 15378 / 15488 (melee), 15428 / 15478 (ranged).
+func critical_evasion(id: String, attacker: TwilightMonster, kind: String) -> Dictionary:
+	for invoke: Dictionary in peek("evade_critical"):
+		if str(invoke.skill_id) == id and _received(invoke, attacker, kind): return invoke if _rolls(invoke) else {}
+	return {}
+
 func _count(invoke: Dictionary) -> void:
 	var key: String = "invoke:%d" % int(invoke.option_id)
 	service.event_counts[key] = int(service.event_counts.get(key, 0)) + 1
@@ -425,6 +491,16 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String) -> void:
 		if not counter.is_empty() and _rolls(counter): answer(counter, attacker)
 	_cast_all("evade_spell", attacker, func(_invoke: Dictionary) -> bool: return true)
 	_cast_all("defence_spell", attacker, func(invoke: Dictionary) -> bool: return bool(invoke.on_evade))
+	if not _evade_stages.is_empty(): _open_evade_stages()
+
+## 추정: the reuse (NextActivateCoolTime) runs from the evasion that opened it.
+func _open_evade_stages() -> void:
+	for id: String in _evade_stages:
+		var stage: Dictionary = _evade_stages[id]
+		var key: String = "evade_stage:%d" % int(stage.spell)
+		if float(world.skill_cooldowns.get(key, 0)) > 0.0: continue
+		world.skill_cooldowns[key] = float(stage.reuse)
+		service._open_stage({"id":id}, int(stage.spell), [], ROWS.SOURCE_ROWS.row("SpellClass", int(stage.spell)).get("IsAuto") != true, float(stage.seconds))
 
 func on_damaged(attacker: TwilightMonster) -> void:
 	begin("answer", "")
@@ -560,8 +636,21 @@ func repeat_area(owner: String, name: String, area: Dictionary) -> void:
 		var timed: Dictionary = reader.plate(int(node.get("effect_spell", node.spell_id)))
 		if not timed.is_empty(): _plates.append({"owner":owner, "buff":name, "area":area, "effect":node, "node":{"spell_id":int(node.spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
 
+## Plates that stay where the target stands (area_bundle523.ground, 칼립소). A cast lays them anew.
+func lay_plates(owner: String, child: Dictionary, target: TwilightMonster) -> void:
+	var at: Vector2 = target.global_position
+	_plates = _plates.filter(func(plate: Dictionary) -> bool: return not (bool(plate.get("ground", false)) and str(plate.owner) == owner))
+	for node: Dictionary in child.plates:
+		var plate: Dictionary = {"owner":owner, "ground":true, "node":node, "at":at, "aimed":weakref(target), "life_id":target.life_id, "age":0.0, "done":1 if bool(node.late) else 0, "map":world.field_map}
+		if node.has("shown_spell"): service.show_row_effect(service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.shown_spell)), at)
+		_plates.append(plate)
+		if not bool(node.late): _pulse(plate)
+
 func _pulse(plate: Dictionary) -> void:
 	plate.done = int(plate.done) + 1
+	if plate.has("ground"):
+		service.AREA_BUNDLE.strike(service, plate)
+		return
 	if plate.has("area"):
 		for victim: TwilightMonster in service.targets({"shape":"self_circle", "radius":float(plate.area.radius), "targets":int(plate.area.limit)}, null):
 			if is_instance_valid(victim) and not victim.dead: service.approx_cast_child(str(plate.owner), plate.effect, victim)
@@ -641,7 +730,55 @@ func _tick_auras(delta: float) -> void:
 		_refresh()
 	for invoke: Dictionary in peek("aura"):
 		var spell: int = int(invoke.cast_spell)
+		if invoke.has("switched"):
+			_tick_switched(invoke, delta)
+			continue
 		_auras[spell] = float(_auras.get(spell, 0.0)) - delta
 		if float(_auras[spell]) > maxf(delta, 0.1) or world._skill_zone_blocked(false): continue
 		_auras[spell] = maxf(1.0, float(invoke.reuse))
 		cast(invoke, null)
+
+## A switched aura comes when its CastDelay is over, moving or standing, with any
+## weapon. InvokeOptionType 38 Param3 1 is "시전 가능한지 체크": not in a village,
+## while no spell can be cast (stun, fear, silence) or over the weight limit,
+## nor by the hero of 오림의 흔적 or on the ground of a running siege.
+## Without a monster in reach nothing is cast and nothing is paid (해석: that
+## check, and NoCastNoTarget on the skill's unused former search row 79022). The
+## CastDelay is a cooldown of its own, so a switch or a map change is no shortcut.
+const LOOK_SECONDS := 0.25
+func _tick_switched(invoke: Dictionary, delta: float) -> void:
+	var spell: int = int(invoke.cast_spell)
+	var id: String = str(invoke.skill_id)
+	if not service.original_procs.is_on(id) or not ready(invoke):
+		_auras.erase(spell)
+		return
+	_auras[spell] = float(_auras.get(spell, 0.0)) - delta
+	if float(_auras[spell]) > 0.0: return
+	_auras[spell] = LOOK_SECONDS
+	if world._skill_zone_blocked(false) or service.cannot_cast_spells() or (bool(invoke.no_siege) and world.ai_users.battle() != null): return
+	var target: TwilightMonster = _nearest_monster(id, int(invoke.cells))
+	if target == null: return
+	var skill: Dictionary = service.catalog.resolve(service.catalog.record_for(id))
+	var items: Dictionary = skill.get("proc_items", {})
+	if not items.is_empty() and not service.original_procs._pay(id, items):
+		service.original_procs._tell_missing({"key":id, "record":skill}, items)
+		_auras[spell] = float(invoke.reuse) # this one is lost, not only late
+		return
+	_auras.erase(spell)
+	world.skill_cooldowns["invoke_spell:%d" % spell] = float(invoke.reuse)
+	_count(invoke)
+	var struck_ones: Array = _monsters_in(id, {"shape":"target_circle", "cells":float(skill.radius) / service.ORIGINAL_PROCS.CELL, "targets":int(skill.targets)}, target)
+	var strike: Dictionary = skill.merged({"shape":"single"}, true)
+	service.original_procs.line_up(struck_ones, func(victim: TwilightMonster) -> void: service._reference_proc_impact(strike, victim))
+
+## TargetKind AttackableNPC: monsters only, in sight of the caster.
+func _monsters_in(id: String, area: Dictionary, target: TwilightMonster = null) -> Array[TwilightMonster]:
+	return service.original_procs._victims({"wave":area.merged({"monsters_only":true}), "at":target.global_position if target != null else Vector2.ZERO, "direction":Vector2.RIGHT, "option":{"skill":service.catalog.record_for(id)}}, target)
+
+## The nearest one a player may also have picked automatically.
+func _nearest_monster(id: String, cells: int) -> TwilightMonster:
+	var nearest: TwilightMonster = null
+	var from: Vector2 = world.player.global_position
+	for monster: TwilightMonster in _monsters_in(id, {"shape":"self_circle", "cells":cells, "targets":MAX_QUEUED}):
+		if monster.permits_auto_selection() and (nearest == null or from.distance_squared_to(monster.global_position) < from.distance_squared_to(nearest.global_position)): nearest = monster
+	return nearest

@@ -13,6 +13,7 @@ extends RefCounted
 ## ItemBonus row order. [] when the definitions are not installed or the item
 ## has no shown option, so callers keep their record fallback.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const FISHING=preload("res://scripts/content523/angling_removed523.gd")
 const TARGET_TABLES: Dictionary={"SpecialResistanceType":"SpecialResistanceType","ElementalResistanceType":"ElementalType"}
 static var _hidden: Dictionary={}
 static var _hidden_generation: int=-1
@@ -57,7 +58,7 @@ static func rows(item_class_id: int) -> Array:
 static func line_of(bonus: Dictionary) -> Dictionary:
 	if bonus.is_empty() or not _whole(bonus.get("BonusTypeID")) or not _whole(bonus.get("Value")):return {}
 	var view: Dictionary=SOURCE.row("UIBonusTypeView",int(bonus.BonusTypeID))
-	if view.is_empty() or view.get("IsShowOnToolTip")!=true:return {}
+	if view.is_empty() or view.get("IsShowOnToolTip")!=true or str(SOURCE.row("BonusType",int(bonus.BonusTypeID)).get("Name","")).begins_with(FISHING.BONUS_PREFIX):return {}
 	var name: String=_desc(view.get("DescID"))
 	if name.is_empty():return {}
 	var application: String=str(SOURCE.row("BonusApplicationType",int(bonus.get("BonusApplicationTypeID",0))).get("Name","")) if _whole(bonus.get("BonusApplicationTypeID")) and int(bonus.BonusApplicationTypeID)>0 else ""

@@ -10,10 +10,11 @@ const AI_USERS = preload("res://scripts/ai_users/ai_user_state.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const MAX_CHARACTERS: int = 13 # TWILIGHT policy, not a Class/AccountSlot row count.
 const DEFAULT_PATH := "user://twilight_v20_save.json"
-const WRITER = preload("res://scripts/skills/save_writer.gd")
+const WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
+const GENDER_CHANGE = preload("res://scripts/characters/gender_change523.gd")
 const JOBS := {1:"기사",2:"요정",3:"마법사",4:"다크엘프",5:"투사",7:"광전사",8:"군주",34:"총사",52:"암흑기사",81:"신성검사",94:"사신",111:"뇌신",142:"마검사"}
 const SHARED := ["warehouse","card_draw_fusion","equipment_collections","card_collection_policy","growth","card_option_awakening","card_skill_awakening","halphas_star_enchant","clan_raid_account523","next_item_instance_id","elixir_craft_fails523"]
 ## Existing gameplay roots cannot be reclassified as unknown shared data.
@@ -694,6 +695,9 @@ static func _stage_save(path: String, payload: Dictionary, compact_consumer: boo
 				if key!="state":record[key]=_copy(prior_record[key])
 			record["state"]=prior_record.state
 			record.initialized=true
+			# Only the paying save of 클래스 성별 변경 stores another sex.
+			var asked: Variant=payload.get("source_visual_context",{}).get("gender_id") if payload.get("source_visual_context") is Dictionary else null
+			if GENDER_CHANGE.stores(str(record.id),int(record.get("gender_id",0)),asked): record.gender_id=int(asked)
 		else:record=prior_record.duplicate(true)
 		characters.append(record)
 	account["characters"]=characters

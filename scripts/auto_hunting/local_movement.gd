@@ -4,7 +4,7 @@ extends RefCounted
 const FIELD = preload("res://scripts/maps/source_map_runtime_field.gd")
 const SOURCE_FIELD = preload("res://scripts/maps/current523_source_field.gd")
 const MAP_TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
-const WRITER = preload("res://scripts/skills/save_writer.gd")
+const WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const BODY = preload("res://scripts/maps/source_body_profile.gd")
 const POLICY_ID = "TWILIGHT_LOCAL_ADEN_V1"
 const MAX_CANDIDATES = 4096

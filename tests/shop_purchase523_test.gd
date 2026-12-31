@@ -369,7 +369,7 @@ func calculator_rules() -> void:
 
 func sources() -> void:
 	var store: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
-	check(store.contains("buy_merchant\",id,amount,Runtime.Delivery.BAG)"), "an NPC 상점 purchase goes straight into the bag (or is refused)")
+	check(store.contains("buy_merchant\",id,amount,Runtime.Delivery.BAG,most)"), "an NPC 상점 purchase goes straight into the bag (or is refused)")
 	check(store.contains("calculator.open(") and store.contains("forward_drag("), "the NPC 상점 uses the original keypad and forwards row drags")
 	var shop: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_shop_window.gd")
 	check(shop.contains("\"buy\",id,amount,Runtime.Delivery.BAG_OR_BOX)") and shop.contains("calculator.open("), "a 유료 상점 purchase uses the keypad and game currency, bag or 보관함")
@@ -820,10 +820,11 @@ func npc_store(world: Node, ctl: Object) -> void:
 			await tap(button_point(window.order.scene.source_nodes[offset]))
 		var queued: Dictionary=window.order.pending
 		if not check(not queued.is_empty() and queued.count==mini(1111,int(queued.limits.maximum)) and world.gold==before,"batch controls obey live capacity"):return
-		world.gold-=1
+		# Another price than the shown one refuses. A changed wallet does not
+		# (shop_while_hunting_main_test).
+		queued.raw=queued.raw.merged({"cost":int(queued.raw.cost)-1},true)
 		await tap(button_point(window.order.scene.source_nodes[35228]))
-		check(not window.last_purchase.ok and world.gold==before-1 and world.inventory[bag_key]==held and window.order.pending.is_empty(),"balance changed before pay rejects ordinary cart")
-		world.gold=before
+		check(not window.last_purchase.ok and window.last_purchase.reason==RUNTIME.CHANGED and world.gold==before and world.inventory[bag_key]==held and window.order.pending.is_empty(),"another price than the shown one rejects the ordinary cart")
 		await tap(button_point(window.weight_max.scene.source_nodes[45872]))
 		await tap(button_point(window._list.content.get_child(index).source_nodes[4444]))
 		var lots: int=window.calculator.selected_lots()
@@ -896,9 +897,36 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	evidence["draw_purchase"] = {"name": bought.get("name", ""), "reason": bought.get("reason", ""), "draws": bought.get("draw_results", []).size(), "diamonds": world.inventory.get("다이아", 0)}
 	check(bought.get("ok", false) and bought.get("draw_results", []).size() >= 1, "the draw offer is bought and drawn: " + str(bought.get("reason", "")))
 	check(world.card_draw_fusion.export_state() != cards_before, "the drawn cards are owned")
+	# As a player: two quick taps turn the cards, they close, then the next
+	# draw at once by touches a frame apart. Each 확인 is taken, each paid once.
+	var drawn: RefCounted = ctl.feature_window("card_gacha_result")
+	if check(drawn != null and drawn.is_open(), "the draw result stands over the shop"):
+		# On 모두 확인.
+		var free: Vector2 = root.get_visible_rect().size * Vector2(0.5, 0.93)
+		for down: bool in [true, false, true, false]:
+			var event := InputEventScreenTouch.new()
+			event.position = free
+			event.pressed = down
+			root.push_input(event, true)
+		await preload("res://tests/support/touch_calm.gd").wait(self)
+		check(drawn.is_open() and not drawn.skippable(), "two quick taps turn every card")
+		drawn._close_requested()
+		await preload("res://tests/support/touch_calm.gd").wait(self)
+		check(not drawn.is_open(), "the result closes")
+		var paid: int = int(world.inventory["다이아"])
+		var price: int = 100000 - paid
+		built = window.get("_cards")
+		await tap(button_point(routable_button(built[at_card])))
+		if check(window.calculator.is_open(), "the shop takes the next touch"):
+			await tap(keypad_point(window.calculator, "Btn_Select"))
+			check(await confirm_sale(self, world.hud), "the second draw is asked once more")
+			for frame: int in 5: await process_frame
+			check(not is_instance_valid(world.hud.get_node_or_null("Root/TwilightConfirmation")) and int(world.inventory["다이아"]) == paid - price and price > 0, "the second draw is paid once (%d, %d)" % [price, paid - int(world.inventory["다이아"])])
 	var stage: Variant = world.hud.get("card_reveal_stage")
 	if is_instance_valid(stage):
 		stage.emit_signal("finished"); stage.queue_free()
+	# The result covers the 상점: a player closes it before the next purchase.
+	if drawn != null and drawn.is_open(): drawn.close()
 	for frame: int in 3: await process_frame
 	world.inventory["다이아"] = saved_diamonds
 	window.set("last_purchase", {})

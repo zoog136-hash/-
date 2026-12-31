@@ -51,6 +51,9 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	FRAME_HITCH.start()
+	# Set softly: an update can run beside the APK's earlier boot log.
+	var boot_log: Script = BOOT_LOG
+	boot_log.set("memory_listener", MEMORY_MAP.note_heap)
 	REPORT.ensure(get_tree())
 	# Priority orders this process group only; deferred work, physics and
 	# other groups are not bounded by this marker. Keep the child on re-entry.
@@ -147,8 +150,15 @@ func _process(_delta: float) -> void:
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
 		fields.merge(MEMORY_MAP.take_slow(), true)
-		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0)
+		# Only for the heartbeat that writes a sample's row.
+		var counts: Dictionary = fields.merged({"tex_mb": int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576,
+			"save_kb": save_kb(host)}) if MEMORY_MAP._task >= 0 else {}
+		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0, "/proc/self/smaps", counts)
 		if not memory.is_empty(): BOOT_LOG.mark("memory_map", memory)
+		MEMORY_MAP.KEPT_DATA.step()
+		# The heap's change since the last heartbeat goes to the window opened in it.
+		var opened: String = REPORT.UI_ACTIONS.take_window()
+		MEMORY_MAP.note_heap("window." + opened if not opened.is_empty() else "play." + map_id)
 		var marked: String = BOOT_LOG.mark("alive", fields)
 		var report_fields: Dictionary = fields
 		if host != null and host.has_method("critical_report_rows"):
@@ -157,8 +167,16 @@ func _process(_delta: float) -> void:
 		REPORT.sample(report_fields, marked)
 		BANDS.close_window(BOOT_LOG.marked_number(marked, "majflt"), OS.get_name() == "Android")
 		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
+		MEMORY_MAP.note_available(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
+
+## The save's size, 0 before the first save: get_size() logs an engine error for
+## a file that is not there.
+static func save_kb(host: Object) -> int:
+	if host == null or not host.has_method("save_path"): return 0
+	var path: String = str(host.save_path())
+	return maxi(FileAccess.get_size(path), 0) / 1024 if FileAccess.file_exists(path) else 0
 
 ## What holds memory, so the next loading screen can name it (MB, counts).
 static func alive_fields(map_id: String) -> Dictionary:
@@ -214,10 +232,33 @@ static func world_fields(world: Node) -> Dictionary:
 	if field is Object and is_instance_valid(field):
 		var chunks: Variant = (field as Object).get("chunk_table")
 		if chunks is Dictionary: fields["field_chunks"] = (chunks as Dictionary).size()
+	fields.merge(owned_rows(world))
 	# Critical effects: struck / spawned / undrawn / screen samples (phone report).
 	if world.has_method("critical_fields"): fields.merge(world.critical_fields(), true)
 	var hud: Variant = world.get("hud")
 	if hud is Object and is_instance_valid(hud): fields["ain_hud"] = ain_hud_field(hud)
+	return fields
+
+## How many rows the bag and the use journals hold: actions that copy or check
+## all of them get slower with them. Counts only, no row is read.
+## use_rows: stacks used since the save was loaded (loading drops most of them);
+## journal_rows: the other journals of consumable_service.gd.
+const JOURNALS: Array[String] = ["source_native_stack_merges", "source_native_stack_partitions", "source_alchemy_item_uses",
+	"source_quest_craft_receipts", "source_monsterbook_grants", "source_skill_book_receipts", "quest_equipment_receipts"]
+
+static func owned_rows(world: Node) -> Dictionary:
+	var fields: Dictionary = {}
+	var items: Variant = world.get("item_instances")
+	if items is Dictionary: fields["bag_rows"] = (items as Dictionary).size()
+	var service: Variant = world.get("consumable_service")
+	if not service is Object or not is_instance_valid(service): return fields
+	var uses: Variant = (service as Object).get("source_native_stack_uses")
+	if uses is Dictionary: fields["use_rows"] = (uses as Dictionary).size()
+	var rows: int = 0
+	for name: String in JOURNALS:
+		var journal: Variant = (service as Object).get(name)
+		if journal is Dictionary or journal is Array: rows += journal.size()
+	fields["journal_rows"] = rows
 	return fields
 
 ## The original HUD 아인하사드 slot (Hud_EinSlot) build result for the phone

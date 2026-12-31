@@ -131,11 +131,13 @@ func coupon_result_routes() -> void:
 			ck(not controller.item_tooltip_is_open() and before==hash_file() and activations==[false],"excluded coupon slot opens no item card and saves nothing "+str([id,activations]))
 			result.close()
 			await frames()
+			await preload("res://tests/support/touch_calm.gd").wait(self)
 			continue
 		ck(controller.item_tooltip_is_open() and controller.item_tooltip().reference==name and before==hash_file() and activations==[true],"slot opens the selected original item without saving "+str([id,activations,controller.item_tooltip().reference,name]))
 		controller.close_item_tooltip()
 		result.close()
 		await frames()
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 
 func item_detail_routes() -> void:
 	var dagger: String=references(DaggerID)[0]

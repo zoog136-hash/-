@@ -211,6 +211,20 @@
     "SpriteAnimation",
     "SpriteAnimationAsset"
    ]
+  },
+  {
+   "report": "not from a report: the sprite groups of 룬 마스터리's pictures (current523_source_effect_selection.gd) and of lasting states (status_pictures523.gd)",
+   "tables": [
+    "SpriteGroupData"
+   ]
+  },
+  {
+   "report": "523.2433 release start (sealed OTA on APK 2368): auto schedule rows and the teleport pictures",
+   "tables": [
+    "AutoScheduleCategory",
+    "AutoScheduleLandTeleport",
+    "TeleportEffect"
+   ]
   }
  ],
  "relations": [
@@ -262,6 +276,15 @@
     [
      "ViewNpcSpellAttack",
      "ID"
+    ]
+   ]
+  },
+  {
+   "report": "523.2433 release start: NpcSpecialResistance.NpcClassID built on the phone",
+   "relations": [
+    [
+     "NpcSpecialResistance",
+     "NpcClassID"
     ]
    ]
   }

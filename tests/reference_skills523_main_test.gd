@@ -86,7 +86,8 @@ func audit_catalog() -> void:
 		bound_fallbacks += int(bindings.has(id))
 		check(int(row.minimum_level) > 0 and not str(row.book_name).is_empty(), "learnable role and book " + str(row.name))
 		if row.activation == "active":
-			check(service.CAST_MODES.has(str(row.mode)) and float(row.cooldown) > 0, "reachable cast mode " + str(row.name))
+			# The original switch rows of 멀티 샷 (17314, 105551) have no reuse time.
+			check(service.CAST_MODES.has(str(row.mode)) and (float(row.cooldown) > 0 or (str(row.mode) == "toggle_proc" and str(row.name) == "멀티 샷")), "reachable cast mode " + str(row.name))
 		else:
 			check(not RULES.can_auto_cast(row), "passive excluded from quickslot auto " + str(row.name))
 		if row.mode == "upgrade":

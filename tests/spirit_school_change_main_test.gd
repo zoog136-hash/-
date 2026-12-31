@@ -65,7 +65,7 @@ func _rules() -> void:
 	var pins: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(layout.INDEX))
 	check(pins.source_manifest_sha256 == layout.COMPLETE.MANIFEST_SHA and pins.compiled_layouts.size() == 2 and pins.compiled_layouts.has(layout.ROW) and pins.compiled_layouts.has(layout.MEMBER),"paid selector and payment row belong to the complete UI")
 	var window_script: Script = SKILL_WINDOW
-	check(window_script.get_script_constant_map().get("GROUP_CONVERSION_JOBS",[]) == ["요정"],"the original 속성 변경 (Btn_Property) is shown to the 요정 again")
+	check(window_script.get_script_constant_map().get("GROUP_CONVERSION_JOBS",[]) == ["요정","마법사"],"the original 속성 변경 (Btn_Property) is shown to the 요정 again, 디버프 to the 마법사 (2026-12-31)")
 	var hud_text: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("func open_spell_group_conversion() -> void:"),"the original button has its own HUD entry")
 	var hud_script: Script = load("res://scripts/ui/renewal_hud.gd")
@@ -316,14 +316,14 @@ func _skill_of(name: String) -> String:
 	return str(BOOK.resolve(BOOK._adapter(world.original_skills.catalog),spec).get("local_skill_id",""))
 
 ## Skill_All -> a real touch on Menu_Button/Btn_Property -> the mounted view.
-func _open_conversion() -> Node:
+func _open_conversion(button: String = "Btn_Property") -> Node:
 	world.hud.open_skills()
 	await frames(6)
 	var ctl: Variant = world.hud.get("original_main_ui_controller")
 	var window: Variant = ctl.get("_skill_window") if is_instance_valid(ctl) else null
 	if window == null or not is_instance_valid(window._scene): return null
 	var area: Control = null
-	for node: Node in window._scene.find_children("Btn_Property","Node2D",true,false):
+	for node: Node in window._scene.find_children(button,"Node2D",true,false):
 		if node.has_meta("source_button") and node.is_visible_in_tree(): area = node.get_meta("source_button")._input_area
 	evidence["property_button_visible"] = area != null
 	if area == null: return null

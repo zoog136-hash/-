@@ -33,6 +33,7 @@ func run() -> void:
 	check(SCRUB.line(skill) == "액티브 · 피해 30+20d9 → 자기 강화 근거리 대미지, 방어력 (8초) · 몬스터에게 적용", "a skill summary names its stats and no decision date: " + SCRUB.line(skill))
 	check(SCRUB.line("대상 약화 [lb]\"taken\"] (3~5초)") == "대상 약화 받는 대미지 (3~5초)", "the escaped list of a rich text too: " + SCRUB.line("대상 약화 [lb]\"taken\"] (3~5초)"))
 	check(SCRUB.body("무기: [\"양손검\", \"창\"]\n이전 명칭: []\n대상: 자신") == "무기: 양손검, 창\n대상: 자신", "a skill text lists its weapons without array marks: " + SCRUB.body("무기: [\"양손검\", \"창\"]\n이전 명칭: []\n대상: 자신"))
+	check(SCRUB.body("대상: 자신\n자기 대상 비용: SpellCost 34번 조건 적용\nCastDelay 2.0초마다 · LightRadius 13 · 표시 반경 160px · 거리는 칸(CastRange / IsAttackRange)") == "대상: 자신\n2.0초마다 · 표시 반경 160px", "table names leave a skill text, the numbers stay")
 	check(SCRUB.line("원본523 ZIP 설치") == "" and SCRUB.line("생성 연출 팩 설치") == "", "installers are developer text")
 	check(SCRUB.line("TWILIGHT 추가 비용 500 아데나") == "추가 비용 500 아데나", "a cost keeps its sentence")
 	check(SCRUB.body("체력 회복제\nres://x.png\n무게 1") == "체력 회복제\n무게 1", "a body keeps the player's lines")

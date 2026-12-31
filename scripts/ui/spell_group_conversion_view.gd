@@ -15,7 +15,7 @@ var dialog:ConfirmationDialog
 var pending:Dictionary={}
 func configure(owner:Node)->void:
  world=owner;name='SpellGroupConversionView'
- var title:=Label.new();title.text='속성 변경';add_child(title)
+ var title:=Label.new();title.text='속성 변경' if world.job_class=='요정' else '디버프 변경';add_child(title)
  choices=OptionButton.new();choices.name='SpellGroupCandidates';choices.custom_minimum_size.y=44;add_child(choices)
  payment=OptionButton.new();payment.name='SpellGroupPayment';payment.custom_minimum_size.y=44
  for id:int in methods(world.spell_group_conversion):payment.add_item(PAYMENTS[id],id)

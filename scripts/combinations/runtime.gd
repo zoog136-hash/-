@@ -5,7 +5,7 @@ const Requirements=preload("res://scripts/combinations/requirements.gd")
 const Effects=preload("res://scripts/combinations/effects.gd")
 const Policy=preload("res://scripts/combinations/policy.gd")
 const ServerProfile=preload("res://scripts/loot/current523_server_profile.gd")
-const Writer=preload("res://scripts/skills/save_writer.gd")
+const Writer=preload("res://scripts/skills/save_file_writer.gd")
 const SAVE_KEY: String="combination523"
 const PRIVATE_PATH: String="user://combination523/catalog.json"
 var world: Node

@@ -161,7 +161,7 @@ func _inventory_notice_pending() -> bool:
 	return is_instance_valid(bag) and bag.get("new_items_pending")==true
 
 ## Label_Penalty from the carried weight: hidden under 50%, 행동불가 above the
-## original 82% limit unless the character attacks at any weight.
+## 83% limit unless the character attacks at any weight.
 func weight_penalty() -> Dictionary:
 	var hud: Object=_live_hud()
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null

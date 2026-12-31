@@ -2,7 +2,7 @@ extends RefCounted
 ## Stage spatial migration separately from the original save. The original file
 ## and its SHA-verified backup survive. Only an explicit successful save updates
 ## a small active-file pointer; failure never overwrites the original character.
-const WRITER=preload("res://scripts/skills/save_writer.gd")
+const WRITER=preload("res://scripts/skills/save_file_writer.gd")
 const COORD=preload("res://scripts/maps/source_coordinates.gd")
 
 static func pair(value: Variant) -> bool:

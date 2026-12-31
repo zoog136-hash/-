@@ -37,21 +37,116 @@ func sums() -> void:
 	check(totals == {"heap": [1024, 4096], "gpu": [512, 0], "anon": [100, 200], "code": [2048, 0]}, "resident and swapped KB per kind: %s" % [totals])
 	check(MAP.measure("user://memory_map_test/none").is_empty(), "no file, no numbers")
 	MAP.reset_for_tests()
-	check(MAP.heartbeat(59.0, path).is_empty() and MAP._task < 0, "nothing is read before its time")
-	check(MAP.heartbeat(61.0, path).is_empty() and MAP._task >= 0, "the reading runs on a worker")
+	check(MAP.heartbeat(-1.0, path).is_empty() and MAP._task < 0, "nothing is read before its time")
+	check(MAP.heartbeat(2.0, path).is_empty() and MAP._task >= 0, "the reading runs on a worker")
 	var fields: Dictionary = {}
 	for turn: int in 200:
-		fields = MAP.heartbeat(66.0, path)
+		fields = MAP.heartbeat(4.0, path)
 		if not fields.is_empty(): break
 		OS.delay_msec(5)
+	check(MAP._maps[0].get("names", [])[0] == ["anon.scudo.primary", 1000, 4000] and MAP._maps[0].names.size() == 5 and "libgodot_android.so" in str(MAP._maps[0].names) and not "a folder" in str(MAP._maps[0].names), "the first one names the largest mappings: %s" % [MAP._maps[0].get("names")])
 	check(fields.has("read_ms") and fields.get("heap_rss_mb") == 1 and fields.get("heap_swap_mb") == 4 and fields.get("code_rss_mb") == 2, "its numbers come with a later heartbeat: %s" % [fields])
-	check(MAP.heartbeat(600.0, path).is_empty() and MAP._task < 0, "once, not every heartbeat")
-	MAP.heartbeat(1201.0, path)
-	check(MAP._task >= 0, "and once more well into the session")
-	for turn: int in 200:
-		if not MAP.heartbeat(1206.0, path).is_empty(): break
+	check(MAP.heartbeat(4.5, path).is_empty() and MAP._task < 0, "once, not every heartbeat")
+	for index: int in range(1, MAP.SAMPLE_AT_SECONDS.size()):
+		check(MAP.heartbeat(float(MAP.SAMPLE_AT_SECONDS[index]), path).is_empty() and MAP._task >= 0, "again at %d seconds" % MAP.SAMPLE_AT_SECONDS[index])
+		finished(path, float(MAP.SAMPLE_AT_SECONDS[index]) + 1.0, {"nodes": 7000 + index, "tex_mb": 300, "map": "aden_world"})
+		check(MAP._maps[-1].has("names") == (MAP.SAMPLE_AT_SECONDS[index] in MAP.NAMED_AT_SECONDS), "names at a few of them: %d" % MAP.SAMPLE_AT_SECONDS[index])
+	check(MAP.heartbeat(90000.0, path).is_empty() and MAP._task < 0 and MAP._maps.size() == MAP.SAMPLE_AT_SECONDS.size(), "a long run ends its samples: %d" % MAP._maps.size())
+	check(MAP._maps[1].get("nodes") == 7001 and MAP._maps[1].get("tex_mb") == 300 and not MAP._maps[1].has("map"), "a row keeps the heartbeat's counts: %s" % [MAP._maps[1]])
+	# A device short of memory: one more sample, not close to another one.
+	MAP.reset_for_tests()
+	MAP.heartbeat(61.0, path)
+	finished(path, 66.0, {})
+	check(MAP._sampled == MAP.SAMPLE_AT_SECONDS.find(60) + 1 and MAP._maps.size() == 1 and MAP._maps[0].has("names"), "a late start takes one sample for all that are due")
+	MAP.note_available(-1)
+	MAP.note_available(300 * 1024)
+	check(MAP._low == 0, "enough memory, or no number, asks for nothing")
+	MAP.note_available(150 * 1024)
+	check(MAP.heartbeat(100.0, path).is_empty() and MAP._task < 0, "the system would only repeat its last answer")
+	check(MAP.heartbeat(362.0, path).is_empty() and MAP._task >= 0, "short of memory: a sample at once")
+	finished(path, 367.0, {})
+	check(MAP._maps.size() == 2 and MAP._maps[1].get("low") == 1 and MAP._maps[1].has("names") and MAP._sampled == MAP.SAMPLE_AT_SECONDS.find(60) + 1, "marked, and the planned ones stay: %s" % [MAP._maps])
+	MAP.note_available(100 * 1024)
+	check(MAP.heartbeat(700.0, path).is_empty() and MAP._task >= 0 and MAP._sampled == MAP.SAMPLE_AT_SECONDS.find(390) + 1, "once a run")
+	MAP.reset_for_tests()
+
+## A mapping's name without where it lies, and a long text read in blocks.
+func names() -> void:
+	for pair: Array in [["[anon:scudo:primary]", "anon.scudo.primary"], ["[anon:stack_and_tls:4711]", "anon.stack_and_tls"], ["/dev/kgsl-3d0", "dev.kgsl-3d0"], ["/data/app/~~a1==/com.x-b2==/lib/arm64/libgodot_android.so", "libgodot_android.so"],
+			["/data/user/0/app/files/a b.zip", "a_b.zip"], ["", "none"], ["[heap]", "heap"], ["/memfd:jit-cache (deleted)", "memfd.jit-cache"]]:
+		check(MAP.map_name(pair[0]) == pair[1], "%s is %s: %s" % [pair[0], pair[1], MAP.map_name(pair[0])])
+	var text: String = ""
+	for index: int in 9000: text += mapping("[anon:scudo:secondary]" if index % 3 == 0 else "/data/f%d.bin" % (index % 40), 1, 2)
+	var bytes: PackedByteArray = text.to_ascii_buffer()
+	var started: int = Time.get_ticks_msec()
+	var rows: Array = MAP.named(bytes)
+	print("MEMORY_MAP_NAMED ms ", Time.get_ticks_msec() - started, " KB ", bytes.size() / 1024)
+	check(rows.size() == MAP.NAMED_ROWS and rows[0] == ["anon.scudo.secondary", 3000, 6000], "added up over all blocks, a bounded list: %s" % [rows[0]])
+	var sent: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": {"maps": [{"at_s": 5, "names": [["a.so", 5, 6], ["/data/x", 1, 2], ["b", "x", 1]]}]}})))
+	check(sent.get("memory", {}).get("maps") == [{"at_s": 5, "names": [["a.so", 5, 6]]}], "plain names and numbers only are exported: %s" % [sent.get("memory")])
+
+func finished(path: String, at: float, counts: Dictionary) -> void:
+	for turn: int in 400:
+		if not MAP.heartbeat(at, path, counts).is_empty(): return
 		OS.delay_msec(5)
-	check(MAP.heartbeat(9000.0, path).is_empty() and MAP._task < 0 and MAP._maps.size() == 2, "two samples a run")
+
+## When the heap grew and what the game was doing.
+func heap() -> void:
+	MAP.reset_for_tests()
+	var held: Array = [100 * 1024]
+	MAP._heap_reader = func() -> int: return held[0]
+	var note: Callable = func(kb: int, label: String) -> void:
+		held[0] = kb
+		MAP._heap_at = -MAP.HEAP_MSEC
+		MAP.note_heap(label)
+	note.call(100 * 1024, "boot")
+	note.call(130 * 1024, "boot.small")
+	note.call(160 * 1024, "world.ready")
+	check(MAP._heap.map(func(row: Array) -> Array: return row.slice(1)) == [["boot", 100], ["world.ready", 160]], "a row where it changed enough: %s" % [MAP._heap])
+	held[0] = 900 * 1024
+	MAP.note_heap("window.shop")
+	check(MAP._heap.size() == 2, "not twice within the interval")
+	for index: int in MAP.HEAP_LOADING_ROWS: note.call((1000 + (index % 2) * 60) * 1024, "play.aden_world")
+	var loaded: int = MAP._heap.size()
+	note.call(1200 * 1024, "window.shop")
+	note.call(1170 * 1024, "path/with a secret")
+	check(MAP._heap.size() == loaded + 2 and MAP._heap[-1].slice(1) == ["other", 1170], "falls count, in finer steps after loading, and only plain names: %s" % [MAP._heap.slice(-2)])
+	for index: int in 200: note.call((1000 + (index % 2) * 60) * 1024, "play.aden_world")
+	check(MAP._heap.size() == MAP.HEAP_ROWS, "a bounded list")
+	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
+	check(cleaned.get("memory", {}).get("heap_steps") == MAP._heap and cleaned.memory.heap_cost.size() == 2, "the exported report carries them")
+	check(MAP.clean({"heap_steps": [[1, "/data/user/0", 5], ["x", "play", 5], [1, "play"]]}).is_empty(), "nothing else is exported")
+	MAP.reset_for_tests()
+	MAP._heap_reader = func() -> int: OS.delay_usec(MAP.COST_LIMIT_USEC * 2); return 0
+	for index: int in MAP.COST_CHECK_READS + 5: note.call(1, "boot")
+	check(MAP._heap_stopped and MAP._heap_cost[0] == MAP.COST_CHECK_READS and MAP._heap.is_empty(), "an expensive reading stops for the run")
+	MAP.reset_for_tests()
+
+## The estimate of a kept table, whole and sampled, and what is exported.
+func kept() -> void:
+	const KEPT = MAP.KEPT_DATA
+	var table: Dictionary = {}
+	for id: int in 4000: table[id] = {"ItemClassID": id, "Name": "이름 %d" % id, "rows": [1, 2, 3], "text": "x".repeat(id % 50)}
+	var whole: float = KEPT.estimate(table, 0, 1 << 30)
+	var sampled: float = 0.0
+	var started: int = Time.get_ticks_usec()
+	for turn: int in 8: sampled += KEPT.estimate(table, turn) / 8.0
+	print("KEPT_ESTIMATE_USEC ", (Time.get_ticks_usec() - started) / 8)
+	check(absf(sampled / whole - 1.0) < 0.1, "a sample scales to the whole table: %d of %d KB" % [sampled / 1024.0, whole / 1024.0])
+	var before: int = int(Performance.get_monitor(Performance.MEMORY_STATIC))
+	var copy: Dictionary = table.duplicate(true)
+	var real: int = int(Performance.get_monitor(Performance.MEMORY_STATIC)) - before
+	print("KEPT_ESTIMATE_REAL ", real / 1024, " KB, estimated ", int(whole) / 1024, " rows ", copy.size())
+	for name: String in KEPT.KEPT:
+		var row: Array = KEPT.KEPT[name]
+		check(FileAccess.file_exists(row[0]) and FileAccess.get_file_as_string(row[0]).contains("static var " + str(row[1]) + ":"), name + ": its table exists")
+	KEPT._next = 0
+	for index: int in KEPT.KEPT.size(): KEPT.step()
+	check(KEPT._next == KEPT.KEPT.size(), "one table each heartbeat")
+	KEPT._sizes = {"cards": [35000.0 * 1024.0, 1], "drop_rolls": [70000.0 * 1024.0, 1]}
+	var sent: Dictionary = MAP.clean({"kept_kb": KEPT.summary() + [["secret", 5], ["cards", "x"]]})
+	check(sent.get("kept_kb") == [["drop_rolls", 70000], ["cards", 35000]], "known names and numbers only, the largest first: %s" % [sent])
+	KEPT._sizes = {}
 
 ## The process that ends while a reading runs must end normally. The real probe
 ## is in the tree, as in the game, and the source is long enough to be read.
@@ -152,7 +247,13 @@ class FakeManager extends RefCounted:
 class FakeDebug extends RefCounted:
 	var cpu: int = 0
 	func getNativeHeapAllocatedSize() -> int: return 900 * 1024 * 1024
+	func getMemoryInfo(info: Object) -> void: info.stats["summary.native-heap"] = "512000"
+	func getNativeHeapFreeSize() -> int: return 50 * 1024 * 1024
 	func threadCpuTimeNanos() -> int: return cpu
+class FakeFiles extends RefCounted:
+	func File(path: String) -> Object: return self if path == "/proc/self/smaps" else null
+	func toPath() -> Object: return self
+	func readAllBytes(_place: Object) -> PackedByteArray: return "7a10000000-7a10200000 rw-p 00000000 00:00 0    /dev/kgsl-3d0\nRss:    900 kB\nSwap:   8 kB\n".to_ascii_buffer()
 class FakeFile extends RefCounted:
 	var line: String = ""
 	var opened: int = 0
@@ -171,7 +272,8 @@ func android() -> void:
 	var debug := FakeDebug.new()
 	var file := FakeFile.new()
 	MAP.reset_for_tests()
-	MAP._bridge = {"manager": manager, "debug": debug, "file": file}
+	var files := FakeFiles.new()
+	MAP._bridge = {"manager": manager, "debug": debug, "file": file, "files": files, "path": files}
 	check(MAP.measure_android(MAP._bridge).is_empty() and MAP.summary().get("status") == "no_memory_info", "an empty answer is named")
 	manager.info = info
 	MAP.heartbeat(61.0, "/none")
@@ -181,7 +283,8 @@ func android() -> void:
 		if not fields.is_empty(): break
 		OS.delay_msec(5)
 	fields.erase("read_ms")
-	check(fields == {"native_mb": 400, "graphics_mb": 200, "swap_mb": 1820, "native_alloc_mb": 900} and manager.pids[-1] == OS.get_process_id(), "this process's kinds: %s" % [fields])
+	check(MAP._maps[0].get("names") == [["dev.kgsl-3d0", 900, 8]], "the phone's own map: %s" % [MAP._maps[0]])
+	check(fields == {"native_mb": 500, "graphics_mb": 200, "swap_mb": 1820, "native_alloc_mb": 900, "native_free_mb": 50} and manager.pids[-1] == OS.get_process_id(), "this process's kinds: %s" % [fields])
 	check(not MAP.summary().has("status"), "no reason once there are numbers")
 	file.line = "78 (GLThread 90) R 1 77 0 0 -1 4194560 5000 0 7 0 34 0 0 0 20 0 60 0 1 2 3"
 	debug.cpu = 340000000
@@ -260,6 +363,9 @@ func run() -> void:
 		return
 	groups()
 	sums()
+	names()
+	heap()
+	kept()
 	await closing()
 	slow_frames()
 	report()

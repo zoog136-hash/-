@@ -373,7 +373,7 @@ func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = tr
 	if test_save_writer.is_valid():
 		error = test_save_writer.call(path,data.duplicate(true))
 	else:
-		error = preload("res://scripts/skills/save_writer.gd").write_text(path,payload_json)
+		error = preload("res://scripts/skills/save_file_writer.gd").write_text(path,payload_json)
 	if error == OK:
 		_disk_path = path
 		_disk_hash = FileAccess.get_sha256(path)

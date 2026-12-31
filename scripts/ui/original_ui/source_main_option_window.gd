@@ -37,7 +37,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const ROOT="UI/Option/Option_All.csb"
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const Prefs=preload("res://scripts/ui/original_ui/source_option_prefs.gd")
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const OptionSlider=preload("res://scripts/ui/original_ui/source_option_slider.gd")
 const SETTINGS_PATH=preload("res://scripts/ui/saved_ui_settings.gd").SETTINGS_PATH
 const MENU_ROW="UI/Trade/Trade_List_Button.csb"

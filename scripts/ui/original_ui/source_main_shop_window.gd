@@ -22,6 +22,7 @@ const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const CashMarket=preload("res://scripts/shop/source523_cash_market.gd")
+const GenderChange=preload("res://scripts/characters/gender_change523.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Tickets=preload("res://scripts/shop/source523_inventory_tickets.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -225,6 +226,8 @@ func open(parent: Node, panel: Control) -> Dictionary:
 	tabs=tabs_of(served_entries(panel.get("entries")))
 	tab=0
 	storage=false
+	# Opened again while open: over whatever was opened since.
+	if is_open() and _scene.get_parent()==parent:parent.move_child(_scene,-1)
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -305,6 +308,12 @@ static func _label(desc_id: int, fallback: String) -> String:
 	var text: String=str(DEF.row("DescData_Korean",desc_id).get("Description","")) if desc_id>0 else ""
 	return text.strip_edges() if not text.strip_edges().is_empty() else fallback
 
+## Touches go by tree order, the last window first (source_main_hud
+## _collect_native_buttons): a shop staged again stays below what was opened
+## over it (draw screen, keypad, detail) instead of taking its touches.
+static func _keep_place(parent: Node, next: Node2D, previous: Node2D) -> void:
+	if is_instance_valid(previous) and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
+
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var panel: Object=_panel.get_ref() if _panel!=null else null
@@ -354,6 +363,7 @@ func _stage() -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
+	_keep_place(parent,next,previous)
 	next.z_index=150
 	_scene=next
 	_content=content
@@ -706,6 +716,8 @@ func _buy(id: int) -> Dictionary:
 	if _purchased(id):
 		hud.call("show_message",CashMarket.PURCHASED_REASON)
 		return {"ok":true,"refused":CashMarket.PURCHASED_REASON}
+	# 클래스 성별 변경 is bought in its own window, also shown to a short wallet.
+	if id==GenderChange.PURCHASE:return {"ok":true,"gender_change":hud.call("open_gender_change")}
 	var quote: Dictionary=runtime.call("quote",id,1)
 	if not quote.get("ok",false):
 		var reason: String=str(quote.get("reason","구매할 수 없는 상품입니다"))
@@ -893,6 +905,7 @@ func _stage_storage(parent: Object, panel: Object, world: Object) -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
+	_keep_place(parent,next,previous)
 	next.z_index=150
 	_scene=next
 	_content=content

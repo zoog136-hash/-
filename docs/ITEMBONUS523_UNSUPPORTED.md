@@ -71,7 +71,7 @@
 | BonusType | 장비 수 | 불분명한 점 |
 |---|---|---|
 | IgnoreResistIgnoreDamageReductionPercent ("대미지 감소 효율 무시") | 8 (366438 에바의 귀걸이 외) | 무엇의 "무시"를 무시하는지, 공격 쪽인지 방어 쪽인지 정의에서 정해지지 않음 |
-| HitSpecialResistanceScale ("상태 이상 적중 증폭") / SpecialResistanceTypeGroup 14·24 | 1+1 (328364 글루딘의 환희 (각인), 328244 [테스트] 동종봉 반지 (각인)) | 그룹 구성원과 "증폭"의 기준값이 불분명 |
+| HitSpecialResistanceScale ("상태 이상 적중 증폭") / SpecialResistanceTypeGroup 24 | 1 (328244 [테스트] 동종봉 반지 (각인)) | 테스트 아이템. 그룹 14(328364 글루딘의 환희)는 2026-12-31 결정으로 스턴·침묵·홀드·공포 적중 +5%로 읽는다(`equipment_original_defense523.gd`) |
 | DecreaseCasterSpellProb / SpellClass 47422·58892·104632 (Value 10000000) | 8 (271258 실렌의 완력 외) | 설명 문자열이 없고, 시전자 확률의 척도가 불분명 |
 | PierceMagicShieldPercent (Character / SpecialResistanceType 6) | 29 / 2 | 설명 없음. 값 1~10의 단위 불분명 |
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / SpellClass 6223 | 20 | 특정 주문 적중 강화. 기준 확률 불분명 |

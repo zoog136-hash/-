@@ -2,6 +2,7 @@ extends SceneTree
 ## Use --runtime with the original definition/UI packs and an isolated profile.
 ## Optional --legacy-stock loads a fixture saved after earning collection 36041
 ## and partially registering 36261 through a build in which the items were active.
+const ANGLING=preload("res://scripts/content523/angling_removed523.gd")
 const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEFINITIONS=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -176,7 +177,8 @@ func open_registration(window: RefCounted) -> bool:
 
 ## A collection is hidden exactly when one of its cards has no live option
 ## left. 107 were hidden before the user removals of 2026-12-08/-10
-## (docs/ITEMS523_REMOVAL.md); every further one needs such a removed item.
+## (docs/ITEMS523_REMOVAL.md); every further one needs such a removed item or is
+## a period collection (user decision 2026-12-31).
 func hidden_collections(book: RefCounted, active: Array) -> void:
 	var before: int=0
 	var expected: Array[String]=[]
@@ -187,11 +189,12 @@ func hidden_collections(book: RefCounted, active: Array) -> void:
 			earlier=earlier or card.items.all(func(row: Dictionary) -> bool: return first_retired(row.item_class_id))
 			now=now or card.items.all(func(row: Dictionary) -> bool: return first_retired(row.item_class_id) or removed(row.item_class_id))
 		before+=int(earlier)
+		if int(DEFINITIONS.row("ItemBookCollection",int(cid)).ExpireDateTimeID)!=0 or int(cid) in ANGLING.COLLECTION_IDS:now=true
 		if not now:expected.append(cid)
 	var shown: Array=active.map(func(row: Dictionary) -> String: return row.id)
 	check(before==107 and book.source.order.size()==1099 and LOCKED_COLLECTION not in shown and PARTIAL_COLLECTION not in shown
 		and ALTERNATE_COLLECTION in shown,"the original 107 unavailable definitions stay hidden")
-	check(shown==expected and shown.size()==989,"every other hidden collection needs a removed item, and no available one is missing")
+	check(shown==expected and shown.size()==941,"every other hidden collection needs a removed item, an end date or fishing, and no available one is missing")
 
 static func first_retired(id: int) -> bool:
 	return RETIRED.previously_excluded(id) or RETIRED.DISPLAY_IDS.item(id) or RETIRED.previously_excluded(RETIRED.PERIOD.canonical(id)) or RETIRED.DISPLAY_IDS.item(RETIRED.PERIOD.canonical(id))

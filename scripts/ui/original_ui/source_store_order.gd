@@ -168,9 +168,10 @@ func stage_order(owner: Object, id: int, count: int, target: int, limits: Dictio
 			var last: Dictionary=next.values().back()
 			var remaining: Dictionary=Shop.cart_limits(last.raw,next,last.id)
 			if not remaining.ok:return remaining
-			active={"id":last.id,"count":last.count,"target":0,"limits":remaining,"raw":last.raw}
+			active={"id":last.id,"count":last.count,"target":0,"most":last.get("most",false),"limits":remaining,"raw":last.raw}
 	else:
-		active={"id":id,"count":count,"target":target,"limits":limits,"raw":limits.raw}
+		# `most`: chosen as MAX or a weight share. The payment may buy a few less.
+		active={"id":id,"count":count,"target":target,"most":target!=0 or count>1 and count==int(limits.maximum),"limits":limits,"raw":limits.raw}
 	if not active.is_empty():next[active.id]=active
 	var previous: Dictionary=lines
 	var prior: Dictionary=pending

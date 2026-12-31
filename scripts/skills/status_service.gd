@@ -319,7 +319,7 @@ static func level_bonus(skill: Dictionary, target: TwilightMonster, world: Node)
 ## 7): `base` with the level step, within the row's own Min and Max.
 static func row_chance(skill: Dictionary, base: float, target: TwilightMonster, world: Node) -> float:
 	if not skill.has("status_level_step"): return clampf(base, 0.0, 1.0)
-	return clampf(base + level_bonus(skill, target, world), float(skill.status_chance_bounds[0]), float(skill.status_chance_bounds[1]))
+	return clampf(float(skill.get("status_chance_base", base)) + level_bonus(skill, target, world), float(skill.status_chance_bounds[0]), float(skill.status_chance_bounds[1]))
 
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	var kind: String=resisted_kind(skill)
@@ -350,6 +350,9 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	if kind=="stun":result+=world.original_skills.stat("stunAccuracy")/100.0
 	if kind=="bleed":result+=world.card_collections.spell_hit_bonus(skill)/100.0
 	else:result+=world.card_collections.active_card_spell_hit_bonus(skill)/100.0
+	# 상태 이상 적중 증폭 (글루딘의 환희, the level-96 collection) of these statuses.
+	var tokens: Variant=world.get("growth96")
+	if tokens!=null and kind in tokens.SCALED_STATUSES:result*=tokens.status_scale()
 	if result!=unbonused:result=clampf(result,0,maxf(1.0,unbonused))
 	# Original SpellHitProbabilityMin / Max bound the final chance (TWILIGHT:
 	# after resistance and hit bonuses, before the boss factor).

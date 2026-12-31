@@ -455,6 +455,7 @@ func _source_info_record(record: Dictionary) -> Dictionary:
 
 const SOURCE_DISSOLVE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const SOURCE_DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const ITEM_BOOK_SOURCE = preload("res://scripts/collections/item_book523_source.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const INVENTORY_DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 
@@ -535,7 +536,7 @@ func open_item_info(reference: String) -> bool:
 		var book: RefCounted=world.item_book523
 		var requirements: Array=[]
 		for id: int in PERIOD_ITEMS.source_ids(held_class_id):
-			requirements.append_array(SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",id))
+			requirements.append_array(SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",id).filter(func(row: Dictionary) -> bool:return ITEM_BOOK_SOURCE.takes(int(row.ID))))
 		if not requirements.is_empty() and original_hud.feature_window_available("item_book"):
 			var register: bool=not restricted and book.can_offer_bag_registration(held_class_id,uid,requirements)
 			var access: String="registration" if register else "collection"

@@ -365,7 +365,7 @@ static func install_zip(path: String) -> Dictionary:
 	if not header is Dictionary or header.get("kind") != "twilight-quests-current523" or header.get("schema") != 1 or header.get("source_sha256") != SOURCE_SHA or header.get("payload_sha256") != PAYLOAD_SHA or int(header.get("bytes",0)) != payload.size() or payload.get_string_from_utf8().sha256_text() != PAYLOAD_SHA: return {"ok":false,"error":"퀘스트 원본/해시 검증 실패"}
 	var parsed: Variant = JSON.parse_string(payload.get_string_from_utf8())
 	if not parsed is Dictionary or not valid_document(parsed): return {"ok":false,"error":"퀘스트 정의 검증 실패"}
-	var result: Error = preload("res://scripts/skills/save_writer.gd").write_text(USER_PATH,payload.get_string_from_utf8())
+	var result: Error = preload("res://scripts/skills/save_file_writer.gd").write_text(USER_PATH,payload.get_string_from_utf8())
 	return {"ok":result==OK,"error":"퀘스트 팩 저장 실패 · 기존 파일 보존" if result!=OK else ""}
 
 ## "" when (QuestResetType, MaxDailyRepeat) is one-time or a supported

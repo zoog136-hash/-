@@ -9,6 +9,7 @@ const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const COUNTED_WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
+const GENDER_CHANGE = preload("res://scripts/characters/gender_change523.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 var character_source_cursor: Dictionary = {}
@@ -18,6 +19,8 @@ var old_map_relocation523: Dictionary = {}
 var tutorial523: Dictionary = {}
 var character_display_name: String = "황혼의 기사"
 var character_dormant_physical: Dictionary = {}
+## 클래스 성별 변경 bought by the account's other characters, read on entry.
+var gender_change_elsewhere: Array = []
 var returning_to_character_lobby: bool = false
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -98,6 +101,7 @@ const CURRENT523_MAP_TELEPORT = preload("res://scripts/maps/current523_map_telep
 const WALK_PATH_PROGRESS = preload("res://scripts/maps/walk_path_progress.gd")
 const OLD_MAP_RELOCATION523 = preload("res://scripts/maps/old_map_save_relocation523.gd")
 const TUTORIAL523 = preload("res://scripts/content523/tutorial523.gd")
+const REMOVED_FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const CURRENT523_ADEN_REVIEW = preload("res://scripts/maps/current523_aden_review.gd")
 const CURRENT523_ADEN_PLAY = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -336,6 +340,7 @@ var auto_hunting_local: RefCounted = AUTO_HUNTING_LOCAL.new()
 var auto_hunting_move_in_progress: bool = false
 ## Original 523 town NPCs and their original talk (no TWILIGHT dialogue data).
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const REQUIRED_BUFF523 = preload("res://scripts/monsters/required_buff523.gd")
 const LOCAL_CRAFTING = preload("res://scripts/crafting/local_crafting.gd")
 const EXPANDED_CRAFTING = preload("res://scripts/crafting/expanded_crafting.gd")
 var crafting = EXPANDED_CRAFTING.new()
@@ -535,8 +540,9 @@ var _auto_item_use_frame: int = -1
 ## MANUAL_ITEM_USES_PER_INPUT_FRAME bag or quickslot item uses run at once;
 ## later taps of that frame wait in _manual_use_queue and run on the
 ## following frames, one per frame, in tap order. Each runs the same entry
-## point with the same guards as a tap at that moment would; none is dropped
-## or run twice. Uses requested without real input in the frame (code,
+## point with the same guards as a tap at that moment would; none is run
+## twice, and only what a waiting use itself opened (a map loading, a window
+## over the slot) takes the taps behind it. Uses requested without real input in the frame (code,
 ## tests) and automatic uses (AUTO, potions) are not paced.
 const MANUAL_ITEM_USES_PER_INPUT_FRAME: int = 1
 var _input_event_frame: int = -1
@@ -565,7 +571,7 @@ var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
 	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
 	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
-	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
+	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
 ## Ownership change counter (structure step 2). Replacing the bag or the
@@ -630,6 +636,7 @@ const CARD_ROWS523 = preload("res://scripts/cards/card_row_effects523.gd")
 const TARGET_SCOPE523 = preload("res://scripts/combat/original_target_scope523.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const FORCED_FORM523 = preload("res://scripts/monsters/forced_form523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
@@ -719,7 +726,7 @@ const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
 	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
@@ -875,6 +882,18 @@ func _finish_boot_loading() -> void:
 	_delete_held_tj_coupons()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
+## The Korean font is the default before any child node is made (a scene makes its
+## root first; a control keeps the font of that moment until it enters): with the
+## engine's own default font their Korean labels load the system's whole Korean
+## font (16 MB on a PC), which stays in memory for the run and is never drawn.
+## Loaded here, after resource import, for clean checkouts.
+func _init() -> void:
+	var korean_font := FontVariation.new()
+	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
+	korean_font.variation_opentype = {"wght":500.0}
+	ThemeDB.get_default_theme().default_font = korean_font
+	ThemeDB.fallback_font = korean_font
+
 func _ready() -> void:
 	# Engine/script errors of this run for the next performance report.
 	load("res://scripts/diag/error_logger.gd").install()
@@ -885,14 +904,6 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	# Set the Korean font before mounting the NPC inspector. Building it with
-	# the engine default font triggers system glyph lookup for its Korean labels.
-	# Keep this after resource import for clean checkouts.
-	var korean_font := FontVariation.new()
-	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
-	korean_font.variation_opentype = {"wght":500.0}
-	ThemeDB.get_default_theme().default_font = korean_font
-	ThemeDB.fallback_font = korean_font
 	_boot_step("world_npc_spells")
 	# The "보스 기술" inspector is a developer tool (user 2026-12-10): the
 	# NPC spells themselves still run; only the HUD panel is not added.
@@ -1353,6 +1364,7 @@ func _process_second(delta: float) -> void:
 	ain_refresh_clock -= delta
 	if ain_refresh_clock <= 0.0:
 		ain_refresh_clock = 1.0
+		_recheck_over_weight()
 		ain_service.advance_time()
 		var ain_extra: int = ain_service.daily_extra(level)
 		if ain_extra > 0: hud.append_log("아인하사드 일일 추가 충전 +%d (TWILIGHT 근사: LevelEinasadBlessRecharge)" % ain_extra)
@@ -2477,14 +2489,26 @@ func _carrying_capacity_uncached() -> int:
 	var skill_capacity := int(original_skills.stat("weight")) if original_skills != null else 0
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
-## The original 82% weight penalty (weight_penalty523): from the published
+## The 83% weight limit (weight_penalty523): from the published
 ## sheet, no bag sum here.
 func over_attack_weight() -> bool:
 	return hud != null and WEIGHT_PENALTY.unable(hud.character_state)
 
+## Once a second, only while the published weight refuses attacks: some debits
+## (the material of a proc, for one) publish nothing, so the bag may already be
+## lighter than the sheet says. The bag is added up here, never per attack.
+func _recheck_over_weight() -> void:
+	if not over_attack_weight(): return
+	_stat_memo_begin()
+	var units: int = _inventory_weight_units()
+	var capacity: int = _carrying_capacity()
+	_stat_memo_end()
+	if units != roundi(float(hud.character_state.get("carried_points", 0.0)) * carried_weight.scale) or capacity != int(hud.character_state.get("carrying_capacity", 0)):
+		_refresh_inventory_hud()
+
 ## Why the weight refuses a spell cast ("" = allowed).
 func skill_weight_refusal(skill: Dictionary) -> String:
-	return WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
+	return WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
 
 ## AUTO acts on the penalty only after this long, so that an ended 디크리즈
 ## 웨이트 on an AUTO slot is cast again first (0.8 s buff pass, cooldowns).
@@ -3032,6 +3056,7 @@ func _connect_signals() -> void:
 	if hud.has_signal("ain_item_requested"):
 		hud.connect("ain_item_requested", _on_ain_item_requested)
 	hud.inventory_item_activated.connect(_activate_bag_input)
+	get_window().window_input.connect(_input)
 	if hud.has_signal("blessing_target_requested"):
 		hud.connect("blessing_target_requested", _on_blessing_target_requested)
 	hud.enhancement_requested.connect(_attempt_enhancement)
@@ -3386,6 +3411,8 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		hud.show_message(refusal)
 		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	var boss_buff: int = REQUIRED_BUFF523.given_by(npc) if function.is_empty() else 0
+	if boss_buff > 0 and TOWN_NPCS.nearby(self,npc) and REQUIRED_BUFF523.take(self,npc,boss_buff): return
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
 		return
@@ -4110,7 +4137,7 @@ func _cast_combat_skill_from_hud(skill_id: String) -> void:
 	if death_recovery.blocked(): return
 	if skill_id != "attack" and (_skill_zone_blocked(true) or patch523_npc_spells.blocks("CannotCastSkill")): return
 	if skill_id != "attack" and over_attack_weight():
-		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL))
+		hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.SPELL))
 		return
 	match skill_id:
 		"attack":
@@ -4152,7 +4179,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	var source_weapon: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	var attack_kind: String = _attack_kind_for_weapon(weapon,source_weapon)
 	if over_attack_weight():
-		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
+		hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
 		auto_attack_timer = 1.0
 		return
 	var target: TwilightMonster = selected_monster
@@ -4490,14 +4517,14 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		_cancel_auto_roam()
 		return
 	auto_stage = FRAME_HITCH.detail_next("auto.maintenance", auto_stage)
-	# Over the 82% weight AUTO can do nothing. A running schedule stores, sells
+	# Over the 83% weight AUTO can do nothing. A running schedule stores, sells
 	# or ends above; AUTO alone stops with the reason.
 	if over_attack_weight():
 		_cancel_auto_roam()
 		player.clear_click_path()
 		if auto_over_weight(now_ms) and not inventory_automation.maintenance.schedule_handles_weight():
 			player.set_auto_enabled(false)
-			hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.ATTACK))
+			hud.show_message(WEIGHT_PENALTY.sentence(WEIGHT_PENALTY.ATTACK))
 			hud.append_log("AUTO 중지 · " + WEIGHT_PENALTY.unable_text())
 		return
 	_auto_over_weight_since_ms = -1
@@ -6202,7 +6229,7 @@ func _on_player_poison_tick(damage_value: int) -> void:
 		damage_value = int(round(damage_value * (1.0 - clampf(original_skills.hit_stat("poisonDamageReductionPct"), 0.0, 100.0) / 100.0)))
 		if damage_value <= 0: return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
-	hp = maxi(0, hp - poison_damage)
+	hp = ENCHANT_AURA523.hp_after(self, poison_damage)
 	player.show_poison_damage(poison_damage)
 	hud.append_log("독 피해 %d" % poison_damage)
 	if hp <= 0:
@@ -6215,7 +6242,7 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0:
 		return
 	var bleed_damage: int = _source_dot_damage(damage_value,"bleed")
-	hp = maxi(0, hp - bleed_damage)
+	hp = ENCHANT_AURA523.hp_after(self, bleed_damage)
 	player.show_bleed_damage(bleed_damage)
 	hud.append_log("출혈 피해 %d" % bleed_damage)
 	if hp <= 0:
@@ -6383,7 +6410,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
 	_ph = FRAME_HITCH.detail_next("pchit.guardian_equip", _ph)
-	hp = maxi(0, hp - reduced)
+	hp = ENCHANT_AURA523.hp_after(self, reduced)
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
@@ -6554,7 +6581,7 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		# save held HP beside an open death and could not be loaded again.
 		if not death_recovery.blocked():
 			hp = _effective_max_hp()
-			mp = max_mp
+			mp = _effective_max_mp()
 		attack_power += 2
 		defense += 1
 		var awarded_points: int = _stat_points_for_level_up(level)
@@ -6828,13 +6855,16 @@ class ManualUsePacer extends Node:
 	func _process(_delta: float) -> void:
 		if is_instance_valid(world): world._drain_manual_item_uses()
 
-## Real input marks its frame for the manual item-use pacing.
+## Real input marks its frame for the manual item-use pacing. The window
+## reports each event before any node: a tap on a bag or quick slot is taken by
+## pointer_transfer.gd (set_input_as_handled) and never reached this node, so
+## those taps were not paced (phone 523.2403: 69 uses in one 33 s frame).
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
 		_input_event_frame = Engine.get_process_frames()
 
 ## True when this manual use waits for a later frame (queued in order).
-func _pace_manual_item_use(kind: String, reference: String) -> bool:
+func _pace_manual_item_use(kind: String, reference: String, entry: Dictionary = {}) -> bool:
 	var frame: int = Engine.get_process_frames()
 	if _manual_use_frame != frame:
 		_manual_use_frame = frame
@@ -6846,7 +6876,10 @@ func _pace_manual_item_use(kind: String, reference: String) -> bool:
 	# activate_original_bag_slot) is scoped to the synchronous tap; a queued
 	# tap keeps it for its own turn (the draw window's 다음 팩 retry).
 	var bag_slot: Variant = hud.get("_active_bag_slot") if is_instance_valid(hud) else null
-	_manual_use_queue.append([kind, reference, bag_slot if bag_slot is String else ""])
+	# Where it was tapped (null: not a tap of a slot): see _uncovered_taps.
+	var pointer: Node = hud.pointer_transfer if is_instance_valid(hud) else null
+	var tapped_at: Variant = pointer.origin if is_instance_valid(pointer) and pointer.pointer != -2 else null
+	_manual_use_queue.append([kind, reference, bag_slot if bag_slot is String else "", entry, tapped_at])
 	if not is_instance_valid(_manual_use_pacer):
 		var pacer := ManualUsePacer.new()
 		pacer.name = "ManualItemUsePacer"
@@ -6857,24 +6890,91 @@ func _pace_manual_item_use(kind: String, reference: String) -> bool:
 	return true
 
 ## Runs the waiting manual uses, at most MANUAL_ITEM_USES_PER_INPUT_FRAME a
-## frame, oldest first.
+## frame, oldest first. Each use saves as before; what they show is published
+## once after the last of them, and at least every MANUAL_USE_HUD_MSEC.
+const MANUAL_USE_HUD_MSEC: int = 500
+var _manual_use_holds_hud: bool = false
+var _manual_use_hud: Callable = Callable()
+var _manual_use_hud_at: int = 0
+
 func _drain_manual_item_uses() -> void:
 	if _manual_use_queue.is_empty(): return
+	if not _manual_use_hud.is_valid(): _manual_use_hud_at = Time.get_ticks_msec()
+	_manual_use_holds_hud = true
+	_run_manual_item_uses()
+	_manual_use_holds_hud = false
+	# A level gained shows at once: hits and recovery meanwhile draw the new
+	# HP and MP against the published maxima (_refresh_combat_hud).
+	if _manual_use_hud.is_valid() and (_manual_use_queue.is_empty() or int(hud.character_state.get("level", level)) != level or Time.get_ticks_msec() - _manual_use_hud_at >= MANUAL_USE_HUD_MSEC):
+		var publish: Callable = _manual_use_hud
+		_manual_use_hud = Callable()
+		_publish_item_use(publish)
+
+func _publish_item_use(publish: Callable) -> void:
+	if _manual_use_holds_hud:
+		# Two uses that ask for the same light publish need it once; otherwise
+		# the full one shows both. (Callable equality ignores bound values.)
+		var same: bool = _manual_use_hud == publish and _manual_use_hud.get_bound_arguments() == publish.get_bound_arguments()
+		_manual_use_hud = publish if not _manual_use_hud.is_valid() or same else _publish_player_hud.bind(true, false, true)
+		return
+	var hud_started: int = FRAME_HITCH.now()
+	_worn_hold_begin()
+	if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
+	else: publish.call()
+	_worn_hold_end()
+	FRAME_HITCH.detail("item.consume_hud", hud_started)
+
+## The slots of the waiting taps that a tap would still find.
+func _waiting_slots_found() -> Dictionary:
+	var found: Dictionary = {}
+	for entry: Array in _manual_use_queue:
+		var key: String = str(entry[0]) + ":" + str(entry[1])
+		if entry.size() > 4 and entry[4] is Vector2 and not found.has(key):
+			found[key] = not hud.pointer_transfer._source_at(entry[4]).is_empty()
+	return found
+
+## After a waiting use: the taps that followed it meet what it opened, as they
+## do when they reach pointer_transfer.gd after it. A map loading takes none,
+## and a window takes those whose slot it covers. A window the player opened
+## since does not undo the taps made before it.
+func _drop_taken_taps(found: Dictionary) -> void:
+	if _manual_use_queue.is_empty(): return
+	if MAP_LOADING.busy(self):
+		_manual_use_queue.clear()
+		return
+	var now: Dictionary = _waiting_slots_found()
+	_manual_use_queue = _manual_use_queue.filter(func(entry: Array) -> bool:
+		var key: String = str(entry[0]) + ":" + str(entry[1])
+		return not found.get(key, false) or now.get(key, true))
+
+func _run_manual_item_uses() -> void:
 	var frame: int = Engine.get_process_frames()
 	if _manual_use_frame != frame:
 		_manual_use_frame = frame
 		_manual_use_count = 0
 	while not _manual_use_queue.is_empty() and _manual_use_count < MANUAL_ITEM_USES_PER_INPUT_FRAME:
+		# A window the last use opened takes the taps that followed it, as it
+		# does when they reach pointer_transfer.gd after it.
+		if hud.reward_choice_blocks_pointer() or hud.is_card_reveal_busy() or hud.is_option_awakening_busy():
+			_manual_use_queue.clear()
+			return
 		var entry: Array = _manual_use_queue.pop_front()
 		_manual_use_count += 1
+		var found: Dictionary = _waiting_slots_found()
 		if str(entry[0]) == "quickslot":
-			_use_quickslot_item_now(str(entry[1]))
+			# The stack this slot uses now: an earlier use may have emptied one.
+			var slot: Dictionary = entry[3]
+			var reference: String = str(entry[1]) if slot.is_empty() else _quickslot_item_reference(slot)
+			if reference.is_empty(): hud.show_message("보유 수량 0 · 아이템을 획득하면 사용할 수 있습니다")
+			else: _use_quickslot_item_now(reference)
+			_drop_taken_taps(found)
 			continue
 		var restore_slot: bool = is_instance_valid(hud) and hud.get("_active_bag_slot") is String
 		var previous_slot: String = str(hud.get("_active_bag_slot")) if restore_slot else ""
 		if restore_slot: hud.set("_active_bag_slot", str(entry[2]))
 		_activate_inventory_input(str(entry[1]),false,{"ask_box_count":true})
 		if restore_slot: hud.set("_active_bag_slot", previous_slot)
+		_drop_taken_taps(found)
 
 func _activate_inventory_input(reference: String, automatic: bool = false, observed: Variant = null) -> void:
 	if MAP_LOADING.busy(self): return
@@ -6887,10 +6987,13 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 	var loading_item: bool = _item_requests_map_loading(reference)
 	FRAME_HITCH.detail("item.use_loading_check", route_started)
 	if loading_item:
-		await _run_teleport_preparation(_activate_travel_item.bind(reference))
+		await _run_teleport_preparation(_activate_travel_item.bind(reference, "auto" if automatic else _item_use_from))
 	else:
+		var used_from: String = _item_use_from
+		if automatic: _item_use_from = "auto"
 		var before_blessing: int = ain_service.blessing
 		_on_inventory_item_activated(reference, observed)
+		_item_use_from = used_from
 		if not automatic and ain_service.blessing > before_blessing:
 			_delay_automatic_charge()
 	_end_use_refusal(scope)
@@ -6924,9 +7027,11 @@ func source_random_teleport_scroll(record: Dictionary) -> bool:
 	var contract: Dictionary = preload("res://scripts/loot/source523_item_effects.gd").teleport(record)
 	return not contract.is_empty() and not bool(contract.get("reusable",false))
 
-func _activate_travel_item(reference: String) -> Dictionary:
+func _activate_travel_item(reference: String, used_from: String = "bag") -> Dictionary:
 	var use: Dictionary = option_awakening.combat.begin_item_use(reference)
+	_item_use_from = used_from
 	await _activate_inventory_impl(reference,true)
+	_item_use_from = "bag"
 	option_awakening.combat.finish_item_use(use)
 	return {}
 
@@ -7082,6 +7187,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
+	# The phone record names the item (ItemClass) and where it was used from.
+	if native_stack.get("ok",false): FRAME_HITCH.detail("item.used.%s.%d" % [_item_use_from, int(selected_source.get("source_item_class_id",0))], route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
 			observed["used"] = native_stack.get("ok",false) and native_stack.get("saved",false)
@@ -7099,16 +7206,12 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
 					_publish_timed_buff_hud()
 			else:
-				var hud_started: int = FRAME_HITCH.now()
 				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before, growth_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
+				if domains == HUD_FULL and _native_use_moves_no_stat(native_stack, npc_buffs_before, growth_before): publish = _publish_statless_use_hud
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
-				_worn_hold_begin()
-				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
-				else: publish.call()
-				_worn_hold_end()
-				FRAME_HITCH.detail("item.consume_hud", hud_started)
+				_publish_item_use(publish)
 		return
 	if loading:
 		if await quest_item_provider.try_use_inventory_loading(self,item_name): return
@@ -7961,6 +8064,15 @@ func _open_owned_native_enhancement(name: String, selected: String, record: Dict
 	return true
 
 func _enhancement_stock(scroll_name: String, count: int) -> Dictionary:
+	if not _enhancement_batch_open():return _enhancement_stock_now(scroll_name,count)
+	# Between two rolls of a 다중 강화 round nothing changes: the quotes, the
+	# ready check and the roll itself share one look at the scroll's stack.
+	var key: Array=["stock",scroll_name,count,_enhancement_scroll_selection.duplicate()]
+	var looked: Dictionary=_enhancement_batch.looked
+	if not looked.has(key):looked[key]=_enhancement_stock_now(scroll_name,count)
+	return looked[key]
+
+func _enhancement_stock_now(scroll_name: String, count: int) -> Dictionary:
 	var selected: Dictionary=_enhancement_scroll_selection if _enhancement_scroll_selection.get("name")==scroll_name else {}
 	if selected.get("seal_box_balance",false):
 		if PATCH523_ENHANCE_STOCK.owns_seal_box_balance(self,scroll_name,_find_catalog_item_record(scroll_name)):
@@ -8400,6 +8512,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var started: int=FRAME_HITCH.now()
 	_enhancement_batch_open() # drops a round an error cut short
 	_attempt_enhancement_timed(scroll_name,target_name)
+	if not _enhancement_batch.is_empty():_enhancement_batch.looked.clear()
 	FRAME_HITCH.detail("enhance.roll",started)
 
 func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
@@ -8438,9 +8551,10 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			return
 		_patch523_attempt_seal(item_id,seal_id,str(owned_scroll.get("uid","")),scroll_name)
 		return
-	var kind: String = _scroll_kind(scroll_name,physical_scroll)
+	var use: Array=_enhancement_scroll_use(scroll_name,physical_scroll)
+	var kind: String = use[0]
 	var elemental: bool=kind=="elemental"
-	var mode: String = _scroll_mode(scroll_name)
+	var mode: String = use[1]
 	if kind == "":
 		hud.show_message("강화 주문서가 올바르지 않습니다")
 		return
@@ -8466,7 +8580,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			hud.show_message("무기의 속성과 속성 강화 한도를 확인하세요")
 			return
 		current_level=int(receipt.get("element_level",0))
-	var source_rule: Dictionary=_source_enhancement_rule(target_record,current_level,mode,scroll_name,receipt,physical_scroll,token)
+	var source_rule: Dictionary=_source_enhancement_rule(target_record,current_level,mode,scroll_name,receipt,physical_scroll,token,_enhancement_scroll_facts(scroll_name))
 	if elemental and not _elemental_enhancement_rule_valid(source_rule):
 		hud.show_message("이 무기의 현재 속성 단계에 원본 강화 규칙이 없습니다")
 		return
@@ -8514,6 +8628,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
+	var stack_use: Array=[]
 	var quest_step: Dictionary={}
 	if owned_scroll.get("ok",false):
 		var debited: int=FRAME_HITCH.now()
@@ -8523,6 +8638,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			hud.show_message(str(debit.get("reason","원본 강화 주문서를 사용할 수 없습니다")))
 			return
 		staged=debit.overrides
+		stack_use=debit.get("stack_use",[])
 		quest_step=debit.get("quest_step",{})
 		if not quest_step.is_empty():
 			# The quest debit must compare against its unmodified candidate.
@@ -8661,6 +8777,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		inventory=staged.inventory
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
+		if not stack_use.is_empty():consumable_service.publish_native_stack_use(stack_use[0],stack_use[1])
 	if result_type == "success" and not elemental:
 		if batched:_enhancement_batch.wins+=1
 		else:routines.record("enchant_success",{"amount":1})
@@ -8764,7 +8881,7 @@ func _tell_enhancement(line: String) -> void:
 func enhancement_batch_begin() -> bool:
 	if _enhancement_batch_open() or _save_game(true,{},{},true)!=OK:return false
 	_sync_item_instances()
-	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"worn":false,"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
+	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"worn":false,"looked":{},"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
 		"equipped":equipped_items.duplicate(true),"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id,"gold":gold,
 		"content":unconfirmed523.state.duplicate(true),"consumable":consumable_service.export_state().duplicate(true),
 		"quest":quest_service.export_state().duplicate(true),"failures":enhancement_failures}
@@ -8837,23 +8954,24 @@ func enhancement_series_quote(scroll_name: String, targets: Array, goal: int) ->
 	if goal<=0 or targets.is_empty():return out
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var physical_scroll: Dictionary=stock.proof.record if stock.get("ok",false) else {}
-	var kind: String=_scroll_kind(scroll_name,physical_scroll)
-	var mode: String=_scroll_mode(scroll_name)
+	var use: Array=_enhancement_scroll_use(scroll_name,physical_scroll)
+	var kind: String=use[0]
+	var mode: String=use[1]
 	var elemental: bool=kind=="elemental"
+	var scroll_facts: Dictionary=_enhancement_scroll_facts(scroll_name)
 	for raw: Variant in targets:
 		var target: Dictionary=_parse_enhancement_target(str(raw))
 		var id: String=str(target.get("id",""))
 		if not item_instances.has(id):continue
 		var receipt: Dictionary=item_instances[id]
 		var item_name: String=str(receipt.get("name",target.get("name","")))
-		var record: Dictionary=_find_catalog_item_record(item_name)
 		var pinned: Variant=receipt.get("record",{})
-		if pinned is Dictionary and not (pinned as Dictionary).is_empty():record=pinned
+		var record: Dictionary=pinned if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		var token: bool=stock.get("proof",{}).has("receipt") and receipt.has(PATCH523_TOKEN_STOCK.RECEIPT) and PATCH523_TOKEN_STOCK.is_enhancement_token(record)
 		var level: int=int(receipt.get(PATCH523_TOKEN_STOCK.TOKEN_RANK,0)) if token else _item_instance_level(id,item_name)
 		if elemental:level=int(receipt.get("element_level",0))
 		for at: int in range(level,goal):
-			var rule: Dictionary=_source_enhancement_rule(record,at,mode,scroll_name,receipt,physical_scroll,token)
+			var rule: Dictionary=_source_enhancement_rule(record,at,mode,scroll_name,receipt,physical_scroll,token,scroll_facts)
 			var chance: Dictionary=rule if not rule.is_empty() else _enhancement_chance(kind,at,mode,record)
 			if float(chance.get("success",0.0))+float(chance.get("decrease",0.0))<=0.0:
 				out.blocked.append(str(raw))
@@ -8863,6 +8981,21 @@ func enhancement_series_quote(scroll_name: String, targets: Array, goal: int) ->
 			out.rolls=int(out.rolls)+1
 			if at>=int(chance.get("safe_level",_safe_enhancement_level(kind))):out.unsafe=true
 	return out
+
+## [kind, mode] of the scroll; in a round looked up once per roll, like its stock.
+func _enhancement_scroll_use(scroll_name: String, physical_scroll: Dictionary) -> Array:
+	if not _enhancement_batch_open():return [_scroll_kind(scroll_name,physical_scroll),_scroll_mode(scroll_name)]
+	var looked: Dictionary=_enhancement_batch.looked
+	var kept: Array=looked.get_or_add(["use",scroll_name],[])
+	if kept.is_empty() or not is_same(kept[0],physical_scroll):
+		kept=[physical_scroll,[_scroll_kind(scroll_name,physical_scroll),_scroll_mode(scroll_name)]]
+		looked[["use",scroll_name]]=kept
+	return kept[1]
+
+## What _source_enhancement_rule keeps of one scroll: for one call, or in a
+## round until the next roll.
+func _enhancement_scroll_facts(scroll_name: String) -> Dictionary:
+	return _enhancement_batch.looked.get_or_add(["facts",scroll_name],{}) if _enhancement_batch_open() else {}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -9300,6 +9433,7 @@ func _apply_loaded_patch523_equipment() -> void:
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
+	patch523_equipment.recipes = REMOVED_FISHING.without_recipes(patch523_equipment.recipes)
 	# Keep existing recipes, IDs and economy unchanged.
 	for key: Variant in crafting.recipes.keys():
 		if str(key).begins_with("patch523:"):
@@ -10388,6 +10522,18 @@ func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before
 			and growth_before == player_growth_signature() and player_npc_buff_signature()==buffs_before:return HUD_ITEMS
 	return HUD_FULL
 
+## An opened box, a card item or an experience item that gave only bag items,
+## adena, experience below a level, or spares of owned cards: no stat reads
+## them (publish_bag_change_hud still checks its own inputs).
+func _native_use_moves_no_stat(result: Dictionary, buffs_before: int, growth_before: Array) -> bool:
+	if growth_before.is_empty() or growth_before[1] != level or player_npc_buff_signature() != buffs_before: return false
+	if result.get("effect_kind") == "exact_experience": return true
+	return result.has("new_card") and not result.new_card
+
+func _publish_statless_use_hud() -> void:
+	publish_drawn_cards_hud(false)
+	hud.refresh_inventory(inventory) # An open 제작 window counts the bag again.
+
 ## What a full publish shows besides the bag that an item use can change.
 func player_growth_signature() -> Array:
 	return [gold, level, experience]
@@ -10965,7 +11111,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 func _restart_autosave_clock() -> void:
 	save_timer = minf(save_timer, 0.0)
 
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const NO_SPACE_NOTICE: String = "저장하지 못했습니다 · 저장 공간을 비워 주세요"
 const NO_SPACE_NOTICE_MSEC: int = 300000
 var _no_space_notice_at: int = -NO_SPACE_NOTICE_MSEC
@@ -11011,7 +11157,7 @@ static func _run_background_save(job: Dictionary) -> void:
 			if payload.has(key): extras[key]=payload[key].duplicate(true)
 		job["extras"] = extras
 	else:job["payload"]=payload
-	job["error"] = preload("res://scripts/skills/save_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
+	job["error"] = preload("res://scripts/skills/save_file_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
 
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return
@@ -11407,16 +11553,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
-		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=source_gender_id or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
-		var expected: Dictionary=source_card_visual_options.duplicate(true)
-		var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
-		var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
-		var allowed: bool=false
-		for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
-			if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
-		if not allowed:return ERR_INVALID_DATA
-		expected["m508:1:24504"]=desired
-		if expected!=visual.active_card_options:return ERR_INVALID_DATA
+		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=GENDER_CHANGE.stored_gender(source_gender_id) or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
+		# 클래스 성별 변경 stores the options as they are; else one star option changes.
+		if visual.active_card_options!=source_card_visual_options:
+			var expected: Dictionary=source_card_visual_options.duplicate(true)
+			var desired: Variant=visual.active_card_options.get("m508:1:24504",0)
+			var earned: int=int(collection_override.get(HALPHAS_STAR.SAVE_KEY,halphas_star.progress).get("level",0))
+			var allowed: bool=false
+			for option: Dictionary in preload("res://scripts/cards/native_halphas_star_enchant.gd").DATA.data.sprite_options:
+				if desired==option.ID and int(option.StarEnchant)<=earned:allowed=true
+			if not allowed:return ERR_INVALID_DATA
+			expected["m508:1:24504"]=desired
+			if expected!=visual.active_card_options:return ERR_INVALID_DATA
 	var peer_shop:Variant=EXPEDITION_LOCAL.REWARD_BRIDGE.shop(self)
 	if collection_override.has("source_shop") and peer_shop==null:return ERR_INVALID_PARAMETER
 	if "--png-review" in OS.get_cmdline_user_args():
@@ -11820,6 +11968,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
 		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),value[CHARACTER_ACCOUNT.KEY],loaded_save_sha)
 	character_dormant_physical = CHARACTER_ACCOUNT.dormant_items(value)
+	gender_change_elsewhere = GENDER_CHANGE.bought_elsewhere(value.get(CHARACTER_ACCOUNT.KEY))
 	var data: Dictionary = value as Dictionary
 	var extra_error: String=unconfirmed523.check_load(data)
 	if not extra_error.is_empty():
@@ -12162,9 +12311,14 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	)
 	experience = int(migrated_exp["experience"])
 	exp_need = int(migrated_exp["exp_need"])
-	hp = int(data.get("hp", hp))
+	# Reading a stat or dropping a saved buff on the way cuts HP and MP to the
+	# maximum known at that moment, before cards, collections and equipment are
+	# back. The saved numbers are therefore applied again once all of them are.
+	var saved_hp: int = int(data.get("hp", hp))
+	var saved_mp: int = int(data.get("mp", mp))
+	hp = saved_hp
 	max_hp = maxi(1, int(data.get("max_hp", max_hp)))
-	mp = int(data.get("mp", mp))
+	mp = saved_mp
 	max_mp = maxi(0, int(data.get("max_mp", max_mp)))
 	hp_recovery_elapsed = clampf(float(data.get("hp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
 	mp_recovery_elapsed = clampf(float(data.get("mp_recovery_elapsed", 0.0)), 0.0, UNIQUE_RECOVERY_INTERVAL)
@@ -12205,6 +12359,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		# Any other copy of a deleted tutorial Land spot (사용자 결정 2026-11-16).
 		tutorial523["relocated"] = {"from_native_land_id":int(character_source_cursor.native_land_id),"from_source_position":character_source_cursor.get("source_position",[]),"to_native_land_id":TUTORIAL523.ADEN_LAND_ID,"to_source_position":TUTORIAL523.START_VILLAGE.source_position(),"to_village":TUTORIAL523.START_VILLAGE.NAME}
 		character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
+	if REMOVED_FISHING.land(character_source_cursor.get("native_land_id",-1)): character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
 	old_map_relocation523 = data.get(OLD_MAP_RELOCATION523.KEY,{}).duplicate(true) if data.get(OLD_MAP_RELOCATION523.KEY,{}) is Dictionary else {}
 	tutorial523 = data.get(TUTORIAL523.KEY,{}).duplicate(true) if data.get(TUTORIAL523.KEY,{}) is Dictionary else {}
 	class_index = clampi(int(data.get("class_index", class_index)), 0, 3)
@@ -12250,6 +12405,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	var item_cooldowns_value: Variant = data.get("item_use_cooldowns", {})
 	item_use_cooldowns = item_cooldowns_value as Dictionary if item_cooldowns_value is Dictionary else {}
 	# A restored snapshot owns its own inputs and cooldowns.
+	_manual_use_queue.clear()
+	_manual_use_hud = Callable()
 	_manual_item_use_frame = -1
 	_auto_item_use_frame = -1
 	consumable_service.call("import_state", data.get("consumable_state", {}))
@@ -12352,8 +12509,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_restore_equipped_visuals()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
 	_refresh_skill_stealth_visual()
-	hp = clampi(hp, 0, _effective_max_hp())
-	mp = clampi(mp, 0, _effective_max_mp())
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	var map_id: String = str(data.get("map_id", active_map_id))
 	if not maps_by_id.has(map_id):
 		map_id = active_map_id
@@ -12390,7 +12547,13 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 				player.global_position = saved_position
 				player.camera.reset_smoothing()
 	_update_job_skillbar()
-	if original_skills != null: original_skills.import_state(data.get("original_combat_state", {}))
+	if original_skills != null:
+		original_skills.import_state(data.get("original_combat_state", {}))
+		original_skills.original_procs.carry_switches()
+	# With the switches and shields back every maximum is final. A buff that ran
+	# out while the game was closed is gone from it, and cuts here.
+	hp = clampi(saved_hp, 0, _effective_max_hp())
+	mp = clampi(saved_mp, 0, _effective_max_mp())
 	if (source_dungeon_runs.has_experience_award() or dungeon_play.has_experience_award()) and experience >= exp_need: _check_level_up()
 	halphas_star.combat.restore_player()
 	titles.reconcile_powder_stock()
@@ -12681,12 +12844,17 @@ func _prune_active_skill_buffs_for_current_job() -> bool:
 	var remove_names: Array[String] = []
 	for key_value: Variant in active_skill_buffs.keys():
 		var skill_name: String = str(key_value)
-		var skill: Dictionary = _skill_record(skill_name)
+		# By its ID first: classes can have skills of one name.
+		var buff: Variant = active_skill_buffs[key_value]
+		var skill: Dictionary = _skill_record(str(buff.get("skill_id", ""))) if buff is Dictionary and not str(buff.get("skill_id", "")).is_empty() else {}
+		if skill.is_empty(): skill = _skill_record(skill_name)
 		if skill.is_empty() or _is_passive_skill(skill):
 			remove_names.append(skill_name)
 			continue
 		var skill_class: String = str(skill.get("class", "공용"))
-		if skill_class != "공용" and skill_class != job_class:
+		# `class` is only the first of the classes that share the skill: a 요정's
+		# 블레스드 아머 names 마법사.
+		if skill_class != "공용" and not skill.get("classes", [skill_class]).has(job_class):
 			remove_names.append(skill_name)
 	for skill_name: String in remove_names:
 		active_skill_buffs.erase(skill_name)
@@ -12788,6 +12956,9 @@ func _on_quickslot_assignment_requested(slot_index: int, entry_kind: String, ent
 		if slotted.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			quickslots[slot_index]["skill_id"] = str(slotted.id)
 			quickslots[slot_index]["id"] = str(slotted.name)
+		# An ON/OFF skill's mark is its state: carry_switches() reads it.
+		var state: int = _quickslot_toggle_state(slotted)
+		if state >= 0: quickslots[slot_index]["auto"] = state == 1
 	_publish_player_quickslot_hud()
 	_request_deferred_save("on_quickslot_assignment_requested")
 
@@ -12812,7 +12983,7 @@ func _on_quickslot_pressed(slot_index: int) -> void:
 		if reference.is_empty():
 			hud.show_message("보유 수량 0 · 아이템을 획득하면 사용할 수 있습니다")
 		else:
-			_use_quickslot_item(reference)
+			_use_quickslot_item(reference, entry)
 
 func _quickslot_catalog_key(record: Dictionary) -> String:
 	var key: String = QUICK_ITEM_BINDING.catalog_key(record)
@@ -12896,11 +13067,18 @@ func _quickslot_item_record(selection: Dictionary) -> Dictionary:
 	# Older equipment has a physical ID but only stores its catalog name.
 	return _find_catalog_item_record(selection.name) if record.is_empty() else record
 
-func _use_quickslot_item(reference: String) -> void:
-	if _pace_manual_item_use("quickslot", reference): return
+func _use_quickslot_item(reference: String, entry: Dictionary = {}) -> void:
+	if _pace_manual_item_use("quickslot", reference, entry): return
 	_use_quickslot_item_now(reference)
 
+var _item_use_from: String = "bag"
+
 func _use_quickslot_item_now(reference: String) -> void:
+	_item_use_from = "quick"
+	_use_quickslot_item_core(reference)
+	_item_use_from = "bag"
+
+func _use_quickslot_item_core(reference: String) -> void:
 	if MAP_LOADING.busy(self) or death_recovery.blocked(): return
 	var reason: String = _quickslot_registration_error("item",reference)
 	if not reason.is_empty():
@@ -13251,6 +13429,13 @@ func _manual_item_input_pending() -> bool:
 	var pointer: Node = hud.pointer_transfer
 	return is_instance_valid(pointer) and pointer.pointer != -2 and pointer.source.get("entry",{}).get("kind") == "item"
 
+## The item names of the taps still to run. AUTO waits for them, except that
+## it still drinks an HP potion the player has not tapped: the fight goes on.
+func _waiting_tap_items() -> Dictionary:
+	var names: Dictionary = {}
+	for entry: Array in _manual_use_queue: names[_parse_enhancement_target(str(entry[1])).name] = true
+	return names
+
 func _automatic_charge_ready() -> bool:
 	return ain_service.blessing <= AIN_SERVICE.AUTO_RECHARGE_THRESHOLD and Time.get_ticks_usec() >= _automatic_charge_ready_at_usec \
 		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and _queued_native_blessing.is_empty() and not source_save_blocked \
@@ -13296,6 +13481,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var settings: Dictionary = auto_rules.item_settings(self, get_consumable_auto_settings())
 	var candidates: Array[Dictionary] = []
 	var seen: Dictionary = {}
+	var tapped: Dictionary = _waiting_tap_items()
 	var active_source_items: Dictionary = {}
 	for effect: Variant in active_item_buffs.values():
 		if effect is Dictionary and float(effect.get("remaining",0)) > float(AUTO_BUFF_OVERLAP_SECONDS.get(int(effect.get("source_item_class_id",0)),0.0)):
@@ -13313,7 +13499,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		var item: String = str(entry.get("id", ""))
 		var seen_key: String = str(entry.get("catalog_source", item))
-		if seen.has(seen_key) or int(inventory.get(item, 0)) <= 0 or float(item_use_cooldowns.get(item, 0)) > 0:
+		if seen.has(seen_key) or tapped.has(item) or int(inventory.get(item, 0)) <= 0 or float(item_use_cooldowns.get(item, 0)) > 0:
 			continue
 		if _item_locked(item): continue
 		var selected_reference: String = _quickslot_item_reference(entry)
@@ -13328,7 +13514,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var source_id: int = int(record.get("source_item_class_id", 0))
 		if source_id in [310, ORIGINAL_ITEM_USES.CURE] and not player.is_poisoned(): continue
 		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
-			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
+			if tapped.is_empty() and not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
 				seen[seen_key] = true
 				candidates.append({"item":item,"reference":selected_reference,"priority":2,"secondary_summon_scroll":true})
 			continue
@@ -13344,6 +13530,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		var supported: Dictionary = _quickslot_selected_auto_item(selected,record)
 		var spec: Dictionary = supported.get("spec", {})
+		if not tapped.is_empty() and spec.get("kind") != "hp": continue
 		if spec.is_empty() or (self_mode_enabled and CONSUMABLE_AUTO.is_timed_buff(spec)): continue
 		record = supported.record
 		if spec.get("kind") == "hp" and float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0:
@@ -13795,7 +13982,7 @@ func _run_auto_combat_quickslots() -> bool:
 			continue
 		var skill_name: String = str(entry.get("skill_id", entry.get("id", "")))
 		var skill: Dictionary = _skill_record(skill_name)
-		if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or _is_buff_skill(skill):
+		if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or (_is_buff_skill(skill) and (original_skills == null or not original_skills.strikes_now(skill))):
 			continue
 		# Reject the same out-of-range quickslot before original readiness can
 		# prepare material checks or probe a whole self-centred area.
@@ -14506,7 +14693,10 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
-	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var refusal: String = consumable_service.teleport_refusal()
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
@@ -15019,6 +15209,7 @@ func switch_equipment_set(index: int) -> Dictionary:
 		target.erase("bracelet")
 		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
+	target.erase(REMOVED_FISHING.SLOT)
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
 		var worn: Variant = equipped_items.get(pair[0])
@@ -15117,6 +15308,11 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		_update_hud()
 		return
 	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
+	if _equipment_slot_base(record) == REMOVED_FISHING.SLOT:
+		hud.show_message(REMOVED_FISHING.NOTICE)
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
 	var equip_slot: String = _equipment_slot_for_record(record)
 	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
@@ -15241,8 +15437,21 @@ func _transform_source_visual_context() -> Dictionary:
 		context["source_weapon_type"] = preload("res://scripts/animation/source_weapon_banks.gd").local_type(weapon)
 	return context
 
+## PolymorphSet a monster's spell turned the player into, 0 without one
+## (scripts/monsters/forced_form523.gd). Not saved.
+var forced_form523: int = 0
+func set_forced_form523(set_id: int) -> void:
+	if set_id == forced_form523: return
+	forced_form523 = set_id
+	_apply_transform_visual(worn_transform_record())
+
 func _apply_transform_visual(record: Dictionary) -> void:
 	player.source_visual_context = _transform_source_visual_context() if not record.is_empty() else _source_visual_context()
+	if forced_form523 > 0:
+		var forced: Dictionary = FORCED_FORM523.visual_context(forced_form523, _source_visual_context())
+		if FORCED_FORM523.drawable(forced_form523, forced):
+			player.source_visual_context = forced
+			record = FORCED_FORM523.record(forced_form523)
 	if record.is_empty():
 		player.clear_transform_visual()
 		_sync_option_awakening_aura("변신")
@@ -18576,7 +18785,7 @@ func apply_patch523_healing(amount: int, potion: bool = false) -> void:
 
 func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 	if amount <= 0 or hp <= 0: return
-	hp = maxi(0,hp-amount)
+	hp = ENCHANT_AURA523.hp_after(self, amount)
 	player.show_status_text(label+" "+str(amount))
 	hud.append_log("%s 피해 %d · TWILIGHT 자체 결합식" % [label,amount])
 	if hp <= 0:
@@ -19222,7 +19431,7 @@ func _restore_current523_aden_play() -> void:
 		var cursor: Dictionary=character_source_cursor if not character_source_cursor.is_empty() else {"native_land_id":4,"source_position":[]}
 		options.merge(cursor,true)
 	# A deleted tutorial Land (사용자 결정 2026-11-16) is never resumed.
-	if TUTORIAL523.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
+	if TUTORIAL523.land(options.get("native_land_id",-1)) or REMOVED_FISHING.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
 	# Over the 523 host Aden, play mode is how the world is played: it always
 	# resumes (the old picture-pack world no longer exists to fall back to).
 	var host: bool = CURRENT523_HOST.is_host(field_map)

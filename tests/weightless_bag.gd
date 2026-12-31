@@ -1,6 +1,6 @@
 extends "res://scripts/loot/carried_weight523.gd"
 ## A bag that weighs nothing, for suites that put far more material in the bag
-## than anyone can carry: above 82% of the capacity the original refuses every
+## than anyone can carry: above 83% of the capacity the game refuses every
 ## attack and spell (rules523_weight_main_test covers that rule).
 
 static func apply(world: Node) -> void: _use(world, load("res://tests/weightless_bag.gd").new())

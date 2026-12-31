@@ -15,6 +15,8 @@ class Host extends Node:
 	var equipped_items: Dictionary={}
 	var locks: Dictionary={}
 	func _catalog_item_from_source_id(source_id: String) -> Dictionary:
+		if source_id=="m523:item:400":return {"name":"마족의 검 (각인) · 원본#400","source_m_native_item":true,"source_item_class_id":400,"source_bless_raw":1}
+		if source_id=="m523:item:500":return {"name":"해적의 갑옷 · 원본#500","source_m_native_item":true,"source_item_class_id":500,"source_bless_raw":1}
 		if source_id=="m523:item:100":return {"name":"이계의 파편","source_m_native_item":true,"source_item_class_id":100,"source_bless_raw":1}
 		return {}
 	func _item_locked(item_name: String, instance_id: String="") -> bool:
@@ -73,6 +75,18 @@ func _run() -> void:
 	host.locks={"이계의 파편 · 원본#100":true}
 	book._index_bag()
 	check(not book._bag.has(100),"a locked plain count is not offered")
+	# The original's 각인 copy is another ItemClass: the refusal says which is
+	# needed, and neither the row mark nor the red dot offers the held one.
+	host.inventory={}
+	host.locks={}
+	for wanted: Array in [[400,"마족의 검 · 원본#401",401,"각인된 같은 이름의 아이템이 필요합니다"],[500,"해적의 갑옷 (각인) · 원본#501",501,"각인되지 않은 같은 이름의 아이템이 필요합니다"]]:
+		var record: Dictionary=_native(int(wanted[2]))
+		record.name=wanted[1]
+		host.item_instances={"11":{"name":wanted[1],"level":7,"record":record}}
+		reasons=book._unusable_reasons({"item_class_id":wanted[0],"enchant":7,"bless":1,"amount":1})
+		check(reasons==[wanted[3]],"the other 각인 state is named: "+str(reasons))
+		book._index_bag()
+		check(book._cheap_option({"id":"1","items":[{"item_class_id":wanted[0],"enchant":7,"bless":1,"amount":1}]}).is_empty(),"the other 각인 state is not offered")
 	host.queue_free()
 	print("COLLECTION_UNUSABLE_REASON_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
