@@ -3720,23 +3720,17 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 	if kind == "stun": return target.stun_remaining > 0.0 or target.sleep_remaining > 0.0
 	return kind in ["hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0.0
 
-## How far AUTO casts this now: the open stage, else the skill as it is learned
-## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
-func auto_range(record: Dictionary) -> float: return _form_range(_auto_form(record))
-
-## Whether that is far enough. A skill counted in map cells like the weapon's
-## (래피드 샷) reaches wherever AUTO stands still to shoot.
-func auto_reaches(record: Dictionary, target: TwilightMonster, distance: float) -> bool:
-	var skill: Dictionary = _auto_form(record)
-	var cells: int = int(skill.get("range_cells", 0))
-	return cells > 0 and world._weapon_cell_distance(target) <= cells or distance <= _form_range(skill)
-
-func _auto_form(record: Dictionary) -> Dictionary:
-	if not catalog.by_id.has(str(record.get("id", ""))): return {}
+## How far AUTO casts this at its target now: the open stage, else the skill as
+## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6). A skill
+## counted in map cells like the weapon's (래피드 샷) reaches wherever AUTO stands
+## still to shoot. Cached rows only.
+func auto_range(record: Dictionary) -> float:
+	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
-	return stage if not stage.is_empty() else catalog._resolved_reference(record)
-
-func _form_range(skill: Dictionary) -> float: return float(skill.get("range", 0.0)) + runaway.farther(skill) if not skill.is_empty() else 0.0
+	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
+	var cells: int = int(skill.get("range_cells", 0))
+	if cells > 0 and is_instance_valid(world.selected_monster) and world._weapon_cell_distance(world.selected_monster) <= cells: return INF
+	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
 ## 88902, IsAuto true).

@@ -914,6 +914,9 @@ func _resolve_with(record: Dictionary) -> Dictionary:
 	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
 	elif str(result.get("progression523", {}).get("kind", "")) == "rapid":
 		GUNNER523.rapid_shot(result, source523, source_weapon_type_id(), _spell_learned(GUNNER523.RAPID_TROOPER) and enabled(by_id[source523.record_for_spell(GUNNER523.RAPID_TROOPER)]))
+		# In map cells like the weapon's: AUTO stands still where the gun reaches,
+		# sideways more pixels than 32 a cell.
+		if result.has("after_reduction_scale"): result["range_cells"] = roundi(float(result.range) / 32.0)
 	if not source523.stages.is_empty():
 		for id: String in family: source523.stage_fields(result, id)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25

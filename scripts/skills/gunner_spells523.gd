@@ -125,8 +125,7 @@ static func _add(into: Dictionary, bonus_id: int) -> void:
 ## 래피드 샷 17324 is a condition node; the shot it runs is 104621, with 래피드
 ## 샷(트루퍼) 38061 it is 104801: SpellAttackMultiple attacks of the weapon, each at
 ## the scale of the BuffClass it puts on (InvokeOption 661, after the reduction),
-## one cell farther with a rifle. They are counted in map cells like the weapon's
-## (range_cells): AUTO stands still where the weapon reaches. The trooper form then tries the bleeding 60144.
+## one cell farther with a rifle. The trooper form then tries the bleeding 60144.
 ## The bullets are one a shot (추정); "MP 소모량 증가" has no number in a row in use.
 const RAPID := 17324
 const RAPID_SHOTS: Array[int] = [104621, 104801]
@@ -142,7 +141,7 @@ static func rapid_shot(result: Dictionary, source523, weapon: int, trooper: bool
 		if str(entry.type.get("Name", "")) == "InvokeOption" and int(entry.link.get("MinSpellLevel", 0)) == 0:
 			scale = float(SOURCE.row("InvokeOption", int(entry.bonus.BonusApplicationTargetID)).get("Param1", 1000000)) / 1000000.0
 	var cells: int = int(row.CastRange) + number(spell, "SpellRangeByWeapon@%d" % weapon)
-	result.merge({"hits":hits, "power":0, "source523_weapon_based":true, "after_reduction_scale":scale, "range":cells * 32.0, "range_cells":cells, "source523_effect_row":row}, true)
+	result.merge({"hits":hits, "power":0, "source523_weapon_based":true, "after_reduction_scale":scale, "range":cells * 32.0, "source523_effect_row":row}, true)
 	if result.get("items", {}).has("총알"): result.items["총알"] = hits
 	var text: String = "무기 공격 %d발을 연사합니다. 한 발의 피해는 무기 공격의 %.0f%%, 사거리는 %d칸입니다." % [hits, scale * 100.0, cells]
 	if trooper:
