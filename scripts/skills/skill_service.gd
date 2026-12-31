@@ -1146,6 +1146,10 @@ func _cast_spell(skill: Dictionary) -> int:
 	var own: int = int(catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("ID", 0))
 	return int(catalog.spell_swaps().get(own, own))
 
+## 쉐도우 리커버리 57982, a node without rows: "HP 30% 이하에서 사용 시 ... 홀드/스턴/
+## 공포 효과 제거, 선택 대상 해제" (its own text).
+const SHADOW_RECOVERY: int = 57982
+
 ## "적 타겟팅 해제" of the spell itself, once per cast.
 func _let_go(skill: Dictionary) -> void:
 	if catalog.source523.lets_go(_cast_spell(skill)): camouflage.release_pursuers(world)
@@ -1212,6 +1216,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
 	var spending: Variant = {} if area_has_materials or self_has_materials else null
 	var stage: int = FRAME_HITCH.now()
+	var weak: bool = float(world.hp) <= world._effective_max_hp() * 0.3
 	var paid: bool = spend(skill, spending, area_quote)
 	stage = FRAME_HITCH.detail_next("cast.pay", stage)
 	if timing != 0:
@@ -1241,6 +1246,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
 	_let_go(skill)
+	if weak and _cast_spell(skill) == SHADOW_RECOVERY:
+		Status.cleanse(world.player, ["stun", "hold", "fear"])
+		camouflage.release_pursuers(world)
 	_leave_mark(skill, origin)
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
@@ -1943,6 +1951,7 @@ func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast
 		if not is_instance_valid(target) or target.dead: break
 		if hits > 1: attack[COMBAT_LOG_HIT] = [hit + 1, hits]
 		deal_damage(attack, target, Vector2.INF, area_cast)
+		if attack.has("hit_heal523") and world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(attack.hit_heal523))
 
 ## Whether the effect spell an owned passive puts in this skill's place passes
 ## the target's reduction (썬더 플릭 with 기가 드라이브: 107403).

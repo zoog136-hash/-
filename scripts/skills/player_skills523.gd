@@ -186,7 +186,29 @@ func prepare_estimate(record: Dictionary) -> void:
 ## or in the upgrade's patch; its own rows give the range, the damage, the
 ## control and the debuff. Cost, reuse and learning stay with the skill's row.
 ## Its follow-up casts (Success / FailChangeSpellClassID) are not opened.
+## 나이트메어 66211 -> 101811 (single target): SpellAttackMultiple attacks of the
+## weapon at the scale of its BuffClass 68791 (InvokeOption 10481, after the
+## reduction), each that lands returning AttackDrainHP. The modes 101801 (spread)
+## and off are the player's setting of the original, which this game has not.
+const NIGHTMARE := "lmref_ed5b82212a7ef89b"
+func _night_strikes(record: Dictionary) -> void:
+	var spell_id: int = int(REFERENCE_SOURCE_EFFECTS[NIGHTMARE])
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	var hits: int = _spell_value(spell_id, "SpellAttackMultiple")
+	if row.is_empty() or hits <= 0: return
+	var scale: float = 1.0
+	var drain: int = 0
+	for entry: Dictionary in buff_data(_spell_value(spell_id, "BuffClassID")).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		match str(entry.type.get("Name", "")):
+			"InvokeOption": scale = float(SOURCE_ROWS.row("InvokeOption", int(entry.bonus.BonusApplicationTargetID)).get("Param1", 1000000)) / 1000000.0
+			"AttackDrainHP": drain = int(entry.bonus.Value)
+	record.merge({"hits":hits, "power":0, "source523_weapon_based":true, "after_reduction_scale":scale, "hit_heal523":drain,
+		"cooldown":float(row.CastDelay) / 1000.0, "range":float(row.CastRange) * 32.0, "source523_effect_row":row}, true)
+	for field: String in ["desc", "runtime_desc"]: record[field] = "대상 하나를 무기 공격으로 %d번 연속 타격합니다. 한 번의 피해는 무기 공격의 %.0f%%이고, 적중할 때마다 HP %d을 회복합니다." % [hits, scale * 100.0, drain]
+
 func apply_effect_spell(record: Dictionary) -> void:
+	if str(record.get("id", "")) == NIGHTMARE: _night_strikes(record)
 	var spell_id: int = int(record.get("effect_spell523", 0))
 	if spell_id <= 0 or not record.has("estimated523") or not str(record.get("source523_block_reason", "")).is_empty(): return
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
