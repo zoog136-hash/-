@@ -415,7 +415,7 @@ func _act(delta: float) -> void:
 		return
 	if distance <= current_attack_range() and world_controller._has_line_of_sight_world(global_position, target_position):
 		velocity = Vector2.ZERO
-		if attack_cooldown <= 0.0:
+		if attack_cooldown <= 0.0 and not (foe_kind == "player" and world_controller.original_skills != null and world_controller.original_skills.untargetable > 0.0):
 			attack_cooldown = attack_interval
 			_strike_kind = current_attack_type() # no magic while silenced, as every monster
 			var style: String = "slash" if _strike_kind == "melee" else ("magic" if _strike_kind == "magic" else "bow")
