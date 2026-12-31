@@ -292,6 +292,12 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 				_filtered("orim_core_action_absent_in_bank")
 				continue
 			add.call({"kind":"npc","sprite":orim_sprite,"label":str(orim.label),"selected":orim.selected,"inputs":STORE.selection_inputs(orim.selected)})
+		# The creatures of summoning skills (Companion rows) and their own actions.
+		for summon: Dictionary in summon_selections(context):
+			if not _actor_usable(int(summon.sprite_id), (summon.role_actions as Dictionary).values()):
+				_filtered("summon_action_absent_in_bank", int(summon.sprite_id))
+				continue
+			add.call({"kind":"npc","sprite":int(summon.sprite_id),"label":str(summon.request_key),"selected":summon,"inputs":STORE.selection_inputs(summon)})
 	# Town NPC bodies (scripts/npc/source523_town_npc_bodies.gd): the
 	# EarthObjectClass sprite of every original EarthObjectSpawn row, idle only,
 	# with the first original action of TOWN_BODIES.IDLE_ACTIONS the bank holds
@@ -433,6 +439,24 @@ func orim_selections(context: Dictionary) -> Array:
 		var sprite: int = int(row.get("SpriteID", 0))
 		if sprite <= 0: continue
 		out.append({"label": "orim:hero:%d" % int(row.ID), "selected": ORIM_VIEW._sprite_selection(supplied, sprite, {"OrimsTrailCharacterID":int(row.ID),"SpriteID":sprite}, "hero:%d" % int(row.ID))})
+	return out
+
+## The body of each creature a summoning skill calls (summon_body523.gd
+## GROUP_ROLES: the CompanionGroups the game's skills use) and the actions only
+## it uses.
+func summon_selections(context: Dictionary) -> Array:
+	const SUMMON_BODY = preload("res://scripts/skills/summon_body523.gd")
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.get("ok", false): return []
+	var sprites: Dictionary = {}
+	for row: Dictionary in SOURCE.table_rows("Companion"):
+		var roles: Array = SUMMON_BODY.GROUP_ROLES.get(int(row.get("CompanionGroupID", 0)), [])
+		var native: Dictionary = SOURCE.table_row("NpcClass", int(row.get("NpcClassID", -1)))
+		if not roles.is_empty() and not native.is_empty() and native.get("TestNPC") == false: sprites[int(native.Sprite)] = [native, roles]
+	var out: Array = []
+	for sprite: int in sprites:
+		var core: Dictionary = ORIM_VIEW._sprite_selection(supplied, sprite, sprites[sprite][0], "npc:%d" % int(sprites[sprite][0].ID))
+		if core.get("ok", false): out.append_array([core, SUMMON_BODY.extra_selection(core, sprites[sprite][1])])
 	return out
 
 ## The selection source523_town_npc_bodies.gd _selected() asks the preview
@@ -636,10 +660,15 @@ func effect_sprites(context: Dictionary) -> Array:
 			for field: String in ["MaleSpriteID","FemaleSpriteID"]: push.call("death", EFFECT._source_integer(row.get(field)), int(death[0]))
 	return out
 
+## A summon's extra actions have no standing pose (summon_selections).
+func _first_role(job: Dictionary) -> String:
+	var actions: Dictionary = job.selected.role_actions if job.has("selected") else {"idle":0}
+	return "idle" if actions.has("idle") else str(actions.keys()[0])
+
 func _configure(preview: Node2D, job: Dictionary, resolved: Dictionary) -> bool:
 	if job.has("selected"):
 		var selected: Dictionary = job.selected.duplicate(true)
-		var configured: bool = preview._configure_selected_roles(selected, "idle")
+		var configured: bool = preview._configure_selected_roles(selected, _first_role(job))
 		for field: String in ["role_actions","loop_policy","role_actor_ids","run_status","optional_role_status"]:
 			if selected.has(field): resolved[field] = selected[field]
 		return configured
@@ -707,7 +736,7 @@ func verify_written(host: Node, job: Dictionary, path: String) -> Dictionary:
 		var cooked: Node2D = PREVIEW.new()
 		host.add_child(cooked)
 		var manifest_path: String = str(job.get("selected", job.get("request", {})).get("manifest_path", ""))
-		var ok: bool = cooked._configure_cooked({"actor":loaded.actor,"entry":entry}, manifest_path, "idle", "overlay", int(job.sprite))
+		var ok: bool = cooked._configure_cooked({"actor":loaded.actor,"entry":entry}, manifest_path, _first_role(job), "overlay", int(job.sprite))
 		if ok and job.has("request"): cooked._is_overlay = false
 		result = COOKER.verify(runtime, cooked, COOKER.verify_steps(entry.runtime_tracks.keys(), int(job.sprite))) if ok else {"ok":false,"problems":["cooked configure"]}
 		cooked.free()

@@ -67,7 +67,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 	var prepared_landing := Vector2.INF
 	if kind == "guardian":
 		# Validate placement before consuming 600 MP / 100 gems.
-		if service.summons.active():
+		if service.summons.called():
 			if manual: world.hud.show_message("가디언 또는 보호막 유지 중")
 			return false
 		prepared_landing = service.summons.safe_landing(world.player.global_position,30,72)
@@ -171,7 +171,7 @@ func auto_wants(row: Dictionary) -> bool:
 	match str(row.local_kind):
 		"aqua_heal": return float(world.hp)/maxf(1,world._effective_max_hp()) <= float(row.auto_hp_threshold)
 		"pride","berserk": return not world.active_skill_buffs.has(str(row.name))
-		"guardian": return not service.summons.active()
+		"guardian": return not service.summons.called()
 	return false
 
 func attempt(row: Dictionary, channel: String = "") -> bool:
