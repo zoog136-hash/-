@@ -249,9 +249,7 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	if count <= 0: return
 	var direction: String="deposit" if deposit else "withdraw"
 	var transfer: Callable=func(amount: int) -> void:
-		# AUTO potions may have drunk from the stack under the keypad.
-		var left: int=count if item.begins_with(HELD_TRADE.PREFIX) else _transfer_limit(item,id,deposit)
-		hud.warehouse_transfer_requested.emit(item,mini(amount,left) if left>0 else amount,direction,id)
+		hud.warehouse_transfer_requested.emit(item,amount,direction,id)
 	var controller: Variant=hud.get("original_main_ui_controller")
 	var source_window: bool=is_instance_valid(controller) and controller.storage_window_is_open()
 	var local_window: bool=is_instance_valid(controller) and is_visible_in_tree() and hud.transaction_view==self and hud.active_section=="warehouse"

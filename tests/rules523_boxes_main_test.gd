@@ -181,37 +181,6 @@ func open_count(name: String, count: int) -> Dictionary:
 		await process_frame
 	return result
 
-## The count was chosen, then AUTO opened one or a drop joined the stack.
-func openings_while_hunting() -> void:
-	for change: int in [-1, 2]:
-		for count: int in [3, 40]:
-			var box: String = hold(113032, 40 - held(name_of(113032)))
-			var uid: String = ""
-			for id: String in world.item_instances:
-				if world.item_instances[id].get("name") == box: uid = id
-			var owned: Dictionary = STACK.proof(world, uid)
-			var offer: Dictionary = BOXES.quote(world, uid, owned, STACK.profile(owned.record).spec)
-			if not check(int(offer.maximum) == 40, "40 boxes are offered: %s" % offer.maximum): return
-			world.item_use_cooldowns.clear()
-			if change < 0: world._use_quick_item(box)
-			else: offer = offer.merged({"remaining":40 - change, "maximum":40 - change}, true)
-			world.item_use_cooldowns.clear()
-			var before: int = held(box)
-			var asked: int = mini(count, int(offer.maximum))
-			BOXES.activate(world, box, uid, owned.record, {"box_quote":offer, "box_count":asked})
-			for i: int in 600:
-				if not world.has_meta(BOXES.PENDING): break
-				await process_frame
-			check(before - held(box) == mini(asked, before), "%d of %d boxes open after the stack changed by %d: %d left" % [asked, before, change, held(box)])
-	var other: String = hold(113102, 2)
-	var owned: Dictionary = {}
-	for id: String in world.item_instances:
-		if world.item_instances[id].get("name") == other: owned = STACK.proof(world, id).merged({"uid":id})
-	var offer: Dictionary = BOXES.quote(world, owned.uid, owned, STACK.profile(owned.record).spec).merged({"receipt":{"other":1}}, true)
-	check(not BOXES.activate(world, other, owned.uid, owned.record, {"box_quote":offer, "box_count":2}).get("ok", true) and held(other) == 2, "another stack than the one asked about stays closed")
-	world.item_use_cooldowns.clear()
-	await open_count(other, 2)
-
 func openings() -> void:
 	var book: String = name_of(112512)
 	var books: int = held(book)
@@ -242,7 +211,6 @@ func openings() -> void:
 	var used: Dictionary = {}
 	world._activate_inventory_input(box, true, used)
 	check(held(box) == 1 and used.get("used", false) and held(name_of(112582)) == 0, "an AUTO slot opens one box: %s" % used)
-	await openings_while_hunting()
 	# A balance from an earlier save has no receipt yet; it follows the same rule.
 	box = name_of(113042)
 	world.inventory[box] = 3

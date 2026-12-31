@@ -1209,11 +1209,7 @@ func _diamond_review(amount: int, row: Dictionary, first: Dictionary, ticket: in
 	var hud: Node=_hud.get_ref()
 	if hud==null:return
 	var world: Node=hud.get_parent()
-	var now: Dictionary=_diamonds.quote(world,row,1)
-	if not now.get("ok",false):
-		hud.show_message(str(now.get("reason","판매 수량을 확인하세요")))
-		return
-	if not _diamonds.same_terms(now,first):
+	if _diamonds.quote(world,row,1)!=first:
 		hud.show_message("판매 조건이 변경되었습니다. 다시 선택하세요")
 		return
 	var q: Dictionary=_diamonds.quote(world,row,amount)

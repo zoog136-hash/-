@@ -20,23 +20,18 @@ static func quote(world: Node, item: String, spec: Dictionary) -> Dictionary:
 	return {"uid":"","name":item,"cash_id":int(spec.item_class_id),"class_id":Cash.current_class(world),
 		"save":world.base_save_path(),"remaining":stock,"maximum":maximum}
 
-## MAX opens what is left when AUTO opened one meanwhile.
-static func left_of(world: Node, offer: Dictionary, count: Variant) -> Variant:
-	return maxi(1,mini(count,int(world.inventory.get(offer.name,0)))) if count is int and count==offer.maximum else count
-
-## The same shop box with at least `count` left.
-static func current_offer(world: Node, offer: Dictionary, count: int=1) -> bool:
+static func current_offer(world: Node, offer: Dictionary) -> bool:
 	if not is_instance_valid(world) or Cash.busy or world._item_locked(offer.name) or world.hp<=0:return false
 	if not world._patch523_item_allowed() or world._option_awakening_busy():return false
 	var record: Dictionary=world._find_catalog_item_record(offer.name)
 	if record.get("source")!=Cash.TAG or record.get("source_item_class_id")!=offer.cash_id:return false
-	return int(world.inventory.get(offer.name,0))>=count and int(offer.class_id)==Cash.current_class(world) and offer.save==world.base_save_path()
+	return offer==quote(world,offer.name,Cash.definition(offer.cash_id))
 
 static func activate(world: Node, item: String, record: Dictionary, uid: String, input: Dictionary) -> bool:
 	var request: Dictionary=input.get("box_quote",{})
 	if request.has("cash_id"):
-		var count: Variant=left_of(world,request,input.get("box_count"))
-		if world.has_meta(Quantity.PENDING) or item!=request.get("name") or not uid.is_empty() or not count is int or count<1 or count>request.maximum or not current_offer(world,request,count):
+		var count: Variant=input.get("box_count")
+		if world.has_meta(Quantity.PENDING) or item!=request.get("name") or not uid.is_empty() or not current_offer(world,request) or not count is int or count<1 or count>request.maximum:
 			Cash.refuse(world,STALE_BOX)
 			return true
 		var spec: Dictionary=Cash.definition(request.cash_id)
@@ -49,7 +44,7 @@ static func activate(world: Node, item: String, record: Dictionary, uid: String,
 		var fixed:bool=spec.entries.all(func(row):return row.given)
 		var pick:=func() -> Dictionary:return Cash.roll_bag(spec,request.class_id,candidate)
 		var finish:=func(rewards: Array) -> void:
-			if not current_offer(world,request,count) or Cash.rng.state!=state:
+			if not current_offer(world,request) or Cash.rng.state!=state:
 				Cash.refuse(world,STALE_BOX)
 				return
 			var result:=commit(world,item,rewards,count)
@@ -95,8 +90,7 @@ static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary
 	var world: Node=host.get_ref()
 	if not is_instance_valid(world) or not world.is_inside_tree() or world.base_save_path()!=offer.save:return
 	var accept: Callable=func(count: int) -> void:
-		count=left_of(world,offer,count)
-		if not current_offer(world,offer,count):
+		if not current_offer(world,offer):
 			Cash.refuse(world,STALE_BOX)
 			return
 		var spec:=Cash.definition(offer.cash_id)
