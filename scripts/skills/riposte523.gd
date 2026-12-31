@@ -93,7 +93,7 @@ func dashed(attacker: Node2D) -> void:
 	service.elf523.show(int(_dash.spell), "effect", attacker.global_position)
 	if attacker.has_method("apply_stun"): attacker.apply_stun(float(_dash.rigid))
 	# As gunner_runtime523: never a boss nor a body that cannot leave its place.
-	if attacker.get("is_boss") == true or attacker.has_method("walkless_body") and attacker.walkless_body(): return
+	if attacker.has_method("shows_boss_marker") and attacker.shows_boss_marker() or attacker.get("is_boss") == true or attacker.has_method("walkless_body") and attacker.walkless_body(): return
 	# 99211 has no SpellMoveEffectSet: placed at once, as the gunner's 105531.
 	service.spell_move.begin({"ok":true, "kind":"target_knockback", "spell_id":int(_dash.knockback.spell), "cast_range_cells":int(_dash.knockback.range), "move_cells":int(_dash.knockback.cells)}, attacker)
 

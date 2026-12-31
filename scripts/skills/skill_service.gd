@@ -2687,7 +2687,9 @@ func _keep_always_on() -> void:
 			world.active_skill_buffs[name]["passive"] = true
 		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
 			apply_buff(catalog.resolve(record), false, false)
-			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
+			if world.active_skill_buffs.has(name):
+				world.active_skill_buffs[name]["passive"] = true
+				world._publish_timed_buff_hud()
 
 ## The original cost of each second replaces the local ones, on a cast and on a
 ## load; the MP part is the buff's own drain (tick), whether its stat rows were
@@ -3304,7 +3306,8 @@ func _approx_dash(target: TwilightMonster, move: Dictionary = {}) -> void:
 	var toward: Vector2 = at.direction_to(world.player.global_position)
 	if bool(move.get("behind", false)):
 		var past: Vector2 = at - toward * stop
-		if past != at and world._is_walkable_world(past) and world._is_walkable_world((at + past) / 2.0):
+		# A thin wall is a closed edge between two open cells.
+		if past != at and world._is_walkable_world(past) and (world.field_map == null or world.field_map.line_clear(at, past)):
 			world.player.global_position = past
 			world.player.face_target(at)
 			return
@@ -3973,7 +3976,9 @@ func import_state(data: Dictionary) -> void:
 			world.active_skill_buffs.erase(name)
 			continue
 		var second: bool = skill.has("source_self_buff523") and int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id)
-		if not second: buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		if not second:
+			buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+			buff["speed"] = float(buff.skill_stats.get("speed", 1)) # 고스트 셰이프 of an older save
 		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
 		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):

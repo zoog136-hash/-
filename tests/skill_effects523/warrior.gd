@@ -29,6 +29,7 @@ func run(test) -> void:
 	runaway_by_asura()
 	chain_grab()
 	chain_pull()
+	dragon_books()
 	parry_rows()
 
 func learn(names: Array) -> void: t.arrange(names, "체인소드")
@@ -494,6 +495,11 @@ func runaway() -> void:
 		t.check(int(wild.source523_cast_buff.additional) > int(calm.source523_cast_buff.additional), "with more damage: %s" % [t.evidence["폭주 " + str(case[0][-1])]])
 		t.check(world._current_attack_range_cells() == reach + 2 and world._damage_reduction_ignore_percent("melee") == ignored + 5.0, "영웅: two cells farther and 5 %% ignored: %d, %s" % [world._current_attack_range_cells(), world._damage_reduction_ignore_percent("melee")])
 		t.check(t.skills.auto_range(t.record("드래곤 스턴")) == far + 32.0, "드래곤 스턴 one cell farther")
+		# A load within the 6 s: the buff comes back alone, its swaps from its BuffClass.
+		run._read_buff = 0
+		run._swaps.clear()
+		run._reach.clear()
+		t.check(run.effect(case[2]) == case[3] and run.farther(t.resolved("드래곤 스턴")) == 32.0, "the same after a load")
 		# Another chain sword, then another weapon, within the 6 s.
 		grade("신화")
 		t.check(world._current_attack_range_cells() == reach + 3, "a 신화 one: three cells")
@@ -526,6 +532,23 @@ func runaway() -> void:
 		var owner: Array = run.rules().values().filter(func(entry: Dictionary) -> bool: return int(entry.bonus[0]) == id)
 		t.check(int(row.BonusApplicationTargetID) == 15348 and is_equal_approx(float(owner[0].chance), float(row.Value) / 1000000.0) and int(owner[0].range_cells) == int(b.SOURCE.row("Bonus", int(owner[0].bonus[1])).Value) and is_equal_approx(float(owner[0].reduction_ignore_percent), float(b.SOURCE.row("Bonus", int(owner[0].bonus[2])).Value) / 10000.0), "the original values of %d" % id)
 	world.active_skill_buffs.clear()
+
+## A dragon's book of another awakening says which one it needs and which is held.
+func dragon_books() -> void:
+	const BOOK := preload("res://scripts/loot/patch523_skill_book.gd")
+	learn([])
+	var groups: Object = t.world.spell_group_conversion
+	var spell: int = 0
+	for id: int in groups.members:
+		if int(groups.members[id].SpellGroupID) == 418 and t.SOURCE.related("SpellLearnLimit", "SpellClassID", id).any(func(row: Dictionary) -> bool: return int(row.ClassID) == t.world.BASE508.source_class_id("투사") and row.IsTutorialSpell == false): spell = id; break
+	if not t.check(spell > 0, "a 파푸리온 spell of the 투사"): return
+	var spec: Dictionary = {"spell_class_id":spell, "source_spell_group_mastery_required":true, "source_spell_class":t.SOURCE.row("SpellClass", spell), "source_learn_limits":t.SOURCE.related("SpellLearnLimit", "SpellClassID", spell)}
+	var kept: Dictionary = groups.state.duplicate(true)
+	groups.state.classes["투사"] = {"group":428, "count":0}
+	var said: String = BOOK.player_refusal(t.world, spec)
+	groups.state = kept
+	t.evidence["dragon book"] = said
+	t.check(said.contains("파푸리온의 용언 · 현재 안타라스") and said.contains("각성"), "the refusal names the dragons: " + said)
 
 func grade(name: String) -> void:
 	t.world.equipped_items["weapon"] = t.weapon().merged({"grade":name})
