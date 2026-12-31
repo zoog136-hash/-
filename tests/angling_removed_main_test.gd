@@ -130,23 +130,28 @@ func _emblems() -> void:
 	ck(w._save_game(true)==OK,"saved with the rewards")
 	w._load_game(true);await frames()
 	_title(1881,"낚시 꿈나무 I")
-	for step: Array in [[EMBLEMS[0],307101,306431,355441,1921],[EMBLEMS[1],307111,307101,355451,1931]]:
-		h._close_workspace();await CALM.wait(self)
-		h._navigate("crafting");await frames()
-		controller._production_window.select_recipe(step[0]);await frames()
-		if not await tap(_pressing("_craft_requested"),"제작 of %s" % step[0]):return
-		for _page: int in 3:
-			var accept: Control=_pressing("_accept")
-			if accept!=null and not await tap(accept,"the craft confirmation"):return
-		await frames()
-		if not ck(_uid_of(step[1])!="" and _uid_of(step[2])=="" and _uid_of(step[3])=="","#%d is made from the emblem and the 뱃지 (%s)" % [step[1],str(h.message_label.text)]):return
-		_title(step[4],"#%d" % step[1])
-	h._close_workspace()
+	if not await _next_emblems():return
 	ck(w._save_game(true)==OK,"the emblem is saved")
 	w._load_game(true);await frames()
 	_title(1931,"낚시 꿈나무 III after load")
 	var coins: String=_uid_of(303031)
 	ck(coins!="" and int(w.inventory.get(str(w.item_instances[coins].name),0))==3,"the 낚시 주화 are kept")
+
+## II and III made with the 제작 button.
+func _next_emblems() -> bool:
+	for step: Array in [[EMBLEMS[0],307101,306431,355441,1921],[EMBLEMS[1],307111,307101,355451,1931]]:
+		h._close_workspace();await CALM.wait(self)
+		h._navigate("crafting");await frames()
+		controller._production_window.select_recipe(step[0]);await frames()
+		if not await tap(_pressing("_craft_requested"),"제작 of %s" % step[0]):return false
+		for _page: int in 3:
+			var accept: Control=_pressing("_accept")
+			if accept!=null and not await tap(accept,"the craft confirmation"):return false
+		await frames()
+		if not ck(_uid_of(step[1])!="" and _uid_of(step[2])=="" and _uid_of(step[3])=="","#%d is made from the emblem and the 뱃지 (%s)" % [step[1],str(h.message_label.text)]):return false
+		_title(step[4],"#%d" % step[1])
+	h._close_workspace();await CALM.wait(self)
+	return true
 
 func _title(id: int, label: String) -> void:
 	w.item_appellation523._checked_ms=-100000
