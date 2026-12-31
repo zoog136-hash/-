@@ -19,7 +19,11 @@ extends SceneTree
 ##    pacing, no more uses than taps, and the uses that waited publish their
 ##    HUD together, once they are through;
 ## 5. an experience item, a box and an owned card's copy publish without
-##    deriving the stats again, and show what a full publish shows.
+##    deriving the stats again, and show what a full publish shows;
+## 6. what happens while taps wait (independent review): a map loading takes
+##    the taps behind its scroll, a window takes the taps on the slots it
+##    covers, one the player opened takes none that came before it, AUTO still
+##    drinks, a loaded save starts without them, a level gained shows at once.
 ## Recorded: the longest frame and the frames used for each case.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -137,7 +141,7 @@ func _waiting_uses(w: Node) -> void:
 	ck(int(_stack(w)[1]) == 2, "waiting: the slot's present stack is used, not the reference of the tap: %d" % int(_stack(w)[1]))
 	ck(w._manual_use_queue.is_empty() and not w._manual_use_hud.is_valid(), "waiting: nothing is left to publish")
 	w._manual_use_queue = [["quickslot", entry.id, "", entry]]
-	ck(w._manual_item_input_pending(), "waiting: AUTO waits for the taps")
+	ck(w._waiting_tap_items().keys() == [str(w.item_instances[held[0]].name)], "waiting: AUTO leaves the tapped item to the taps")
 	w.hud.set_meta("patch523_reward_choice", w.hud)
 	w._manual_use_frame = -1 # The next frame.
 	w._drain_manual_item_uses()
@@ -176,6 +180,118 @@ func _light_uses(w: Node) -> void:
 			if expect_light and id == 1067: ck(not new_card, "1067: the second copy is a spare")
 			_same_as_full(w, str(id))
 			await process_frame
+
+const TELEPORT: int = 313 # 순간이동 주문서 (각인)
+const RESET: int = 1122 # 회상의 촛불: asks in a confirmation over the slots.
+const POTION: int = 233
+
+func _held(w: Node, id: int) -> Array:
+	for uid: String in w.item_instances:
+		var proof: Dictionary = STACK.proof(w, uid)
+		if proof.get("receipt", {}).get("item_class_id") == id and int(proof.get("remaining", 0)) > 0: return [uid, int(proof.remaining)]
+	return ["", 0]
+
+## How many units of the item were used since _two_slots.
+var _stored: Dictionary = {}
+func _used(w: Node, id: int) -> int: return int(_stored[id]) - int(_held(w, id)[1])
+
+## Ten more of the experience item and of `other`, on the slots 0 and 1.
+func _two_slots(w: Node, other: int) -> bool:
+	w.item_use_cooldowns = {}
+	w.hp = w._effective_max_hp()
+	if not INV.commit(w, [{"item_class_id":ID, "amount":10, "bless_raw":1, "enchant":0}, {"item_class_id":other, "amount":10, "bless_raw":1, "enchant":0}], {"kind":"qa_waiting_taps"}): return false
+	for slot: int in 2:
+		var id: int = [ID, other][slot]
+		_stored[id] = _held(w, id)[1]
+		var uid: String = _held(w, id)[0]
+		if uid.is_empty(): return false
+		w.quickslots[slot] = {"kind":"item", "id":str(w.item_instances[uid].name) + "@@@" + uid}
+	w._update_hud()
+	return true
+
+func _tap_slots(w: Node, slots: Array) -> void:
+	for index: int in slots:
+		var slot: Control = w.hud.pointer_transfer._quickslot_control(index)
+		var at: Vector2 = slot.get_global_transform_with_canvas() * (slot.size * .5)
+		_touch(at, true)
+		_touch(at, false)
+	Input.flush_buffered_events()
+
+## Until nothing waits and no map loads; the number of loadings seen.
+func _settle(w: Node) -> int:
+	var loads: int = 0
+	var loading: bool = false
+	var quiet: int = 0
+	var until: int = Time.get_ticks_msec() + 90000
+	while quiet < 5 and Time.get_ticks_msec() < until:
+		var busy: bool = w.MAP_LOADING.busy(w)
+		if busy and not loading: loads += 1
+		loading = busy
+		quiet = quiet + 1 if not busy and (w._manual_use_queue as Array).is_empty() else 0
+		await process_frame
+	return loads
+
+func _while_taps_wait(w: Node) -> void:
+	await QA.wait_for_aden_source(self, w)
+	var hud: Node = w.hud
+	w._clear_monsters()
+	w.ui_preferences.edited_quickslots[w.job_class] = true
+	# The scroll behind another item, tapped three times, then the item again.
+	if ck(_two_slots(w, TELEPORT), "loading: items stored"):
+		for i: int in 5: await process_frame
+		_tap_slots(w, [0, 1, 1, 1, 0])
+		var loads: int = await _settle(w)
+		ck(loads == 1 and _used(w, TELEPORT) == 1, "loading: one scroll and one move, %d used, %d moves" % [_used(w, TELEPORT), loads])
+		ck(_used(w, ID) == 1, "loading: the item tapped behind the scroll is not used after the move: %d used" % _used(w, ID))
+	if ck(_two_slots(w, RESET), "window: items stored"):
+		for i: int in 5: await process_frame
+		_tap_slots(w, [0, 1, 0, 0])
+		await _settle(w)
+		var layer: String = hud.open_layer()
+		ck(not layer.is_empty() and _used(w, ID) == 1, "window: nothing is used behind the window (%s) a waiting use opened: %d used" % [layer, _used(w, ID)])
+		ck(_used(w, RESET) == 0, "window: nothing is confirmed in it")
+		for dialog: Node in hud.get_node("Root").get_children():
+			if dialog.name == "TwilightConfirmation" and dialog.has_method("dismiss"): dialog.dismiss()
+		for i: int in 3: await process_frame
+		_tap_slots(w, [0, 0, 0])
+		var slot: Control = hud.pointer_transfer._quickslot_control(0)
+		w._on_inventory_item_activated(w.quickslots[1].id) # The player opens it now.
+		ck(hud.pointer_transfer._source_at(slot.get_global_transform_with_canvas() * (slot.size * .5)).is_empty(), "window: it covers the slot")
+		await _settle(w)
+		ck(_used(w, ID) == 4, "window: the taps made before the player opened one are all used: %d used" % _used(w, ID))
+		for dialog: Node in hud.get_node("Root").get_children():
+			if dialog.name == "TwilightConfirmation" and dialog.has_method("dismiss"): dialog.dismiss()
+		for i: int in 3: await process_frame
+	if ck(_two_slots(w, POTION), "AUTO: items stored"):
+		for index: int in 2: w.quickslots[index]["auto"] = true
+		w.set_consumable_auto_settings({"hp_enabled":true, "hp_percent":70})
+		await process_frame
+		w._manual_use_queue = [["quickslot", w.quickslots[0].id, "", w.quickslots[0], null]]
+		w.hp = w._effective_max_hp() / 5; w.auto_item_clock = 0.0; w._manual_item_use_frame = -1
+		w._run_auto_item_quickslots(0.1)
+		ck(_used(w, POTION) == 1, "AUTO: the HP potion does not wait for the taps of another item: %d used" % _used(w, POTION))
+		w.item_use_cooldowns = {}
+		w._manual_use_queue = [["quickslot", w.quickslots[1].id, "", w.quickslots[1], null]]
+		w.hp = w._effective_max_hp() / 5; w.auto_item_clock = 0.0
+		w._run_auto_item_quickslots(0.1)
+		ck(_used(w, POTION) == 1, "AUTO: a tapped potion is left to its tap: %d used" % _used(w, POTION))
+		w._manual_use_queue = []
+		w.set_consumable_auto_settings({"hp_enabled":false})
+	if ck(_two_slots(w, POTION), "level: items stored"):
+		w.exp_need = 1; w.experience = 0
+		var before: int = w.level
+		w._manual_use_queue = []
+		for i: int in 3: w._manual_use_queue.append(["quickslot", w.quickslots[0].id, "", w.quickslots[0], null])
+		w._manual_use_frame = -1
+		w._drain_manual_item_uses()
+		ck(w.level > before and w._manual_use_queue.size() == 2, "level: a waiting use gains a level while two more wait")
+		ck(int(hud.character_state.level) == w.level and int(hud.character_state.max_hp) == w._effective_max_hp(), "level: the new level and HP limit show at once: %s of %s" % [hud.character_state.level, w.level])
+		w._save_game(true)
+		var before_load: int = _used(w, ID)
+		w._load_game(true)
+		ck(w._manual_use_queue.is_empty(), "load: the restored game starts without the waiting taps")
+		for i: int in 4: await process_frame
+		ck(before_load == 1 and _used(w, ID) == 1, "load: none of them is used on it: %d used" % _used(w, ID))
 
 func _run() -> void:
 	# A new character, not whatever save an earlier check of the lane left.
@@ -216,6 +332,7 @@ func _run() -> void:
 	await _touches(w)
 	_waiting_uses(w)
 	await _light_uses(w)
+	await _while_taps_wait(w)
 	w.queue_free()
 	await process_frame
 	_finish(report, true)
