@@ -510,6 +510,7 @@ static func _collect_item_reference_evidence(value: Variant, segments: Array, mi
 ## path, and those exclusions only if nothing was found before the graph:
 ## the same entries, in the same order, the full walk appends.
 const GACHA_GRAPHS = preload("res://scripts/resources/current523_gacha_craft_data.gd")
+const PARTS = preload("res://scripts/loot/item_reference_parts523.gd")
 const GRAPH_EVIDENCE_LIMIT: int = 4
 ## Levels walked frame by frame (top, groups, a group, its outputs); each
 ## deeper subtree (one output) is one recursive walk.
@@ -566,15 +567,30 @@ static func graph_evidence_step(gacha_craft_id: int, budget_usec: int) -> bool:
 	var canonical: Variant = GACHA_GRAPHS.cached_graph(gacha_craft_id)
 	if not canonical is Dictionary: return true
 	if _graph_evidence_for(canonical.groups) != null: return true
-	if _graph_walk.is_empty() or not is_same(_graph_walk.graph, canonical):
-		_graph_walk = {"graph":canonical,"stack":[],"segments":[],"missing":[],"exclusions":[]}
-		_evidence_node(canonical, _graph_walk.segments, _graph_walk.missing, _graph_walk.exclusions)
-		_graph_walk.stack.append([canonical, canonical.keys(), 0, false])
-	var started: int = Time.get_ticks_usec()
-	var stack: Array = _graph_walk.stack
-	var segments: Array = _graph_walk.segments
+	if _graph_walk.is_empty() or not is_same(_graph_walk.graph, canonical): _graph_walk = _walk_begin(canonical)
+	if not _walk_step(_graph_walk, GRAPH_WALK_FRAME_DEPTH, budget_usec): return false
 	var missing: Array = _graph_walk.missing
 	var exclusions: Array = _graph_walk.exclusions
+	while _graph_evidence.size() >= GRAPH_EVIDENCE_LIMIT: _graph_evidence.pop_front()
+	_graph_evidence.append({"groups":canonical.groups,"missing":missing,"exclusions":exclusions})
+	_graph_walk = {}
+	return true
+
+static func _walk_begin(graph: Dictionary) -> Dictionary:
+	var walk: Dictionary = {"graph":graph,"stack":[],"segments":[],"missing":[],"exclusions":[]}
+	_evidence_node(graph, walk.segments, walk.missing, walk.exclusions)
+	walk.stack.append([graph, graph.keys(), 0, false])
+	return walk
+
+## The evidence walk (_collect_item_reference_evidence) of walk.graph, resumed
+## for at most about `budget_usec`; true once every node was visited. Subtrees
+## `depth` keys down are walked at once.
+static func _walk_step(walk: Dictionary, depth: int, budget_usec: int) -> bool:
+	var started: int = Time.get_ticks_usec()
+	var stack: Array = walk.stack
+	var segments: Array = walk.segments
+	var missing: Array = walk.missing
+	var exclusions: Array = walk.exclusions
 	while not stack.is_empty():
 		var frame: Array = stack[-1]
 		var container: Variant = frame[0]
@@ -593,40 +609,98 @@ static func graph_evidence_step(gacha_craft_id: int, budget_usec: int) -> bool:
 			child = container[index]
 			if not (child is Dictionary or child is Array): continue
 			segments.append(index)
-		if segments.size() >= GRAPH_WALK_FRAME_DEPTH:
+		if segments.size() >= depth or child is Dictionary and child.has("gacha_craft_id"):
 			_collect_item_reference_evidence(child, segments, missing, exclusions)
 			segments.pop_back()
-			if Time.get_ticks_usec() - started >= budget_usec: return false
-			continue
-		if child is Dictionary:
+		elif child is Dictionary:
 			_evidence_node(child, segments, missing, exclusions)
 			stack.append([child, child.keys(), 0, true])
 		else:
 			stack.append([child, null, 0, true])
-	while _graph_evidence.size() >= GRAPH_EVIDENCE_LIMIT: _graph_evidence.pop_front()
-	_graph_evidence.append({"groups":canonical.groups,"missing":missing,"exclusions":exclusions})
-	_graph_walk = {}
+		if Time.get_ticks_usec() - started >= budget_usec: return false
 	return true
 
-## Warms one dropped item for at most about `budget_usec`: first the
-## GachaCraft graphs its bonuses select (built, then walked, in slices),
-## then its entry (warm_item). True once the item is warmed.
+## Warms one dropped item for at most about `budget_usec`, over several calls:
+## the large parts of its references ahead (GachaCraft graphs built and
+## walked, buffs, card pools), then its entry, then the entry's evidence walk.
+## True once the item is warmed: the same entry warm_item() makes at once.
 static var _warm_graph_ids: Dictionary = {}
+## The item being warmed: its ID, archive, parts left and the walk of its entry.
+static var _warming: Dictionary = {}
+## Which part the last call ran, for the phone log.
+static var warm_part: String = ""
+## Test switch: false reads an item without a graph in one call, as before.
+static var warm_parts_enabled: bool = true
+## Levels of an entry walked frame by frame: down to one pool entry
+## (typed_references, n, market_gotcha, products, n, product, additional, n, pool,
+## entries, n) or buff bonus.
+const ENTRY_WALK_DEPTH: int = 11
 
 static func warm_item_step(item_id: int, budget_usec: int) -> bool:
-	if not _warm_graph_ids.has(item_id):
+	if not _warm_graph_ids.has(item_id) or warm_parts_enabled and _warming.get("id") != item_id:
+		warm_part = "item"
 		var reader: Script = load("res://scripts/resources/current523_item_data.gd") as Script
-		var ids: Array = reader.call("gacha_craft_ids", item_id) if reader != null and reader.has_method("gacha_craft_ids") else []
-		if ids.is_empty():
-			warm_item(item_id)
-			return true
+		var ids: Array = []
+		if warm_parts_enabled and reader != null and not CURRENT_SOURCE.verified_key().is_empty():
+			ids = _warm_begin(item_id, reader)
+		else:
+			if reader != null and reader.has_method("gacha_craft_ids"): ids = reader.call("gacha_craft_ids", item_id)
+			if ids.is_empty():
+				warm_item(item_id)
+				return true
 		_warm_graph_ids[item_id] = ids
-		return false
+		if not ids.is_empty():
+			warm_part = "graph_ids"
+			return false
+	warm_part = "graph"
 	for gacha_id: Variant in _warm_graph_ids[item_id]:
 		if not GACHA_GRAPHS.build_step(int(gacha_id), budget_usec): return false
 		if not graph_evidence_step(int(gacha_id), budget_usec): return false
+	if _warming.get("id") == item_id:
+		if not _warm_parts_step(item_id, budget_usec): return false
+	else: warm_part = "graph_end"
 	_warm_graph_ids.erase(item_id)
 	warm_item(item_id)
+	return true
+
+## One read of the item's own bonuses names its graphs and its large parts and
+## is then part of its entry. An entry that is still there needs only its walk.
+static func _warm_begin(item_id: int, reader: Script) -> Array:
+	_forget_parts()
+	_warming = {"id":item_id,"key":CURRENT_SOURCE.verified_key(),"parts":[],"walk":{}}
+	if item_id <= 0 or data().is_empty() or _definition_lru.has(str(item_id)): return []
+	var effects: Array[Dictionary] = reader.call("effects_ahead", item_id)
+	_warming.parts = PARTS.of(effects)
+	return reader.call("_craft_ids", effects)
+
+static func _forget_parts() -> void:
+	PARTS.forget()
+	var reader: Script = load("res://scripts/resources/current523_item_data.gd") as Script
+	if reader != null: reader.call("forget_ahead")
+
+static func _warm_parts_step(item_id: int, budget_usec: int) -> bool:
+	var started: int = Time.get_ticks_usec()
+	if data().is_empty() or _warming.key != CURRENT_SOURCE.verified_key():
+		_warming = {}
+		_forget_parts()
+		return true
+	warm_part = "item_part"
+	if not (_warming.parts as Array).is_empty():
+		if not PARTS.step(_warming.parts, budget_usec) or Time.get_ticks_usec() - started >= budget_usec: return false
+	var entry: Array = _current_item_entry(item_id)
+	_forget_parts()
+	if entry.is_empty() or (entry[0] as Dictionary).is_empty() or (entry[2] as Dictionary).has("admission"):
+		_warming = {}
+		return true
+	# Another read may have replaced the entry in between: its walk starts anew.
+	if _warming.walk.is_empty() or not is_same(_warming.walk.graph, entry[0]):
+		warm_part = "item"
+		_warming.walk = _walk_begin(entry[0])
+		if Time.get_ticks_usec() - started >= budget_usec: return false
+	else: warm_part = "item_walk"
+	if not _walk_step(_warming.walk, ENTRY_WALK_DEPTH, budget_usec): return false
+	entry[2]["admission"] = _host_condition_admission(entry[0], _warming.walk.missing, _warming.walk.exclusions)
+	_warming = {}
 	return true
 
 ## The checks of one Dictionary node of the evidence walk.
@@ -652,6 +726,10 @@ static func _current_host_condition_admission(detail: Dictionary) -> Dictionary:
 	var missing: Array = []
 	var evidence: Array = []
 	_collect_item_reference_evidence(detail,[],missing,evidence)
+	return _host_condition_admission(detail,missing,evidence)
+
+## `missing` and `evidence`: the finished evidence walk of `detail`.
+static func _host_condition_admission(detail: Dictionary, missing: Array, evidence: Array) -> Dictionary:
 	var source: Dictionary = detail.get("item_class",{})
 	if not source.has("ServiceRegionCode") or not source.ServiceRegionCode is String:
 		missing.append({"table":"ItemClass","field":"ServiceRegionCode","row":source,"reason":"source_field_missing_or_invalid"})
