@@ -289,8 +289,17 @@ func _rebuild() -> void:
 func bonus(key: String) -> float:
 	return float(totals.get(key,0)) if world != null and int(world.level) >= 96 else 0.0
 
+## HitSpecialResistanceScale (상태 이상 적중 증폭) of the level-96 collection and the
+## worn gear, as a factor of the player's stun, silence, hold and fear hits: the
+## accuracy of the plain rolls below, the chance of a skill in
+## status_service.chance.
+const SCALED_STATUSES: Array[String] = ["stun","silence","hold","fear"]
+func status_scale() -> float:
+	var worn: float = float(world.worn_bonus("status_hit_scale_pct")) if world != null and world.has_method("worn_bonus") else 0.0
+	return 1.0 + (bonus("local_status_scale:percent") + worn) / 100.0
+
 func status_accuracy(amount: int) -> int:
-	return clampi(int(round(float(amount) * (1.0 + bonus("local_status_scale:percent") / 100.0))),0,100)
+	return clampi(int(round(float(amount) * status_scale())),0,100)
 
 ## The selected version's rewards that are paid: an original TestItem reward
 ## is left out (2026-12-10 decision: as the catalog excludes TestItem items
