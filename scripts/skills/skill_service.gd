@@ -109,7 +109,8 @@ func configure(owner: Node) -> void:
 
 ## Seconds no enemy starts a strike at the player (어쌔신 82731 CannotBeTargeted, 2 s
 ## after its first dash). They keep their target and go on walking, and what was
-## begun before lands (coordinator decision 2026-12-31).
+## begun before lands (coordinator decision 2026-12-31). Each tick reads it from
+## the running buff: a load, a death or a jump keeps the buff and clear()s this.
 var untargetable: float = 0.0
 
 func clear() -> void:
@@ -197,7 +198,7 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
-	if untargetable > 0.0: untargetable = maxf(0.0, untargetable - delta)
+	untargetable = 0.0
 	refresh_relic_buffs()
 	stage = FRAME_HITCH.detail_next("skills.relic", stage)
 	for id: String in shields.keys():
@@ -225,6 +226,8 @@ func tick(delta: float) -> void:
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var id := str(buff.get("skill_id", ""))
 		if id.is_empty(): continue
+		var stats: Dictionary = buff.get("skill_stats", {})
+		if stats.has("cannotBeTargeted"): untargetable = maxf(untargetable, float(buff.get("remaining", 0.0)))
 		if buff.has("reference_pulse"): PUBLIC_COMBAT.pulse(self, name, buff, delta)
 		if buff.has("upkeep_items"):
 			# The materials of each second (도펠겡어 킹); without them the buff ends.
@@ -240,11 +243,11 @@ func tick(delta: float) -> void:
 						original_procs.tell("%s OFF · %s" % [name, short])
 						ended = true
 						continue
-		if buff.get("skill_stats", {}).has("hpPerSecond"):
+		if stats.has("hpPerSecond"):
 			buff["regen_clock"] = float(buff.get("regen_clock", 0.0)) + delta
 			if float(buff.regen_clock) >= 1.0:
 				buff.regen_clock -= 1.0
-				if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(buff.skill_stats.hpPerSecond))
+				if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(stats.hpPerSecond))
 		var drain := float(buff.get("drain_mp_percent", 0))
 		if drain > 0:
 			buff["drain_clock"] = float(buff.get("drain_clock", 0)) + delta
