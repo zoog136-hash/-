@@ -5656,6 +5656,12 @@ func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
 
+## AUTO asks for the same drop again and again: one refusal of it is said once,
+## until its reason changes. By hand every press is answered.
+func _say_pickup_refused(pending: Dictionary, reason: String) -> void:
+	if loot_pickup.mode == "auto" and not loot_pickup.first_refusal(str(pending.get("id", "")), reason): return
+	hud.show_message(reason)
+
 var _cannot_loot_said: int = 0
 func _collect_ground_drop_timed(drop: Button) -> bool:
 	if patch523_npc_spells.blocks("CannotLoot"): return false
@@ -5668,12 +5674,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		return false
 	if not ground_loot.valid_view(drop): return false
 	var pending: Dictionary = ground_loot.records[str(drop.get_meta("id"))]
-	if not pending.get("player_dropped",false) and RETIRED_ITEMS.record(pending.get("item_record",{})):hud.show_message(RETIRED_ITEMS.REASON);return false
+	if not pending.get("player_dropped",false) and RETIRED_ITEMS.record(pending.get("item_record",{})):_say_pickup_refused(pending,RETIRED_ITEMS.REASON);return false
 	if not titles.can_pickup(pending):
-		hud.show_message("상급 축복의 가루 최대 소지 수량을 확인해 주세요.")
+		_say_pickup_refused(pending,"상급 축복의 가루 최대 소지 수량을 확인해 주세요.")
 		return false
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
-		hud.show_message("지금은 주울 수 없는 장비입니다")
+		_say_pickup_refused(pending,"지금은 주울 수 없는 장비입니다")
 		return false
 	# The normal ground claim removes the ID before wallet credit. No physical
 	# item, stack folding, table scan, or extra save for this intangible.
@@ -5696,7 +5702,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if acquired.get("handled",false):
 		if not acquired.get("ok",false):
 			pickup_refused_weight=int(acquired.get("weight_units",-1))
-			hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
+			_say_pickup_refused(pending,str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
 		record=acquired.record
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
 	else:
