@@ -40,6 +40,7 @@ const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const GROWTH96_SOURCE = preload("res://scripts/progression/growth96_source.gd")
 ## 각성서 supplies keep their own owner (no plain-count adoption here).
+const COINS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
 const SAVE_KEY := "item_book523"
 const SCHEMA := 1
@@ -515,6 +516,8 @@ func _index_bag() -> void:
 	# holds the same key (then no plain remainder is counted).
 	var receipted: Dictionary = {}
 	var other_form: Dictionary = {}
+	var prefs: Variant = world.get("ui_preferences")
+	var locks: bool = world.has_method("_item_locked") and not (prefs is Dictionary and prefs.get("item_locks", {}).is_empty())
 	for uid: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[uid]
 		if not entry is Dictionary: continue
@@ -534,7 +537,9 @@ func _index_bag() -> void:
 		var amount: int = int(entry.get(STACK.QUANTITY, 0)) if stack and _int(entry.get(STACK.QUANTITY, 0)) else 1
 		# Registration (REFINE.stacks_of, _plain_stock) never takes a locked
 		# item; the red dot and the rows now agree with it.
-		if stack and world.has_method("_item_locked") and (world._item_locked(key, str(uid)) or world._item_locked(key)): continue
+		# Nor equipment another owner keeps a record on (REFINE.equipment).
+		if locks and (world._item_locked(key, str(uid)) or world._item_locked(key)): continue
+		if not stack and not REFINE.plain_entry(entry): continue
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":int(entry.get("level", 0)) if _int(entry.get("level", 0)) else -1,"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
 	# 이름만 있는 수량 (old saves, grants without a drop proof): an original
@@ -549,6 +554,19 @@ func _index_bag() -> void:
 		if plain < 1 or (world.has_method("_item_locked") and world._item_locked(str(key))): continue
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":"","stack":true,"enchant":0,"bless":1,"amount":plain,"equipped":false,"plain":true})
+	# The original coin items (명예 코인) are counts in the coin wallets.
+	for id: int in COINS.COIN_WALLETS:
+		var coins: int = _coins(id)
+		if coins > 0: _bag[id] = [{"uid":"","stack":true,"enchant":0,"bless":1,"amount":coins,"equipped":false,"plain":true}]
+
+## The wallet count of an original coin item that is held as a coin wallet
+## (patch523_item_inventory.COIN_WALLETS), 0 for any other item.
+func _coins(item_class_id: int) -> int:
+	if world == null or not COINS.COIN_WALLETS.has(item_class_id): return 0
+	var wallet: String = str(COINS.COIN_WALLETS[item_class_id])
+	var amount: Variant = world.inventory.get(wallet, 0)
+	if not _int(amount) or int(amount) < 1 or (world.has_method("_item_locked") and world._item_locked(wallet)): return 0
+	return int(amount)
 
 ## The ItemClass ID of a normal original stack's bag key ("이름 · 원본#ID"), else 0.
 static func plain_key_id(key: String) -> int:
@@ -611,6 +629,10 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 	if RETIRED_ITEMS.item(option.get("item_class_id")):return {"ok":false,"reasons":[RETIRED_ITEMS.REASON]}
 	var need: int = int(option.amount)
 	var id: int = int(option.item_class_id)
+	if COINS.COIN_WALLETS.has(id):
+		var coins: int = _coins(id) if expected_uid.is_empty() and int(option.enchant) == 0 and int(option.bless) == 1 else 0
+		if coins >= need: return {"ok":true,"kind":"wallet","wallet":str(COINS.COIN_WALLETS[id]),"amount":need,"option":option}
+		return {"ok":false,"reasons":["수량 부족 %d/%d" % [coins, need]] if coins > 0 else [],"available":coins}
 	var equipment: Array = []
 	var reasons: Array[String] = []
 	var ids: Array = world.item_instances.keys() if expected_uid.is_empty() else [expected_uid]
@@ -790,6 +812,10 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 			return _fail(str(debit.get("reason", debit.get("error", "재료 차감 준비 실패"))), "debit")
 		overrides = debit.overrides
 		for selection: Dictionary in debit.selections: physical.append(str(selection.physical_id))
+	elif offer.kind == "wallet":
+		var inventory: Dictionary = world.inventory.duplicate(true)
+		inventory[offer.wallet] = int(inventory[offer.wallet]) - int(offer.amount)
+		overrides = {"inventory":inventory,"item_instances":world.item_instances}
 	else:
 		var inventory: Dictionary = world.inventory.duplicate(true)
 		var instances: Dictionary = world.item_instances.duplicate(true)
