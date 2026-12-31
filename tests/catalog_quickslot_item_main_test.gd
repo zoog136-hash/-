@@ -19,7 +19,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("CATALOG_QUICKSLOT_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("CATALOG_QUICKSLOT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, "--runtime" in OS.get_cmdline_user_args(), "the quick slot search on actual Main (--runtime)")))
 	quit(0 if failures.is_empty() else 1)
 
 func check_exact_holders() -> void:
@@ -110,6 +110,25 @@ func actual_slots() -> void:
 	await verify_box_modes()
 	await verify_cure()
 	await verify_growth_binding()
+	await verify_jade()
+
+## 드래곤의 용옥 joins the catalogue after its indexes are built (dragon_jade523).
+func verify_jade() -> void:
+	const JADE := preload("res://scripts/shop/dragon_jade523.gd")
+	var key: String = JADE.key()
+	if not check(not key.is_empty() and int(world.inventory.get(key, 0)) == 0, "the jade is known and not held"): return
+	if not await register_from_catalog(JADE.ITEM): return
+	var slot: int = hud.quickslot_index(SLOT)
+	check(world._quickslot_item_count(world.quickslots[slot]) == 0, "it is bound at zero")
+	world.mark_ownership_changed()
+	world.inventory[key] = 2
+	world._update_hud()
+	await process_frame
+	check(world._quickslot_item_count(world.quickslots[slot]) == 2, "bought later, the same slot counts it")
+	if not check(world._save_game(true) == OK, "save the jade slot"): return
+	world._load_game(true)
+	await process_frame
+	check(world.quickslots[slot].get("catalog_source") == "m523:item:%d" % JADE.ITEM and world._quickslot_item_count(world.quickslots[slot]) == 2, "and it stays after a reload")
 
 func verify_growth_binding() -> void:
 	const ID := 95954
