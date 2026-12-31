@@ -256,8 +256,9 @@ func weapon_change() -> void:
 		t.check(read.call() == staff, "and with the staff in hand: %s, %s at the cast" % [read.call(), staff])
 	world.active_skill_buffs = {}
 
-## 스피드 마스터 (group 33, priority 2) with a pearl of priority 2 (165493,
-## accuracy) and 3 (165503, damage): one move speed, the rest of the pearl kept.
+## 스피드 마스터 and the pearls share BuffGroup 33 without overlap: one of them
+## runs. It and pearl 165493 (accuracy) have priority 2 and replace each other;
+## pearl 165503 (damage) has 3, so the skill is refused under it and costs nothing.
 func pearls() -> void:
 	var world: Node = t.world
 	var drops: GDScript = load("res://scripts/loot/patch523_monster_drops.gd")
@@ -270,20 +271,26 @@ func pearls() -> void:
 		var spec: Dictionary = fields.full(drops.variant_item(drops.definition_id(str(case[0])).get("native_record", {}), 1)).get("source_use_spec", {})
 		if not t.check(not spec.get("typed_effects", {}).is_empty(), "pearl %d" % case[0]): continue
 		var source: Dictionary = spec.source_buff_class
+		var priority: int = int(source.BuffGroupPriority)
 		var bare: float = world._effective_move_speed_multiplier()
 		var other: int = world._active_item_buff_total(case[1])
 		t.cast("스피드 마스터")
-		t.check(t.STACK.speed_buff_problem(world, spec).is_empty(), "pearl %d (priority %d) can be drunk under 스피드 마스터" % [case[0], int(source.BuffGroupPriority)])
-		world.active_item_buffs = {"진주":spec.typed_effects.merged({"remaining":300.0, "duration":300.0, "source_buff_class":source.duplicate(true)})}
-		world._refresh_speed_modifiers()
-		var total: float = world._effective_move_speed_multiplier() / bare * world.player.skill_speed_multiplier
-		near(total, once, "one move speed with pearl %d" % case[0])
-		t.check(is_equal_approx(world.player.skill_speed_multiplier, once if int(source.BuffGroupPriority) <= 2 else 1.0), "priority %d decides whose" % int(source.BuffGroupPriority))
-		near(world._active_item_buff_total(case[1]) - other, value(int(source.ID), case[2]), "pearl %d keeps its %s" % [case[0], case[1]])
+		near(world.player.skill_speed_multiplier, once, "스피드 마스터 alone")
+		t.check(t.STACK.speed_buff_problem(world, spec).is_empty(), "pearl %d (priority %d) can be drunk under 스피드 마스터" % [case[0], priority])
+		var drunk: Dictionary = {"진주":spec.typed_effects.merged({"remaining":300.0, "duration":300.0, "source_buff_class":source.duplicate(true), "source_buff_group":spec.source_buff_group.duplicate(true)})}
+		world.active_item_buffs = drunk
+		t.check(not world.active_skill_buffs.has("스피드 마스터"), "and takes its place")
+		near(world._effective_move_speed_multiplier() / bare * world.player.skill_speed_multiplier, once, "one move speed with pearl %d" % case[0])
+		near(world._active_item_buff_total(case[1]) - other, value(int(source.ID), case[2]), "pearl %d gives its %s" % [case[0], case[1]])
 		near(world._active_item_buff_percent("attack_speed"), value(int(source.ID), "AttackSpeedBonus") / 10000.0, "and its attack speed")
+		t.check(not t.skills.auto_wants(t.record("스피드 마스터")), "AUTO leaves the pearl")
+		var mp: int = world.mp
+		t.cast("스피드 마스터")
+		if priority <= 2: t.check(world.active_skill_buffs.has("스피드 마스터") and world.active_item_buffs.is_empty(), "스피드 마스터 replaces pearl %d" % case[0])
+		else: t.check(not world.active_skill_buffs.has("스피드 마스터") and world.active_item_buffs.has("진주") and world.mp == mp, "스피드 마스터 is refused under pearl %d, unpaid" % case[0])
+		near(world._effective_move_speed_multiplier() / bare * world.player.skill_speed_multiplier, once, "still one move speed")
 		world.active_item_buffs = {}
 		world._refresh_speed_modifiers()
-		near(world.player.skill_speed_multiplier, once, "스피드 마스터 after pearl %d" % case[0])
 
 func groups() -> void:
 	var titans: Array = ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"]

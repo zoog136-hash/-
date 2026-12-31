@@ -132,6 +132,29 @@ func exercise_auto() -> void:
 		auto_items()
 		check(quantity(reference) == held - 1 and world.active_item_buffs.size() == 1, "AUTO reads the scroll of %s when neither is on" % name)
 		check(not skills.auto_wants(record), "AUTO does not cast %s over its scroll" % name)
+		# By hand the later one takes the place of the other, and nothing counts twice.
+		if int(pair[0]) == SCROLL: continue
+		var single: Array = stats()
+		skills.apply_buff(skills.catalog.resolve(record))
+		check(world.active_item_buffs.is_empty() and world.active_skill_buffs.has(name) and stats() == single, "%s cast over its scroll counts once: %s, %s" % [name, stats(), single])
+		if not check(INV.commit(world, [{"item_class_id": pair[0], "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "one more scroll"): return
+		world.item_use_cooldowns.clear()
+		reference = ref_for(pair[0])
+		held = quantity(reference)
+		world._on_inventory_item_activated(reference)
+		check(quantity(reference) == held - 1 and world.active_item_buffs.size() == 1 and not world.active_skill_buffs.has(name) and stats() == single, "the scroll read under %s counts once: %s, %s" % [name, stats(), single])
+	# A save of an older version with both on.
+	var both: Dictionary = world.active_item_buffs.duplicate(true)
+	var enchant: Dictionary = skills.catalog.resolve(skills.catalog.record_for("lmref_531b89e46aafd18c"))
+	var once: Array = stats()
+	skills.apply_buff(enchant)
+	for key: String in both: world.active_item_buffs[key] = both[key]
+	check(world.active_skill_buffs.has(enchant.name) and stats() != once, "both are on, as an older version left them")
+	reload_save()
+	check(world.active_item_buffs.size() == 1 and not world.active_skill_buffs.has(enchant.name) and world.active_item_buffs.keys() == both.keys(), "after the load one is left: %s %s" % [world.active_item_buffs.keys(), world.active_skill_buffs.keys()])
+
+func stats() -> Array:
+	return [world._effective_ac(), world._effective_attribute("STR"), world._effective_attribute("DEX"), world._effective_attribute("INT"), world._carrying_capacity()]
 
 func auto_items() -> void:
 	world.item_use_cooldowns.clear()
