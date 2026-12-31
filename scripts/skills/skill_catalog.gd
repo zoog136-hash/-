@@ -701,7 +701,7 @@ func _refresh_stages() -> bool:
 
 func _choose_stages(stages: Dictionary) -> bool:
 	_next.erase("roots")
-	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, _stage_basis[1], _stage_basis[2], _stage_basis[3]])
+	var key: int = 0 if stages.is_empty() else hash([stages.spell, stages.buff, stages.plain, _stage_basis[1], _stage_basis[2], _stage_basis[3]])
 	if key == int(_next.get("key", _stage_key)): return false
 	_next = {}
 	if key == _stage_key: return false
