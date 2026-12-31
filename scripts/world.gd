@@ -5532,7 +5532,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
 	var level_before: int = level
-	_check_level_up()
+	_check_level_up(false, not kill_publish_next_frame)
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
 	if monster == selected_monster:
 		selected_monster = null
@@ -5545,7 +5545,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# Ordinary kills only change rewards/vitals/blessing. Rebuilding every
 	# equipment, skill, collection and inventory surface here stalls the very
 	# frame in which loot appears. Level changes still publish all new stats.
-	if level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
+	if kill_publish_next_frame and (level != level_before or card_leveled or clan_leveled or alignment_stage_changed): _queue_kill_publish()
+	elif level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
 		# The level-up already rebuilt every HUD surface this
 		# frame (523.882: kill.level 615 ms + kill.hud 364 ms for one level).
 		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled or alignment_stage_changed: _update_hud("on_monster_died_timed")
@@ -5567,6 +5568,40 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		_request_deferred_save("on_monster_died_timed")
 	FRAME_HITCH.detail("kill.events", phase)
 	call_deferred("_ensure_monster_count")
+
+## Test switch: false publishes inside the kill, as before.
+var kill_publish_next_frame: bool = true
+var _kill_publish_queued: bool = false
+
+## A kill that moved a stat (a level, a card's level, a clan level, an alignment
+## stage) publishes the whole HUD at the start of the next frame, once for all
+## kills of an area hit (PC: 47-59 ms of a 100-114 ms frame). Everything that is
+## played with follows at once: what the full publish drops or sets for the
+## next hit is done here, and the publish reads the live values then, so a
+## death, revival or map change in between shows its own.
+func _queue_kill_publish() -> void:
+	unconfirmed523.rebuild()
+	_invalidate_equipment_for_publish()
+	_stat_memo_begin()
+	_refresh_speed_modifiers()
+	if hud.character_state.has("max_weight"): hud.character_state.merge(_played_sheet(), true)
+	_stat_memo_end()
+	_kill_publish_queued = true
+	if not is_inside_tree(): _flush_kill_publish()
+	elif not get_tree().process_frame.is_connected(_flush_kill_publish): get_tree().process_frame.connect(_flush_kill_publish, CONNECT_ONE_SHOT)
+
+## What the game itself reads of the shown sheet: the weight limit of attacks
+## (weight_penalty523.gd), 리포스트's reduction (riposte523.gd) and AUTO's least
+## HP and MP (auto_hunt_rules.gd).
+func _played_sheet() -> Dictionary:
+	var weight: int = _inventory_total_weight()
+	return {"max_weight":_carrying_capacity(), "carrying_capacity":_carrying_capacity(), "inventory_weight":weight, "current_weight":weight,
+		"carried_points":float(_inventory_weight_units()) / carried_weight.scale, WEIGHT_PENALTY.FREE_KEY:WEIGHT_PENALTY.attacks_freely(self),
+		"melee_damage":_melee_damage_stat(), "max_hp":_effective_max_hp(), "max_mp":_effective_max_mp()}
+
+func _flush_kill_publish() -> void:
+	# Any full publish since then has shown it.
+	if _kill_publish_queued and is_instance_valid(hud): _update_hud("kill_next_frame")
 
 func _kill_map_id() -> String:
 	if field_map != null:
@@ -10947,6 +10982,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	unconfirmed523.rebuild()
 	FRAME_HITCH.detail("stats.content_bonuses",content_started)
 	if not timed_buff and not growth_only:
+		_kill_publish_queued = false
 		_publish_bag_titles()
 		# Equipment and ownership transactions publish through this entry point.
 		var invalidate_started: int=FRAME_HITCH.now()

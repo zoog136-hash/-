@@ -125,12 +125,23 @@ func request_experience_feed(identity: String,material_id: String,expected_revis
 	return prepared
 
 
+## Test switch: false validates every card again on each kill.
+var changed_cards_only: bool=true
+## The state a kill made, with only the cards it changed: the others are those
+## of the state validated at the kill before, which is replaced, never edited.
+static func _changed_part(prepared: Dictionary) -> Dictionary:
+	var part: Dictionary=prepared.state.duplicate()
+	part.cards={}
+	for grant: Dictionary in prepared.grants:part.cards[grant.target_id]=prepared.state.cards[grant.target_id]
+	return part
+
 func on_hunt_experience(amount: int) -> Dictionary:
 	if _reroll_busy or save_blocked or not problem.is_empty():return Core.fail("save_blocked","스킬 각성 성장 보호 중")
 	_context()
-	var prepared: Dictionary=Growth.prepare_hunt(core,progress,world.card_draw_fusion.owned,world.equipped_catalog,amount,not _hunted.is_empty() and is_same(_hunted,progress))
+	var checked: bool=not _hunted.is_empty() and is_same(_hunted,progress)
+	var prepared: Dictionary=Growth.prepare_hunt(core,progress,world.card_draw_fusion.owned,world.equipped_catalog,amount,checked)
 	if not prepared.ok or not bool(prepared.get("changed",false)):return prepared
-	var error: String=core.validate_state(prepared.state)
+	var error: String=core.validate_state(_changed_part(prepared) if checked and changed_cards_only else prepared.state)
 	if not error.is_empty():return Core.fail("invalid_state",error)
 	# Earned hunt EXP shares the player's existing deferred save transaction.
 	progress=prepared.state;_hunted=progress

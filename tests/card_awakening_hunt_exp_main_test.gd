@@ -25,6 +25,33 @@ func finish() -> void:
 func sums(world: Node) -> Array:
 	return [world._all_equipped_records().duplicate(true), world._effective_max_hp(), world._blessing_consumption_reduction_percent(), world._experience_multiplier(), world.skill_awakening.bonus_records()]
 
+## With many awakened cards a kill checks the ones it changed; the state, the
+## answer and a refusal are those of checking every card.
+func many_cards(world: Node, service: Variant, worn: Array[String]) -> void:
+	var state: Dictionary = service.export_state()
+	for category: String in ["변신", "마법인형"]:
+		for record: Dictionary in world.catalog_db.get(category, []):
+			var id: String = world.CARD_DRAW_FUSION.card_id(record)
+			if state.cards.size() >= 40 or state.cards.has(id) or not service.core.cards.has(id) or not service.core.eligibility(id).ok or service.core.candidates(id).is_empty(): continue
+			state.cards[id] = {"spell_id": service.core.candidates(id)[0].spell_id, "level": 3, "experience": str(int(service.core.profile(id, 2).experience_row.CumExp))}
+	check(state.cards.size() >= 20 and service.core.validate_state(state).is_empty(), "%d awakened cards" % state.cards.size())
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	var amounts: Array = range(60).map(func(turn: int) -> int: return [0, 1, random.randi_range(1, 5000), random.randi_range(1, 50000000) * 1000, 1 << 44][turn % 5])
+	var results: Array = []
+	var times: Array = []
+	for every: bool in [true, false]:
+		service.changed_cards_only = not every
+		service.progress = state.duplicate(true)
+		var answers: Array = []
+		var started: int = Time.get_ticks_usec()
+		for amount: int in amounts: answers.append(service.on_hunt_experience(amount))
+		times.append((Time.get_ticks_usec() - started) / 1000.0 / amounts.size())
+		results.append(var_to_bytes([answers, service.export_state()]))
+	check(results[0] == results[1], "sixty kills give the same states and answers either way")
+	check(int(service.progress.cards[worn[0]].level) > 5, "with new levels among them: %d" % int(service.progress.cards[worn[0]].level))
+	print("CARD_AWAKENING_HUNT_BENCH ", JSON.stringify({"cards": state.cards.size(), "every_card_ms": times[0], "changed_cards_ms": times[1]}))
+
 func run() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -85,6 +112,7 @@ func run() -> void:
 	service.progress = shadow
 	var amount: int = int(shadow.cards[worn[0]].experience)
 	check(service.on_hunt_experience(9).changed and int(service.progress.cards[worn[0]].experience) == amount + 9 and service.export_state().cards[worn[0]].kept == {"by": "hand"}, "and a good one goes on, its other fields kept")
+	many_cards(world, service, worn)
 	world.queue_free()
 	await process_frame
 	finish()
