@@ -1673,8 +1673,10 @@ var _skill_window: RefCounted
 func try_open_skill_window() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if _skill_window==null and _pack!=null and hud!=null:
+		var phase: int=FRAME_HITCH.now()
 		var window=(load("res://scripts/ui/original_ui/source_main_skill_window.gd") as Script).new()
 		var configured: Dictionary=window.configure(_pack,hud)
+		FRAME_HITCH.detail("skills.window_script",phase)
 		_window_problems["skill_window"]=configured
 		if configured.get("ok",false):
 			window.closed.connect(func() -> void:
