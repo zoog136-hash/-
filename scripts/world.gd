@@ -11779,6 +11779,8 @@ func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 		_restore_current523_aden_play.call_deferred()
 
 func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
+	# The saved HP is held to the maximum of the saved stages, so those are not waited for.
+	if original_skills != null and original_skills.catalog != null: original_skills.catalog.may_wait = false
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)

@@ -147,6 +147,22 @@ func saved_card() -> void:
 	world.skill_cards523.import_state(saved)
 	check(is_equal_approx(catalog.stat("hp") - before, 100.0), "네이쳐스 터치 of a read save: HP +%s" % (catalog.stat("hp") - before))
 	raise(card_row(2262), 0)
+	# The whole save read in the running game: the HP is not cut to the maximum of the former stage.
+	learned_only("광전사", ["기간틱", "기간틱(라이징)"], "도끼")
+	raise(card_row(48591), 3)
+	world.hp = world._effective_max_hp()
+	var full: int = world.hp
+	check(world._save_game(true) == OK, "the save is written")
+	raise(card_row(48591), 0)
+	check(world._effective_max_hp() < full, "기간틱(라이징) raises the maximum")
+	world.hp = mini(world.hp, world._effective_max_hp())
+	skills.tick(0.01)
+	world._load_game(true)
+	for frame: int in 300:
+		skills.tick(0.01)
+		if not catalog.stage_waits(): break
+	check(world.hp == full and world._effective_max_hp() == full, "read in play: HP %d of %d, saved %d" % [world.hp, world._effective_max_hp(), full])
+	raise(card_row(48591), 0)
 
 ## While the game runs the next stage is prepared one skill a frame, the former
 ## one counting until all of it is ready.
@@ -217,6 +233,44 @@ func in_play() -> void:
 	check(frames > 1 and frames < 200 and catalog.stat("rangedCrit") - before == 15.0, "taken after %d frames: ranged critical +%s" % [frames, catalog.stat("rangedCrit") - before])
 	evidence["frames to a new stage in play, slowest usec"] = [frames, slowest]
 	raise(card_row(350), 0)
+	# What was read while the stage was prepared is read again: a proc's chance ...
+	learned_only("투사", ["체인 플레임"], "체인소드")
+	raise(card_row(30562), 0)
+	var chances: Callable = func() -> Array: return skills.original_procs.options().map(func(option: Dictionary) -> float: return snappedf(float(option.chance), 0.0001))
+	catalog.stat("hp")
+	var plain: Array = chances.call()
+	raise_in_play(card_row(30562), 3, chances)
+	check(not plain.is_empty() and chances.call() == plain.map(func(chance: float) -> float: return snappedf(chance + 0.02, 0.0001)), "체인 플레임 in play: %s -> %s" % [plain, chances.call()])
+	raise(card_row(30562), 0)
+	# ... and a buff that is on, or put on meanwhile.
+	for meanwhile: bool in [false, true]:
+		learned_only("마법사", ["이뮨 투 함", "이뮨 투 함(에이션트)"], "지팡이")
+		raise(card_row(77531), 0)
+		world.active_skill_buffs.clear()
+		if not meanwhile: check(cast("이뮨 투 함"), "이뮨 투 함 starts")
+		var reduction: Callable = func() -> float:
+			if world.active_skill_buffs.is_empty(): return 0.0
+			return float(world.active_skill_buffs.values()[0].get("skill_stats", {}).get("damageReduction", 0.0))
+		var former: float = float(resolved("이뮨 투 함").get("stats", {}).get("damageReduction", 0.0))
+		raise_in_play(card_row(77531), 3, func() -> void:
+			if meanwhile and world.active_skill_buffs.is_empty(): cast("이뮨 투 함"))
+		skills.refresh_relic_buffs()
+		check(former > 0.0 and reduction.call() == former + 6.0, "이뮨 투 함 on %s: %s -> %s" % ["meanwhile" if meanwhile else "before", former, reduction.call()])
+	world.active_skill_buffs.clear()
+	raise(card_row(77531), 0)
+
+## A stage raised while the game runs; `each` runs in every frame until it counts.
+func raise_in_play(row: Dictionary, stage: int, each: Callable) -> void:
+	skills.tick(0.01) # may wait again after raise()
+	world.skill_cards523.state.cards = {str(int(row.ID)):{"level":stage, "exp":0}}
+	world.skill_cards523._refresh_skills()
+	catalog.stat("hp")
+	check(catalog.stage_waits(), "%s waits in play" % row.Name)
+	for frame: int in 300:
+		if not catalog.stage_waits(): break
+		each.call()
+		skills.tick(0.01)
+	check(not catalog.stage_waits(), "%s is taken" % row.Name)
 
 func death_reaper() -> void:
 	learned_only("사신", ["데스 리퍼"], "사이드")
