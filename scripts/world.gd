@@ -13754,7 +13754,8 @@ func _passive_skill_names_uncached() -> PackedStringArray:
 ## -1 for a skill without an ON/OFF state, else 0 (OFF) / 1 (ON).
 func _quickslot_toggle_state(skill: Dictionary) -> int:
 	if original_skills == null or skill.is_empty(): return -1
-	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
+	# Only read: the bar asks for every slot on every cast, no copy each time.
+	var resolved: Dictionary = original_skills.catalog._resolved_reference(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
 		"toggle_proc": return 1 if original_skills.original_procs.is_on(str(resolved.get("id", skill.get("id","")))) else 0

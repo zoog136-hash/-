@@ -44,7 +44,7 @@ func off_shot(skill: Dictionary) -> Dictionary:
 
 func can_disable(record: Dictionary) -> bool:
 	if service==null:return false
-	return service.catalog.owned(record) and is_on(record) and is_toggle(service.catalog.resolve(record))
+	return service.catalog.owned(record) and is_on(record) and is_toggle(service.catalog._resolved_reference(record))
 
 func toggle(record: Dictionary) -> bool:
 	var next: Dictionary=on.duplicate(true)
