@@ -83,6 +83,36 @@ func lookups(scroll: String) -> void:
 	ck(of_scroll<listed.size(),"the scroll is looked up for the list, not for every item: %d of %d rows" % [of_scroll,listed.size()])
 	ck(notes.asked.count(str(listed[0].name))==0,"an item with a record of its own is not looked up by its name: %d" % notes.asked.count(str(listed[0].name)))
 
+## Items the scroll can never enhance are not asked again, and only those: an
+## item whose level, blessing or record changed, another scroll and other rules
+## are asked anew.
+func refusals(scroll: String) -> void:
+	var listed: Array=rows(scroll)
+	var refused: Dictionary=world._enhancement_refused[2]
+	ck(not refused.is_empty() and listed.all(func(row: Dictionary) -> bool:return not refused.has(row.instance_id)),"only refused items are remembered: %d" % refused.size())
+	var ring: Dictionary=world.item_instances[listed[0].instance_id]
+	# A listed ring noted as refused is left out while it is the same ring.
+	for change: String in ["level","source_bless_code","blessed","record"]:
+		refused[listed[0].instance_id]=[ring.record,world._enhancement_refusal_state(ring)]
+		ck(rows(scroll).size()==listed.size()-1,change+": a remembered refusal is used")
+		var had: bool=ring.has(change)
+		var before: Variant=ring.get(change)
+		if change=="record":ring[change]=(before as Dictionary).duplicate(true)
+		else:ring[change]=3 if change=="level" else (0 if change=="source_bless_code" else not bool(before))
+		# Listed, or refused by the rule for what it is now.
+		var again: bool=rows(scroll).any(func(row: Dictionary) -> bool:return row.instance_id==listed[0].instance_id)
+		ck(again if change!="source_bless_code" else again or refused[listed[0].instance_id][1]==world._enhancement_refusal_state(ring),change+": a changed item is asked again")
+		if had:ring[change]=before
+		else:ring.erase(change)
+		refused.erase(listed[0].instance_id)
+	refused[listed[0].instance_id]=[ring.record,world._enhancement_refusal_state(ring)]
+	world._enhancement_rule_inputs[2]=-1
+	ck(var_to_str(rows(scroll))==var_to_str(listed),"other rules drop every refusal")
+	refused=world._enhancement_refused[2]
+	refused[listed[0].instance_id]=[ring.record,world._enhancement_refusal_state(ring)]
+	world._enhancement_refused[0]=["source","normal","다른 주문서",false]
+	ck(var_to_str(rows(scroll))==var_to_str(listed),"another scroll drops every refusal")
+
 func state() -> Array:
 	return [var_to_bytes(world.inventory),var_to_bytes(world.item_instances),var_to_bytes(world.equipped_items),world.gold,world.hp,world.mp,world.rng.state]
 
@@ -98,6 +128,7 @@ func rolls() -> void:
 	if not ck(listed.size()==14,"the rings are listed (%d)" % listed.size()):return
 	pack_ran=true
 	lookups(scroll)
+	refusals(scroll)
 	world.enhancement_series_quiet=true
 	# A refused save leaves everything as it was.
 	for seed_value: int in range(1,5):
@@ -131,7 +162,7 @@ func rolls() -> void:
 		ck(kept_records,"roll %d: no other item gets a new record" % index)
 		ck(same_entries,"roll %d: no other item changes" % index)
 		var warm: Array=rows(scroll)
-		world._enhancement_rules.clear();world._enhancement_shown_rows.clear()
+		world._enhancement_rules.clear();world._enhancement_shown_rows.clear();world._enhancement_refused=[[],null,{}]
 		ck(var_to_str(rows(scroll))==var_to_str(warm),"roll %d: the list equals one built from nothing" % index)
 		rows(scroll)
 	ck(seen.has("success") and seen.has("destroy"),"successes and losses are covered: "+str(seen))
