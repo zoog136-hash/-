@@ -18933,6 +18933,15 @@ func _regional_return_land() -> int:
 	return REGIONAL_RETURN.land_for(active_map_id, active_map, context)
 
 func effective_quickslots() -> Array:
+	# Reads only: what the skills resolve to is checked once for the whole bar.
+	var catalog: RefCounted = original_skills.catalog if original_skills != null else null
+	if catalog == null or catalog._stat_reads_active: return _effective_quickslots()
+	catalog.begin_stat_reads()
+	var result: Array = _effective_quickslots()
+	catalog.end_stat_reads()
+	return result
+
+func _effective_quickslots() -> Array:
 	var result: Array = []
 	var land: int = _regional_return_land()
 	for value: Variant in quickslots:
