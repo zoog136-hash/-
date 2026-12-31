@@ -486,6 +486,11 @@ func states() -> void:
 	t.check(spells.blocks("CannotAttack") and spells.blocks("CannotCastSkill") and spells.blocks("CannotUseItem") and spells.blocks("CannotLoot"), "its hands are held")
 	world.selected_monster = foe
 	t.check(not world._queue_player_attack(foe, "melee", Callable(), 0.3) and world.active_skill_buffs.has("임페리얼 배리어"), "an attack is refused and the barrier stays")
+	# A skill pressed meanwhile says why nothing happens; AUTO's look at it is silent.
+	var other: Dictionary = t.record("에너지 볼트")
+	world.hud.message_label.text = ""
+	t.check(not t.skills.ready(other, false, true, true) and world.hud.message_label.text.is_empty(), "AUTO passes on in silence: " + world.hud.message_label.text)
+	t.check(not t.skills.cast(other, true) and world.hud.message_label.text == "마법을 사용할 수 없는 상태입니다.", "the press says why: '%s'" % world.hud.message_label.text)
 	spells.tick(3.9)
 	t.check(spells.blocks("CannotAttack"), "still held at 3.9 s")
 	spells.tick(0.15)
