@@ -540,8 +540,9 @@ var _auto_item_use_frame: int = -1
 ## MANUAL_ITEM_USES_PER_INPUT_FRAME bag or quickslot item uses run at once;
 ## later taps of that frame wait in _manual_use_queue and run on the
 ## following frames, one per frame, in tap order. Each runs the same entry
-## point with the same guards as a tap at that moment would; none is dropped
-## or run twice. Uses requested without real input in the frame (code,
+## point with the same guards as a tap at that moment would; none is run
+## twice, and only what a waiting use itself opened (a map loading, a window
+## over the slot) takes the taps behind it. Uses requested without real input in the frame (code,
 ## tests) and automatic uses (AUTO, potions) are not paced.
 const MANUAL_ITEM_USES_PER_INPUT_FRAME: int = 1
 var _input_event_frame: int = -1
@@ -3055,6 +3056,7 @@ func _connect_signals() -> void:
 	if hud.has_signal("ain_item_requested"):
 		hud.connect("ain_item_requested", _on_ain_item_requested)
 	hud.inventory_item_activated.connect(_activate_bag_input)
+	get_window().window_input.connect(_input)
 	if hud.has_signal("blessing_target_requested"):
 		hud.connect("blessing_target_requested", _on_blessing_target_requested)
 	hud.enhancement_requested.connect(_attempt_enhancement)
@@ -6853,13 +6855,16 @@ class ManualUsePacer extends Node:
 	func _process(_delta: float) -> void:
 		if is_instance_valid(world): world._drain_manual_item_uses()
 
-## Real input marks its frame for the manual item-use pacing.
+## Real input marks its frame for the manual item-use pacing. The window
+## reports each event before any node: a tap on a bag or quick slot is taken by
+## pointer_transfer.gd (set_input_as_handled) and never reached this node, so
+## those taps were not paced (phone 523.2403: 69 uses in one 33 s frame).
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
 		_input_event_frame = Engine.get_process_frames()
 
 ## True when this manual use waits for a later frame (queued in order).
-func _pace_manual_item_use(kind: String, reference: String) -> bool:
+func _pace_manual_item_use(kind: String, reference: String, entry: Dictionary = {}) -> bool:
 	var frame: int = Engine.get_process_frames()
 	if _manual_use_frame != frame:
 		_manual_use_frame = frame
@@ -6871,7 +6876,10 @@ func _pace_manual_item_use(kind: String, reference: String) -> bool:
 	# activate_original_bag_slot) is scoped to the synchronous tap; a queued
 	# tap keeps it for its own turn (the draw window's 다음 팩 retry).
 	var bag_slot: Variant = hud.get("_active_bag_slot") if is_instance_valid(hud) else null
-	_manual_use_queue.append([kind, reference, bag_slot if bag_slot is String else ""])
+	# Where it was tapped (null: not a tap of a slot): see _uncovered_taps.
+	var pointer: Node = hud.pointer_transfer if is_instance_valid(hud) else null
+	var tapped_at: Variant = pointer.origin if is_instance_valid(pointer) and pointer.pointer != -2 else null
+	_manual_use_queue.append([kind, reference, bag_slot if bag_slot is String else "", entry, tapped_at])
 	if not is_instance_valid(_manual_use_pacer):
 		var pacer := ManualUsePacer.new()
 		pacer.name = "ManualItemUsePacer"
@@ -6882,24 +6890,91 @@ func _pace_manual_item_use(kind: String, reference: String) -> bool:
 	return true
 
 ## Runs the waiting manual uses, at most MANUAL_ITEM_USES_PER_INPUT_FRAME a
-## frame, oldest first.
+## frame, oldest first. Each use saves as before; what they show is published
+## once after the last of them, and at least every MANUAL_USE_HUD_MSEC.
+const MANUAL_USE_HUD_MSEC: int = 500
+var _manual_use_holds_hud: bool = false
+var _manual_use_hud: Callable = Callable()
+var _manual_use_hud_at: int = 0
+
 func _drain_manual_item_uses() -> void:
 	if _manual_use_queue.is_empty(): return
+	if not _manual_use_hud.is_valid(): _manual_use_hud_at = Time.get_ticks_msec()
+	_manual_use_holds_hud = true
+	_run_manual_item_uses()
+	_manual_use_holds_hud = false
+	# A level gained shows at once: hits and recovery meanwhile draw the new
+	# HP and MP against the published maxima (_refresh_combat_hud).
+	if _manual_use_hud.is_valid() and (_manual_use_queue.is_empty() or int(hud.character_state.get("level", level)) != level or Time.get_ticks_msec() - _manual_use_hud_at >= MANUAL_USE_HUD_MSEC):
+		var publish: Callable = _manual_use_hud
+		_manual_use_hud = Callable()
+		_publish_item_use(publish)
+
+func _publish_item_use(publish: Callable) -> void:
+	if _manual_use_holds_hud:
+		# Two uses that ask for the same light publish need it once; otherwise
+		# the full one shows both. (Callable equality ignores bound values.)
+		var same: bool = _manual_use_hud == publish and _manual_use_hud.get_bound_arguments() == publish.get_bound_arguments()
+		_manual_use_hud = publish if not _manual_use_hud.is_valid() or same else _publish_player_hud.bind(true, false, true)
+		return
+	var hud_started: int = FRAME_HITCH.now()
+	_worn_hold_begin()
+	if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
+	else: publish.call()
+	_worn_hold_end()
+	FRAME_HITCH.detail("item.consume_hud", hud_started)
+
+## The slots of the waiting taps that a tap would still find.
+func _waiting_slots_found() -> Dictionary:
+	var found: Dictionary = {}
+	for entry: Array in _manual_use_queue:
+		var key: String = str(entry[0]) + ":" + str(entry[1])
+		if entry.size() > 4 and entry[4] is Vector2 and not found.has(key):
+			found[key] = not hud.pointer_transfer._source_at(entry[4]).is_empty()
+	return found
+
+## After a waiting use: the taps that followed it meet what it opened, as they
+## do when they reach pointer_transfer.gd after it. A map loading takes none,
+## and a window takes those whose slot it covers. A window the player opened
+## since does not undo the taps made before it.
+func _drop_taken_taps(found: Dictionary) -> void:
+	if _manual_use_queue.is_empty(): return
+	if MAP_LOADING.busy(self):
+		_manual_use_queue.clear()
+		return
+	var now: Dictionary = _waiting_slots_found()
+	_manual_use_queue = _manual_use_queue.filter(func(entry: Array) -> bool:
+		var key: String = str(entry[0]) + ":" + str(entry[1])
+		return not found.get(key, false) or now.get(key, true))
+
+func _run_manual_item_uses() -> void:
 	var frame: int = Engine.get_process_frames()
 	if _manual_use_frame != frame:
 		_manual_use_frame = frame
 		_manual_use_count = 0
 	while not _manual_use_queue.is_empty() and _manual_use_count < MANUAL_ITEM_USES_PER_INPUT_FRAME:
+		# A window the last use opened takes the taps that followed it, as it
+		# does when they reach pointer_transfer.gd after it.
+		if hud.reward_choice_blocks_pointer() or hud.is_card_reveal_busy() or hud.is_option_awakening_busy():
+			_manual_use_queue.clear()
+			return
 		var entry: Array = _manual_use_queue.pop_front()
 		_manual_use_count += 1
+		var found: Dictionary = _waiting_slots_found()
 		if str(entry[0]) == "quickslot":
-			_use_quickslot_item_now(str(entry[1]))
+			# The stack this slot uses now: an earlier use may have emptied one.
+			var slot: Dictionary = entry[3]
+			var reference: String = str(entry[1]) if slot.is_empty() else _quickslot_item_reference(slot)
+			if reference.is_empty(): hud.show_message("보유 수량 0 · 아이템을 획득하면 사용할 수 있습니다")
+			else: _use_quickslot_item_now(reference)
+			_drop_taken_taps(found)
 			continue
 		var restore_slot: bool = is_instance_valid(hud) and hud.get("_active_bag_slot") is String
 		var previous_slot: String = str(hud.get("_active_bag_slot")) if restore_slot else ""
 		if restore_slot: hud.set("_active_bag_slot", str(entry[2]))
 		_activate_inventory_input(str(entry[1]),false,{"ask_box_count":true})
 		if restore_slot: hud.set("_active_bag_slot", previous_slot)
+		_drop_taken_taps(found)
 
 func _activate_inventory_input(reference: String, automatic: bool = false, observed: Variant = null) -> void:
 	if MAP_LOADING.busy(self): return
@@ -6912,10 +6987,13 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 	var loading_item: bool = _item_requests_map_loading(reference)
 	FRAME_HITCH.detail("item.use_loading_check", route_started)
 	if loading_item:
-		await _run_teleport_preparation(_activate_travel_item.bind(reference))
+		await _run_teleport_preparation(_activate_travel_item.bind(reference, "auto" if automatic else _item_use_from))
 	else:
+		var used_from: String = _item_use_from
+		if automatic: _item_use_from = "auto"
 		var before_blessing: int = ain_service.blessing
 		_on_inventory_item_activated(reference, observed)
+		_item_use_from = used_from
 		if not automatic and ain_service.blessing > before_blessing:
 			_delay_automatic_charge()
 	_end_use_refusal(scope)
@@ -6949,9 +7027,11 @@ func source_random_teleport_scroll(record: Dictionary) -> bool:
 	var contract: Dictionary = preload("res://scripts/loot/source523_item_effects.gd").teleport(record)
 	return not contract.is_empty() and not bool(contract.get("reusable",false))
 
-func _activate_travel_item(reference: String) -> Dictionary:
+func _activate_travel_item(reference: String, used_from: String = "bag") -> Dictionary:
 	var use: Dictionary = option_awakening.combat.begin_item_use(reference)
+	_item_use_from = used_from
 	await _activate_inventory_impl(reference,true)
+	_item_use_from = "bag"
 	option_awakening.combat.finish_item_use(use)
 	return {}
 
@@ -7107,6 +7187,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
+	# The phone record names the item (ItemClass) and where it was used from.
+	if native_stack.get("ok",false): FRAME_HITCH.detail("item.used.%s.%d" % [_item_use_from, int(selected_source.get("source_item_class_id",0))], route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
 			observed["used"] = native_stack.get("ok",false) and native_stack.get("saved",false)
@@ -7124,16 +7206,12 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
 					_publish_timed_buff_hud()
 			else:
-				var hud_started: int = FRAME_HITCH.now()
 				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before, growth_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
+				if domains == HUD_FULL and _native_use_moves_no_stat(native_stack, npc_buffs_before, growth_before): publish = _publish_statless_use_hud
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
-				_worn_hold_begin()
-				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
-				else: publish.call()
-				_worn_hold_end()
-				FRAME_HITCH.detail("item.consume_hud", hud_started)
+				_publish_item_use(publish)
 		return
 	if loading:
 		if await quest_item_provider.try_use_inventory_loading(self,item_name): return
@@ -10444,6 +10522,18 @@ func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before
 			and growth_before == player_growth_signature() and player_npc_buff_signature()==buffs_before:return HUD_ITEMS
 	return HUD_FULL
 
+## An opened box, a card item or an experience item that gave only bag items,
+## adena, experience below a level, or spares of owned cards: no stat reads
+## them (publish_bag_change_hud still checks its own inputs).
+func _native_use_moves_no_stat(result: Dictionary, buffs_before: int, growth_before: Array) -> bool:
+	if growth_before.is_empty() or growth_before[1] != level or player_npc_buff_signature() != buffs_before: return false
+	if result.get("effect_kind") == "exact_experience": return true
+	return result.has("new_card") and not result.new_card
+
+func _publish_statless_use_hud() -> void:
+	publish_drawn_cards_hud(false)
+	hud.refresh_inventory(inventory) # An open 제작 window counts the bag again.
+
 ## What a full publish shows besides the bag that an item use can change.
 func player_growth_signature() -> Array:
 	return [gold, level, experience]
@@ -12315,6 +12405,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	var item_cooldowns_value: Variant = data.get("item_use_cooldowns", {})
 	item_use_cooldowns = item_cooldowns_value as Dictionary if item_cooldowns_value is Dictionary else {}
 	# A restored snapshot owns its own inputs and cooldowns.
+	_manual_use_queue.clear()
+	_manual_use_hud = Callable()
 	_manual_item_use_frame = -1
 	_auto_item_use_frame = -1
 	consumable_service.call("import_state", data.get("consumable_state", {}))
@@ -12886,7 +12978,7 @@ func _on_quickslot_pressed(slot_index: int) -> void:
 		if reference.is_empty():
 			hud.show_message("보유 수량 0 · 아이템을 획득하면 사용할 수 있습니다")
 		else:
-			_use_quickslot_item(reference)
+			_use_quickslot_item(reference, entry)
 
 func _quickslot_catalog_key(record: Dictionary) -> String:
 	var key: String = QUICK_ITEM_BINDING.catalog_key(record)
@@ -12970,11 +13062,18 @@ func _quickslot_item_record(selection: Dictionary) -> Dictionary:
 	# Older equipment has a physical ID but only stores its catalog name.
 	return _find_catalog_item_record(selection.name) if record.is_empty() else record
 
-func _use_quickslot_item(reference: String) -> void:
-	if _pace_manual_item_use("quickslot", reference): return
+func _use_quickslot_item(reference: String, entry: Dictionary = {}) -> void:
+	if _pace_manual_item_use("quickslot", reference, entry): return
 	_use_quickslot_item_now(reference)
 
+var _item_use_from: String = "bag"
+
 func _use_quickslot_item_now(reference: String) -> void:
+	_item_use_from = "quick"
+	_use_quickslot_item_core(reference)
+	_item_use_from = "bag"
+
+func _use_quickslot_item_core(reference: String) -> void:
 	if MAP_LOADING.busy(self) or death_recovery.blocked(): return
 	var reason: String = _quickslot_registration_error("item",reference)
 	if not reason.is_empty():
@@ -13325,6 +13424,13 @@ func _manual_item_input_pending() -> bool:
 	var pointer: Node = hud.pointer_transfer
 	return is_instance_valid(pointer) and pointer.pointer != -2 and pointer.source.get("entry",{}).get("kind") == "item"
 
+## The item names of the taps still to run. AUTO waits for them, except that
+## it still drinks an HP potion the player has not tapped: the fight goes on.
+func _waiting_tap_items() -> Dictionary:
+	var names: Dictionary = {}
+	for entry: Array in _manual_use_queue: names[_parse_enhancement_target(str(entry[1])).name] = true
+	return names
+
 func _automatic_charge_ready() -> bool:
 	return ain_service.blessing <= AIN_SERVICE.AUTO_RECHARGE_THRESHOLD and Time.get_ticks_usec() >= _automatic_charge_ready_at_usec \
 		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and _queued_native_blessing.is_empty() and not source_save_blocked \
@@ -13370,6 +13476,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var settings: Dictionary = auto_rules.item_settings(self, get_consumable_auto_settings())
 	var candidates: Array[Dictionary] = []
 	var seen: Dictionary = {}
+	var tapped: Dictionary = _waiting_tap_items()
 	var active_source_items: Dictionary = {}
 	for effect: Variant in active_item_buffs.values():
 		if effect is Dictionary and float(effect.get("remaining",0)) > float(AUTO_BUFF_OVERLAP_SECONDS.get(int(effect.get("source_item_class_id",0)),0.0)):
@@ -13387,7 +13494,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		var item: String = str(entry.get("id", ""))
 		var seen_key: String = str(entry.get("catalog_source", item))
-		if seen.has(seen_key) or int(inventory.get(item, 0)) <= 0 or float(item_use_cooldowns.get(item, 0)) > 0:
+		if seen.has(seen_key) or tapped.has(item) or int(inventory.get(item, 0)) <= 0 or float(item_use_cooldowns.get(item, 0)) > 0:
 			continue
 		if _item_locked(item): continue
 		var selected_reference: String = _quickslot_item_reference(entry)
@@ -13402,7 +13509,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var source_id: int = int(record.get("source_item_class_id", 0))
 		if source_id in [310, ORIGINAL_ITEM_USES.CURE] and not player.is_poisoned(): continue
 		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
-			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
+			if tapped.is_empty() and not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
 				seen[seen_key] = true
 				candidates.append({"item":item,"reference":selected_reference,"priority":2,"secondary_summon_scroll":true})
 			continue
@@ -13418,6 +13525,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		var supported: Dictionary = _quickslot_selected_auto_item(selected,record)
 		var spec: Dictionary = supported.get("spec", {})
+		if not tapped.is_empty() and spec.get("kind") != "hp": continue
 		if spec.is_empty() or (self_mode_enabled and CONSUMABLE_AUTO.is_timed_buff(spec)): continue
 		record = supported.record
 		if spec.get("kind") == "hp" and float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0:
