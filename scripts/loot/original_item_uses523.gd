@@ -355,6 +355,7 @@ static func _commit(world: Node, use: Dictionary, fields: Dictionary, durable: b
 		return _refuse("사용 저장 후 퀘스트 장부 확인 필요 · 정상 불러오기 필요")
 	for key: String in ["inventory", "item_instances", "item_use_cooldowns", "active_item_buffs", "equipped_catalog"]:
 		if payload.has(key): world.set(key, payload[key])
+	if payload.has("active_item_buffs"): world.settle_buff_groups()
 	if payload.has("consumable_state"): world.consumable_service.import_state(payload.consumable_state)
 	if durable or (native_uid.is_empty() and not use.rule.infinite): world.deferred_save.cancel()
 	else: world._request_play_save()

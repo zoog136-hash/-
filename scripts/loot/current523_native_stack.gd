@@ -1506,6 +1506,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	elif effect.kind in ["teleport","ain","teleport_location"]:leveled_up=EFFECTS.commit(world,prepared)
 	else:
 		world.active_item_buffs=payload.active_item_buffs;world.hp=int(payload.hp);world.mp=int(payload.mp)
+		if world.has_method("settle_buff_groups"):world.settle_buff_groups()
 		if update_buff_speed_now:
 			world._invalidate_equipment_static();world._refresh_speed_modifiers()
 	if potion_deferred:world._request_play_save()

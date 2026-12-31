@@ -242,7 +242,9 @@ func commit_view(view: Node, overrides: Dictionary) -> Error:
 	if payload.has("gold"): world.gold=int(payload.gold)
 	if payload.has("hp"): world.hp=int(payload.hp)
 	if payload.has("mp"): world.mp=int(payload.mp)
-	if payload.has("active_item_buffs"): world.active_item_buffs=payload.active_item_buffs
+	if payload.has("active_item_buffs"):
+		world.active_item_buffs=payload.active_item_buffs
+		world.settle_buff_groups()
 	if payload.has("item_use_cooldowns"): world.item_use_cooldowns=payload.item_use_cooldowns
 	world.rng.seed=view.rng.seed;world.rng.state=view.rng.state
 	world.deferred_save.cancel();view.committed=true

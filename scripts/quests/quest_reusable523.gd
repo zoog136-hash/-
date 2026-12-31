@@ -232,6 +232,7 @@ class View extends Node:
 			if not host.equipment_collections.accept_load(durable):host.quest_service.save_blocked=true;uncertain=true;return error
 		if payload.has("active_item_buffs"):host.active_item_buffs=payload.active_item_buffs
 		if payload.has("mp"):host.mp=int(payload.mp)
+		if payload.has("active_item_buffs"):host.settle_buff_groups()
 		host.item_use_cooldowns=payload.item_use_cooldowns;host.consumable_service.import_state(state)
 		host.deferred_save.cancel();committed=true
 		return OK

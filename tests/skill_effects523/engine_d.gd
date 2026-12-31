@@ -279,6 +279,7 @@ func pearls() -> void:
 		t.check(t.STACK.speed_buff_problem(world, spec).is_empty(), "pearl %d (priority %d) can be drunk under 스피드 마스터" % [case[0], priority])
 		var drunk: Dictionary = {"진주":spec.typed_effects.merged({"remaining":300.0, "duration":300.0, "source_buff_class":source.duplicate(true), "source_buff_group":spec.source_buff_group.duplicate(true)})}
 		world.active_item_buffs = drunk
+		world.settle_buff_groups()
 		t.check(not world.active_skill_buffs.has("스피드 마스터"), "and takes its place")
 		near(world._effective_move_speed_multiplier() / bare * world.player.skill_speed_multiplier, once, "one move speed with pearl %d" % case[0])
 		near(world._active_item_buff_total(case[1]) - other, value(int(source.ID), case[2]), "pearl %d gives its %s" % [case[0], case[1]])

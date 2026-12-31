@@ -4,6 +4,8 @@ const SCROLL := 3002
 const OFFER := 2532
 const MERCHANT := 52
 const PRICE := 5000
+const HP_ARMOR := 271278 # 실렌의 마력, HP +1000
+const HP_NECKLACE := 643 # 대장군의 목걸이, HP +100
 const BUFF_KEY := "카운터 매직"
 const MANUAL = preload("res://scripts/loot/native_manual_scrolls523.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
@@ -143,15 +145,54 @@ func exercise_auto() -> void:
 		held = quantity(reference)
 		world._on_inventory_item_activated(reference)
 		check(quantity(reference) == held - 1 and world.active_item_buffs.size() == 1 and not world.active_skill_buffs.has(name) and stats() == single, "the scroll read under %s counts once: %s, %s" % [name, stats(), single])
-	# A save of an older version with both on.
-	var both: Dictionary = world.active_item_buffs.duplicate(true)
+	check(world.hud.log_history.has("인챈트 스테이터스 효과가 끝났습니다 · 마법 주문서 (인챈트 스테이터스)(각인) 적용"), "the ended buff is told: %s" % [world.hud.log_history.slice(-4)])
+	refused_write()
+	old_save_with_both()
+
+## A use whose write fails leaves the skill's buff and the potion.
+func refused_write() -> void:
+	var skills = world.original_skills
 	var enchant: Dictionary = skills.catalog.resolve(skills.catalog.record_for("lmref_531b89e46aafd18c"))
-	var once: Array = stats()
+	skills.apply_buff(enchant)
+	var record: Dictionary = world.source_item_definition(3022).get("native_record", {})
+	var spec: Dictionary = STACK.profile(record).get("spec", {})
+	var bag: Dictionary = world.inventory.duplicate()
+	bag[str(record.name)] = int(bag.get(str(record.name), 0)) + 1
+	world.inventory = bag
+	flush_play_save()
+	check(DirAccess.make_dir_absolute(world.save_path() + ".tmp") == OK, "the disk refuses writes")
+	USE._flat_buff(world, record, spec)
+	check(DirAccess.remove_absolute(world.save_path() + ".tmp") == OK, "and takes them again")
+	check(world.active_skill_buffs.has(enchant.name) and world.active_item_buffs.is_empty(), "a refused write leaves %s on: %s %s" % [enchant.name, world.active_skill_buffs.keys(), world.active_item_buffs.keys()])
+
+## A save of an older version has both on, full HP and MP, and most of the
+## maximum comes from worn things that load after the buffs.
+func old_save_with_both() -> void:
+	var skills = world.original_skills
+	var enchant: Dictionary = skills.catalog.resolve(skills.catalog.record_for("lmref_531b89e46aafd18c"))
+	world.active_item_buffs.clear()
+	world.active_skill_buffs.clear()
+	if not check(INV.commit(world, [{"item_class_id": 3022, "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "a scroll for the old save"): return
+	for id: int in [HP_ARMOR, HP_NECKLACE]:
+		if not check(INV.commit(world, [{"item_class_id": id, "amount": 1, "bless_raw": 1, "enchant": 0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}), "#%d for the old save" % id): return
+		for uid: String in world.item_instances:
+			if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) == id: world._equip_or_acquire_item(world.item_instances[uid].record, false, uid); break
+	world._invalidate_equipment_static()
+	var bare: int = world._effective_max_hp()
+	world.item_use_cooldowns.clear()
+	world._on_inventory_item_activated(ref_for(3022))
+	var both: Dictionary = world.active_item_buffs.duplicate(true)
 	skills.apply_buff(enchant)
 	for key: String in both: world.active_item_buffs[key] = both[key]
-	check(world.active_skill_buffs.has(enchant.name) and stats() != once, "both are on, as an older version left them")
-	reload_save()
-	check(world.active_item_buffs.size() == 1 and not world.active_skill_buffs.has(enchant.name) and world.active_item_buffs.keys() == both.keys(), "after the load one is left: %s %s" % [world.active_item_buffs.keys(), world.active_skill_buffs.keys()])
+	world.hp = world._effective_max_hp()
+	world.mp = world._effective_max_mp()
+	var full: Array = [world.hp, world.mp]
+	check(world.active_skill_buffs.has(enchant.name) and world.active_item_buffs.size() == 1, "both are on, as an older version left them")
+	observations["old_save"] = {"worn":world.equipped_items.keys(), "max_hp":bare, "full":full}
+	for again: int in 2:
+		reload_save()
+		check(world.active_item_buffs.keys() == both.keys() and not world.active_skill_buffs.has(enchant.name), "after load %d one is left: %s %s" % [again, world.active_item_buffs.keys(), world.active_skill_buffs.keys()])
+		check([world.hp, world.mp] == full and full == [world._effective_max_hp(), world._effective_max_mp()], "and HP and MP are full: %s of %s" % [[world.hp, world.mp], full])
 
 func stats() -> Array:
 	return [world._effective_ac(), world._effective_attribute("STR"), world._effective_attribute("DEX"), world._effective_attribute("INT"), world._carrying_capacity()]

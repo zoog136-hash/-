@@ -2670,7 +2670,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 			for other: String in world.active_skill_buffs.keys():
 				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
 				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
-			if _item_group_priority(int(group[0])) >= 0: world.end_item_buff_group(int(group[0]))
+			if _item_group_priority(int(group[0])) >= 0: world.end_item_buff_group(int(group[0]), str(skill.name))
 	if skill.has("invoke_buff"): buff["invoke_buff"] = int(skill.invoke_buff)
 	else: _apply_upkeep(buff, str(skill.id), str(skill.name))
 	world.active_skill_buffs[str(skill.name)] = buff

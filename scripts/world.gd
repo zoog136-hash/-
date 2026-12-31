@@ -514,10 +514,7 @@ var active_skill_buffs: Dictionary = {}
 var skill_cooldowns: Dictionary = {}
 var skill_cooldown_totals: Dictionary = {}
 var skill_global_cooldown: float = 0.0
-var active_item_buffs: Dictionary = {}:
-	set(value):
-		active_item_buffs = value
-		if not value.is_empty() and not active_skill_buffs.is_empty() and original_skills != null: _settle_buff_groups()
+var active_item_buffs: Dictionary = {}
 var item_use_cooldowns: Dictionary = {}
 var _growth_catalyst_retry_usec:int=0
 var consumable_service: Node = null
@@ -7555,30 +7552,39 @@ func _in_buff_group(buff: Dictionary, group: int) -> bool:
 	return buff.get("source_buff_class") is Dictionary and int(buff.source_buff_class.get("BuffGroupID", 0)) == group \
 		and buff.get("source_buff_group") is Dictionary and buff.source_buff_group.get("IsAllowOverlap") == false
 
-## A cast buff takes the place of the item buffs of its group.
-func end_item_buff_group(group: int) -> void:
+## The buff `by`, just cast, takes the place of the item buffs of its group.
+func end_item_buff_group(group: int, by: String) -> void:
 	var ended: bool = false
 	for key: Variant in active_item_buffs.keys():
 		if active_item_buffs[key] is Dictionary and _in_buff_group(active_item_buffs[key], group):
 			active_item_buffs.erase(key)
+			_tell_buff_replaced(str(key), by)
 			ended = true
 	if ended: _buff_group_changed()
 
-## Item buffs were just used or loaded: of a skill's buff and an item's buff in
-## one BuffGroup without overlap (실드 scroll and spell, 드래곤의 진주 and 스피드
-## 마스터) only one runs. The higher BuffGroupPriority stays; of two equal ones the
-## item, which is the newer one (in an old save with both, nothing tells which).
-func _settle_buff_groups() -> void:
+func _tell_buff_replaced(ended: String, by: String) -> void:
+	if ended != by: hud.append_log("%s 효과가 끝났습니다 · %s 적용" % [ended.get_slice(" · 원본#", 0), by.get_slice(" · 원본#", 0)])
+
+## Of a skill's buff and an item's buff in one BuffGroup without overlap (실드
+## scroll and spell, 드래곤의 진주 and 스피드 마스터) only one runs. The higher
+## BuffGroupPriority stays; of two equal ones the item. Asked where an item's
+## buff has just started (the item is the newer one, its write is done) and once
+## at the end of a load, when every maximum is final: an older save can have both.
+func settle_buff_groups() -> void:
+	if active_item_buffs.is_empty() or active_skill_buffs.is_empty() or original_skills == null: return
 	var changed: bool = false
 	for name: Variant in active_skill_buffs.keys():
 		var buff: Variant = active_skill_buffs.get(name)
 		if not buff is Dictionary or buff.get("passive", false) or not buff.get("source_buff_group") is Array or buff.source_buff_group.size() != 2: continue
-		var held: int = item_group_priority(int(buff.source_buff_group[0]))
+		var group: int = int(buff.source_buff_group[0])
+		var held: int = item_group_priority(group)
 		if held < 0: continue
 		if held < int(buff.source_buff_group[1]):
-			end_item_buff_group(int(buff.source_buff_group[0]))
+			end_item_buff_group(group, str(name))
 			continue
 		original_skills.dispel_active_buff(str(name))
+		for key: Variant in active_item_buffs:
+			if active_item_buffs[key] is Dictionary and _in_buff_group(active_item_buffs[key], group): _tell_buff_replaced(str(name), str(key))
 		changed = true
 	if changed: _buff_group_changed()
 
@@ -12668,6 +12674,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
 		original_skills.original_procs.carry_switches()
+		settle_buff_groups()
 	# With the switches and shields back every maximum is final. A buff that ran
 	# out while the game was closed is gone from it, and cuts here.
 	hp = clampi(saved_hp, 0, _effective_max_hp())

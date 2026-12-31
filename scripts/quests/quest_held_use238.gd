@@ -184,6 +184,7 @@ class View extends Node:
 		if payload.has("item_use_cooldowns"):host.item_use_cooldowns=payload.item_use_cooldowns
 		if payload.has("hp"):host.hp=int(payload.hp)
 		if payload.has("mp"):host.mp=int(payload.mp)
+		if payload.has("active_item_buffs"):host.settle_buff_groups()
 		host.rng.seed=rng.seed;host.rng.state=rng.state
 		host.quest_service.import_state(state)
 		host.deferred_save.cancel()

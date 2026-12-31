@@ -218,6 +218,7 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 		return
 	world.inventory = inventory
 	world.active_item_buffs = buffs
+	world.settle_buff_groups()
 	world.item_use_cooldowns = cooldowns
 	world.hp = mini(world.hp, world._effective_max_hp())
 	world.mp = mini(world.mp, world._effective_max_mp())
