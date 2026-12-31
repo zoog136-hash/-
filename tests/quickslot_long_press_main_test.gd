@@ -30,7 +30,53 @@ func cases() -> void:
 	# Each kind right after each other one.
 	for name: String in [PLAIN, RAGNAROK, "매지컬 샷", "거절된 매지컬 샷", RAGNAROK, "매지컬 샷", PLAIN, "거절된 매지컬 샷", PLAIN]:
 		for way: String in ["let go", "second finger", "off the slot", "app to the back"]: await long_press(name, way)
+	await stage_picture()
 	OS.remove_logger(errors)
+
+## 다크 디멘션 can be pressed once more to go back (89262, IconID 89002): the slot
+## shows that picture, without the reuse beneath it, until the way back is gone.
+func stage_picture() -> void:
+	const NAME := "다크 디멘션"
+	const BACK := 89262
+	const VIEW := preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
+	current_job = "암흑기사"
+	held = "한손검"
+	world.player.global_position = place
+	prepare([NAME])
+	catalog.revision += 1
+	world.pending_attack.clear()
+	world.player.cancel_attack()
+	var record: Dictionary = catalog.record_for(NAME)
+	var id: String = str(record.id)
+	var visible: int = 2
+	world.quickslots[world.hud.quickslot_index(visible)] = {"kind":"skill", "id":NAME, "skill_id":id}
+	world._publish_player_quickslot_hud()
+	for frame: int in 4: await process_frame
+	var view: RefCounted = world.hud.original_main_ui_controller._quickslot_view
+	if not check(view != null and view.is_open(), "the original quick slots are open"): return
+	var slot: Node2D = view._hits[visible].native_slot_scene
+	var picture := func() -> Texture2D: return slot.source_nodes[VIEW.ICON].get_meta("source_sprite").texture
+	var shade := func() -> bool: return slot.source_nodes[VIEW.Bindings.COOLDOWN_SHADE].visible
+	var own: Texture2D = picture.call()
+	view._stage_visuals[BACK] = view._bindings.stage_visual(BACK)
+	var back: Texture2D = preload("res://scripts/ui/original_ui/source_asset_pixels.gd").consume_owner_result(view._stage_visuals[BACK]).get("texture")
+	if not check(own != null and back != null and own != back, "both pictures are there"): return
+	var skill: Dictionary = catalog.resolve(catalog.by_id[id])
+	world.skill_cooldowns[str(record.name)] = 30.0
+	view.refresh()
+	check(picture.call() == own and shade.call(), "without a stage the slot shows the skill and its reuse")
+	skills._leave_mark(skill, place)
+	view.refresh()
+	check(picture.call() == own, "the picture waits for the way back to be ready")
+	skills.stages[id].warm = 0.0
+	view.refresh()
+	check(picture.call() == back and not shade.call() and not slot.source_nodes[VIEW.Bindings.COOLDOWN].visible, "an open stage shows its own picture and no reuse")
+	view.refresh()
+	check(picture.call() == back and view._hits[visible].native_slot_scene == slot, "the slot is not built again")
+	skills.stages.clear()
+	view.refresh()
+	check(picture.call() == own and shade.call(), "and the skill's own again afterwards")
+	world.skill_cooldowns.erase(str(record.name))
 
 func magic() -> String: return GUNNER.skill_id(GUNNER.MAGIC)
 
