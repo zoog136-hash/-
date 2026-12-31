@@ -1,6 +1,7 @@
 extends "res://scripts/maps/current523_aden_source_field.gd"
 ## Common terrain field for a selected native M Land, with an explicit own rule.
 ## Logical identity is never inferred from a numeric physical folder name.
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const GEOGRAPHIC_CONTRACT="CURRENT523_S32_OWN_SOURCE_FIELD_V1"
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
 const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
@@ -53,7 +54,7 @@ func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: S
 	var directory: String=originals.catalog_directory()
 	var record: Dictionary = originals.land_record(land_id)
 	if record.is_empty(): return _fail("선택한 논리 Land 선언이 없습니다.")
-	if record.policy_status!="classified" or not record.excluded_content.is_empty(): return _fail("제외되었거나 범위가 미확인인 콘텐츠는 열지 않습니다.")
+	if record.policy_status!="classified" or not record.excluded_content.is_empty() or FISHING.land(land_id): return _fail("제외되었거나 범위가 미확인인 콘텐츠는 열지 않습니다.")
 	var declaration: Dictionary = record.declaration
 	if not originals.select_asset(str(declaration.AssetPath)): return _fail(originals.problem)
 	_raw = originals

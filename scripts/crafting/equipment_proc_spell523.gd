@@ -35,9 +35,17 @@ const SPELL_VALUES := ["SpellDamageBase","SpellDamageDiceNumber","SpellDamageDic
 	"BuffClassID","SpellDebuffMinDuration","SpellDebuffMaxDuration","SpellBuffDuration","SuccessedBuffClassID","SpecialResistanceTypeID","NextSpellClassID","BloodEyeRemainHP",
 	"SpellHitProbabilityBase","SpellHitProbabilityMin","SpellHitProbabilityMax","SpellHitProbabilityMultiplier","SpellHitProbabilityByLevel",
 	"SideEffectBuffClassID","SideEffectProbability","SideEffectBuffMinDuration","SideEffectBuffMaxDuration",
-	"TargetLimitCountOrder","IgnoreEraseBuffOnCast","IgnoreReport","SideEffectSpriteID"]
+	"TargetLimitCountOrder","IgnoreEraseBuffOnCast","IgnoreReport","IgnoreCannotSpellBuffed","SideEffectSpriteID"]
 ## Rows without a monster or host receiver; they never refuse a buff.
 const SILENT_ROWS := ["StatusEffectID","CannotChat","CannotUseItem","CannotCastSkill","CannotTeleport","CannotLoot","CannotHealed","Stunned","PoisonDamageMotion","ImmuneSpecialResistance","DecreaseCasterSpellProb","IgnoreGuaranteeMinimumHPValue"]
+## 슈퍼 아머 (GuaranteeMinimumHPPercent 100, 실렌의 갑옷): while it lasts a hit
+## leaves the HP the player had when it fired (user decision 2026-12-31; the row
+## does not say of which HP). Its rows without a receiver: no hit motion delay,
+## what ends the 신성검사's own buff, the no-looting chain (looting stays open),
+## 11 Defence_DebuffTimeDecreasePercent options, and PvP reduction ignore (AI
+## users have none to ignore).
+const HOLD_HP := "GuaranteeMinimumHPPercent"
+const HOLD_ROWS := ["IgnoreDamageMotionDelay","RemoveBuffAfterActionByTimeout","RemoveBuffAfterActionByAttackedLimitations","InvokeOption","ChainBuffClassID","ChainBuffDuration","IgnorePVPDamageReductionPercent"]
 const AXIS := {2:"petrification",5:"dark",6:"stun",7:"hold",8:"fear",22:"poison",41:"silence",84:"player_only"}
 ## SpecialResistanceType -> the names a monster's spell uses for the player
 ## (npc_attack_rows523.RESISTANCE_KINDS) where they differ from AXIS.
@@ -143,9 +151,11 @@ static func _buff(id: int, on_enemy: bool) -> Dictionary:
 	if raw.is_empty() or not SOURCE.declared_exclusion("BuffClass", raw).is_empty(): return {}
 	var out: Dictionary = {"id":id, "raw":raw, "name":label(str(raw.get("Name", ""))), "modifiers":{}, "player_modifiers":{}, "stacks":[], "poison":{}, "slow":0.0, "blind":[], "control":"", "own":{}, "immune":{}, "immune_groups":{}}
 	var flags: Dictionary = {}; var poison: Dictionary = {}; var by_class: Dictionary = {}
-	for row: Dictionary in PROFILES._effects("BuffBonus", "BuffClassID", id):
+	var rows: Array = PROFILES._effects("BuffBonus", "BuffClassID", id)
+	out["hold_hp"] = not on_enemy and rows.any(func(row: Dictionary) -> bool: return row.type.get("Name") == HOLD_HP and row.bonus.get("Value") == 100 and _zero(row.bonus.get("BonusApplicationTypeID", 0)))
+	for row: Dictionary in rows:
 		var name: String = str(row.type.get("Name", ""))
-		if name in SILENT_ROWS: continue
+		if name in SILENT_ROWS or (out.hold_hp and (name == HOLD_HP or name in HOLD_ROWS)): continue
 		if not _whole(row.bonus.get("Value")) or not _zero(row.link.get("CharacterLevel", 0)) or not _zero(row.link.get("MinSpellLevel", 0)): return {}
 		var value: int = int(row.bonus.Value)
 		var target: int = int(row.bonus.get("BonusApplicationTargetID", 0)); var application: int = int(row.bonus.get("BonusApplicationTypeID", 0))
@@ -158,6 +168,7 @@ static func _buff(id: int, on_enemy: bool) -> Dictionary:
 				elif AXIS.has(target): out.immune[AXIS[target]] = true
 			# The original label of this row is "대미지 증가" (native_item_projection).
 			elif name == "PierceDamageReductionPercent" and application == 0: into["damage_amp_pct"] = value * .0001
+			elif out.hold_hp and name == "IgnorePercentOfMoveSpeedDecrease" and application == 0: into["slow_ignore_pct"] = value * .0001
 			elif RECEIVERS.RECEIVERS.has(name) and application == 0: into[RECEIVERS.RECEIVERS[name][0]] = float(value) / float(RECEIVERS.RECEIVERS[name][1])
 			else: return {}
 		elif name in ["CannotMove", "CannotAttack", "CannotCastSpell"] and value == 1: flags[name] = true
@@ -314,7 +325,7 @@ static func run(world: Node, effect: Dictionary, target: TwilightMonster, contex
 	var result: Dictionary = {"targets":0, "hits":0, "damage":0, "debuffs":0, "healed":0, "buffed":false}
 	if not effect.self_buff.is_empty():
 		var own: Dictionary = effect.self_buff
-		AURA.grant(world, "%d" % int(own.raw.BuffGroupID), own.seconds, own.own, own.immune, own.immune_groups)
+		AURA.grant(world, "%d" % int(own.raw.BuffGroupID), own.seconds, own.own, own.immune, own.immune_groups, int(world.hp) if own.hold_hp else 0)
 		result.buffed = true
 	if not is_instance_valid(target): return result
 	if effect.has("remain_percent") and (target.dead or float(target.hp) * 100.0 > float(target.max_hp) * float(effect.remain_percent)): return result

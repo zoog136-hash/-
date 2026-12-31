@@ -39,9 +39,11 @@ func hidden_targets(skill: Dictionary) -> Array[TwilightMonster]:
 func detect(skill: Dictionary) -> void:
 	var targets := hidden_targets(skill)
 	for target: TwilightMonster in targets: target.reveal523(float(skill.duration))
-	cloak_lock = maxf(cloak_lock, float(skill.duration))
+	# Only 카운터 디텍션 (804) keeps the caster from hiding again; 디텍션 358 has no such row.
+	var locks: bool = kind(skill) == "detection"
+	if locks: cloak_lock = maxf(cloak_lock, float(skill.duration))
 	service.vfx.emit_skill(service.presentation_id(skill), "impact", world.player.global_position)
-	world.hud.show_message("카운터 디텍션 · %d명 탐지 · 재은신 %.0f초 차단 (추정)" % [targets.size(), float(skill.duration)])
+	world.hud.show_message("%s · %d명 탐지" % [str(skill.get("name", "디텍션")), targets.size()] + (" · 재은신 %.0f초 차단 (추정)" % float(skill.duration) if locks else ""))
 
 func dash_plan(skill: Dictionary, target: TwilightMonster) -> Vector2:
 	var start: Vector2 = world.player.global_position
