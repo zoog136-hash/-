@@ -23,7 +23,7 @@ const EFFECT="UI/Effect/Effect_Source/Fx_Production_Result.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const P="Production_Result_Layout/"
 const LABELS: Array[String]=["대성공","성공","실패"]
-const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 var result: Dictionary={}
 ## The bless panel over the crafted item ("" for none).
@@ -92,12 +92,15 @@ func _spec() -> Dictionary:
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
 	if int(result.get("quantity",0))>0:
-		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s ×%s" % [str(result.get("name","")),_number(int(result.quantity))]}}
+		var enchant: int=int(result.get("enchant",0))
+		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s%s ×%s" % ["+%d " % enchant if enchant>0 else "",str(result.get("name","")),_number(int(result.quantity))]}}
 		# The row's own result stamp (shown and played by _play_outcome); its
 		# particle emitter stays out as it did on the separate copy.
 		spec[STAMP+"/Fx_Production_Result/Fx_Production_Hit/Fx_Particle"]={"exclude":true}
 		spec["Production_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		for name: String in SLOT_EXCLUDED:spec["Production_Slot/"+name]={"exclude":true}
+		# The +N the item was made with, as its slot shows it in the bag.
+		spec["Production_Slot/Text_Amount"]={"role":"source_text","text":"+%d" % enchant,"visible":true} if enchant>0 else {"exclude":true}
 		spec["Production_Slot/Btn"]={"activate":_open_item_info.bind(int(result.get("item_class_id",0))),"displaystate":int(result.get("item_class_id",0))>0}
 		rows.append({"member":ROW,"spec":spec})
 	var placed: Dictionary=_fill_list(root,out,P+"Nd_Floating_Result/ListView_Item",rows)
