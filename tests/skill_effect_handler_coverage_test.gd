@@ -106,6 +106,7 @@ func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
 	if not steps.is_empty(): return steps.rows.all(func(rows: Array) -> bool: return not rows.is_empty())
 	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
 	if replaces_a_cast_effect(str(record.id)): return true
+	if not res.get("reference_extra_use", []).is_empty(): return true # 타임 클리어
 	# 브레이크 샷: 배리어 / 카운터 add buff groups to what 브레이크 샷 removes.
 	var breaks: Dictionary = {GUNNER.BREAK_BARRIER:67471, GUNNER.BREAK_COUNTER:67721}
 	if breaks.has(GUNNER.spell_of(str(record.id))): return not GUNNER.numbers(int(breaks[GUNNER.spell_of(str(record.id))]), "SpellBuffGroup").is_empty()
@@ -166,7 +167,7 @@ func effect_problem(record: Dictionary) -> String:
 		"buff", "counter":
 			var any: bool = not res.get("stats",{}).is_empty() or int(res.get("reference_shield",0)) > 0 or float(res.get("counter_chance",0)) > 0 \
 				or res.has("approx_self_child") or res.has("source523") or res.has("reference_pulse") or res.has("skill_stats") \
-				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck") \
+				or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck") \
 				or replaces_weapon_spells(res) or bool(res.get("reference_magic_normal", false)) # 매직 마스터: the staff strikes with magic
 			if not any: return mode + " without stats"
 	return ""

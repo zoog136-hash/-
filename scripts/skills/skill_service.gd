@@ -761,7 +761,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill) and str(skill.get("mode", "")) not in TOGGLE_MODES: reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and _disabled_for(skill): reason = "상태이상으로 사용 불가"
-	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0): reason = "재사용 대기 중"
+	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0 and not extra_use(skill)): reason = "재사용 대기 중"
 	elif camouflage.refuses(skill): reason = "위장 중에는 버프 기술만 사용할 수 있습니다"
 	elif stackable.handles(skill):
 		var gate: Dictionary = stackable.admission(skill)
@@ -1300,7 +1300,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if dash_only: cooldown = gunner.dash_wait(skill, cooldown)
 	elif skill.has("charged523"): gunner.end_charge()
 	# A follow-up stage is used once; the base skill's reuse delay runs on.
-	if not skill.has("stage_spell523"): set_cooldown(skill, cooldown)
+	if not skill.has("stage_spell523"):
+		if float(world.skill_cooldowns.get(str(skill.name), 0)) > 0.0 and extra_use(skill): _load_extra_use()
+		set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	var concealed_before: bool = (area or light) and world.is_player_concealed()
@@ -4283,6 +4285,22 @@ func more_mp_percent() -> int:
 	for entry: Dictionary in catalog.source523.buff_data(catalog.source523._spell_value(47402, "BuffClassID")).get("bonuses", []):
 		if str(entry.type.get("Name", "")) == "AddMPConsumeMaxPercent" and int(entry.link.get("MinSpellLevel", 0)) == 0: more += int(entry.bonus.Value)
 	return more
+
+## 타임 클리어 41551 -> BuffClass 93464, "특정 스킬 추가 사용 가능": it carries one
+## LoadedSpellBullet 34 (SaintSpells, loaded again in ReloadDelay 16 s) that
+## SpellBulletMappingView gives 세인트 스턴 and 세인트 컨퓨즈 together. 해석: with it
+## one of them can be cast while its own reuse still runs
+## (CanUseSpellWithoutAmmo: without it as ever), and that reuse starts anew
+## (SpellCoolTimeForceUpsert of 118574 / 118584).
+const TIME_CLEAR: String = "lmref_ddde5cd74644c6b6"
+const TIME_CLEAR_BULLET: int = 34
+func extra_use(skill: Dictionary) -> bool:
+	var record: Dictionary = catalog.by_id.get(TIME_CLEAR, {})
+	return str(skill.get("name", "")) in record.get("reference_extra_use", []) and float(world.skill_cooldowns.get(str(record.name), 0.0)) <= 0.0 \
+		and catalog.owned(record) and catalog.enabled(record)
+
+func _load_extra_use() -> void:
+	world.skill_cooldowns[str(catalog.by_id[TIME_CLEAR].name)] = float(Catalog.SOURCE523.SOURCE_ROWS.row("LoadedSpellBullet", TIME_CLEAR_BULLET).get("ReloadDelay", 16000)) / 1000.0
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:

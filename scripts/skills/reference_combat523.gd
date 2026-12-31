@@ -35,8 +35,6 @@ const DECK_CARDS := {"transform":"변신", "doll":"마법인형", "relic":"성�
 static func apply_cast_effects(service, skill: Dictionary) -> void:
 	var world: Node = service.world
 	TwilightSkillStatusService.cleanse(world.player, skill.get("reference_cleanse", []))
-	for name: String in skill.get("reference_reset_skills", []):
-		world.skill_cooldowns.erase(name)
 	if skill.get("mode") == "heal":
 		world.mp = mini(world._effective_max_mp(),world.mp + int(skill.get("mana", 0)))
 	if skill.get("reference_mark_nearest", false):
