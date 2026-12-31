@@ -127,6 +127,7 @@ func prepare(names: Array, level: int = 90) -> void:
 	world.hp = 1000
 	world.equipped_items = {"weapon":weapon()}
 	skills.clear()
+	skills.summons.clear() # clear() alone lets a living one follow
 	catalog.learned.clear()
 	for name: String in names: catalog.learned[str(catalog.record_for(name).id)] = 1
 	skills.toggles.clear()

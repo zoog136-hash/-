@@ -261,7 +261,10 @@ const FIELD_FILES: Array[int] = [49]
 static func file_for(inputs: Dictionary) -> String:
 	var sprite: int = int(inputs.get("sprite_id", -1))
 	var field: bool = sprite in FIELD_FILES and inputs.get("consumer") == "npc" and (inputs.get("role_actions", {}) as Dictionary).has("attack")
-	return "actors/%s_%d%s.twca" % [str(inputs.get("consumer", "")).replace(":", "_"), sprite, "_field" if field else ""]
+	# The actions only a summoned creature uses (summon_body523.gd): the one
+	# NPC request without a standing pose, in a file of its own for the same reason.
+	var cast: bool = inputs.get("consumer") == "npc" and not (inputs.get("role_actions", {"idle":0}) as Dictionary).has("idle")
+	return "actors/%s_%d%s.twca" % [str(inputs.get("consumer", "")).replace(":", "_"), sprite, "_field" if field else ("_cast" if cast else "")]
 
 static func entry_key(inputs: Dictionary) -> String:
 	return var_to_str(inputs)
