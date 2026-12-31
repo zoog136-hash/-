@@ -2492,10 +2492,10 @@ func over_attack_weight() -> bool:
 func _recheck_over_weight() -> void:
 	if not over_attack_weight(): return
 	_stat_memo_begin()
-	var carried: float = float(_inventory_weight_units()) / carried_weight.scale
+	var units: int = _inventory_weight_units()
 	var capacity: int = _carrying_capacity()
 	_stat_memo_end()
-	if not is_equal_approx(carried, float(hud.character_state.get("carried_points", 0.0))) or capacity != int(hud.character_state.get("carrying_capacity", 0)):
+	if units != roundi(float(hud.character_state.get("carried_points", 0.0)) * carried_weight.scale) or capacity != int(hud.character_state.get("carrying_capacity", 0)):
 		_refresh_inventory_hud()
 
 ## Why the weight refuses a spell cast ("" = allowed).

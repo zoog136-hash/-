@@ -263,6 +263,12 @@ func stale_sheet() -> void:
 	world._run_auto_hunt(301000)
 	settle()
 	check(world.player.auto_enabled and world._auto_offense_ready(target) and swing(target), "AUTO is still on and attacks again")
+	# One bag unit is enough: exactly the limit is not left refused.
+	carry(83.0, 1)
+	var exact: float = float(world._inventory_weight_units()) / world.carried_weight.scale
+	world.hud.character_state["carried_points"] = exact + 1.0 / world.carried_weight.scale
+	world._recheck_over_weight()
+	check(is_equal_approx(float(world.hud.character_state.carried_points) * world.carried_weight.scale, float(world._inventory_weight_units())), "a sheet one bag unit too heavy is corrected")
 	# The capacity too, as when a carry buff starts without a publish.
 	carry(84.0)
 	world.active_item_buffs["검증 무게"] = {"remaining":60.0, "carry":int(world._carrying_capacity())}
@@ -355,6 +361,7 @@ func exempt() -> void:
 	check(book.prepare() and book.source.collections.has(COLLECTION), "collection 28172 is listed")
 	var lines: Array = book.detail({"id":COLLECTION, "cards":[]}).effects
 	check(lines.size() == 1 and str(lines[0].display) == "무게 83% 이상일 때 공격 가능", "its line is applied: " + str(lines))
+	check(load("res://scripts/ui/original_ui/source_main_item_book_filters.gd").new(book.source).name_of_effect(331) == "무게 83% 이상일 때 공격 가능", "and the effect filter lists the same sentence")
 	fill_collection()
 	book._refresh_stats()
 	carry(97.0)

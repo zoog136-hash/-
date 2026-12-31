@@ -28,6 +28,7 @@ const UNABLE_LABEL := [TEXT.TEXT_TABLE, 31443, "행동불가"]
 const FREE_KEY: String = "attack_over_weight"
 ## Name of BonusType 331; its sentence is "무게 82% 이상일 때 공격 가능".
 const FREE_BONUS: String = "AttackAbleOverWeight"
+const FREE_BONUS_ID: int = 331
 ## BonusType 331: the collection stat key
 ## (item_book523_runtime) of item collection 28172, and 헤라클레스 113902,
 ## whose learned passive (113962 -> BuffClass 89372) carries it, and the top 10
