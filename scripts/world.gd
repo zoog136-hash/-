@@ -2737,6 +2737,13 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 func _damage_reduction_ignore(kind: String) -> int:
 	if kind not in ["melee", "ranged", "magic"]: return 0
 	_stat_memo_begin()
+	var memo_key: String = "reduction_ignore:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _damage_reduction_ignore_uncached(kind)
+	var total: int = _stat_memo[memo_key]
+	_stat_memo_end()
+	return total
+
+func _damage_reduction_ignore_uncached(kind: String) -> int:
 	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
 	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat"))
 	# Catalog-wide holders (transformation/doll/relic records, card and equipment
@@ -2748,7 +2755,6 @@ func _damage_reduction_ignore(kind: String) -> int:
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	var skill_stats: Dictionary = original_skills.hit_stats() if original_skills != null else {}
 	if not skill_stats.is_empty(): total += int(float(skill_stats.get("reductionIgnore", 0)) + float(skill_stats.get(kind + "ReductionIgnore", 0)))
-	_stat_memo_end()
 	return maxi(0, total)
 
 ## Evasion ignore of an attack kind (original PierceMeleeEvasion /
