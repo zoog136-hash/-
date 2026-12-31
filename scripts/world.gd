@@ -878,6 +878,18 @@ func _finish_boot_loading() -> void:
 	_delete_held_tj_coupons()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
+## The Korean font is the default before any child node is made (a scene makes its
+## root first; a control keeps the font of that moment until it enters): with the
+## engine's own default font their Korean labels load the system's whole Korean
+## font (16 MB on a PC), which stays in memory for the run and is never drawn.
+## Loaded here, after resource import, for clean checkouts.
+func _init() -> void:
+	var korean_font := FontVariation.new()
+	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
+	korean_font.variation_opentype = {"wght":500.0}
+	ThemeDB.get_default_theme().default_font = korean_font
+	ThemeDB.fallback_font = korean_font
+
 func _ready() -> void:
 	# Engine/script errors of this run for the next performance report.
 	load("res://scripts/diag/error_logger.gd").install()
@@ -888,14 +900,6 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	# Set the Korean font before mounting the NPC inspector. Building it with
-	# the engine default font triggers system glyph lookup for its Korean labels.
-	# Keep this after resource import for clean checkouts.
-	var korean_font := FontVariation.new()
-	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
-	korean_font.variation_opentype = {"wght":500.0}
-	ThemeDB.get_default_theme().default_font = korean_font
-	ThemeDB.fallback_font = korean_font
 	_boot_step("world_npc_spells")
 	# The "보스 기술" inspector is a developer tool (user 2026-12-10): the
 	# NPC spells themselves still run; only the HUD panel is not added.
