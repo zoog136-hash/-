@@ -728,7 +728,10 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	var base: Dictionary = skill
 	var stage: Dictionary = stage_skill(skill, auto)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
-	if _npc_blocks(skill, "CannotCastSkill"): return false
+	if _npc_blocks(skill, "CannotCastSkill"):
+		# 임페리얼 배리어's own 4 s (87928) and a monster's debuff: the press says so.
+		if announce: world.hud.show_message(USE_REFUSAL.original(USE_REFUSAL.SPELL_STATE))
+		return false
 	if progression.can_disable(base):return true
 	if base.has("gunner523") and gunner.admits(base): return true
 	var shot: Dictionary = progression.off_shot(skill)
