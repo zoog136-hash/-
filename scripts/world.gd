@@ -10043,6 +10043,10 @@ func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 	elif record.get("source_original_item") is Dictionary:
 		# Not a native record, but it carries its own original row.
 		item_id = int(record.source_original_item.get("ID", 0))
+	elif record.get("source") in STORABLE_GATE.SHOP_SOURCES or (record.get("source_item") is Dictionary and record.source_item.get("ID") == record.get("source_item_class_id")):
+		# The shop's own records name the original item they stand for; an
+		# unlock item (에바의 부름) carries that item's own row.
+		item_id = int(record.get("source_item_class_id", 0))
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
