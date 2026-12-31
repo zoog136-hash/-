@@ -137,6 +137,10 @@ func run() -> void:
 	await proven_cut_short()
 	await not_proven()
 	changes_only_add_on()
+	await pack_seeds()
+	await pack_seeds_kept()
+	await pack_seeds_cut_short()
+	await fighting()
 	ahead_of_its_update()
 	await refusals()
 	await real_start_and_installer()
@@ -370,6 +374,156 @@ func changes_only_add_on() -> void:
 	boot(made, "a17 whole")
 	plan = CLEANUP.plan(made.base, CLEANUP.sealed_pins(), true)
 	check(has_all(plan.own, made["a17 whole"]) and has_all(plan.ahead, made.a18) and Array(plan.remove).size() == 2 and has_all(plan.remove, made.a13), "the seed the running add-on changes is its own and never goes")
+
+## The two folders PACK_SEEDS would name in the pack of `made`.
+func name_pack(made: Dictionary) -> void:
+	CLEANUP.pack_seeds.assign(made.pack)
+
+## Every entry a start with add-on `name`'s receipt would read, by any key.
+func offered(made: Dictionary, name: String) -> Dictionary:
+	boot(made, name)
+	SEEDS._prepared_files = {}
+	CARRY.carry(made.base)
+	var out := {}
+	for entry: String in BIG + SMALL:
+		var found: Dictionary = SEEDS.entry(entry, KEY)
+		out[entry] = str(found.get("path", "")).get_base_dir().get_file()
+	return out
+
+func pack_seeds() -> void:
+	check(CLEANUP.PACK_SEEDS == ["f56b533f1532fb244d409da24fa02b34fc74c905f86b2cebcd1a9afa27476349", "cd16c07b8d00fbb23a2259a77c2f56b8c8a2389c94f7fdc4a39658b4bf5dbcef"], "exactly the two seed folders of game pack 47cdd35e")
+	var made: Dictionary = phone(["a7", "a8"])
+	name_pack(made)
+	var descriptor: String = FileAccess.get_file_as_string(str(made.base).path_join("source523_pack.json"))
+	await start(made, "a8", true)
+	check(alive(made, "pack") == 2 and alive(made, "a7") == 2, "an unproven build keeps the pack's seeds")
+	# An update whose add-on is not installed yet, before and after.
+	made["a9"] = ["8".repeat(64), "9".repeat(64)]
+	var before: Dictionary = offered(made, "a9")
+	await start(made, "a8", false)
+	check(alive(made, "pack") == 0 and alive(made, "a7") == 0 and alive(made, "a8") == 2 and recorded(made) == made.a8, "a proven one removes them after the earlier add-on's")
+	check(FileAccess.get_file_as_string(str(made.base).path_join("source523_pack.json")) == descriptor, "the pack's own description is not rewritten")
+	check(FileAccess.get_file_as_string(str(made.base).path_join("bank/manifest.json")) == "bank" and FileAccess.get_file_as_string(str(made.base).path_join("cooked/v2/actors/npc_1.twca")) == "cooked", "no other file of the pack goes")
+	var after: Dictionary = offered(made, "a9")
+	check(before == after and after.values().all(func(index: String) -> bool: return made.a8.has(index)), "an update still without its add-on reads the same seeds as before")
+	GC.run(made.base, "boot", PackedStringArray(made.a8), str(made.base).path_join("no_bakes"))
+	boot(made, "a8")
+	check(CARRY.sealed_complete(), "the build still has all of its own data")
+	await start(made, "a8", false)
+	check(alive(made, "a8") == 2, "the next start finds nothing left to do")
+
+func pack_seeds_kept() -> void:
+	# No add-on of this build: nothing is even planned.
+	var made: Dictionary = phone([])
+	name_pack(made)
+	made["a8"] = ["8".repeat(64), "9".repeat(64)]
+	boot(made, "a8")
+	put(str(made.base).path_join(CLEANUP.PROOF), JSON.stringify({"build": CLEANUP.build_id(), "startup": made.a8}))
+	check(CLEANUP.begin(self, made.base) == null and not CLEANUP.plan(made.base, PackedStringArray(made.a8), true).ok, "without its add-on a build keeps the pack's seeds")
+	# One file of the add-on missing or short.
+	made = phone(["a8"])
+	name_pack(made)
+	var file: String = str(made.base).path_join(SEEDS.FOLDER).path_join(made.a8[0]).path_join(BIG[0] + ".bin")
+	var text: String = FileAccess.get_file_as_string(file)
+	put(file, text.left(-1))
+	check(CLEANUP.plan(made.base, PackedStringArray(made.a8), true).reason == "own_seed_incomplete", "a short file of the add-on keeps them")
+	put(file, text)
+	check(CLEANUP.plan(made.base, PackedStringArray(made.a8), true).remove.size() == 2, "the whole add-on lets them go")
+	check(CLEANUP.plan(made.base, PackedStringArray(made.a8), false).remove.is_empty(), "but not unproven")
+	# A name only the pack has.
+	var extra: String = shard(made.base, ["only_in_the_pack"], "pack")
+	put(str(made.base).path_join("source523_pack.json"), JSON.stringify({"pack_id": "4".repeat(64), "game_pack": {"startup": [made.pack[0], extra]}}))
+	CLEANUP.pack_seeds.assign([made.pack[0], extra])
+	var plan: Dictionary = CLEANUP.plan(made.base, PackedStringArray(made.a8), true)
+	check(Array(plan.remove) == [made.pack[0]] and Array(plan.pack) == [extra], "a seed with a bake the add-on lacks stays")
+	DirAccess.remove_absolute(str(made.base).path_join(SEEDS.FOLDER).path_join(extra).path_join(SEEDS.INDEX))
+	check(CLEANUP.plan(made.base, PackedStringArray(made.a8), true).pack.has(extra), "also without its index")
+	# Another pack's folders, or a folder an add-on also lists.
+	made = phone(["a8"])
+	CLEANUP.pack_seeds.assign(CLEANUP.PACK_SEEDS)
+	check(CLEANUP.plan(made.base, PackedStringArray(made.a8), true).remove.is_empty(), "pack seeds with other names stay")
+	name_pack(made)
+	var record: Dictionary = CLEANUP._json(str(made.base).path_join("source523_addons.json"))
+	record.startup = [made.pack[0]] + record.startup
+	put(str(made.base).path_join("source523_addons.json"), JSON.stringify(record))
+	check(Array(CLEANUP.plan(made.base, PackedStringArray(made.a8), true).remove) == [made.pack[1]], "a folder an add-on also lists stays")
+	CLEANUP.pack_seeds.assign(CLEANUP.PACK_SEEDS)
+
+func pack_seeds_cut_short() -> void:
+	var partial := 0
+	for limit: int in range(1, 26, 2):
+		var made: Dictionary = phone(["a8"])
+		name_pack(made)
+		await start(made, "a8", true)
+		boot(made, "a8")
+		var frames := [0]
+		await clean(made, func(_node: Node) -> bool:
+			frames[0] += 1
+			return frames[0] > limit)
+		for index: String in made.pack:
+			var folder: String = str(made.base).path_join(SEEDS.FOLDER).path_join(index)
+			var entries: Dictionary = SEEDS._read_index(folder, index)
+			if entries.is_empty() and DirAccess.dir_exists_absolute(folder): partial += 1
+			if not entries.is_empty() and not CLEANUP._complete(folder, entries): check(false, "a half-removed pack seed still has its index (closed after %d frames)" % limit)
+		boot(made, "a8")
+		if not check(CARRY.sealed_complete(), "closed after %d frames: the next start has all of its own data" % limit): return
+		await clean(made)
+		if alive(made, "pack") != 0 or alive(made, "a8") != 2 or recorded(made) != made.a8: check(false, "removing the pack's seeds resumes after %d frames" % limit)
+	check(partial > 0, "some closings fell inside a pack seed")
+	CLEANUP.pack_seeds.assign(CLEANUP.PACK_SEEDS)
+
+class Target extends RefCounted:
+	var dead := false
+
+class Monster extends Node2D:
+	var dead := false
+	var aggro_remaining := 0.0
+
+func fighting() -> void:
+	# The names it reads are the game's own.
+	for named: Array in [["res://scripts/monster.gd", "var aggro_remaining: float"], ["res://scripts/monster.gd", "var dead: bool"], ["res://scripts/world.gd", "var auto_target: TwilightMonster"], ["res://scripts/world.gd", "monsters_root"]]:
+		check(FileAccess.get_file_as_string(named[0]).contains(named[1]), "%s has %s" % named)
+	var made: Dictionary = phone(["a7", "a8"])
+	name_pack(made)
+	await start(made, "a8", true)
+	boot(made, "a8")
+	var scene: Node = world()
+	var script := GDScript.new()
+	script.source_code = "extends Node\nvar equipment_collections: RefCounted\nvar auto_target: Variant\nvar player: Node2D\nvar monsters_root: Node\n"
+	script.reload()
+	leave(scene)
+	scene = script.new()
+	root.add_child(scene)
+	current_scene = scene
+	scene.auto_target = Target.new()
+	var node: Node = CLEANUP.begin(self, made.base)
+	node.pause_seconds = 0.0
+	node._wait = 0.0
+	for frame: int in 30: await process_frame
+	check(node.plan_result.is_empty() and alive(made, "a7") == 2, "nothing is removed while the player has a target")
+	scene.auto_target.dead = true
+	while not node._opened: await process_frame
+	scene.player = Node2D.new()
+	scene.monsters_root = Node.new()
+	scene.add_child(scene.player)
+	scene.add_child(scene.monsters_root)
+	var monster := Monster.new()
+	monster.aggro_remaining = 5.0
+	check(not node._fighting(), "no monster near")
+	scene.monsters_root.add_child(monster)
+	check(node._fighting(), "a provoked monster near the player is a fight")
+	monster.global_position = Vector2(CLEANUP.FIGHT_RADIUS + 50.0, 0.0)
+	check(not node._fighting(), "one far away is somebody else's")
+	monster.global_position = Vector2.ZERO
+	for frame: int in 3: await process_frame
+	var files: int = node._files.size()
+	for frame: int in 30: await process_frame
+	check(node._files.size() == files, "a fight stops it in the middle of a folder")
+	monster.aggro_remaining = 0.0
+	while is_instance_valid(node) and not node.done: await process_frame
+	check(alive(made, "a7") == 0 and alive(made, "pack") == 0 and alive(made, "a8") == 2, "and it goes on afterwards")
+	leave(scene)
+	CLEANUP.pack_seeds.assign(CLEANUP.PACK_SEEDS)
 
 func refusals() -> void:
 	var made: Dictionary = phone(["a6", "a7", "a8"])

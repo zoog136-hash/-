@@ -7,7 +7,11 @@ extends Node
 ## them: a phone with add-ons a3 to a8 holds six.
 ##
 ## Kept, always:
-##   - the seeds this build's receipt names, and the game pack's own;
+##   - the seeds this build's receipt names;
+##   - the game pack's own, except PACK_SEEDS once this build is proven and its
+##     seeds hold every name in them. Nothing reads them then: a start looks a
+##     name up in the newest add-on seed that has it, so not even an update
+##     whose own add-on is still to be installed gets to the pack's;
 ##   - until this build is proven (below), the newest complete earlier add-on
 ##     seed, with the seed it only changes when it is such an addition;
 ##   - seeds recorded after this build's own: an add-on installed ahead of the
@@ -30,7 +34,8 @@ extends Node
 ## without its update builds what its seeds lack, as on any missing seed.
 ##
 ## How: the plan is logged before anything is removed. Then one file at a time
-## on a worker thread, with a pause between files. A folder loses its index
+## on a worker thread, with a pause between files and none while the player
+## fights. A folder loses its index
 ## first, so no reader takes a half-removed folder for a seed, and leaves the
 ## add-on record last. A run that is cut short therefore resumes at the next
 ## finished start: the record still lists the folder.
@@ -41,11 +46,20 @@ const GUARD := preload("res://scripts/boot/boot_guard.gd")
 const EXIT_TASKS := preload("res://scripts/boot/exit_task_drain.gd")
 const ADDONS := "source523_addons.json"
 const DESCRIPTOR := "source523_pack.json"
+## The seeds inside game pack 47cdd35e (about 983 MB), by folder. No other
+## folder of the pack is ever removed.
+const PACK_SEEDS: Array[String] = [
+	"f56b533f1532fb244d409da24fa02b34fc74c905f86b2cebcd1a9afa27476349",
+	"cd16c07b8d00fbb23a2259a77c2f56b8c8a2389c94f7fdc4a39658b4bf5dbcef",
+]
 const PROOF := "startup_seed_proof.json"
 const NODE_NAME := "StartupSeedCleanup"
 ## Play settles first, then a file every PAUSE_SECONDS (about 500 per seed).
 const START_SECONDS := 60.0
 const PAUSE_SECONDS := 0.25
+## A provoked monster this near counts as the player's fight; the field's other
+## hunters provoke monsters all the time.
+const FIGHT_RADIUS := 900.0
 
 var base: String = ""
 var pins: PackedStringArray = []
@@ -61,6 +75,7 @@ var _folders: PackedStringArray = []
 var _files: PackedStringArray = []
 var _opened: bool = false
 var _freed: int = 0
+var _folder_freed: int = 0
 var _skipped: int = 0
 var _stopped: bool = false
 ## This build and these seeds, as PROOF names them.
@@ -72,8 +87,9 @@ var _world: Node
 var _writes: int = 0
 ## One process proves a build at most once and never uses its own proof.
 static var _proved_here: bool = false
-## A variable only so tests can use their own file.
+## Variables only so tests can use their own files.
 static var build_info: String = SEEDS.BUILD_INFO_PATH
+static var pack_seeds: Array[String] = PACK_SEEDS.duplicate()
 
 ## The loading screen finished the game scene (loading_screen.gd).
 static func on_game_ready(tree: SceneTree) -> void:
@@ -151,14 +167,30 @@ static func _complete(directory: String, entries: Dictionary) -> bool:
 		if not FileAccess.file_exists(path) or FileAccess.get_size(path) != SEEDS.storage_size(entries[name]): return false
 	return true
 
+## True when `own_names` has every bake of the pack seed at `directory`. The
+## files count too: a removal cut short has no index any more.
+static func _covered(directory: String, own_names: Dictionary) -> bool:
+	var parent := DirAccess.open(directory.get_base_dir())
+	if parent == null or not DirAccess.dir_exists_absolute(directory) or parent.is_link(directory.get_file()): return false
+	if FileAccess.file_exists(directory.path_join(SEEDS.INDEX)):
+		var entries: Dictionary = SEEDS._read_index(directory, directory.get_file())
+		if entries.is_empty() or not own_names.has_all(entries.keys()): return false
+	for file: String in DirAccess.get_files_at(directory):
+		if file != SEEDS.INDEX and not (file.ends_with(".bin") and own_names.has(file.trim_suffix(".bin"))): return false
+	return true
+
 ## {ok, reason, own, pack, previous, ahead: kept; remove: oldest first}.
-## `is_proven`: no earlier seed is kept. Reads only; runs on a worker thread.
+## `is_proven`: no earlier seed is kept, nor PACK_SEEDS (removed last).
+## Reads only; runs on a worker thread.
 static func plan(installed: String, own: PackedStringArray, is_proven: bool = false) -> Dictionary:
 	var folder: String = installed.path_join(SEEDS.FOLDER)
 	if own.is_empty(): return {"ok": false, "reason": "no_sealed_receipt"}
+	var own_names: Dictionary = {}
 	for index: String in own:
-		if not _complete(folder.path_join(index), SEEDS._read_index(folder.path_join(index), index)):
+		var held: Dictionary = SEEDS._read_index(folder.path_join(index), index)
+		if not _complete(folder.path_join(index), held):
 			return {"ok": false, "reason": "own_seed_incomplete"}
+		own_names.merge(held)
 	var descriptor: Dictionary = _json(installed.path_join(DESCRIPTOR))
 	if not descriptor.get("game_pack") is Dictionary: return {"ok": false, "reason": "no_game_pack"}
 	var pack: PackedStringArray = _seed_list(descriptor.game_pack.get("startup"))
@@ -211,6 +243,11 @@ static func plan(installed: String, own: PackedStringArray, is_proven: bool = fa
 		for row: Dictionary in generations[at]:
 			if at <= last and at >= kept: previous.append(row.index)
 			else: remove.append(row.index)
+	if is_proven:
+		for index: String in pack_seeds:
+			if not pack.has(index) or own.has(index) or listed.has(index) or not _covered(folder.path_join(index), own_names): continue
+			pack.remove_at(pack.find(index))
+			remove.append(index)
 	return {"ok": true, "reason": "", "own": own, "pack": pack, "previous": previous, "ahead": ahead, "remove": remove}
 
 static func _names(generation: Array) -> Dictionary:
@@ -247,7 +284,25 @@ func _process(delta: float) -> void:
 	# The title and any other pause: play has not gone on.
 	if get_tree().paused: return
 	_wait -= delta
-	if _wait <= 0.0: _next()
+	if _wait > 0.0: return
+	if _fighting(): _wait = pause_seconds
+	else: _next()
+
+## The player has a target, or a provoked monster is near.
+func _fighting() -> bool:
+	var world: Node = get_tree().current_scene
+	if world == null: return false
+	var target: Variant = world.get("auto_target")
+	if is_instance_valid(target) and not bool(target.dead): return true
+	var player: Variant = world.get("player")
+	var monsters: Variant = world.get("monsters_root")
+	if not is_instance_valid(player) or not is_instance_valid(monsters): return false
+	for monster: Node in monsters.get_children():
+		# By name: this file is loaded with the first screen, before the game's classes.
+		var provoked: Variant = monster.get("aggro_remaining")
+		if provoked is float and provoked > 0.0 and not bool(monster.get("dead")) \
+			and monster.global_position.distance_to(player.global_position) < FIGHT_RADIUS: return true
+	return false
 
 ## Waits for the world of this start to store a save; its own counter goes up
 ## only after the written file was read back and matched.
@@ -327,14 +382,17 @@ func _advance(result: Dictionary) -> void:
 		_opened = false
 	elif result.step == "open":
 		_opened = true
+		_folder_freed = 0
 		_files = result.files
 		_freed += int(result.bytes)
+		_folder_freed += int(result.bytes)
 	elif result.step == "file":
 		_freed += int(result.bytes)
+		_folder_freed += int(result.bytes)
 		_files.remove_at(_files.size() - 1)
 	elif not _forget(_folders[0]): _finish("failed:record")
 	else:
-		LOG.mark("startup_seed_removed", {"seed": _folders[0].left(8), "freed_mb": _freed >> 20})
+		LOG.mark("startup_seed_removed", {"seed": _folders[0].left(8), "freed_mb": _folder_freed >> 20, "game_pack": pack_seeds.has(_folders[0])})
 		_folders.remove_at(0)
 		_opened = false
 
@@ -361,6 +419,7 @@ func _forget(index: String) -> bool:
 	var path: String = base.path_join(ADDONS)
 	var record: Dictionary = _json(path)
 	if not record.get("startup") is Array: return false
+	if not record.startup.has(index): return true # the game pack's own
 	record.startup = (record.startup as Array).filter(func(value: Variant) -> bool: return value != index)
 	return _write_json(path, record)
 
