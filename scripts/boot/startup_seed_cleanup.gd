@@ -34,11 +34,13 @@ extends Node
 ## without its update builds what its seeds lack, as on any missing seed.
 ##
 ## How: the plan is logged before anything is removed. Then one file at a time
-## on a worker thread, with a pause between files and none while the player
-## fights. A folder loses its index
-## first, so no reader takes a half-removed folder for a seed, and leaves the
-## add-on record last. A run that is cut short therefore resumes at the next
-## finished start: the record still lists the folder.
+## on a worker thread, with a pause between files, the largest first. While the
+## player fights it waits; a player who hunts without a break would keep it
+## waiting for good, so after HELD_SECONDS of that in one start it goes on
+## during fights too, far slower and the smallest file first. A boss fight
+## always holds it. A folder loses its index first, so no reader takes a
+## half-removed folder for a seed, and leaves the add-on record last. A run
+## that is cut short therefore resumes at the next finished start.
 const SEEDS := preload("res://scripts/boot/startup_bake_pack.gd")
 const LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
@@ -57,6 +59,10 @@ const NODE_NAME := "StartupSeedCleanup"
 ## Play settles first, then a file every PAUSE_SECONDS (about 500 per seed).
 const START_SECONDS := 60.0
 const PAUSE_SECONDS := 0.25
+## Waiting for fights to end before going on at SLOW_SECONDS per file.
+const HELD_SECONDS := 300.0
+const SLOW_SECONDS := 3.0
+enum Fight {NONE, FIELD, BOSS}
 ## A provoked monster this near counts as the player's fight; the field's other
 ## hunters provoke monsters all the time.
 const FIGHT_RADIUS := 900.0
@@ -64,6 +70,7 @@ const FIGHT_RADIUS := 900.0
 var base: String = ""
 var pins: PackedStringArray = []
 var pause_seconds: float = PAUSE_SECONDS
+var slow_seconds: float = SLOW_SECONDS
 ## True when nothing is left to do in this run (tests).
 var done: bool = false
 var plan_result: Dictionary = {}
@@ -72,7 +79,13 @@ var _task: int = -1
 var _result: Dictionary = {}
 var _mutex: Mutex = Mutex.new()
 var _folders: PackedStringArray = []
+## Of the opened folder, smallest first.
 var _files: PackedStringArray = []
+var _file: String = ""
+var _held: float = 0.0
+## The step under way was started during a fight.
+var _slow: bool = false
+var _slowest_msec: int = 0
 var _opened: bool = false
 var _freed: int = 0
 var _folder_freed: int = 0
@@ -285,24 +298,34 @@ func _process(delta: float) -> void:
 	if get_tree().paused: return
 	_wait -= delta
 	if _wait > 0.0: return
-	if _fighting(): _wait = pause_seconds
-	else: _next()
+	var fight: Fight = _fight()
+	if fight == Fight.BOSS or (fight == Fight.FIELD and _held < HELD_SECONDS):
+		_held += delta + pause_seconds
+		_wait = pause_seconds
+		return
+	_slow = fight != Fight.NONE
+	_next()
 
 ## The player has a target, or a provoked monster is near.
-func _fighting() -> bool:
+func _fight() -> Fight:
 	var world: Node = get_tree().current_scene
-	if world == null: return false
+	if world == null: return Fight.NONE
+	var fight := Fight.NONE
 	var target: Variant = world.get("auto_target")
-	if is_instance_valid(target) and not bool(target.dead): return true
+	if is_instance_valid(target) and not bool(target.dead):
+		if target.get("is_boss") == true: return Fight.BOSS
+		fight = Fight.FIELD
 	var player: Variant = world.get("player")
 	var monsters: Variant = world.get("monsters_root")
-	if not is_instance_valid(player) or not is_instance_valid(monsters): return false
+	if not is_instance_valid(player) or not is_instance_valid(monsters): return fight
 	for monster: Node in monsters.get_children():
 		# By name: this file is loaded with the first screen, before the game's classes.
 		var provoked: Variant = monster.get("aggro_remaining")
 		if provoked is float and provoked > 0.0 and not bool(monster.get("dead")) \
-			and monster.global_position.distance_to(player.global_position) < FIGHT_RADIUS: return true
-	return false
+			and monster.global_position.distance_to(player.global_position) < FIGHT_RADIUS:
+			if monster.get("is_boss") == true: return Fight.BOSS
+			fight = Fight.FIELD
+	return fight
 
 ## Waits for the world of this start to store a save; its own counter goes up
 ## only after the written file was read back and matched.
@@ -354,7 +377,8 @@ func _next() -> void:
 		var directory: String = _directory()
 		_start(func() -> void: _store(_open_folder(directory)))
 	elif not _files.is_empty():
-		var path: String = _directory().path_join(_files[-1])
+		_file = _files[0 if _slow else -1]
+		var path: String = _directory().path_join(_file)
 		_start(func() -> void: _store(_remove_file(path)))
 	else:
 		var directory: String = _directory()
@@ -364,7 +388,8 @@ func _directory() -> String:
 	return base.path_join(SEEDS.FOLDER).path_join(_folders[0])
 
 func _advance(result: Dictionary) -> void:
-	_wait = pause_seconds
+	_wait = slow_seconds if _slow else pause_seconds
+	_slowest_msec = maxi(_slowest_msec, int(result.get("msec", 0)))
 	if result.has("plan"):
 		plan_result = result.plan
 		LOG.mark("startup_seed_cleanup_plan", {"ok": plan_result.ok, "reason": plan_result.reason, "proven": _proven, "missed": ",".join(missed_own()).left(120), "own": _short(plan_result.get("own", PackedStringArray())),
@@ -389,7 +414,7 @@ func _advance(result: Dictionary) -> void:
 	elif result.step == "file":
 		_freed += int(result.bytes)
 		_folder_freed += int(result.bytes)
-		_files.remove_at(_files.size() - 1)
+		_files.remove_at(_files.find(_file))
 	elif not _forget(_folders[0]): _finish("failed:record")
 	else:
 		LOG.mark("startup_seed_removed", {"seed": _folders[0].left(8), "freed_mb": _folder_freed >> 20, "game_pack": pack_seeds.has(_folders[0])})
@@ -403,12 +428,20 @@ static func _open_folder(directory: String) -> Dictionary:
 	if not DirAccess.dir_exists_absolute(directory): return {"ok": true, "step": "open", "files": PackedStringArray(), "bytes": 0}
 	var removed: Dictionary = _remove_file(directory.path_join(SEEDS.INDEX))
 	if not removed.ok: return {"ok": false, "step": "open"}
-	return {"ok": true, "step": "open", "files": DirAccess.get_files_at(directory), "bytes": removed.bytes}
+	return {"ok": true, "step": "open", "files": _by_size(directory), "bytes": removed.bytes}
+
+static func _by_size(directory: String) -> PackedStringArray:
+	var rows: Array = []
+	for name: String in DirAccess.get_files_at(directory): rows.append([FileAccess.get_size(directory.path_join(name)), name])
+	rows.sort()
+	return PackedStringArray(rows.map(func(row: Array) -> String: return row[1]))
 
 static func _remove_file(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path): return {"ok": true, "step": "file", "bytes": 0}
 	var size: int = maxi(FileAccess.get_size(path), 0)
-	return {"ok": DirAccess.remove_absolute(path) == OK, "step": "file", "bytes": size}
+	var began: int = Time.get_ticks_msec()
+	var removed: bool = DirAccess.remove_absolute(path) == OK
+	return {"ok": removed, "step": "file", "bytes": size, "msec": Time.get_ticks_msec() - began}
 
 static func _remove_folder(directory: String) -> Dictionary:
 	return {"ok": not DirAccess.dir_exists_absolute(directory) or DirAccess.remove_absolute(directory) == OK, "step": "folder"}
@@ -437,7 +470,7 @@ static func _write_json(path: String, value: Dictionary) -> bool:
 
 func _finish(reason: String) -> void:
 	done = true
-	LOG.mark("startup_seed_cleanup", {"result": reason, "freed_mb": _freed >> 20, "left": _folders.size() + _skipped})
+	LOG.mark("startup_seed_cleanup", {"result": reason, "freed_mb": _freed >> 20, "held_s": int(_held), "slowest_ms": _slowest_msec, "left": _folders.size() + _skipped})
 
 func _exit_tree() -> void:
 	if _task < 0: return

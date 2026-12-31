@@ -474,14 +474,16 @@ func pack_seeds_cut_short() -> void:
 
 class Target extends RefCounted:
 	var dead := false
+	var is_boss := false
 
 class Monster extends Node2D:
 	var dead := false
+	var is_boss := false
 	var aggro_remaining := 0.0
 
 func fighting() -> void:
 	# The names it reads are the game's own.
-	for named: Array in [["res://scripts/monster.gd", "var aggro_remaining: float"], ["res://scripts/monster.gd", "var dead: bool"], ["res://scripts/world.gd", "var auto_target: TwilightMonster"], ["res://scripts/world.gd", "monsters_root"]]:
+	for named: Array in [["res://scripts/monster.gd", "var aggro_remaining: float"], ["res://scripts/monster.gd", "var dead: bool"], ["res://scripts/monster.gd", "var is_boss"], ["res://scripts/world.gd", "var auto_target: TwilightMonster"], ["res://scripts/world.gd", "monsters_root"]]:
 		check(FileAccess.get_file_as_string(named[0]).contains(named[1]), "%s has %s" % named)
 	var made: Dictionary = phone(["a7", "a8"])
 	name_pack(made)
@@ -509,17 +511,38 @@ func fighting() -> void:
 	scene.add_child(scene.monsters_root)
 	var monster := Monster.new()
 	monster.aggro_remaining = 5.0
-	check(not node._fighting(), "no monster near")
+	check(node._fight() == CLEANUP.Fight.NONE, "no monster near")
 	scene.monsters_root.add_child(monster)
-	check(node._fighting(), "a provoked monster near the player is a fight")
+	check(node._fight() == CLEANUP.Fight.FIELD, "a provoked monster near the player is a fight")
 	monster.global_position = Vector2(CLEANUP.FIGHT_RADIUS + 50.0, 0.0)
-	check(not node._fighting(), "one far away is somebody else's")
+	check(node._fight() == CLEANUP.Fight.NONE, "one far away is somebody else's")
 	monster.global_position = Vector2.ZERO
 	for frame: int in 3: await process_frame
 	var files: int = node._files.size()
 	for frame: int in 30: await process_frame
-	check(node._files.size() == files, "a fight stops it in the middle of a folder")
+	check(node._files.size() == files and node._held > 0.0, "a fight stops it in the middle of a folder")
+	# Hunting without a break: it goes on after HELD_SECONDS, slowly.
+	node._held = CLEANUP.HELD_SECONDS
+	monster.is_boss = true
+	for frame: int in 30: await process_frame
+	check(node._files.size() == files and node._fight() == CLEANUP.Fight.BOSS, "a boss fight holds it however long it has waited")
+	monster.is_boss = false
+	scene.auto_target.dead = false
+	scene.auto_target.is_boss = true
+	check(node._fight() == CLEANUP.Fight.BOSS, "a boss as the target too")
+	scene.auto_target.dead = true
+	var smallest: String = node._files[0]
+	node.slow_seconds = 1000.0
+	while node._files.size() == files: await process_frame
+	check(node._files.size() == files - 1 and not node._files.has(smallest) and node._wait > 900.0, "then one file goes, the smallest, and the slow pause follows")
+	for frame: int in 30: await process_frame
+	check(node._files.size() == files - 1, "no second one before that pause ends")
 	monster.aggro_remaining = 0.0
+	node._wait = 0.0
+	var largest: String = node._files[-1] if not node._files.is_empty() else ""
+	if not largest.is_empty():
+		while node._files.size() == files - 1: await process_frame
+		check(not node._files.has(largest) and node._wait < 1.0, "without a fight the usual pace and the largest first")
 	while is_instance_valid(node) and not node.done: await process_frame
 	check(alive(made, "a7") == 0 and alive(made, "pack") == 0 and alive(made, "a8") == 2, "and it goes on afterwards")
 	leave(scene)
