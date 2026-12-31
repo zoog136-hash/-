@@ -167,6 +167,17 @@ func press(inside: Vector2i,outside: Vector2i) -> void:
 	check(not service.original_procs.is_on(str(cross.id)),"a switch that is on goes off")
 	world.skill_cooldowns.clear();world.skill_global_cooldown=0
 	check(said(func() -> void:world._cast_job_skill(str(cross.name),true)).contains(WORDS) and not service.original_procs.is_on(str(cross.id)),"but not on again: "+str(world.hud.message_label.text))
+	# A stage by its own rows, though the first press is free: a pull and a dash.
+	for row: Array in [["브레스 스턴",66753],["썬더 그랩",64911],["썬더 그랩",124072],["썬더 그랩",123032],["사이드 그랩",62704]]:
+		var opener: Dictionary=records.filter(func(record: Dictionary) -> bool:return record.name==row[0])[0]
+		service.stages.clear()
+		check(not said(func() -> void:service.ready(opener,true)).contains(WORDS),"%s itself is not forbidden"%row[0])
+		service._open_stage(c.resolve(opener),row[1],[],true)
+		if check(int(service.stage_skill(opener).get("stage_spell523",0))==row[1],"%s opens %d"%row):check(said(func() -> void:service.ready(opener,true)).contains(WORDS),"%s: its %d is refused"%row)
+		at_cell(outside)
+		check(not said(func() -> void:service.ready(opener,true)).contains(WORDS),"%s: %d not beside the ground"%row)
+		at_cell(inside)
+	service.stages.clear()
 	at_cell(outside)
 	check(service.ready(chaser),"세인트 체이서 is ready again outside")
 	at_cell(inside)
