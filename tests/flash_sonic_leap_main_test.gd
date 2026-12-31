@@ -54,7 +54,7 @@ func arrange(job_name: String, type: String, ids: Array, on: Array = []) -> void
 	for id: String in [SONIC, LEAP] + on: skills.toggles[id] = on.has(id)
 	for item: String in ["번개석", "인장석", "에테르 결정체", "명예 코인"]: world.inventory[item] = 1000000
 	world.level = 90
-	world.mp = 1000
+	world.mp = world._effective_max_mp()
 	catalog.revision += 1
 	free_hands()
 	world.selected_monster = null
@@ -74,7 +74,7 @@ func user(offset: Vector2) -> TwilightMonster:
 
 func use(id: String, target: TwilightMonster, manual: bool = true) -> bool:
 	free_hands()
-	world.mp = 1000
+	world.mp = world._effective_max_mp()
 	world.selected_monster = target
 	var done: bool = skills.cast(catalog.by_id[id], manual)
 	if done: CLOCK.settle(world)
@@ -144,7 +144,7 @@ func second_dash() -> void:
 	check(int(open.skill.mp) == int(SOURCE.row("SpellClass", 107793).MPCost) and open.skill.get("items", {}).values().all(func(amount: Variant) -> bool: return int(amount) == 0), "and free")
 	world.player.global_position = home
 	var before: float = reuse(FLASH)
-	var mana: int = 1000
+	var mana: int = world._effective_max_mp() # more than it is cut back by any HUD publish
 	var melee: int = world._melee_damage_stat()
 	var hits: Array = lost([target], func() -> void: check(use(FLASH, target), "the second dash: %s" % said()))
 	check(world.mp == mana and reuse(FLASH) == before and before > 0.0, "no cost, the first one's reuse time runs on")
@@ -382,7 +382,7 @@ func quick_slot() -> void:
 	touch.source = before
 	touch.mode = ""
 	check(skills.attack_forms.is_on(SONIC) and said() == "소닉 블레이드 ON", "pulled up: %s" % said())
-	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == 1000, "it shows ON and cost nothing")
+	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == world._effective_max_mp(), "it shows ON and cost nothing")
 	pull.call("auto_on")
 	check(world.quickslots[0].auto == true and skills.attack_forms.is_on(SONIC) and world._quickslot_auto_allowed(world.quickslots[0]), "pulled down: AUTO, the form stays")
 	pull.call("auto_off")
