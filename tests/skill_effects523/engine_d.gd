@@ -486,6 +486,21 @@ func states() -> void:
 	t.check(spells.blocks("CannotAttack") and spells.blocks("CannotCastSkill") and spells.blocks("CannotUseItem") and spells.blocks("CannotLoot"), "its hands are held")
 	world.selected_monster = foe
 	t.check(not world._queue_player_attack(foe, "melee", Callable(), 0.3) and world.active_skill_buffs.has("임페리얼 배리어"), "an attack is refused and the barrier stays")
+	# A skill pressed meanwhile says why nothing happens; AUTO's look at it is silent.
+	var other: Dictionary = t.record("에너지 볼트")
+	world.hud.message_label.text = ""
+	t.check(not t.skills.ready(other, false, true, true) and world.hud.message_label.text.is_empty(), "AUTO passes on in silence: " + world.hud.message_label.text)
+	# The automatic passes themselves, over the 4 s: a strike and a buff in the slots.
+	var kept_slots: Array = world.quickslots.duplicate(true)
+	for i: int in world.quickslots.size(): world.quickslots[i] = {}
+	for pair: Array in [[0, "에너지 볼트"], [1, "실드"]]: world.quickslots[pair[0]] = {"kind":"skill", "id":pair[1], "skill_id":str(t.record(pair[1]).id), "auto":true}
+	for i: int in 40:
+		world._run_auto_combat_quickslots()
+		world._run_auto_buff_quickslots(0.1)
+		world._run_auto_area_quickslots()
+	t.check(world.hud.message_label.text.is_empty() and not world.active_skill_buffs.has("실드") and world.active_skill_buffs.has("임페리얼 배리어"), "AUTO waits without a word: " + world.hud.message_label.text)
+	world.quickslots = kept_slots
+	t.check(not t.skills.cast(other, true) and world.hud.message_label.text == "마법을 사용할 수 없는 상태입니다.", "the press says why: '%s'" % world.hud.message_label.text)
 	spells.tick(3.9)
 	t.check(spells.blocks("CannotAttack"), "still held at 3.9 s")
 	spells.tick(0.15)
