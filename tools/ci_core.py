@@ -108,6 +108,7 @@ CHECKS = [
     ('merchant_cart_weight_main_test', []),
     ('world_tree_craft_main_test', []),
     ('save_refusal_recovers_main_test', []),
+    ('reconnect_vitals_main_test', []),
     ('field_hotspots523_test', []),
     ('past_talking_island_main_test', []),
     ('field_hotspot_landing_main_test', []),
@@ -1678,6 +1679,7 @@ ISOLATED_CHECKS = frozenset({
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'save_refusal_recovers_main_test',
+    'reconnect_vitals_main_test',
     'field_hotspot_landing_main_test',
     'field_hotspots523_main_test',
     'original_proc_thunder_main_test',
@@ -2986,6 +2988,7 @@ def main():
                       'merchant_cart_weight_main_test':'MERCHANT_CART_WEIGHT_RESULT',
                       'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
                       'save_refusal_recovers_main_test':'SAVE_REFUSAL_RESULT',
+                      'reconnect_vitals_main_test':'RECONNECT_VITALS_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
                       'past_talking_island_main_test':'PAST_ISLAND_RESULT',
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',

@@ -277,6 +277,9 @@
   "window_text_details_main_test": {
    "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
   },
+  "reconnect_vitals_main_test": {
+   "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
