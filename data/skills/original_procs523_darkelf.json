@@ -11,6 +11,13 @@
    "upgrades": {"lmref_5a981b54f9671b9d": {"stats": {"poisonImmune": 1}, "tick_damage": 60}},
    "keeps_proc": true
   },
+  "lmref_5a981b54f9671b9d": {
+   "name": "베놈 마스터리(데스티니)",
+   "rows": "66291 OFF (BuffClass 83141) / ToggleOnSpellClassID 103761 ON (68511) -> 66271 -> 66301 (RequiredBuffClassID 68511, 1 s, BuffClass 68531 RemoveBuffAfterSpellClassID) -> 66281 (2 cells, 40 %, 3 %p a level, at most 60 %, 10-20 s): scripts/skills/venom_spread523.gd. No cost on either switch row. Starts OFF, as the row of the skill itself",
+   "switch": {"first": false, "buff": 68511},
+   "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "켜면 독에 걸린 대상이 1초 뒤나 쓰러질 때, 주변 2칸의 몬스터에게 독이 퍼집니다(기본 명중 40%, 최대 60%). 꺼져 있어도 베놈 마스터리 피해 강화와 받는 지속 피해 감소는 유지됩니다.", "runtime_desc": "켜면 독에 걸린 대상이 1초 뒤나 쓰러질 때, 주변 2칸의 몬스터에게 독이 퍼집니다(기본 명중 40%, 최대 60%). 꺼져 있어도 베놈 마스터리 피해 강화와 받는 지속 피해 감소는 유지됩니다."},
+   "options": []
+  },
   "lmref_c094ab3cf2916b1c": {
    "name": "블러디 크로우",
    "rows": "6183 OFF -> BuffClass 82781 (no option); 101841 ON -> BuffClass 82791 -> 101681 (range) -> 101691, and on the main target (BonusApplicationType 5) 104311; 루나틱 BuffClass 21703 (302291) puts 104411 in the place of 104311",

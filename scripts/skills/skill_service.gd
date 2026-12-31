@@ -115,6 +115,7 @@ func clear() -> void:
 	expire_spells.clear()
 	_was_invisible = false
 	dominated.clear()
+	venom.clear()
 	_drains.clear()
 	estimated_nodes.clear()
 	spell_move.clear()
@@ -149,6 +150,7 @@ func tick(delta: float) -> void:
 	if not expire_spells.is_empty(): _tick_expire_spells(delta)
 	_tick_invisibility()
 	if not dominated.is_empty(): _tick_dominated(delta)
+	if venom.waits(): venom.tick(delta)
 	if not _drains.is_empty(): _tick_drains(delta)
 	stage = FRAME_HITCH.detail_next("skills.local", stage)
 	estimated_nodes.tick(delta)
@@ -2118,6 +2120,7 @@ var last_expire_spell: Dictionary = {}
 ## (ForceFixTarget), its spell for the time it runs out, and a 지배 (AttackRandomCompany) on its own side.
 func source_status_landed(owner: String, spec: Dictionary, target: TwilightMonster) -> void:
 	if not is_instance_valid(target) or target.dead: return
+	if owner == VENOM.MASTERY: venom.landed(spec, target)
 	if spec.has("taunt_reach"): target.apply_taunt(maxf(target.taunt_remaining, status.last_duration), int(spec.taunt_reach))
 	if spec.has("on_expire"):
 		var entry: Dictionary = {"target":weakref(target), "life_id":target.life_id, "owner":owner, "spec":spec.on_expire}
@@ -2285,7 +2288,7 @@ func run_chain(owner: String, child: Dictionary, target: TwilightMonster, shared
 			if str(cursor.get("effect","")) in Catalog.SOURCE523.SELF_EFFECTS: _run_self_node(owner, cursor, shared)
 			elif not is_instance_valid(target) or target.dead: pass
 			elif not inside and cursor.has("pc_area"):
-				if bool(cursor.get("dash",false)): _approx_dash(target, int(cursor.get("stop_cells",1)))
+				if bool(cursor.get("dash",false)): _approx_dash(target, cursor)
 				approx_pc_area(owner, cursor, target, shared, missed)
 				break
 			elif not (inside and cursor.has("limit") and not is_same(cursor, child)) or _count_down(cursor, shared):
@@ -3011,6 +3014,7 @@ func _reference_proc_impact(skill: Dictionary, target: TwilightMonster, shown: b
 		else: public_combat.contact(self, skill, victim, 0)
 		if not victim.dead and skill.has("status") and status.apply(skill, victim, world):
 			public_combat.status_applied(self, skill, victim)
+			venom.landed(skill, victim)
 		if shown and not skill.has("power"): _emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
 
 func trigger_equipment(target: TwilightMonster) -> void:
@@ -3266,11 +3270,21 @@ func _approx_debuffed(owner: String, target: TwilightMonster) -> bool:
 	return Status.same_life(entry, target) and entry.sources.keys().any(func(key: String) -> bool: return key.contains("approx523:") and key.ends_with(":" + owner))
 
 ## TWILIGHT 근사 (4) "이동기": move next to the target (walkable cell only).
-func _approx_dash(target: TwilightMonster, stop_cells: int = 1) -> void:
+## `move` "behind" (BackwardMovementOfTarget, 쉐도우 그랩 66251): past the target,
+## or in front of it where no one can stand behind it.
+func _approx_dash(target: TwilightMonster, move: Dictionary = {}) -> void:
 	if not is_instance_valid(target) or target.dead: return
-	var stop: float = 32.0 * maxi(1, stop_cells)
-	if world.player.global_position.distance_to(target.global_position) <= stop: return
-	var end: Vector2 = target.global_position + target.global_position.direction_to(world.player.global_position) * stop
+	var stop: float = 32.0 * maxi(1, int(move.get("stop_cells", 1)))
+	var at: Vector2 = target.global_position
+	var toward: Vector2 = at.direction_to(world.player.global_position)
+	if bool(move.get("behind", false)):
+		var past: Vector2 = at - toward * stop
+		if past != at and world._is_walkable_world(past) and world._is_walkable_world((at + past) / 2.0):
+			world.player.global_position = past
+			world.player.face_target(at)
+			return
+	if world.player.global_position.distance_to(at) <= stop: return
+	var end: Vector2 = at + toward * stop
 	if world._is_walkable_world(end): world.player.global_position = end
 
 ## A chain's target-side sprites wait for the whole chain: a later self_buff
@@ -3279,6 +3293,8 @@ func _approx_dash(target: TwilightMonster, stop_cells: int = 1) -> void:
 var _urakan := preload("res://scripts/skills/urakan523.gd").new()
 var move_attack := preload("res://scripts/skills/move_attack523.gd").new()
 var camouflage := preload("res://scripts/skills/camouflage523.gd").new(self)
+const VENOM = preload("res://scripts/skills/venom_spread523.gd")
+var venom := VENOM.new(self)
 var runaway := preload("res://scripts/skills/warrior_runaway523.gd").new(self)
 var _approx_effects_deferred: bool = false
 var _approx_effect_queue: Array = []
@@ -3356,7 +3372,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	var record: Dictionary = catalog.record_for(owner)
 	var name: String = str(record.get("name", owner))
 	record = _child_effect_record(record, child)
-	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target, int(child.get("stop_cells",1)))
+	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target, child)
 	match str(child.get("effect","")):
 		"weapon_hit": class_extras.weapon_hit(record, child, target)
 		"ground": if is_instance_valid(target): invokes.lay_plates(owner, child, target)
@@ -3453,7 +3469,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			attack_forms.lost_hp(owner, child, target)
 			_approx_target_effect(record, "impact", target)
 		"dash":
-			_approx_dash(target, int(child.get("stop_cells",1)))
+			_approx_dash(target, child)
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			# The dash spell's original sprite lands on the monster it reached
 			# (차지, 세인트 체이서, 다크 디멘션, 플래시 showed nothing).
