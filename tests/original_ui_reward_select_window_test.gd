@@ -45,6 +45,7 @@ func _host() -> Dictionary:
 	return {"world":world,"hud":hud,"dialog":dialog}
 
 func _run() -> void:
+	check([WINDOW.slot_number({"amount":1,"enchant":7}),WINDOW.slot_number({"amount":3,"enchant":7}),WINDOW.slot_number({"amount":1,"enchant":0}),WINDOW.slot_number({"amount":1})]==["+7","3","",""],"a slot shows an amount, else a single item's +N")
 	var rows: Array=FakeDialog.new().original_rows()
 	check(WINDOW.reward_name(rows[0])=="축복받은 가 ×1" and WINDOW.reward_name(rows[1])=="+7 나 ×3","reward names")
 	var host: Dictionary=_host()

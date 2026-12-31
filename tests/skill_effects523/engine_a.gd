@@ -274,9 +274,50 @@ func berserker() -> void:
 		t.check(struck.size() == spell(115262, "SampleTargetMaxCount"), "토마호크 strikes %d of ten: %s" % [spell(115262, "SampleTargetMaxCount"), struck])
 		if i == 0: t.evidence["토마호크"] = struck
 	golden_plate()
+	golden_charge()
 	use("광전사", ["가이아", "버닝 하트"], "도끼")
 	replaced("가이아", 115122)
 	t.check(bool(t.resolved("가이아").cast_while_disabled), "가이아 is usable while disabled")
+
+## 골든 플레이트 held 0.5 s (ChargeBonus 192): four cells, five targets, the
+## damage x1.5 and 15 points more of the stun resistance passed.
+func golden_charge() -> void:
+	const NAME := "골든 플레이트"
+	use("광전사", [NAME], "도끼")
+	var extras: RefCounted = t.skills.class_extras
+	var id: String = str(t.record(NAME).id)
+	var step: Dictionary = t.SOURCE.related("ChargeBonus", "ChargeID", spell(73102, "ChargeID"))[0]
+	var effects: Dictionary = {}
+	for row: Dictionary in t.SOURCE.related("ChargeEffectBonus", "ChargeBonusID", int(step.ID)):
+		var bonus: Dictionary = t.SOURCE.row("Bonus", int(row.BonusID))
+		if int(row.ChargeTriggerType) == 11: effects[str(t.SOURCE.row("BonusType", int(bonus.BonusTypeID)).Name)] = int(bonus.Value)
+	t.check(extras.charge_seconds(id) == float(step.Time) / 1000.0 and extras.charge_seconds(str(t.record("하울").id)) == 0.0, "held for %s s; another skill has no charge" % extras.charge_seconds(id))
+	var press := func(held: float) -> void:
+		extras.held_seconds = held
+		t.world.mp = 5000 # MP 50 a cast
+		t.check(t.cast(NAME), "골든 플레이트 is cast: %s" % t.world.hud.message_label.text)
+	var crowd: Array = []
+	for i: int in 8: crowd.append(t.spawn(Vector2.from_angle(TAU * i / 8.0) * 48.0))
+	var struck: Array = []
+	var dealt: Array = [0.0, 0.0]
+	for charged: int in 2:
+		for i: int in 60:
+			t.skills.status.clear()
+			for actor in crowd: actor.hp = actor.max_hp
+			var lost: Array = t.lost(crowd, press.bind(0.5 if charged == 1 else 0.45)).filter(func(value: int) -> bool: return value > 0)
+			if i == 0: struck.append(lost.size())
+			for value: int in lost: dealt[charged] += value / float(lost.size()) / 60.0
+	t.evidence["골든 플레이트: struck, damage without and with the charge"] = [struck, dealt]
+	t.check(struck == [4, 4 + int(effects.SampleTargetMaxCount)], "four, and one more charged: %s" % [struck])
+	t.check(absf(dealt[1] / dealt[0] - effects.DamageScale / 1000000.0) < 0.05, "the damage x1.5: %s" % [dealt])
+	for actor in crowd: actor.free()
+	var far = t.spawn(Vector2(float(effects.SpellTargetAreaRadius) * 48.0 - 12.0, 0))
+	t.check(t.lost([far], press.bind(0.0)) == [0] and t.lost([far], press.bind(0.6))[0] > 0, "the fourth cell is reached with the charge only")
+	var plain: Dictionary = t.resolved(NAME)
+	var skill: Dictionary = plain.duplicate(true)
+	extras._charge_plate(skill)
+	t.check(is_equal_approx(float(skill.approx_child.next.resist_ignore) - float(plain.approx_child.next.resist_ignore), effects.IgnoreSpecialResistance / 10000.0) and not plain.approx_child.has("scale523"), "15 points of resistance passed, and the record is as it was")
+	extras.held_seconds = 0.0
 
 ## 골든 플레이트 73112: one buff for each learned 타이탄. Each stands in for the
 ## passive of its own BuffGroup (71722 / 61451 in 1543), so nothing is doubled.

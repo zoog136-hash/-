@@ -202,10 +202,12 @@ static func tabs_for(job: String) -> Array[String]:
 ## User decision 2026-12-11 ("원본처럼"): the original Skill_All 속성 변경
 ## (Btn_Property) is back for the 요정, replacing the 2026-11-21 removal for
 ## it. 디버프 (마법사, Btn_MagicMaster) is back too (user decision 2026-12-31).
-const GROUP_CONVERSION_JOBS: Array[String]=["요정","마법사"]
+## 투사 "각성": the free choice of 드래곤 마스터리 (same day). 추정: no row names
+## its button, so it is Btn_Property with its own text.
+const GROUP_CONVERSION_JOBS: Array[String]=["요정","마법사","투사"]
 
 static func group_button(job: String) -> String:
-	return {"요정":"Btn_Property","마법사":"Btn_MagicMaster"}.get(job,"")
+	return {"요정":"Btn_Property","마법사":"Btn_MagicMaster","투사":"Btn_Property"}.get(job,"")
 
 static func _id(record: Dictionary) -> String:
 	return str(record.get("id",record.get("name","")))
@@ -247,6 +249,8 @@ func _stage() -> Dictionary:
 		spec["Menu_Button/"+group]={"visible":true,"activate":Callable(self,"_group_requested"),"displaystate":ready}
 		spec["Menu_Button/"+group+"/Normal"]={"visible":ready}
 		spec["Menu_Button/"+group+"/Disabled"]={"visible":not ready}
+		if job=="투사":
+			for state: String in ["Normal","Disabled"]:spec["Menu_Button/"+group+"/"+state+"/Label"]={"role":"source_text","text":"각성"}
 	var out: Dictionary={}
 	var reads: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out,reads)

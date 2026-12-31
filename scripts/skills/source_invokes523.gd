@@ -106,11 +106,11 @@ func _refresh() -> void:
 	var weapon: int = catalog.source_weapon_type_id()
 	# The passives' own list is made with the stat index; the signature holds the
 	# learned skills, the level and the weapon.
-	var state: Array = [catalog.stat_rebuild_count, catalog.stat_signature, passive.size(), int(owner.world.level), weapon, owner.Catalog.SOURCE523.SOURCE_ROWS.cache_generation()]
+	var state: Array = [catalog.stat_rebuild_count, catalog.stat_signature, passive.size(), int(owner.world.level), weapon, owner.Catalog.SOURCE523.SOURCE_ROWS.cache_generation(), owner.runaway.key()]
 	if known < 0 or state != _lists_of:
 		_lists_of = state
 		_lists.clear()
-		_chosen = _chosen_debuff(weapon)
+		_chosen = _chosen_debuff(weapon) + owner.runaway.options()
 	if not _lists.has(worn):
 		if _lists.size() >= LISTS_KEPT: _lists.clear()
 		_lists[worn] = _make_lists(passive, worn, weapon)
@@ -570,6 +570,7 @@ func _execute(owner: String, node: Dictionary, target: TwilightMonster, shared: 
 			evade_left = int(node.count)
 			evade_seconds = float(node.seconds)
 		"plate_heal": start_plate(owner, node, world.player.global_position)
+		"runaway": service.runaway.start(int(node.spell_id))
 		_:
 			if node.has("plate"): start_plate(owner, node, world.player.global_position)
 			else: _hit(owner, node, target, shared)

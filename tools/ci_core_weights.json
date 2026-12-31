@@ -49,6 +49,7 @@
   "catalog_open_budget_test": 14.8,
   "change_detail_card_front_test": 2.1,
   "change_grade_sort_order_test": 2.1,
+  "account_save_reuse_main_test": 25.0,
   "character_account_field_save_test": 16.1,
   "character_account_route_main_test": 20.4,
   "character_account_store_test": 1.2,

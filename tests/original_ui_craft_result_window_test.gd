@@ -12,7 +12,7 @@ var checks: int=0
 var failures: Array[String]=[]
 
 class FakeCrafting extends RefCounted:
-	var recipes: Dictionary={"r1":{"outcomes":[{"label":"성공","item":"강철 검","probability":1000000,"level":0,"quantity":1},{"label":"대성공","item":"축복받은 강철 검","probability":0,"level":0,"quantity":1},{"label":"실패","item":"지급 없음","probability":0,"empty_result":true}]},"r2":{}}
+	var recipes: Dictionary={"r1":{"outcomes":[{"label":"성공","item":"강철 검","probability":1000000,"level":0,"quantity":1},{"label":"대성공","item":"축복받은 강철 검","probability":0,"level":5,"quantity":1},{"label":"실패","item":"지급 없음","probability":0,"empty_result":true}]},"r2":{},"r3":{"result":{"item":"물약","level":3}}}
 
 class FakeGame extends Node:
 	var crafting:=FakeCrafting.new()
@@ -61,6 +61,7 @@ func _run() -> void:
 	var shown: Dictionary=PRODUCTION.craft_result(game,{"recipe_id":"r1","output":"축복받은 강철 검","quantity":1,"batch":1})
 	check(shown.label=="대성공" and shown.item_class_id==77 and shown.name=="축복받은 강철 검","the produced item names the outcome label and picture")
 	check(PRODUCTION.craft_result(game,{"recipe_id":"r2","output":"물약","quantity":5,"batch":5}).label=="","a recipe without outcomes has no label")
+	check(shown.enchant==5 and PRODUCTION.craft_result(game,{"recipe_id":"r3","output":"물약","quantity":1,"batch":1}).enchant==3 and PRODUCTION.craft_result(game,{"recipe_id":"r2","output":"물약","quantity":5,"batch":5}).enchant==0,"the result keeps the +N its output row makes")
 	var hud:=FakeHud.new()
 	root.add_child(hud)
 	hud.craft_requested.connect(game.craft)
@@ -91,6 +92,14 @@ func _run() -> void:
 	print("ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
+## Every original text in view under `node`.
+func _texts(node: Node) -> Array:
+	var found: Array=[]
+	if node is CanvasItem and (not node.visible or node.is_queued_for_deletion()):return found
+	if node.has_meta("source_text"):found.append(node.get_meta("source_text").original_options.text)
+	for child: Node in node.get_children():found.append_array(_texts(child))
+	return found
+
 func _real_pack(pack_dir: String) -> void:
 	var receipt: Variant=JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("receipt.json")))
 	check(receipt is Dictionary,"pack receipt readable")
@@ -109,6 +118,9 @@ func _real_pack(pack_dir: String) -> void:
 	check(window.configure(pack,hud).get("ok",false),"window configures")
 	var opened: Dictionary=window.open(parent,{"name":"강철 검","quantity":2,"batch":2,"label":"","item_class_id":0})
 	check(opened.get("handled",false) and int(opened.filled.rows)==1 and int(opened.filled.counts["성공"])==2,"ProductionResultScene mounts the counts and the row: "+str(opened).left(300))
+	check(not "+0" in _texts(parent) and "강철 검 ×2" in _texts(parent),"+0 shows no number: "+str(_texts(parent)))
+	window.open(parent,{"name":"강철 검","quantity":1,"batch":1,"label":"","item_class_id":0,"enchant":5})
+	check("+5" in _texts(parent) and "+5 강철 검 ×1" in _texts(parent),"a +5 output shows +5 on its slot and name: "+str(_texts(parent)))
 	var failed: Dictionary=window.open(parent,{"name":"지급 없음","quantity":0,"label":"실패"})
 	check(failed.get("handled",false) and int(failed.filled.rows)==0,"지급 없음 mounts no row")
 	window.close()

@@ -470,7 +470,7 @@ func select_original() -> void:
 	var learned: bool = catalog.owned(selected)
 	var passive: bool = RULES.is_passive(skill)
 	var base_cooldown: float = _n(skill.get("cooldown"))
-	var final_cooldown: float = base_cooldown*world._skill_cooldown_factor()
+	var final_cooldown: float = base_cooldown*service.reuse_factor(skill)
 	var weapons: String = "제한 없음" if skill.get("weapons",[]).is_empty() else " · ".join(skill.weapons)
 	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(DETAIL.plain_summary(skill,str(skill.get("runtime_desc",selected.desc)))),STAT_EFFECTS.reduced_mp(int(_n(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
 	var fields: Dictionary = selected.get("fields",{})

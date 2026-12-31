@@ -27,16 +27,62 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 	service.deal_damage(hit, target, Vector2.INF, true)
 	if target.dead: service._emit_verified_source_effect(record, "success", target.combat_hit_position())
 
+## 골든 플레이트 73102 (ChargeID 92 -> ChargeBonus 192, ChargeEffectBonus of
+## trigger 11): "스킬 차징 시 스킬 범위 및 대상 인원, 대미지 및 스턴 적중률 증가".
+## 추정: SpellTargetAreaRadius 4 is the new radius (3 cells without a charge),
+## the sample count adds to its own 4, DamageScale takes the whole hit before the
+## target's reductions. Not read: the resistances while the finger is down
+## (trigger 1) and the charged picture 23820.
+const PLATE: int = 73102
+var _plate_rows: Dictionary = {}
+var _plate_generation: int = -1
+func plate_charge() -> Dictionary:
+	var source523 = service_ref.get_ref().catalog.source523
+	if source523 == null: return {}
+	var rows = source523.SOURCE_ROWS
+	if _plate_generation == rows.cache_generation(): return _plate_rows
+	_plate_generation = rows.cache_generation()
+	_plate_rows = {}
+	for step: Dictionary in rows.related("ChargeBonus", "ChargeID", source523._spell_value(PLATE, "ChargeID")):
+		if int(step.Step) != 1: continue
+		_plate_rows = {"step":float(step.Time) / 1000.0, "scale":1.0, "ignore":0.0, "more":0, "cells":0}
+		for link: Dictionary in rows.related("ChargeEffectBonus", "ChargeBonusID", int(step.ID)):
+			if int(link.ChargeTriggerType) != 11 or int(link.TargetSpellClassID) != PLATE: continue
+			var bonus: Dictionary = rows.row("Bonus", int(link.BonusID))
+			match str(rows.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", "")):
+				"DamageScale": _plate_rows.scale = float(bonus.Value) / 1000000.0
+				"IgnoreSpecialResistance": _plate_rows.ignore = float(bonus.Value) / 10000.0
+				"SampleTargetMaxCount": _plate_rows.more = int(bonus.Value)
+				"SpellTargetAreaRadius": _plate_rows.cells = int(bonus.Value)
+	return _plate_rows
+
+func _is_plate(id: String) -> bool:
+	var source523 = service_ref.get_ref().catalog.source523
+	return source523 != null and not id.is_empty() and source523.record_for_spell(PLATE) == id
+
+func _charge_plate(skill: Dictionary) -> void:
+	var charge: Dictionary = plate_charge()
+	skill["radius"] = maxf(float(skill.get("radius", 0)), float(charge.cells) * 48.0)
+	skill["targets"] = int(skill.get("targets", 0)) + int(charge.more)
+	skill["approx_child"] = skill.approx_child.duplicate(true)
+	var part: Dictionary = skill.approx_child
+	while not part.is_empty():
+		if str(part.get("effect", "")) == "damage": part["scale523"] = float(charge.scale)
+		if str(part.get("resistance", "")) == "stun": part["resist_ignore"] = float(part.get("resist_ignore", 0)) + float(charge.ignore)
+		part = part.get("next", {})
+	skill["charged523"] = true
+
 ## Seconds a quick slot is held for this skill's charged cast; 0 = no charge.
 func charge_seconds(id: String) -> float:
 	var charge: Dictionary = entry(id).get("charge", {})
+	if charge.is_empty() and _is_plate(id): charge = plate_charge()
 	if charge.is_empty(): return 0.0
 	var catalog: RefCounted = service_ref.get_ref().catalog
 	# Without the original pack the record runs no child spells.
 	if int(catalog.learned.get(id, 0)) <= 0 or not catalog.by_id.get(id, {}).has("approx_child"): return 0.0
 	return float(charge.step)
 
-## 라그나로크 held for its step: the charge's follow-up spell (a move to the
+## 골든 플레이트 held for its step: a wider and harder cast. 라그나로크: the charge's follow-up spell (a move to the
 ## target, then 107433) after the spells of the ordinary cast.
 func charge(skill: Dictionary) -> void:
 	var held: float = held_seconds
@@ -44,6 +90,7 @@ func charge(skill: Dictionary) -> void:
 	if held <= 0.0 or not skill.has("approx_child"): return
 	var step: float = charge_seconds(str(skill.id))
 	if step <= 0.0 or held < step: return
+	if _is_plate(str(skill.id)): _charge_plate(skill); return
 	var follow: Dictionary = _follow_up(int(entry(str(skill.id)).charge.next_spell))
 	if follow.is_empty(): return
 	skill["approx_child"] = skill.approx_child.duplicate(true)

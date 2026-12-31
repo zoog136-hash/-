@@ -236,7 +236,8 @@ func flat_cost_supported(spell: Dictionary) -> bool:
 	var cost: int = int(spell.get("MPCost",0))
 	return cost >= 0 and (cost == 0 or (service != null and service.catalog.row("Unit",int(spell.get("MPCostUnit",0))).get("Name") == "Value"))
 
-func healing(amount: int, potion: bool) -> int:
+## `whole`: a heal no decrease touches (IgnoreHPHealDecreasePercent).
+func healing(amount: int, potion: bool, whole: bool = false) -> int:
 	var raw: float = 0
 	if not service.player_buffs.is_empty():
 		if service.blocks("CannotHealed"): return 0
@@ -248,7 +249,7 @@ func healing(amount: int, potion: bool) -> int:
 	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
 	# HPPotionDecreaseResist (리커버리 아머): that many points of the decrease are undone.
 	if potion and raw > 0 and service.world.get("original_skills") != null: raw = maxf(0,raw-service.world.original_skills.hit_stat("potionDecreaseResistPct")*10000.0)
-	if raw <= 0.0: return maxi(0,amount)
+	if raw <= 0.0 or whole: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
 
