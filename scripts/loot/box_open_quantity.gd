@@ -138,7 +138,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	var confirming: bool=input.has("box_quote")
 	var stale: String="선택한 상자가 변경되었습니다 · 다시 선택하세요"
 	var balance: Variant=world.inventory.get(name_key,0)
-	if not STACK.integer(balance) or balance<1 or (confirming and balance<1):
+	if not STACK.integer(balance) or balance<1:
 		return _failure(stale) if confirming else {}
 	if world._item_locked(name_key) or (not uid.is_empty() and world._item_locked(name_key,uid)):
 		return _failure("잠긴 상자입니다 · 잠금을 해제한 뒤 다시 선택하세요") if confirming else {}
