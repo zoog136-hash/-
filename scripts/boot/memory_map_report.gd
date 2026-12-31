@@ -8,13 +8,19 @@ extends RefCounted
 ## GPU, the display's pace, or this app's memory being read back from storage.
 
 # --- Memory map ----------------------------------------------------------------
-## Seconds of play before each sample. The system answers with a new summary at
-## most once in five minutes.
-const SAMPLE_AT_SECONDS: Array[int] = [60, 390, 720, 1050, 1380, 1710, 2040, 2400, 3000, 3600, 4800, 6000, 7200]
+## Seconds of play before each sample. The first minute of the world is where a
+## phone grows by 0.5-0.7 GB and a PC does not (phone records to 2026-12-30).
+const SAMPLE_AT_SECONDS: Array[int] = [0, 5, 15, 30, 60, 390, 720, 1050, 1380, 1710, 2040, 2400, 3000, 3600, 4800, 6000, 7200]
 ## One more sample the first time the device has less than this left.
 const LOW_KB: int = 200 * 1024
 const LOW_AFTER_SECONDS: float = 300.0
 const KEPT_DATA = preload("res://scripts/boot/kept_data_sizes.gd")
+## Samples that also list the largest mappings by name (allocator small and
+## large blocks, graphics driver, each library and file): the whole map is read,
+## so only a few of them, and the one when memory is short.
+const NAMED_AT_SECONDS: Array[int] = [0, 30, 60, 1710]
+const NAMED_ROWS: int = 14
+const MAX_MAP_BYTES: int = 32 * 1024 * 1024
 ## Part of a mapping's name -> group; the first match counts. Everything else is
 ## "file" (a path) or "anon" (no name).
 const GROUPS: Array = [
@@ -25,12 +31,15 @@ const GROUPS: Array = [
 	["stack", ["[stack", "stack_and_tls", "[anon:thread"]],
 ]
 static var _sampled: int = 0
+## Before the sample that is being read, to take it again.
+static var _sampled_before: int = 0
 ## 0 not yet, 1 asked for, 2 taken.
 static var _low: int = 0
 static var _low_running: bool = false
 static var _last_sample_at: float = -LOW_AFTER_SECONDS
 static var _task: int = -1
 static var _result: Dictionary = {}
+static var _named_rows: Array = []
 ## How long the worker read: the kernel holds this app's memory map meanwhile,
 ## which can delay other threads that ask for memory.
 static var _read_msec: int = 0
@@ -44,6 +53,62 @@ static func group_of(name: String) -> String:
 		for part: String in row[1]:
 			if name.contains(part): return row[0]
 	return "file" if name.begins_with("/") else "anon"
+
+## The largest mappings of a whole smaps text, by name: [[name, resident KB,
+## swapped KB], ...]. A file keeps only its own name, not where it lies.
+static func named(bytes: PackedByteArray) -> Array:
+	var totals: Dictionary = {}
+	var row: Array = [0, 0]
+	var at: int = 0
+	while at < bytes.size() and not _stop:
+		var end: int = mini(at + 262144, bytes.size())
+		if end < bytes.size(): end = maxi(bytes.rfind(10, end), at) + 1
+		for line: String in bytes.slice(at, end).get_string_from_ascii().split("\n", false):
+			var first: int = line.unicode_at(0)
+			if first >= 48 and first <= 57 or first >= 97 and first <= 102:
+				var parts: PackedStringArray = line.split(" ", false, 5)
+				row = totals.get_or_add(map_name(parts[5].strip_edges() if parts.size() > 5 else ""), [0, 0])
+			elif line.begins_with("Rss:"): row[0] += _kb(line)
+			elif line.begins_with("Swap:"): row[1] += _kb(line)
+		if end <= at: break
+		at = end
+	var rows: Array = []
+	for name: String in totals: rows.append([name, totals[name][0], totals[name][1]])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[1] + a[2] > b[1] + b[2])
+	return rows.slice(0, NAMED_ROWS)
+
+## "[anon:scudo:primary]" -> "anon.scudo.primary", "/data/x/lib/y.so" -> "y.so",
+## "[anon:stack_and_tls:123]" -> "anon.stack_and_tls".
+static func map_name(name: String) -> String:
+	if name.is_empty(): return "none"
+	name = name.trim_suffix(" (deleted)")
+	if name.begins_with("/"): name = "dev." + name.get_file() if name.begins_with("/dev/") else name.get_file()
+	var clean: String = ""
+	for part: String in name.lstrip("[").rstrip("]").split(":", false):
+		if part.is_valid_int(): continue
+		clean += ("." if not clean.is_empty() else "") + part
+	for index: int in clean.length():
+		var code: int = clean.unicode_at(index)
+		if not (code >= 48 and code <= 57 or code >= 65 and code <= 90 or code >= 97 and code <= 122 or code in [45, 46, 95]): clean[index] = "_"
+	return clean.left(48) if not clean.is_empty() else "none"
+
+## The whole text of this process's own map. On a phone one call of the system's
+## file reader; the engine's file access refuses /proc there.
+static func _map_bytes(bridge: Dictionary, path: String) -> PackedByteArray:
+	if bridge.is_empty():
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null: return PackedByteArray()
+		var result := PackedByteArray()
+		while result.size() < MAX_MAP_BYTES:
+			var block: PackedByteArray = file.get_buffer(1048576)
+			result.append_array(block)
+			if block.is_empty(): break
+		return result
+	if bridge.get("files") == null or bridge.get("path") == null: return PackedByteArray()
+	var opened: Variant = bridge.path.File("/proc/self/smaps")
+	var place: Variant = opened.toPath() if opened != null else null
+	var bytes: Variant = bridge.files.readAllBytes(place) if place != null else null
+	return bytes if bytes is PackedByteArray else PackedByteArray()
 
 ## {group: [resident KB, swapped KB]} of one smaps text source, read line by line.
 static func measure(path: String) -> Dictionary:
@@ -91,6 +156,7 @@ static func _android() -> Dictionary:
 	var java: Object = Engine.get_singleton("JavaClassWrapper")
 	var context: Variant = Engine.get_singleton("AndroidRuntime").getApplicationContext()
 	var parts: Dictionary = {"debug": java.wrap("android.os.Debug"), "file": java.wrap("java.io.RandomAccessFile"),
+		"files": java.wrap("java.nio.file.Files"), "path": java.wrap("java.io.File"),
 		"manager": context.getSystemService("activity") if context != null else null}
 	for part: String in parts:
 		if parts[part] != null: _bridge[part] = parts[part]
@@ -106,6 +172,9 @@ static func measure_android(bridge: Dictionary) -> Dictionary:
 	if not list is Array or (list as Array).is_empty() or list[0] == null:
 		_status = "no_memory_info"
 		return {}
+	# The manager repeats its last answer for five minutes; the process may read
+	# its own numbers into the same object at any time.
+	if bridge.has("debug"): bridge.debug.getMemoryInfo(list[0])
 	var totals: Dictionary = {}
 	for stat: String in ANDROID_STATS:
 		var value: Variant = list[0].getMemoryStat(stat)
@@ -154,11 +223,11 @@ static func _kb(line: String) -> int:
 ## are returned once, by the heartbeat after it finished. `counts` (the
 ## heartbeat's own fields) go into that sample's row of the report.
 static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps", counts: Dictionary = {}) -> Dictionary:
+	var fields: Dictionary = {}
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task): return {}
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-		var fields: Dictionary = {}
 		for group: String in _result:
 			if _result[group] is int:
 				fields[group + "_mb"] = int(_result[group]) / 1024
@@ -172,22 +241,30 @@ static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps", 
 			for name: String in COUNTS:
 				if counts.get(name) is int: row[name] = counts[name]
 			if _low_running: row["low"] = 1
+			if not _named_rows.is_empty(): row["names"] = _named_rows
 			_maps.append(row)
-		return fields
+		_named_rows = []
+	_sampled_before = _sampled
 	_low_running = _low == 1 and played_seconds - _last_sample_at >= LOW_AFTER_SECONDS
 	if _low_running: _low = 2
-	elif _sampled >= SAMPLE_AT_SECONDS.size() or played_seconds < SAMPLE_AT_SECONDS[_sampled]: return {}
+	elif _sampled >= SAMPLE_AT_SECONDS.size() or played_seconds < SAMPLE_AT_SECONDS[_sampled]: return fields
 	else: _sampled += 1
+	var with_names: bool = _low_running or SAMPLE_AT_SECONDS[_sampled - 1] in NAMED_AT_SECONDS
+	# A late heartbeat takes one sample for all that are due.
+	while not _low_running and _sampled < SAMPLE_AT_SECONDS.size() and played_seconds >= SAMPLE_AT_SECONDS[_sampled]:
+		with_names = with_names or SAMPLE_AT_SECONDS[_sampled] in NAMED_AT_SECONDS
+		_sampled += 1
 	_last_sample_at = played_seconds
 	var bridge: Dictionary = _android()
 	if bridge.is_empty() and not FileAccess.file_exists(path):
 		if _status.is_empty(): _status = "no_file"
-		return {}
+		return fields
 	_task = WorkerThreadPool.add_task(func() -> void:
 		var started: int = Time.get_ticks_msec()
 		_result = measure_android(bridge) if not bridge.is_empty() else measure(path)
+		if with_names: _named_rows = named(_map_bytes(bridge, path))
 		_read_msec = Time.get_ticks_msec() - started, false, "memory map")
-	return {}
+	return fields
 
 ## The game closes (or the world is replaced) while a reading runs: the engine
 ## aborts when it ends with a script task still on a worker. The reading stops
@@ -199,8 +276,9 @@ static func finish() -> void:
 	_stop = false
 	_task = -1
 	_result = {}
+	_named_rows = []
 	if _low_running: _low = 1
-	else: _sampled -= 1
+	else: _sampled = _sampled_before
 	_last_sample_at = -LOW_AFTER_SECONDS
 
 ## The heartbeat's reading of what the device has left (KB, -1 unknown).
@@ -373,6 +451,11 @@ static func clean(value: Variant) -> Dictionary:
 			var row: Dictionary = {}
 			for name: String in _field_names():
 				if sample.get(name) is int or sample.get(name) is float: row[name] = int(sample[name])
+			var names: Array = []
+			if sample.get("names") is Array:
+				for part: Variant in (sample.names as Array).slice(0, NAMED_ROWS):
+					if part is Array and part.size() == 3 and part[0] is String and _heap_label().search(part[0]) != null and (part[1] is int or part[1] is float) and (part[2] is int or part[2] is float): names.append([part[0], int(part[1]), int(part[2])])
+			if not names.is_empty(): row["names"] = names
 			if not row.is_empty(): maps.append(row)
 	var slow: Dictionary = {}
 	if value.get("slow") is Dictionary:
@@ -420,6 +503,7 @@ static func _field_names() -> Array[String]:
 static func reset_for_tests() -> void:
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
+	_named_rows = []
 	_sampled = 0
 	_low = 0
 	_low_running = false
