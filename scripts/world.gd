@@ -99,6 +99,7 @@ const CURRENT523_MAP_TELEPORT = preload("res://scripts/maps/current523_map_telep
 const WALK_PATH_PROGRESS = preload("res://scripts/maps/walk_path_progress.gd")
 const OLD_MAP_RELOCATION523 = preload("res://scripts/maps/old_map_save_relocation523.gd")
 const TUTORIAL523 = preload("res://scripts/content523/tutorial523.gd")
+const REMOVED_FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const CURRENT523_ADEN_REVIEW = preload("res://scripts/maps/current523_aden_review.gd")
 const CURRENT523_ADEN_PLAY = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -567,7 +568,7 @@ var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
 	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
 	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
-	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
+	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
 ## Ownership change counter (structure step 2). Replacing the bag or the
@@ -722,7 +723,7 @@ const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
 	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
@@ -9335,6 +9336,7 @@ func _apply_loaded_patch523_equipment() -> void:
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
+	patch523_equipment.recipes = REMOVED_FISHING.without_recipes(patch523_equipment.recipes)
 	# Keep existing recipes, IDs and economy unchanged.
 	for key: Variant in crafting.recipes.keys():
 		if str(key).begins_with("patch523:"):
@@ -12242,6 +12244,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		# Any other copy of a deleted tutorial Land spot (사용자 결정 2026-11-16).
 		tutorial523["relocated"] = {"from_native_land_id":int(character_source_cursor.native_land_id),"from_source_position":character_source_cursor.get("source_position",[]),"to_native_land_id":TUTORIAL523.ADEN_LAND_ID,"to_source_position":TUTORIAL523.START_VILLAGE.source_position(),"to_village":TUTORIAL523.START_VILLAGE.NAME}
 		character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
+	if REMOVED_FISHING.land(character_source_cursor.get("native_land_id",-1)): character_source_cursor = TUTORIAL523.START_VILLAGE.cursor()
 	old_map_relocation523 = data.get(OLD_MAP_RELOCATION523.KEY,{}).duplicate(true) if data.get(OLD_MAP_RELOCATION523.KEY,{}) is Dictionary else {}
 	tutorial523 = data.get(TUTORIAL523.KEY,{}).duplicate(true) if data.get(TUTORIAL523.KEY,{}) is Dictionary else {}
 	class_index = clampi(int(data.get("class_index", class_index)), 0, 3)
@@ -15061,6 +15064,7 @@ func switch_equipment_set(index: int) -> Dictionary:
 		target.erase("bracelet")
 		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
+	target.erase(REMOVED_FISHING.SLOT)
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
 		var worn: Variant = equipped_items.get(pair[0])
@@ -15159,6 +15163,11 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		_update_hud()
 		return
 	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
+	if _equipment_slot_base(record) == REMOVED_FISHING.SLOT:
+		hud.show_message(REMOVED_FISHING.NOTICE)
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
 	var equip_slot: String = _equipment_slot_for_record(record)
 	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
@@ -19277,7 +19286,7 @@ func _restore_current523_aden_play() -> void:
 		var cursor: Dictionary=character_source_cursor if not character_source_cursor.is_empty() else {"native_land_id":4,"source_position":[]}
 		options.merge(cursor,true)
 	# A deleted tutorial Land (사용자 결정 2026-11-16) is never resumed.
-	if TUTORIAL523.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
+	if TUTORIAL523.land(options.get("native_land_id",-1)) or REMOVED_FISHING.land(options.get("native_land_id",-1)): options.merge(TUTORIAL523.START_VILLAGE.cursor(),true)
 	# Over the 523 host Aden, play mode is how the world is played: it always
 	# resumes (the old picture-pack world no longer exists to fall back to).
 	var host: bool = CURRENT523_HOST.is_host(field_map)
