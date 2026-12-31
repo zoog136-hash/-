@@ -89,7 +89,7 @@ func chances() -> void:
 	var raised: Dictionary=LOOT.raised_rates(LOOT.BOSS_EQUIPMENT_RATES,12.0)
 	check(LOOT.BOSS_EQUIPMENT_RATES.keys().all(func(grade: String) -> bool:return is_equal_approx(raised[grade],LOOT.BOSS_EQUIPMENT_RATES[grade]*12.0)),"every grade is twelve times as likely")
 	var full: Dictionary=LOOT.raised_rates({"a":0.3,"b":0.1},12.0)
-	check(is_equal_approx(full.a+full.b,1.0) and is_equal_approx(full.a/full.b,3.0),"past 100% together the grades keep their shares: %s"%full)
+	check(is_equal_approx(full.a+full.b,1.0) and is_equal_approx(full.a/full.b,3.0),"past 100%% together the grades keep their shares: %s"%full)
 	for seed_value: int in 40:
 		var one:=RandomNumberGenerator.new()
 		var two:=RandomNumberGenerator.new()
