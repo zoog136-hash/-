@@ -169,6 +169,7 @@ static func _drain(frames_root: String, code_key: String) -> void:
 static func _sweep(frames_root: String, code_key: String) -> void:
 	if _swept==frames_root:return
 	_swept=frames_root
+	if not DirAccess.dir_exists_absolute(frames_root):return
 	for name: String in DirAccess.get_directories_at(frames_root):
 		if name==code_key or name.length()!=16 or not name.is_valid_hex_number():continue
 		var folder: String=frames_root.path_join(name)
