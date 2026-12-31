@@ -10,6 +10,7 @@ func run(suite) -> void:
 	paradox()
 	leaving()
 	wraith()
+	old_shape()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 func modifier(target, name: String) -> float: return t.skills.status.modifier(target, name)
@@ -106,3 +107,14 @@ func wraith() -> void:
 		t.check(modifier(enemy, "source_move_decrease_pct") > 0.0, "for its 3 s")
 		t.pass_time(0.4)
 		t.check(modifier(enemy, "source_move_decrease_pct") == 0.0, "no longer")
+
+## 고스트 셰이프 of a save older than its original rows brought 16 % speed along.
+func old_shape() -> void:
+	const SHAPE := "고스트 셰이프"
+	t.arrange([SHAPE], "사이드")
+	t.skills.apply_buff(t.resolved(SHAPE))
+	var speed: float = t.world._active_skill_speed_multiplier()
+	t.world.active_skill_buffs[SHAPE]["speed"] = 1.16
+	t.skills.import_state(JSON.parse_string(JSON.stringify(t.skills.export_state())))
+	t.check(t.world.active_skill_buffs.has(SHAPE) and is_equal_approx(t.world._active_skill_speed_multiplier(), speed), "its speed is the skill's own: %s, %s" % [t.world._active_skill_speed_multiplier(), speed])
+	t.world.active_skill_buffs.clear()

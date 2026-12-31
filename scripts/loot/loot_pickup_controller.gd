@@ -34,6 +34,8 @@ var blocked: Dictionary = {}
 ## (REFUSED_RETRY) walked back to one gem 38 times in 100 s. A pickup by hand
 ## does not read this: it still tries, and shows the refusal.
 var too_heavy: Dictionary[String, int] = {}
+## Floor drop -> the refusal AUTO said last.
+var _said: Dictionary[String, String] = {}
 var clock: float = 0.0
 var repath_time: float = 0.0
 var stuck_time: float = 0.0
@@ -245,6 +247,12 @@ func map_changed() -> void:
 	cancel()
 	blocked.clear()
 	too_heavy.clear()
+	_said.clear()
+
+func first_refusal(id: String, reason: String) -> bool:
+	if _said.get(id, "") == reason: return false
+	_said[id] = reason
+	return true
 
 func tick(delta: float) -> void:
 	clock += delta
@@ -255,6 +263,8 @@ func tick(delta: float) -> void:
 			if not manager.records.has(id) or float(blocked[id]) <= clock: blocked.erase(id)
 		for id: String in too_heavy.keys():
 			if not manager.records.has(id): too_heavy.erase(id)
+		for id: String in _said.keys():
+			if not manager.records.has(id): _said.erase(id)
 	scan_time = maxf(0, scan_time - delta)
 	repath_time = maxf(0, repath_time - delta)
 	if not selected_id.is_empty() and not manager.views.has(selected_id): cancel()

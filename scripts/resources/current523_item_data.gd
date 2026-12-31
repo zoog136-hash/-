@@ -230,7 +230,11 @@ static func gacha_craft_ids(item_id: int) -> Array[int]:
 	var ids: Array[int] = []
 	if item_id <= 0 or SOURCE.identity().is_empty(): return ids
 	var ignored: Array[String] = []
-	for detail: Dictionary in _effects("ItemBonus","ItemClassID",item_id,ignored):
+	return _craft_ids(_effects("ItemBonus","ItemClassID",item_id,ignored))
+
+static func _craft_ids(details: Array[Dictionary]) -> Array[int]:
+	var ids: Array[int] = []
+	for detail: Dictionary in details:
 		var value: Variant = detail.get("bonus",{}).get("Value")
 		var unit: String = str(detail.get("unit",{}).get("Name",""))
 		var type: String = str(detail.get("type",{}).get("Name",""))
@@ -238,6 +242,27 @@ static func gacha_craft_ids(item_id: int) -> Array[int]:
 		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or float(value)!=floorf(float(value)) or value<=0 or value>9007199254740991.0: continue
 		ids.append(int(value))
 	return ids
+
+## An item's own bonuses, read by the drop prewarm before the item (it picks
+## the large parts from them) and handed to one describe() of that item.
+static var _ahead: Dictionary = {}
+
+static func forget_ahead() -> void: _ahead = {}
+
+static func effects_ahead(item_id: int) -> Array[Dictionary]:
+	var ignored: Array[String] = []
+	var effects: Array[Dictionary] = _effects("ItemBonus","ItemClassID",item_id,ignored)
+	_ahead = {"item":item_id,"source":SOURCE.identity(),"effects":effects}
+	return effects
+
+static func _item_effects(item_id: int, identity: Dictionary, blockers: Array[String]) -> Array[Dictionary]:
+	if _ahead.get("item") != item_id: return _effects("ItemBonus","ItemClassID",item_id,blockers)
+	var kept: Dictionary = _ahead
+	_ahead = {}
+	if kept.source != identity: return _effects("ItemBonus","ItemClassID",item_id,blockers)
+	for effect: Dictionary in kept.effects:
+		for issue: Variant in effect.definition.get("blockers",[]): blockers.append(str(issue))
+	return kept.effects
 
 static func _typed_reference(detail: Dictionary, blockers: Array[String], include_market: bool = true, market_warmup: Callable = Callable()) -> Dictionary:
 	var value: Variant = detail.get("bonus",{}).get("Value")
@@ -372,7 +397,7 @@ static func _describe(item_id: int, include_descriptions: bool, include_market: 
 	for link: Dictionary in SOURCE.related("ItemClassLimit","ItemClassID",item_id):
 		result.class_limits.append({"link":link,"class":_missing(blockers,"Class",int(link.get("ClassID",-1)))})
 	result.quest_free_pass_input = _quest_free_pass_input(item_id,blockers)
-	result.bonuses = _effects("ItemBonus","ItemClassID",item_id,blockers)
+	result.bonuses = _item_effects(item_id,identity,blockers)
 	for detail: Dictionary in result.bonuses:
 		var reference: Dictionary = _typed_reference(detail,blockers,include_market,market_warmup)
 		if not reference.is_empty():

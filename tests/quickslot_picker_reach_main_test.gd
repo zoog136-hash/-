@@ -223,6 +223,7 @@ func open_skill_picker(record: Dictionary) -> bool:
 	if is_instance_valid(controller) and controller.has_method("skill_window_is_open") and controller.skill_window_is_open():
 		evidence["skill_window"] = "original"
 		var window: Object = controller.skill_window()
+		while window.filling(): await process_frame
 		var want: String = str(record.get("id",record.get("name","")))
 		var point := Vector2.INF
 		for attempt: int in range(16):

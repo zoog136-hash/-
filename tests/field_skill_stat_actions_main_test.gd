@@ -112,6 +112,7 @@ func skills(w,h,ui):
 	for key in ["myth","equip","all"]:
 		if not await click(win._scene,"_tab_requested",[key]):return
 		check(win.tab==key and win.records()==all.filter(func(row):return win.in_tab(row,key)),"skill rows "+key)
+	while win.filling():await process_frame
 	for slot in win._slots.values():
 		var area=slot.get("area")
 		if not area is Control:continue

@@ -8,6 +8,8 @@ func run(t) -> void:
 	shadow_recovery(t)
 	venom(t)
 	assassin(t)
+	thin_wall(t)
+	untouchable(t)
 
 ## 쉐도우 쇼크 6283: every 40th landed attack (BuffClass 21713) runs 6293, its damage,
 ## its stun of 3-4 s and the AC of BuffClass 21723. That
@@ -199,3 +201,77 @@ func assassin(t) -> void:
 		var taken: float = t.skills.received_damage(1000, target, "melee")
 		t.evidence["쉐도우 그랩, 아머 브레이크 %s" % armor] = taken
 		t.check((taken > 1500.0) == armor, "아머 브레이크 %s: %s of 1000" % [armor, taken])
+
+## 쉐도우 그랩 goes behind the target, never through a wall: where the cell behind is
+## open but the way to it is not, it stops in front.
+func thin_wall(t) -> void:
+	var world: Node = t.world
+	if world.field_map == null: return
+	t.arrange(["쉐도우 대시", "어쌔신"], "이도류")
+	var target = t.spawn(Vector2(120, 0))
+	var kept: Array = [world.player.global_position, target.global_position]
+	var map: Object = world.field_map
+	world.field_map = WALLED.new()
+	world.player.global_position = t.ground
+	target.global_position = t.ground + Vector2(120, 0)
+	t.skills._approx_dash(target, {"behind":true})
+	world.field_map = map
+	t.check(world.player.global_position.distance_to(target.global_position - Vector2(32, 0)) < 1.0, "in front of a target at a wall: %s" % [world.player.global_position - target.global_position])
+	world.player.global_position = kept[0]
+	target.global_position = kept[1]
+
+class WALLED extends PlayableField:
+	func walkable(_point: Vector2) -> bool: return true
+	func line_clear(_from: Vector2, _to: Vector2) -> bool: return false
+
+## 어쌔신 104041 -> 82731 CannotBeTargeted: for 2 s after the first dash no monster
+## begins a strike; it keeps its target, walks on, and what was begun goes on.
+func untouchable(t) -> void:
+	const DASH := "쉐도우 대시"
+	var world: Node = t.world
+	for owned: bool in [true, false]:
+		t.arrange([DASH] + (["어쌔신"] if owned else []), "이도류")
+		t.skills.clear()
+		var target = t.spawn(Vector2(120, 0))
+		t.cast(DASH, target)
+		t.check(is_equal_approx(t.skills.untargetable, 2.0 if owned else 0.0), "%s 어쌔신: %.1f s" % ["with" if owned else "without", t.skills.untargetable])
+		if owned:
+			var shown: Array = world.active_skill_buffs.values().filter(func(buff: Dictionary) -> bool: return int(buff.get("source_buff_class_id", 0)) == 82731)
+			t.check(shown.size() == 1 and float(shown[0].remaining) == 2.0, "as a buff of 2 s: %s" % [world.active_skill_buffs.keys()])
+		target.free()
+	t.arrange([], "이도류")
+	world.active_skill_buffs.clear()
+	world.player.global_position = t.ground
+	var near = t.spawn(Vector2(30, 0))
+	var far = t.spawn(Vector2(200, 0))
+	var fresh := func() -> void:
+		for foe in [near, far]:
+			foe.motion.cancel_attack()
+			foe.attack_cooldown = 0.0
+			foe.aggro_remaining = 9.0
+			foe.home_position = foe.global_position
+	var began := func(seconds: float) -> float:
+		fresh.call()
+		var clock: float = 0.0
+		while clock < seconds:
+			world.hp = world._effective_max_hp()
+			near._physics_process(0.05)
+			if near.motion.active: return clock
+			clock += 0.05
+		return -1.0
+	t.skills.untargetable = 0.0
+	t.check(began.call(1.5) >= 0.0, "a monster beside the player strikes")
+	t.skills.untargetable = 2.0
+	t.check(began.call(1.5) < 0.0, "not while it cannot target the player")
+	t.check(near.aggro_remaining > 0.0, "it keeps its target")
+	fresh.call()
+	var away: float = far.global_position.distance_to(world.player.global_position)
+	for i: int in 20: far._physics_process(0.05)
+	t.evidence["untargetable pursuit"] = [away, far.global_position.distance_to(world.player.global_position)]
+	t.check(far.global_position.distance_to(world.player.global_position) < away - 10.0, "and walks on: %s" % [t.evidence["untargetable pursuit"]])
+	t.pass_time(2.1)
+	t.check(t.skills.untargetable == 0.0 and began.call(1.5) >= 0.0, "2 s later it strikes again")
+	t.skills.untargetable = 2.0
+	near._physics_process(0.05)
+	t.check(near.motion.active, "a strike already begun is not broken off")
+	t.skills.clear()

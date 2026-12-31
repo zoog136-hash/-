@@ -5,6 +5,10 @@
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
   },
+  "impact_stat_keep_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩에서는 원본 지도의 전투 자리에서 몬스터 6마리를 실제로 맞히며 능력치를 이어 쓴 결과와 새로 구한 결과를 비교한다. 비교할 때마다 상태 전체를 되돌리고 전체 갱신을 해 PC에서 약 4분 걸린다(팩 없이는 약 100초)."
+  },
   "shop_under_draw_screen_main_test": {
    "reason": "The draw screen over the original shop needs the original draw offers and both UI scenes: real touches at places of the shop below must open and close the draw on actual Main, and the shop must work afterwards. Without the pack only the kept place in the tree runs (partial)."
   },
@@ -797,6 +801,9 @@
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
+  "shop_listing_kept_main_test": {
+   "reason": "원본 상점 상품표가 필요합니다: 기억해 둔 상품 목록이 판매 기간의 모든 경계 앞뒤, 되돌린 시계, 다른 서버와 달력에서도 새로 읽은 목록과 순서까지 같은지 실제 Main에서 봅니다."
+  },
   "shop_tab_switch_main_test": {
    "reason": "Tabs, cards, names, prices and notes of the original 상점 on actual Main: after a tab change the open window must show what a newly built one shows. Without the pack only the card limits run (partial)."
   },
@@ -860,6 +867,9 @@
   },
   "bound_waters_store_main_test": {
    "reason": "The bound blessing waters need the original item rows: on actual Main storing, 모두 맡기기, 자동 보관 and dropping are refused, stored and dropped ones come back, and the unbound ones move as before. Without the pack only that nothing is refused runs (partial)."
+  },
+  "shop_items_store_main_test": {
+   "reason": "상점이 만든 상자·스킬북·뽑기권이 원본 아이템 표(IsStorable)대로 창고에 거절되거나 들어가는지 실제 Main의 모든 상점 기록으로 확인하고, 예전에 맡긴 것은 그대로 찾아지는지 봅니다. 팩이 없으면 아무것도 거절하지 않는지만 봅니다."
   },
   "counted_waters_accounts_main_test": {
    "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
@@ -1027,6 +1037,12 @@
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
+  },
+  "ground_drop_new_process_main_test": {
+   "reason": "원본 523 표와 아이템이 필요합니다: 보스가 남긴 바닥 드랍을 저장한 뒤 게임을 새 프로세스로 다시 켜서, 보스가 아직 나타나지 않아도 모두 주울 수 있는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
   },
   "auto_sale_question_characters_main_test": {
    "reason": "원본 523 표와 아이템이 필요합니다: 한 계정의 실제 캐릭터 둘이 예전 자동 판매 목록을 가졌을 때 마을에서 따로 묻고, 답은 각자의 저장에만 남으며, 답하기 전에는 팔지 않는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",

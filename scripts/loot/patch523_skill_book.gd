@@ -83,6 +83,11 @@ static func player_refusal(world: Node, spec: Dictionary) -> String:
 		var wanted: String = _group_name(int(groups.members[int(spec.spell_class_id)].get("SpellGroupID",-1)))
 		var current: String = _group_name(int(groups.current_group()))
 		if wanted.is_empty(): return TEXT.original(LEARN_ATTRIBUTE)
+		# Every dragon's group reads "용언": told apart by its dragon.
+		var dragon: String = str(groups.DRAGONS.get(int(groups.members[int(spec.spell_class_id)].SpellGroupID),""))
+		if not dragon.is_empty():
+			var held: Array = groups.current_groups().filter(func(id: int) -> bool: return groups.DRAGONS.has(id)).map(func(id: int) -> String: return groups.DRAGONS[id])
+			return "%s (%s%s의 용언%s · 스킬 창의 각성에서 바꿀 수 있습니다)" % [TEXT.original(LEARN_ATTRIBUTE),label,dragon," · 현재 "+", ".join(held) if not held.is_empty() else ""]
 		return "%s (%s%s 계열 정령 마법%s)" % [TEXT.original(LEARN_ATTRIBUTE),label,wanted," · 현재 "+current+" 계열" if not current.is_empty() else ""]
 	var needed: int = -1
 	for row: Dictionary in ordinary:

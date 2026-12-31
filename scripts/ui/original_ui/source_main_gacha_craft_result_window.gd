@@ -28,6 +28,7 @@ const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 const P_ROULETTE="Compose_Roulette_Layout"
 const P_GLASS="Fx_Compose_Fullscreen_Layout"
 const P_ITEM="Compose_Roulette_Layout/Node_2/Panel_Clipping/Nd_Item/"
+const UNUSED: Array[String]=["Fx_Compose_Spine_Layout","Fx_Compose_Fail_Layout","Bt_Compose_Touch"]
 const EFFECT_SCALE: int=10000000
 const GLASS_EFFECT_TYPE: int=13
 signal finished
@@ -101,6 +102,9 @@ func _spec() -> Dictionary:
 	var output: Dictionary=done.get("output",{}) if done.get("output") is Dictionary else {}
 	spec["Panel_Success/Label_Item"]={"role":"source_text","text":_item_text(output)}
 	spec["Panel_Success/Btn_Ok"]={"activate":Callable(self,"_close_requested")}
+	# Never shown here: left out, not built hidden (the failure's pictures
+	# alone took 351 of the first result's 538 ms on a PC).
+	for name: String in UNUSED:spec[name]={"exclude":true}
 	for index: int in 6:
 		var p: String=P_ITEM+"Item_%d/" % index
 		var row: Dictionary=_row(index)
@@ -108,10 +112,10 @@ func _spec() -> Dictionary:
 		spec[p+"Text_Amount"]={"role":"source_text","text":str(int(row.get("amount",1))) if int(row.get("amount",1))>1 else " "}
 		spec[p+"Text_Inven_Enchant"]={"role":"source_text","text":"+%d" % int(row.get("enchant",0)) if int(row.get("enchant",0))>0 else " "}
 		var glint: String=_glint_of(row)
-		spec[p+"Fx_Item_Bless"]={"visible":not glint.is_empty()}
+		spec[p+"Fx_Item_Bless"]={"visible":true} if not glint.is_empty() else {"exclude":true}
 		if not glint.is_empty():
 			for panel: String in BLESS_FX.PANELS:spec[p+"Fx_Item_Bless/"+panel]={"visible":true} if panel==glint else {"exclude":true}
-		spec[p+"Fx_Item_Curse"]={"visible":int(row.get("bless_raw",1))==3}
+		spec[p+"Fx_Item_Curse"]={"visible":true} if int(row.get("bless_raw",1))==3 else {"exclude":true}
 	return spec
 
 ## Item_0..Item_4: the listed cells; Item_5: the crafted item.

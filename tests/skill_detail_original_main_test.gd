@@ -207,6 +207,7 @@ func _touch_route(ctl: Object) -> void:
 	await frames(8)
 	window = ctl.skill_window()
 	if not check(window != null and window.is_open(), "touching it opens the original skill window"): return
+	while window.filling(): await process_frame
 	var unlearned: Callable = func(row: Dictionary) -> bool: return not DETAIL.is_learned(row,catalog)
 	var original: Dictionary = preload("res://scripts/shop/source523_skill_books.gd").original_book_skill_ids()
 	# 1. 교본: merchant row and the level it lacks.

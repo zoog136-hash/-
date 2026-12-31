@@ -5656,6 +5656,12 @@ func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
 
+## AUTO asks for the same drop again and again: one refusal of it is said once,
+## until its reason changes. By hand every press is answered.
+func _say_pickup_refused(pending: Dictionary, reason: String) -> void:
+	if loot_pickup.mode == "auto" and not loot_pickup.first_refusal(str(pending.get("id", "")), reason): return
+	hud.show_message(reason)
+
 var _cannot_loot_said: int = 0
 func _collect_ground_drop_timed(drop: Button) -> bool:
 	if patch523_npc_spells.blocks("CannotLoot"): return false
@@ -5668,12 +5674,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		return false
 	if not ground_loot.valid_view(drop): return false
 	var pending: Dictionary = ground_loot.records[str(drop.get_meta("id"))]
-	if not pending.get("player_dropped",false) and RETIRED_ITEMS.record(pending.get("item_record",{})):hud.show_message(RETIRED_ITEMS.REASON);return false
+	if not pending.get("player_dropped",false) and RETIRED_ITEMS.record(pending.get("item_record",{})):_say_pickup_refused(pending,RETIRED_ITEMS.REASON);return false
 	if not titles.can_pickup(pending):
-		hud.show_message("상급 축복의 가루 최대 소지 수량을 확인해 주세요.")
+		_say_pickup_refused(pending,"상급 축복의 가루 최대 소지 수량을 확인해 주세요.")
 		return false
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
-		hud.show_message("지금은 주울 수 없는 장비입니다")
+		_say_pickup_refused(pending,"지금은 주울 수 없는 장비입니다")
 		return false
 	# The normal ground claim removes the ID before wallet credit. No physical
 	# item, stack folding, table scan, or extra save for this intangible.
@@ -5696,7 +5702,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if acquired.get("handled",false):
 		if not acquired.get("ok",false):
 			pickup_refused_weight=int(acquired.get("weight_units",-1))
-			hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
+			_say_pickup_refused(pending,str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
 		record=acquired.record
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
 	else:
@@ -7511,7 +7517,7 @@ func _active_item_buff_percent(key: String) -> float:
 		if value is Dictionary:
 			var amount: Variant = (value as Dictionary).get(key, 0)
 			if not (amount is int or amount is float) or float(amount) == 0.0: continue
-			if key in ["move_speed", "attack_speed", "cast_speed"] and _speed_passive_outranks(value.get("source_buff_class"), key): continue
+			if key in ["move_speed", "attack_speed", "cast_speed"] and _speed_passive_outranks(value.get("source_buff_class")): continue
 			total += float(amount)
 	return total + float(_active_item_buff_total(key, {})) + ENCHANT_AURA523.buff_fraction(self, key)
 
@@ -7524,8 +7530,8 @@ func _active_item_buff_percent(key: String) -> float:
 ## 헤이스트 spell, so they never add to it.
 const SPEED_BUFF_GROUP: int = 28
 const HASTE_BUFF_GROUP: int = 27
-func speed_buff_outranked(source: Variant, key: String = "move_speed") -> bool:
-	return _speed_passive_outranks(source, key) or _item_buff_outranks(source)
+func speed_buff_outranked(source: Variant) -> bool:
+	return _speed_passive_outranks(source) or _item_buff_outranks(source)
 
 ## The same rule between two item buffs: in a BuffGroup without overlap a
 ## running buff of higher BuffGroupPriority stays and the weaker item is kept
@@ -7534,43 +7540,75 @@ func speed_buff_outranked(source: Variant, key: String = "move_speed") -> bool:
 ## IsAllowPriority is false for these groups and no row says what that means,
 ## as for SPEED_BUFF_GROUP. Asked by the
 ## item-use owners (current523_native_stack.speed_buff_problem), by hand and AUTO.
+## A buff cast by a skill is asked the same way.
 func _item_buff_outranks(source: Variant) -> bool:
-	if active_item_buffs.is_empty() or not source is Dictionary or int(source.get("BuffGroupID", 0)) <= 0: return false
-	for value: Variant in active_item_buffs.values():
-		if not value is Dictionary or not value.get("source_buff_class") is Dictionary or float(value.get("remaining", 0.0)) <= 0.0: continue
-		var running: Dictionary = value.source_buff_class
-		if int(running.get("BuffGroupID", 0)) != int(source.BuffGroupID) or int(running.get("BuffGroupPriority", 0)) <= int(source.get("BuffGroupPriority", 0)): continue
-		if value.get("source_buff_group") is Dictionary and value.source_buff_group.get("IsAllowOverlap") == false: return true
-	return false
+	if not source is Dictionary or int(source.get("BuffGroupID", 0)) <= 0: return false
+	var group: int = int(source.BuffGroupID)
+	return maxi(item_group_priority(group), original_skills.group_priority(group) if original_skills != null else -1) > int(source.get("BuffGroupPriority", 0))
 
-func _speed_passive_outranks(source: Variant, key: String = "move_speed") -> bool:
+## The highest BuffGroupPriority among the running item buffs of a BuffGroup
+## without overlap, -1 for none.
+func item_group_priority(group: int) -> int:
+	var found: int = -1
+	for value: Variant in active_item_buffs.values():
+		if value is Dictionary and _in_buff_group(value, group) and float(value.get("remaining", 0.0)) > 0.0: found = maxi(found, int(value.source_buff_class.get("BuffGroupPriority", 0)))
+	return found
+
+func _in_buff_group(buff: Dictionary, group: int) -> bool:
+	return buff.get("source_buff_class") is Dictionary and int(buff.source_buff_class.get("BuffGroupID", 0)) == group \
+		and buff.get("source_buff_group") is Dictionary and buff.source_buff_group.get("IsAllowOverlap") == false
+
+## The buff `by`, just cast, takes the place of the item buffs of its group.
+func end_item_buff_group(group: int, by: String) -> void:
+	var ended: bool = false
+	for key: Variant in active_item_buffs.keys():
+		if active_item_buffs[key] is Dictionary and _in_buff_group(active_item_buffs[key], group):
+			active_item_buffs.erase(key)
+			_tell_buff_replaced(str(key), by)
+			ended = true
+	if ended: _buff_group_changed()
+
+func _tell_buff_replaced(ended: String, by: String) -> void:
+	if ended != by: hud.append_log("%s 효과가 끝났습니다 · %s 적용" % [ended.get_slice(" · 원본#", 0), by.get_slice(" · 원본#", 0)])
+
+## Of a skill's buff and an item's buff in one BuffGroup without overlap (실드
+## scroll and spell, 드래곤의 진주 and 스피드 마스터) only one runs. The higher
+## BuffGroupPriority stays; of two equal ones the item. Asked where an item's
+## buff has just started (the item is the newer one, its write is done) and once
+## at the end of a load, when every maximum is final: an older save can have both.
+func settle_buff_groups() -> void:
+	if active_item_buffs.is_empty() or active_skill_buffs.is_empty() or original_skills == null: return
+	var changed: bool = false
+	for name: Variant in active_skill_buffs.keys():
+		var buff: Variant = active_skill_buffs.get(name)
+		if not buff is Dictionary or buff.get("passive", false) or not buff.get("source_buff_group") is Array or buff.source_buff_group.size() != 2: continue
+		var group: int = int(buff.source_buff_group[0])
+		var held: int = item_group_priority(group)
+		if held < 0: continue
+		if held < int(buff.source_buff_group[1]):
+			end_item_buff_group(group, str(name))
+			continue
+		original_skills.dispel_active_buff(str(name))
+		for key: Variant in active_item_buffs:
+			if active_item_buffs[key] is Dictionary and _in_buff_group(active_item_buffs[key], group): _tell_buff_replaced(str(name), str(key))
+		changed = true
+	if changed: _buff_group_changed()
+
+func _buff_group_changed() -> void:
+	if original_skills != null: original_skills.hit_stats_dirty = true
+	_invalidate_equipment_static()
+	_refresh_speed_modifiers()
+	hp = mini(hp, _effective_max_hp())
+	mp = mini(mp, _effective_max_mp())
+	stat_hud_refresh_pending = true
+
+func _speed_passive_outranks(source: Variant) -> bool:
 	if not source is Dictionary: return false
-	if key == "move_speed" and original_skills != null and cast_speed_outranks(source): return true
 	var held: int = 0
 	match int(source.get("BuffGroupID", 0)):
 		SPEED_BUFF_GROUP: held = original_skills.catalog.speed_passive_priority(SPEED_BUFF_GROUP) if original_skills != null else 0
 		HASTE_BUFF_GROUP: held = equipment_buff523.speed_priority(HASTE_BUFF_GROUP)
 	return held > 0 and held >= int(source.get("BuffGroupPriority", 0))
-
-## 스피드 마스터 and the dragon pearls (non-overlap BuffGroup 33) move the player
-## once: the cast buff's speed stays against a pearl of its priority (2) or
-## less, the pearl's against a cast buff below it (3). Other stats of the
-## pearl always count.
-func cast_speed_outranks(source: Dictionary) -> bool:
-	for buff: Variant in active_skill_buffs.values():
-		if buff is Dictionary and float(buff.get("speed", 1.0)) > 1.0 and _same_speed_group(buff.get("source_buff_group"), source) \
-			and int(buff.source_buff_group[1]) >= int(source.get("BuffGroupPriority", 0)): return true
-	return false
-
-func _same_speed_group(group: Variant, source: Dictionary) -> bool:
-	return group is Array and group.size() == 2 and int(group[0]) == int(source.get("BuffGroupID", 0))
-
-func _item_speed_outranks(group: Variant) -> bool:
-	if not group is Array or group.size() != 2: return false
-	for value: Variant in active_item_buffs.values():
-		if value is Dictionary and float(value.get("move_speed", 0)) > 0.0 and value.get("source_buff_class") is Dictionary \
-			and _same_speed_group(group, value.source_buff_class) and int(value.source_buff_class.get("BuffGroupPriority", 0)) > int(group[1]): return true
-	return false
 
 func _format_seconds_short(seconds: float) -> String:
 	var whole: int = maxi(0, int(ceil(seconds)))
@@ -10062,6 +10100,10 @@ func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 	elif record.get("source_original_item") is Dictionary:
 		# Not a native record, but it carries its own original row.
 		item_id = int(record.source_original_item.get("ID", 0))
+	elif str(record.get("source", "")) in STORABLE_GATE.SHOP_SOURCES or (record.get("source_item") is Dictionary and record.source_item.get("ID") == record.get("source_item_class_id")):
+		# The shop's own records name the original item they stand for; an
+		# unlock item (에바의 부름) carries that item's own row.
+		item_id = int(record.get("source_item_class_id", 0))
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
@@ -12647,6 +12689,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
 		original_skills.original_procs.carry_switches()
+		settle_buff_groups()
 	# With the switches and shields back every maximum is final. A buff that ran
 	# out while the game was closed is gone from it, and cuts here.
 	hp = clampi(saved_hp, 0, _effective_max_hp())
@@ -13661,6 +13704,9 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if spec.get("kind") == "native_buff":
 			var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
+			# AUTO uses nothing whose BuffGroup a skill's buff already holds.
+			var group_id: int = int(spec.get("exclusive_group_id", 0))
+			if group_id > 0 and original_skills != null and original_skills.group_priority(group_id) >= int(spec.native_spec.get("source_buff_class", {}).get("BuffGroupPriority", 0)): continue
 			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
 			if spec.get("original_item_use", false) and not ORIGINAL_ITEM_USES.buff_problem(self, spec.native_spec).is_empty(): continue
@@ -14839,7 +14885,6 @@ func _active_skill_speed_multiplier() -> float:
 	for value: Variant in active_skill_buffs.values():
 		if not value is Dictionary or (original_skills != null and original_skills.haste_outranked(value)): continue
 		var speed: float = float((value as Dictionary).get("speed", 1.0))
-		if speed > 1.0 and not active_item_buffs.is_empty() and _item_speed_outranks((value as Dictionary).get("source_buff_group")): continue
 		if (value as Dictionary).has("source_buff_class_id"): original += speed - 1.0
 		else: multiplier = maxf(multiplier, speed)
 	if original_skills != null: original += original_skills.peace_speed_percent() / 100.0

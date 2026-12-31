@@ -272,6 +272,7 @@ func _stage() -> Dictionary:
 	# Four 78-wide Slot_Skill buttons centred in the 326-wide view, rows top-down.
 	_left=(view.x-PITCH*float(COLUMNS))*0.5
 	_slots={}
+	_refused_slots={}
 	_pictures=0
 	# One Skill_Tab_Btn per shown tab, left to right in the tab strip.
 	var tabs: Dictionary=NamedTree.locate(next,out,"Tab/ListView")
@@ -315,7 +316,7 @@ func _stage() -> Dictionary:
 	_scroll_min=minf(0.0,view.y-PITCH*float(rows))
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	_content.position.y=_scroll_base+_scroll
-	_ensure_visible_rows(reads)
+	var filled: bool=_ensure_visible_rows(reads,FILL_USEC)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -325,7 +326,43 @@ func _stage() -> Dictionary:
 	_timer.timeout.connect(refresh_times)
 	next.add_child(_timer)
 	last_result={"ok":true,"handled":true,"member":ROOT,"skills":_records.size(),"pictures":_pictures,"selected":_selected,"built_slots":_slots.size(),"tab":tab,"tabs":shown_tabs,"tab_scenes":tab_scenes,"group_button":group}
+	_filling=null if filled else next
+	_fill_reads={} if filled else reads
+	_fill_later()
 	return last_result
+
+## The rest of the slots of a window just shown, a few per frame from the top:
+## the first open read every picture of 28 slots inside the tap.
+const FILL_USEC: int=8000
+var _filling: Node2D
+## Slots the layout refused, not asked again while the window fills.
+var _refused_slots: Dictionary={}
+
+## True while slots of the shown window are still to come.
+func filling() -> bool:
+	return is_instance_valid(_filling) and _filling==_scene
+
+## The scene records the slots of this window share while it fills.
+var _fill_reads: Dictionary={}
+
+## One wait for the next frame at a time: another tab built meanwhile goes on
+## with the wait of the one before.
+func _fill_later() -> void:
+	if not is_instance_valid(_filling):return
+	var tree: SceneTree=_filling.get_tree()
+	if tree==null:_fill_next(0)
+	elif not tree.process_frame.is_connected(_fill_next):tree.process_frame.connect(_fill_next,CONNECT_ONE_SHOT)
+
+func _fill_next(budget: int=FILL_USEC) -> void:
+	var filled: bool=not filling() # closed meanwhile
+	if not filled:
+		filled=_ensure_visible_rows(_fill_reads,budget)
+		last_result["pictures"]=_pictures
+		last_result["built_slots"]=_slots.size()
+	if filled:
+		_filling=null
+		_fill_reads={}
+	else:_fill_later()
 
 func _tab_requested(name: String) -> Dictionary:
 	if name==tab:return {"ok":true,"same":true}
@@ -413,9 +450,13 @@ func visible_row_range() -> Vector2i:
 	var last: int=mini(rows-1,ceili((-_scroll+_view.y)/PITCH)+ROW_MARGIN)
 	return Vector2i(first,last)
 
-func _ensure_visible_rows(reads: Dictionary={}) -> void:
+## Builds the missing slots of the visible rows; with `budget` (usec) it stops
+## after the slot that used it up and returns false.
+func _ensure_visible_rows(reads: Dictionary={}, budget: int=0) -> bool:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if hud==null or not is_instance_valid(_content):return
+	if hud==null or not is_instance_valid(_content):return true
+	var started: int=Time.get_ticks_usec()
+	var spent: bool=false
 	var rows: Vector2i=visible_row_range()
 	for index: int in _slots.keys():
 		var row: int=int(index)/COLUMNS
@@ -427,14 +468,20 @@ func _ensure_visible_rows(reads: Dictionary={}) -> void:
 		for column: int in COLUMNS:
 			var index: int=row*COLUMNS+column
 			if index>=_records.size() or _slots.has(index):continue
+			if budget>0 and _refused_slots.has(index):continue
+			if spent:return false
 			var slot: Dictionary=_slot(hud,_records[index],reads)
-			if not slot.get("ok",false):continue
+			spent=budget>0 and Time.get_ticks_usec()-started>=budget
+			if not slot.get("ok",false):
+				_refused_slots[index]=true
+				continue
 			if slot.get("picture",false):_pictures+=1
 			# Content-local: the view's top edge is -view.y in the ScrollView and
 			# the content sits at its authored offset (_scroll_base) below it.
 			slot.scene.position=Vector2(_left+PITCH*(float(column)+0.5),-_view.y-_scroll_base+PITCH*(float(row)+0.5))
 			_content.add_child(slot.scene)
 			_slots[index]=slot
+	return true
 
 var _scroll_base: float=0.0
 

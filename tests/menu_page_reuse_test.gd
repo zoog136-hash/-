@@ -60,6 +60,12 @@ func _run() -> void:
 	var shown: int = first_tiles.filter(func(tile: Node) -> bool: return (tile as Control).visible).size()
 	check(shown > 0 and shown < total,"category filter narrows tiles (shown %d of %d)" % [shown, total])
 	hud.menu_scroll_view.scroll_vertical = 40
+	var side: Control = hud.lineage_side_ui.character_panel
+	check(side.get_parent() == hud.lineage_side_ui and not side.is_visible_in_tree(),"a character panel no window has mounted stays hidden in its side UI")
+	var page_moves: Array[int] = [0]
+	hud.menu_page.tree_exiting.connect(func() -> void: page_moves[0] += 1)
+	var controller: Variant = hud.original_main_ui_controller
+	check(not is_instance_valid(controller) or controller._domination_window == null,"the menu draws the 지배석 tile without its window")
 	hud.toggle_menu()
 	await _frames()
 	check(str(hud.active_section) != "menu","second toggle closes the menu")
@@ -70,6 +76,7 @@ func _run() -> void:
 	await _frames()
 	var reopened: Array[Node] = _tiles(hud)
 	check(reopened.size() == total and reopened[0] == first_tiles[0],"reopen reuses the same tile nodes")
+	check(page_moves[0] == 0 and hud.menu_page.is_visible_in_tree(),"reopening leaves the page in the window: moved %d times" % page_moves[0])
 	check(hud.menu_category_index == 0 and hud.menu_category_buttons[0].button_pressed,"reopen resets the filter to the full list")
 	check(reopened.all(func(tile: Node) -> bool: return (tile as Control).visible),"reopen shows every tile")
 	check(hud.menu_scroll_view.scroll_vertical == 0,"reopen starts at the top")
@@ -78,6 +85,7 @@ func _run() -> void:
 	if tile != null:
 		tile.pressed.emit()
 		await _frames()
+		check(page_moves[0] == 1 and not hud.menu_page.is_visible_in_tree(),"another window parks the page")
 		check(str(hud.active_section) == "settings","reused tile still navigates")
 		hud.toggle_menu()
 		await _frames()

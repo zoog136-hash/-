@@ -1506,6 +1506,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	elif effect.kind in ["teleport","ain","teleport_location"]:leveled_up=EFFECTS.commit(world,prepared)
 	else:
 		world.active_item_buffs=payload.active_item_buffs;world.hp=int(payload.hp);world.mp=int(payload.mp)
+		if world.has_method("settle_buff_groups"):world.settle_buff_groups()
 		if update_buff_speed_now:
 			world._invalidate_equipment_static();world._refresh_speed_modifiers()
 	if potion_deferred:world._request_play_save()
@@ -1630,12 +1631,9 @@ static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
 
 ## A 2단 가속 potion under a stronger speed passive is refused and kept, by hand
 ## and by AUTO: the original item-use protocol (210) answers error 74
-## "우선순위가 높은 버프가 이미 적용 중입니다." (UIErrorTextData 22791). Against a
-## cast buff (스피드 마스터) only a pearl that gives nothing but speed is refused;
-## the others are drunk for the rest, without their move speed.
+## "우선순위가 높은 버프가 이미 적용 중입니다." (UIErrorTextData 22791). So is any
+## item under a stronger item's or skill's buff of its BuffGroup.
 static func speed_buff_problem(world: Node,spec: Dictionary) -> String:
-	if world.has_method("cast_speed_outranks") and spec.get("source_buff_class") is Dictionary and world.cast_speed_outranks(spec.source_buff_class) \
-		and spec.get("typed_effects",{}).keys().any(func(key: String) -> bool: return key not in ["move_speed","run_sprite_stage"]):return ""
 	if world.has_method("speed_buff_outranked") and world.speed_buff_outranked(spec.get("source_buff_class")):return "우선순위가 높은 버프가 이미 적용 중입니다."
 	return ""
 

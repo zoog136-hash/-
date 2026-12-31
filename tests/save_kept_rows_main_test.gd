@@ -62,6 +62,7 @@ func rows() -> void:
 		"item_instances": {
 			"b": {"name": "나", "level": 0, "record": native.call(7, "나"), TRIM.RECEIPT: receipt.duplicate(true)},
 			"a": {"name": "가", "level": 1, "record": native.call(8, "가"), TRIM.DROP: {"monster": 1}},
+			"light": {"name": "라이트", "level": 1, "record": NATIVE_FIELDS.slim(native.call(10, "라이트")), TRIM.RECEIPT: receipt.duplicate(true)},
 			"plain": {"name": "옛 검", "level": 2, "element": "", "element_level": 0},
 			"custom": {"name": "다", "record": {"name": "다", TRIM.DROP: {"monster": 2}}}},
 		"warehouse": {"stacks": {"나": 1}, "instances": {"w": {"name": "나", "level": 3, "record": native.call(7, "나"), TRIM.RECEIPT: receipt.duplicate(true)}}}}
@@ -69,10 +70,19 @@ func rows() -> void:
 	var hits: int = TRIM.kept_row_hits
 	var slot_hits: int = SNAPSHOT.kept_slot_hits
 	var first: Dictionary = same(data, "unchanged")
-	check(TRIM.kept_row_hits == hits + 4 and SNAPSHOT.kept_slot_hits > slot_hits, "every unchanged entry with a locked record and every worn slot is kept")
+	check(TRIM.kept_row_hits == hits + 5 and SNAPSHOT.kept_slot_hits > slot_hits, "every unchanged entry with a locked record and every worn slot is kept")
 	check(first.item_instances.keys() == data.item_instances.keys(), "the entries keep their order")
 	check(not first.item_instances.a.has(TRIM.DROP) and not first.item_instances.b[TRIM.RECEIPT].has("source_original_item") and first.item_instances.b.record.get(TRIM.SAVED_TEMPLATE) == true, "the kept rows are the trimmed ones")
 	var again: Dictionary = same(data, "unchanged again")
+	check(is_same(first.item_instances.light, again.item_instances.light) and NATIVE_FIELDS.lazy(first.item_instances.light.record) and not first.item_instances.light.record.has(TRIM.SAVED_TEMPLATE), "a light record is written as it is, and handed over again")
+	# So it is in a transaction's save, which decides nothing anew.
+	TRIM._kept_rows.clear()
+	var staged_light: Dictionary = same(data, "a transaction's save", false)
+	check(is_same(staged_light.item_instances.light, same(data, "the next transaction's save", false).item_instances.light), "a light record needs no earlier decision")
+	data.item_instances.light.level = 6
+	check(same(data, "a light item's level edited in place", false).item_instances.light.level == 6, "its edited rank is written")
+	first = same(data, "unchanged once more")
+	again = same(data, "and again")
 	check(is_same(first.item_instances.b, again.item_instances.b) and is_same(first.equipped_items.weapon, again.equipped_items.weapon), "an unchanged row is handed over, not copied")
 	check(first.item_instances.b.is_read_only() and first.item_instances.b[TRIM.RECEIPT].origin.is_read_only() and first.equipped_items.weapon.options["1"].is_read_only(), "a kept row cannot be edited")
 	check(not is_same(first.item_instances.b[TRIM.RECEIPT], data.item_instances.b[TRIM.RECEIPT]) and not data.item_instances.b.is_read_only() and not data.item_instances.b[TRIM.RECEIPT].is_read_only() and not data.equipped_items.weapon.options.is_read_only(), "the live entries stay editable and share nothing but the locked record")

@@ -1390,11 +1390,17 @@ func _hide_aux_panels() -> void:
 	super._hide_aux_panels()
 	_close_workspace()
 
-func _park_shared_panels() -> void:
+## Moves the shared panels out of the workspace before it is cleared. Taking a
+## panel out of the tree and back costs a whole pass over its nodes (PC: 19 ms
+## for the 207 of the character panel, 15-20 ms for the 811 of the menu page),
+## so a panel already outside the workspace stays where it is: the character
+## panel in its own side UI until a window first mounts it. `keep_menu_page`
+## leaves the page in the workspace, for the menu opened again.
+func _park_shared_panels(keep_menu_page: bool=false) -> void:
 	var shared: Array[Control] = [lineage_inventory_ui,lineage_side_ui.character_panel,utility_panel,map_panel,catalog_panel]
 	if is_instance_valid(menu_page): shared.append(menu_page)
 	for panel: Control in shared:
-		if panel.get_parent() != $Root:
+		if panel.get_parent() != $Root and panel.get_parent() != lineage_side_ui and not (keep_menu_page and panel == menu_page):
 			panel.reparent($Root)
 		panel.hide()
 	var shell: Node2D=menu_original_shell.get("scene")
@@ -1429,8 +1435,10 @@ func _open_window(section: String,title: String,description: String) -> void:
 	switching_workspace = false
 	if section not in ["menu","emblems"] and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("discard_parked_symbol"):
 		original_main_ui_controller.discard_parked_symbol(true)
-	_park_shared_panels()
-	workspace.clear()
+	# The menu opened again keeps its page where the last menu left it.
+	var kept: Control=menu_page if section=="menu" and is_instance_valid(menu_page) and menu_page.get_parent()==workspace.content else null
+	_park_shared_panels(kept!=null)
+	workspace.clear(kept)
 	workspace.open(section,title,description)
 	# Content is mounted by the caller right after this returns.
 	# Release builds: filtered once mounted, then re-read while shown (text a
@@ -1823,7 +1831,8 @@ func open_shop() -> void:
 	# quotes, confirmation, payment and the order box.
 	var native: Dictionary=original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("can_open_shop_window") and original_main_ui_controller.can_open_shop_window() and shop.has_method("_open_source523"):
-		shop.call("_open_source523", true)
+		if original_main_ui_controller.has_method("prepare_shop_window"): original_main_ui_controller.prepare_shop_window(shop._open_source523.bind(true))
+		else: shop.call("_open_source523", true)
 		var panel: Variant=shop.get("source523_panel")
 		if panel is Control and is_instance_valid(panel):
 			native=original_main_ui_controller.try_open_shop_window(panel)
@@ -2804,7 +2813,7 @@ func _refresh_menu_action_art() -> void:
 func _mount_domination_menu_tile(button: Button, artwork: TextureRect, caption: Label) -> void:
 	artwork.texture = null
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("domination_menu_tile"): return
-	var tile: Dictionary = original_main_ui_controller.domination_menu_tile(func() -> void: _navigate("domination_stone"))
+	var tile: Dictionary = original_main_ui_controller.domination_menu_tile()
 	if not tile.get("ok",false): return
 	var scene: Node2D = tile.scene
 	# MainMenu_DominationStone's 70x67 panel is anchored at its centre.

@@ -107,7 +107,13 @@ func configure(owner: Node) -> void:
 	gunner.configure(self)
 	status.on_target_died = _source_target_died
 
+## Seconds no enemy starts a strike at the player (어쌔신 82731 CannotBeTargeted, 2 s
+## after its first dash). They keep their target and go on walking, and what was
+## begun before lands (coordinator decision 2026-12-31).
+var untargetable: float = 0.0
+
 func clear() -> void:
+	untargetable = 0.0
 	elf523.clear()
 	elf_fire.clear()
 	_urakan.clear()
@@ -191,6 +197,7 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
+	if untargetable > 0.0: untargetable = maxf(0.0, untargetable - delta)
 	refresh_relic_buffs()
 	stage = FRAME_HITCH.detail_next("skills.relic", stage)
 	for id: String in shields.keys():
@@ -364,7 +371,7 @@ func haste_outranked(buff: Dictionary) -> bool:
 	if not buff.has("skill_id") or world.get("equipment_buff523") == null or world.equipment_buff523.speed_priority(27) <= 0: return false
 	var id: String = str(buff.skill_id)
 	if not _buff_classes.has(id): _buff_classes[id] = ORIGINAL_DEFENSE.spell_buff_class(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0)))
-	return world.speed_buff_outranked(_buff_classes[id], "worn") # its own speed never outranks it
+	return world.speed_buff_outranked(_buff_classes[id]) # never by its own priority
 
 ## Keys only a few original rows give (critical damage, reduction ignore, attack
 ## range ...) and every hit asks for: their totals over the learned passives and
@@ -506,12 +513,30 @@ func auto_paused() -> bool:
 
 ## The exclusive BuffGroup of `skill`'s buff is held by a stronger worn buff.
 func buff_outranked(skill: Dictionary) -> bool:
-	var group: Array = skill.get("buff_flags", {}).get("source_buff_group", [])
+	var group: Array = _group_flags(skill).get("source_buff_group", [])
 	if group.is_empty(): return false
+	if _item_group_priority(int(group[0])) > int(group[1]): return true
 	for name: String in world.active_skill_buffs:
 		var other: Array = world.active_skill_buffs[name].get("source_buff_group", [])
 		if name != str(skill.name) and not other.is_empty() and int(other[0]) == int(group[0]) and int(other[1]) > int(group[1]): return true
 	return false
+
+## The highest priority among the running skill buffs of an exclusive BuffGroup,
+## -1 for none.
+func group_priority(group: int) -> int:
+	var found: int = -1
+	for buff: Variant in world.active_skill_buffs.values():
+		if not buff is Dictionary or float(buff.get("remaining", 0)) <= 0: continue
+		var held: Variant = buff.get("source_buff_group")
+		if held is Array and held.size() == 2 and int(held[0]) == group: found = maxi(found, int(held[1]))
+	return found
+
+## 카운터 매직's record names no buff row of its own.
+func _group_flags(skill: Dictionary) -> Dictionary:
+	var flags: Dictionary = skill.get("buff_flags", {})
+	if not flags.is_empty() or str(skill.get("id", "")) != invokes.COUNTER_MAGIC: return flags
+	var group: Dictionary = catalog.source523.buff_group_of(invokes.COUNTER_MAGIC)
+	return {"source_buff_class_id":int(group.buff_id), "source_buff_group":[int(group.id), int(group.priority)]} if not group.is_empty() else {}
 
 ## Move speed percent while out of combat (NonCombatBuff).
 func peace_speed_percent() -> float:
@@ -743,7 +768,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
 			if announce: world._skill_zone_blocked(true)
 			return false
-	if _siege_refuses(str(base.get("id", ""))):
+	if _siege_refuses(str(base.get("id", "")), int(stage.get("stage_spell523", 0))):
 		if announce: world.hud.show_message(SIEGE.text.callv(SIEGE.NO_SIEGE_SPELL))
 		return false
 	var reason := ""
@@ -764,7 +789,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill) and str(skill.get("mode", "")) not in TOGGLE_MODES: reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and _disabled_for(skill): reason = "상태이상으로 사용 불가"
-	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0): reason = "재사용 대기 중"
+	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0 and not extra_use(skill)): reason = "재사용 대기 중"
 	elif camouflage.refuses(skill): reason = "위장 중에는 버프 기술만 사용할 수 있습니다"
 	elif stackable.handles(skill):
 		var gate: Dictionary = stackable.admission(skill)
@@ -781,14 +806,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	return reason.is_empty()
 
 ## CannotUseSiegeZone: a new cast of these skills is refused on the ground of a
-## siege that runs. The skill's own row decides for its upgrades and stages too;
-## what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
+## siege that runs. The skill's own row decides for its upgrades and stages too,
+## and an open stage (`stage`: 체인 그랩 66753 -> 66743, 사이드 그랩(레퀴엠) 62704)
+## by its own rows, for the press is that spell alone; what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
 ## Asked at a press and for an AUTO candidate only; away from a siege it ends at
 ## the castles' own state.
-func _siege_refuses(id: String) -> bool:
+func _siege_refuses(id: String, stage: int = 0) -> bool:
 	var users: Variant = world.get("ai_users")
 	return users is Object and users.has_method("on_siege_ground") and users.siege_running() \
-		and SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) and users.on_siege_ground()
+		and (SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) \
+			or stage > 0 and catalog.source523._chain_spells(stage).any(SIEGE.refuses_spell)) and users.on_siege_ground()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
@@ -1301,7 +1328,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if dash_only: cooldown = gunner.dash_wait(skill, cooldown)
 	elif skill.has("charged523"): gunner.end_charge()
 	# A follow-up stage is used once; the base skill's reuse delay runs on.
-	if not skill.has("stage_spell523"): set_cooldown(skill, cooldown)
+	if not skill.has("stage_spell523"):
+		if float(world.skill_cooldowns.get(str(skill.name), 0)) > 0.0 and extra_use(skill): _load_extra_use()
+		set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	var concealed_before: bool = (area or light) and world.is_player_concealed()
@@ -2654,7 +2683,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 		buff["reference_origin"] = world.player.global_position
 	if PUBLIC_COMBAT.uses_local_effect(skill) and skill.has("reference_kill_stacks"):
 		buff["reference_kill_stacks"] = skill.reference_kill_stacks
-	var flags: Dictionary = skill.get("buff_flags", {})
+	var flags: Dictionary = _group_flags(skill)
 	if not flags.is_empty():
 		buff.merge(flags.duplicate(true), true)
 		var group: Array = flags.get("source_buff_group", [])
@@ -2662,9 +2691,11 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 			for other: String in world.active_skill_buffs.keys():
 				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
 				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
+			if _item_group_priority(int(group[0])) >= 0: world.end_item_buff_group(int(group[0]), str(skill.name))
 	if skill.has("invoke_buff"): buff["invoke_buff"] = int(skill.invoke_buff)
 	else: _apply_upkeep(buff, str(skill.id), str(skill.name))
 	world.active_skill_buffs[str(skill.name)] = buff
+	if stats.has("cannotBeTargeted"): untargetable = float(skill.duration)
 	hit_stats_dirty = true
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
 	world._refresh_skill_stealth_visual()
@@ -2681,16 +2712,21 @@ func _keep_always_on() -> void:
 	var records: Array[Dictionary] = catalog.possible_owned_records()
 	if not is_same(records, _always_on_source):
 		_always_on_source = records
-		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)))
+		_always_on = records.filter(func(record: Dictionary) -> bool: return bool(record.get("reference_always_on", false)) or record.has("reference_extra_use"))
 	for record: Dictionary in _always_on:
 		var name: String = str(record.name)
+		if record.has("reference_extra_use"):
+			_show_extra_use(record, name)
+			continue
 		if world.active_skill_buffs.has(name):
 			# An old save's timed one has no "passive": it showed seconds that stood still.
 			world.active_skill_buffs[name]["remaining"] = float(record.duration)
 			world.active_skill_buffs[name]["passive"] = true
 		elif world.hp > 0 and catalog.owned(record) and catalog.enabled(record):
 			apply_buff(catalog.resolve(record), false, false)
-			if world.active_skill_buffs.has(name): world.active_skill_buffs[name]["passive"] = true
+			if world.active_skill_buffs.has(name):
+				world.active_skill_buffs[name]["passive"] = true
+				world._publish_timed_buff_hud()
 
 ## The original cost of each second replaces the local ones, on a cast and on a
 ## load; the MP part is the buff's own drain (tick), whether its stat rows were
@@ -3318,7 +3354,8 @@ func _approx_dash(target: TwilightMonster, move: Dictionary = {}) -> void:
 	var toward: Vector2 = at.direction_to(world.player.global_position)
 	if bool(move.get("behind", false)):
 		var past: Vector2 = at - toward * stop
-		if past != at and world._is_walkable_world(past) and world._is_walkable_world((at + past) / 2.0):
+		# A thin wall is a closed edge between two open cells.
+		if past != at and world._is_walkable_world(past) and (world.field_map == null or world.field_map.line_clear(at, past)):
 			world.player.global_position = past
 			world.player.face_target(at)
 			return
@@ -3798,7 +3835,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
-			return not world.active_skill_buffs.has(str(skill.name))
+			return not world.active_skill_buffs.has(str(skill.name)) and not _item_holds_group(skill)
 		"summon": return not summons.called() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the
@@ -3810,6 +3847,15 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("status_level_step") and status.chance(skill, target, world) <= 0.0: return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true
+
+## An item's buff already holds the BuffGroup of `skill` with its priority or a
+## higher one: AUTO does not cast over it.
+func _item_holds_group(skill: Dictionary) -> bool:
+	var group: Array = _group_flags(skill).get("source_buff_group", [])
+	return not group.is_empty() and _item_group_priority(int(group[0])) >= int(group[1])
+
+func _item_group_priority(group: int) -> int:
+	return world.item_group_priority(group) if world.has_method("item_group_priority") and not world.active_item_buffs.is_empty() else -1
 
 static func _chain_heals(child: Dictionary) -> bool:
 	var cursor: Dictionary = child
@@ -3987,7 +4033,9 @@ func import_state(data: Dictionary) -> void:
 			world.active_skill_buffs.erase(name)
 			continue
 		var second: bool = skill.has("source_self_buff523") and int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id)
-		if not second: buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		if not second:
+			buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+			buff["speed"] = float(buff.skill_stats.get("speed", 1)) # 고스트 셰이프 of an older save
 		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
 		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):
@@ -4279,6 +4327,37 @@ func more_mp_percent() -> int:
 	for entry: Dictionary in catalog.source523.buff_data(catalog.source523._spell_value(47402, "BuffClassID")).get("bonuses", []):
 		if str(entry.type.get("Name", "")) == "AddMPConsumeMaxPercent" and int(entry.link.get("MinSpellLevel", 0)) == 0: more += int(entry.bonus.Value)
 	return more
+
+## 타임 클리어 41551 -> BuffClass 93464, "특정 스킬 추가 사용 가능": it carries one
+## LoadedSpellBullet 34 (SaintSpells, loaded again in ReloadDelay 16 s) that
+## SpellBulletMappingView gives 세인트 스턴 and 세인트 컨퓨즈 together. 해석: with it
+## one of them can be cast while its own reuse still runs
+## (CanUseSpellWithoutAmmo: without it as ever), and that reuse starts anew
+## (SpellCoolTimeForceUpsert of 118574 / 118584).
+const TIME_CLEAR: String = "lmref_ddde5cd74644c6b6"
+const TIME_CLEAR_BULLET: int = 34
+func extra_use(skill: Dictionary) -> bool:
+	var record: Dictionary = catalog.by_id.get(TIME_CLEAR, {})
+	return str(skill.get("name", "")) in record.get("reference_extra_use", []) and float(world.skill_cooldowns.get(str(record.name), 0.0)) <= 0.0 \
+		and catalog.owned(record) and catalog.enabled(record)
+
+## Its icon (BuffClass 93464, OnIconID 43661) is there while the use is loaded.
+func _show_extra_use(record: Dictionary, name: String) -> void:
+	var loaded: bool = world.hp > 0 and float(world.skill_cooldowns.get(name, 0.0)) <= 0.0 and catalog.owned(record) and catalog.enabled(record)
+	if world.active_skill_buffs.has(name):
+		if loaded and world.active_skill_buffs[name].has("passive"): world.active_skill_buffs[name]["remaining"] = 60.0
+		else:
+			world.active_skill_buffs.erase(name)
+			world._publish_timed_buff_hud()
+	elif loaded:
+		var buff: int = catalog.source523._spell_value(int(catalog.source523.bindings.skills[TIME_CLEAR].spell_id), "BuffClassID")
+		apply_buff({"id":TIME_CLEAR, "name":name, "duration":60.0, "stats":{}, "buff_flags":catalog.source523._self_buff_rows(buff).get("flags", {}), "mode":"approx_proc"}, false, false)
+		if not world.active_skill_buffs.has(name): return
+		world.active_skill_buffs[name]["passive"] = true
+		world._publish_timed_buff_hud()
+
+func _load_extra_use() -> void:
+	world.skill_cooldowns[str(catalog.by_id[TIME_CLEAR].name)] = float(Catalog.SOURCE523.SOURCE_ROWS.row("LoadedSpellBullet", TIME_CLEAR_BULLET).get("ReloadDelay", 16000)) / 1000.0
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:

@@ -382,7 +382,7 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 ## 67011 / 105531 (TargetKind 52, a player; monsters too by the user's decision
 ## of 2026-11-16): never a boss, nor an enemy that cannot leave its place.
 func _knock_back(target: TwilightMonster, step: int) -> void:
-	if target.is_boss or target.walkless_body(): return
+	if target.shows_boss_marker() or target.walkless_body(): return
 	# 105531 has no SpellMoveEffectSet: the same move with its own distance.
 	var move: Dictionary = service.spell_move.plan(KNOCKBACKS[0])
 	if str(move.get("kind", "")) != "target_knockback": return
