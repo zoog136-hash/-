@@ -118,6 +118,7 @@ func view_flags(view: Dictionary) -> Array[String]:
 ## A player who uses the skill carries its MP and materials (a shortage is a
 ## real reason for a grey 스킬 사용 button, not a missing implementation).
 func stock(record: Dictionary) -> void:
+	world.patch523_npc_spells.player_buffs.clear() # 임페리얼 배리어 refuses every cast for 4 s
 	var resolved: Dictionary = service.catalog.resolve(record)
 	for field: String in ["items","proc_items"]:
 		for item: String in resolved.get(field,{}):

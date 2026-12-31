@@ -14,6 +14,7 @@ func run(suite) -> void:
 	areas()
 	cone()
 	elements()
+	ammo_attacks()
 	heals()
 	detection()
 	taunt()
@@ -64,9 +65,25 @@ func cone() -> void:
 	t.check(struck[0] >= 5 and struck[1] == struck[0], "콘 오브 콜드 hits its target alone: %s" % [struck])
 
 func elements() -> void:
-	for entry: Array in [["요정", "콜 라이트닝", 58, "physical"], ["요정", "파이어 볼", 51, "fire"], ["요정", "콘 오브 콜드", 59, "water"]]:
+	for entry: Array in [["요정", "콜 라이트닝", 58, "physical"], ["요정", "파이어 볼", 51, "fire"], ["요정", "콘 오브 콜드", 59, "water"], ["신성검사", "저지먼트", 41541, "physical"], ["요정", "버닝 웨폰", 88, "fire"]]:
 		job(entry[0], [entry[1]], "한손검")
 		t.check(str(t.resolved(entry[1]).element) == entry[3], "%s is %s: %s" % [entry[1], entry[3], t.resolved(entry[1]).element])
+
+## A skill whose row names only what it shoots (AmmoClassID, no damage row) is
+## an attack of the worn weapon: it had a made-up power of 62 to 92.
+func ammo_attacks() -> void:
+	var skills: Object = t.skills
+	for entry: Array in [["신성검사", "저지먼트", "한손검"], ["마검사", "소닉 블레이드", "한손검"], ["다크엘프", "쉐도우 스텝", "이도류"], ["요정", "버닝 웨폰", "한손검"], ["사신", "제노사이드", "사이드"]]:
+		job(entry[0], [entry[1]], entry[2])
+		var skill: Dictionary = t.resolved(entry[1])
+		t.check(bool(skill.get("source523_weapon_attack", false)) and skill.attack_type == "melee", "%s is a weapon attack" % entry[1])
+		var foe = t.spawn(Vector2(40, 0))
+		var sums: Array = [0.0, 0.0]
+		for i: int in 600:
+			sums[0] += float(skills._roll_skill_damage(skill, foe).amount)
+			sums[1] += float(t.world._normal_hit_damage_roll(foe, "melee", {}, -1).damage)
+		t.evidence["weapon attack " + entry[1]] = [sums[0] / 600.0, sums[1] / 600.0]
+		t.check(absf(sums[0] / sums[1] - 1.0) < 0.12, "%s hits as the weapon: %s" % [entry[1], t.evidence["weapon attack " + entry[1]]])
 
 ## HealIncreaseBySP counts for the class the row names.
 func heals() -> void:
