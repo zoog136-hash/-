@@ -33,7 +33,7 @@ extends SceneTree
 ## Bosses (2026-12-07 user decision "보스는 보스 드랍으로 처리",
 ## current523_source_spawns.STATIONARY_BOSSES): each is placed as a field boss
 ## (mode "boss", one life per class, wall-clock timer of boss_respawn_seconds
-## for its Land), shows the boss mark over its name, rolls boss drops (boss
+## for its Land, in the 월드 던전 the fixed days of dungeon_boss_rules523), shows the boss mark over its name, rolls boss drops (boss
 ## chances, 3 equipment rolls) and every trial drop comes from its boss drop
 ## table (its own NpcItemDropView rows; 63981 uses 64802's rows, a TWILIGHT
 ## approximation). After death it waits for the boss timer: no respawn before
@@ -43,6 +43,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
 const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
@@ -342,7 +343,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	var state: Dictionary = director.state_for(map_id, slot.region)
 	var wait: float = float(state.get("ready_at", 0.0)) - Time.get_unix_time_from_system()
 	row["respawn_seconds"] = snappedf(wait, 1.0)
-	check(str(state.get("phase", "")) == "cooldown" and absf(wait - boss_seconds) < 60.0, label + ": boss respawn timer set (%.0f s of %.0f s)" % [wait, boss_seconds])
+	# 제브 레퀴 and 데우스 stand in the 월드 던전: back on its fixed days.
+	var due: float = DUNGEON_BOSS.back_at(slot.region, Time.get_unix_time_from_system()) - Time.get_unix_time_from_system()
+	check(slot.region.has("respawn_moments") == (DUNGEON_BOSS.kind(int(boss[3])) == "world") and (slot.region.has("respawn_moments") or absf(due - boss_seconds) < 2.0), label + ": the timer of its Land")
+	check(str(state.get("phase", "")) == "cooldown" and absf(wait - due) < 60.0, label + ": boss respawn timer set (%.0f s of %.0f s)" % [wait, due])
 	# Before the timer: waking the slots brings no new life.
 	slot.remaining = 0.0
 	for i: int in 30:

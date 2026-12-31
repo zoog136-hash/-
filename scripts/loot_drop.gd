@@ -125,9 +125,19 @@ static func build_catalog(items: Array) -> Dictionary:
 	return {"by_name":by_name, "equipment_by_grade":by_grade, "potions":potions, "l1j_monster_drops":overrides,
 		"twilight_coverage_equipment":coverage_equipment, "twilight_coverage_potions":coverage_potions, "crafting_drops":crafting_sources}
 
-static func _roll_equipment_grade(is_boss: bool, rng: RandomNumberGenerator) -> String:
+static func _roll_equipment_grade(is_boss: bool, rng: RandomNumberGenerator, chance: float = 1.0) -> String:
 	var rates: Dictionary = BOSS_EQUIPMENT_RATES if is_boss else NORMAL_EQUIPMENT_RATES
-	return equipment_grade_for_draw(rates, rng.randf())
+	return equipment_grade_for_draw(rates if chance == 1.0 else raised_rates(rates, chance), rng.randf())
+
+## One draw picks one grade, so the raised rates may not pass 100% together: then
+## all of them shrink alike and each grade keeps its share.
+static func raised_rates(rates: Dictionary, chance: float) -> Dictionary:
+	var total: float = 0.0
+	for grade: String in rates: total += float(rates[grade])
+	var factor: float = minf(chance, 1.0 / total) if total > 0.0 else chance
+	var raised: Dictionary = {}
+	for grade: String in rates: raised[grade] = float(rates[grade]) * factor
+	return raised
 
 static func equipment_grade_for_draw(rates: Dictionary, roll: float) -> String:
 	# A pure draw adapter permits exact boundary regression tests, including
@@ -346,7 +356,7 @@ static func _pick_material(monster_name: String, is_boss: bool, catalog: Diction
 	return ""
 
 
-static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "", monster_identity: Dictionary = {}, map_id: Variant = "", source_weights: Dictionary = {}, quest_eligibility: Dictionary = {}) -> Array[Dictionary]:
+static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "", monster_identity: Dictionary = {}, map_id: Variant = "", source_weights: Dictionary = {}, quest_eligibility: Dictionary = {}, chance: float = 1.0) -> Array[Dictionary]:
 	# Preserve the prior base508 seventh-argument API and current map/weights API.
 	if map_id is Dictionary:
 		if not quest_eligibility.is_empty():return []
@@ -363,8 +373,8 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 			return groups
 		# Developer drop-source UI observes all admitted killed NPCs, even
 		# when no chance passes. Retain that evidence behavior in dev builds.
-		if BUILD_FLAGS.developer_ui(): return roll_patch523(provider.call(), is_boss, rng)
-		return roll_patch523_lazy(provider, is_boss, rng)
+		if BUILD_FLAGS.developer_ui(): return roll_patch523(provider.call(), is_boss, rng, chance)
+		return roll_patch523_lazy(provider, is_boss, rng, chance)
 	# No TWILIGHT-own drop path (user principle 2026-12-08 "원본대로, 자체
 	# 데이터 경로 없음"): a monster without an original 523 drop identity
 	# drops nothing. Removed here: the pre-November tables (potion roll with
@@ -378,46 +388,49 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 	# name key again.
 	return []
 
-static func roll_patch523(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	return _roll_patch523(groups, Callable(), is_boss, rng)
+## `chance` multiplies every roll's chance (monsters/dungeon_boss_rules523.gd).
+static func roll_patch523(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator, chance: float = 1.0) -> Array[Dictionary]:
+	return _roll_patch523(groups, Callable(), is_boss, rng, chance)
 
 ## Resolves once on the first actual pick (even if the result is empty).
 ## Never move RNG draws ahead of a pick: selecting advances the same RNG.
-static func roll_patch523_lazy(provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	return _roll_patch523({}, provider, is_boss, rng)
+static func roll_patch523_lazy(provider: Callable, is_boss: bool, rng: RandomNumberGenerator, chance: float = 1.0) -> Array[Dictionary]:
+	return _roll_patch523({}, provider, is_boss, rng, chance)
 
-static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	if not is_boss: return _roll_patch523_once(groups, provider, false, rng)
+static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator, chance: float = 1.0) -> Array[Dictionary]:
+	if not is_boss: return _roll_patch523_once(groups, provider, false, rng, chance)
 	# Boss deaths always read their candidates (rare; no RNG is consumed).
 	if provider.is_valid(): groups = provider.call()
 	var all: Array[Dictionary] = []
 	for _pass: int in range(BOSS_DROP_PASSES):
-		all.append_array(_roll_patch523_once(groups, Callable(), true, rng))
-		if all.size() >= MAX_BOSS_DROP_ITEMS: break
-	return all.slice(0, MAX_BOSS_DROP_ITEMS)
+		all.append_array(_roll_patch523_once(groups, Callable(), true, rng, chance))
+		# With a higher chance the limit of ten would take back what it gives: the
+		# certain rolls come first and the rare grades of a later pass were cut.
+		if chance == 1.0 and all.size() >= MAX_BOSS_DROP_ITEMS: break
+	return all.slice(0, MAX_BOSS_DROP_ITEMS) if chance == 1.0 else all
 
-static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
+static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator, chance: float = 1.0) -> Array[Dictionary]:
 	# Same host chances for potion/gear/currency rolls. No name fallback, extra
 	# chance for duplicate source rows or inferred currency.
 	# Retain the old draws for other rewards. Actual crafting materials
 	# move to their own rolls, with the same grade table and count as gear.
 	var earned: Array[Dictionary] = []
 	var potion_rate: float = BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
-	if rng.randf() < potion_rate:
+	if rng.randf() < potion_rate * chance:
 		if provider.is_valid():
 			groups = provider.call()
 			provider = Callable()
 		var potion: Dictionary = PATCH523_DROPS.pick(groups, "potion", "", rng)
 		if not potion.is_empty(): earned.append(potion)
 	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
-		var grade: String = _roll_equipment_grade(is_boss, rng)
+		var grade: String = _roll_equipment_grade(is_boss, rng, chance)
 		if grade.is_empty(): continue
 		if provider.is_valid():
 			groups = provider.call()
 			provider = Callable()
 		var equipment: Dictionary = PATCH523_DROPS.pick(groups, "equipment", grade, rng)
 		if not equipment.is_empty(): earned.append(equipment)
-	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
+	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE) * chance:
 		if provider.is_valid():
 			groups = provider.call()
 			provider = Callable()
@@ -426,7 +439,7 @@ static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss:
 	var material_position: int = earned.size()
 	# Same additional currency chance and plain configured-row quantity=1 as
 	# currency_drops.gd. Membership is explicit; no global currency fallback.
-	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
+	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE) * chance:
 		if provider.is_valid():
 			groups = provider.call()
 			provider = Callable()
@@ -437,7 +450,7 @@ static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss:
 	var material_rng := RandomNumberGenerator.new()
 	material_rng.seed = rng.state ^ 0x6042C4AA3B12D947
 	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
-		var grade: String = _roll_equipment_grade(is_boss,material_rng)
+		var grade: String = _roll_equipment_grade(is_boss, material_rng, chance)
 		if grade.is_empty(): continue
 		if provider.is_valid():
 			groups = provider.call()

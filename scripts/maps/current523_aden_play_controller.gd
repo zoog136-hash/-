@@ -1263,11 +1263,14 @@ func _arrived(world: Node) -> void:
 	EVENT_PICTURES.arrive(world)
 	_boss_hours.call_deferred()
 
-## A Land whose bosses all keep weekly hours says so to who comes outside them.
+## A Land whose bosses all keep weekly hours says so to who comes outside them;
+## one whose bosses are all beaten, when they are back (dungeon_boss_rules523).
+const DUNGEON_BOSS=preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 func _boss_hours() -> void:
 	var world: Node=_world()
 	if not active or _source_field==null or not is_instance_valid(world) or world.get("hud")==null: return
 	var words: String=SOURCE_SPAWNS.boss_hours(_source_field.data.get("monster_spawn",[]),int(Time.get_unix_time_from_system()))
+	if words.is_empty() and is_instance_valid(world.field_population): words=DUNGEON_BOSS.return_words(str(_source_field.data.map_id),_source_field.data.get("monster_spawn",[]),world.field_population.boss_director,Time.get_unix_time_from_system())
 	if words.is_empty(): return
 	world.hud.show_message(words)
 	world.hud.append_log(words)

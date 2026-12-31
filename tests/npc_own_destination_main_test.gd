@@ -344,7 +344,11 @@ func by_stair(stair: Array) -> void:
 	await process_frame
 	evidence.append(["portal %d"%int(portal.ID),stair[0],here(),str(walked.get("reason","")).left(200)])
 	if int(stair[2])==47513:
-		var hours: String=SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON)
-		check(hours=="이곳의 보스는 일요일 16:00~17:00에 나타납니다." and SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON+4*3600).is_empty(),"its bosses' hours: "+hours)
-		if not SPAWNS.boss_hours(world.field_map.data.monster_spawn,int(Time.get_unix_time_from_system())).is_empty(): check(world.hud.message_label.text==hours,"told on arrival: "+world.hud.message_label.text)
+		# User decision 2026-12-31: these bosses keep the Monday and Thursday of the
+		# 월드 던전 (dungeon_boss_rules523) instead of their Sunday hour.
+		var bosses: Array=world.field_map.data.monster_spawn.filter(func(region: Dictionary) -> bool:return region.mode=="boss")
+		check(bosses.size()>=3 and SPAWNS.boss_hours(bosses,SUNDAY_NOON).is_empty() and bosses.all(func(region: Dictionary) -> bool:return region.has("respawn_moments") and not region.has("source_open_windows")),"its bosses stand at any hour")
+		# The original hours of a boss that keeps them.
+		var kept: Array=[{"mode":"boss","source_open_windows":[[1,960,60]]}]
+		check(SPAWNS.boss_hours(kept,SUNDAY_NOON)=="이곳의 보스는 일요일 16:00~17:00에 나타납니다." and SPAWNS.boss_hours(kept,SUNDAY_NOON+4*3600).is_empty(),"weekly hours in words: "+SPAWNS.boss_hours(kept,SUNDAY_NOON))
 	check(walked.ok and here()==int(stair[2]),"the way from Land %d to %d is open: %s"%[stair[0],stair[2],str(walked.get("reason","")).left(200)])
