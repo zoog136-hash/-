@@ -68,6 +68,21 @@ class PackRunGateTest(unittest.TestCase):
         for name in (GATE.PLAN, GATE.FULL_RESULT):
             self.assertRegex(text, rf"(?m)^    name: \$\{{\{{ inputs\.checks && 'Partial pack [^']*' \|\| '{re.escape(name)}' \}}\}}$")
 
+    def test_a_skipped_slot_with_unevaluated_job_names_never_counts(self):
+        # The jobs GitHub listed for the skipped slot 51449133549: from
+        # 2026-12-22 on each such slot counted as a full run for the next one,
+        # so the daily run never started again.
+        listed = [{'name': 'Pack run gate', 'conclusion': 'success'},
+                  {'name': "inputs.checks && 'Partial pack run plan (일부)' || 'Pack run plan'", 'conclusion': 'skipped'},
+                  {'name': "${{ ((inputs.checks && 'Partial pack shard (일부)') || 'Pack shard') }} ${{ matrix.shard }}", 'conclusion': 'skipped'},
+                  {'name': "inputs.checks && 'Partial pack checks (일부, not the full pack run)' || 'Core with original 523 pack'", 'conclusion': 'skipped'}]
+        self.assertFalse(GATE.is_full({'event': 'schedule'}, listed))
+        self.assertFalse(GATE.succeeded(listed))
+        # The names above are the ones the workflow gives.
+        text = (ROOT / '.github/workflows/core-source523-pack.yml').read_text(encoding='utf-8')
+        for job in (listed[1], listed[3]):
+            self.assertIn('name: ${{ %s }}' % job['name'], text)
+
     def test_usage_trace_runs_only_its_plan_on_pull_requests(self):
         text = (ROOT / '.github/workflows/pack-usage-trace.yml').read_text().split('\njobs:\n', 1)[1]
         jobs = dict(re.findall(r'^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)', text, re.M | re.S))
