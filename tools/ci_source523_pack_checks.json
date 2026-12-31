@@ -627,6 +627,11 @@
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
   },
+  "dungeon_boss_rules523_main_test": {
+   "timeout": 900,
+   "args": ["--dungeon-boss-rules"],
+   "reason": "오만·신념의 탑 보스 체력 절반, 월드 던전 보스 드랍 4배와 월·목 05:00 재등장, 마스터 던전 보스 드랍 12배와 주 1회 재등장을 실제 Main과 원본 팩으로 확인한다."
+  },
   "clan_raid_weekly_main_test": {
    "timeout": 900,
    "args": ["--clan-raid-weekly"],

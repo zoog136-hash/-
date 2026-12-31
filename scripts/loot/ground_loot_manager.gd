@@ -28,6 +28,7 @@ static var _lifetime_memo: float = 0.0
 static var _lifetime_identity: Dictionary = {}
 const MIN_VISIBLE_MS: int = 850
 const OCCUPANCY_CELL: float = 64.0
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 const SEPARATION: float = 36.0
 ## Bag items put on the floor before this time (2026-12-01 00:00 KST) may have
 ## lain invisible (legacy-name items had no floor picture until the
@@ -63,7 +64,7 @@ static func hunt_diamond(record: Dictionary) -> bool:
 		and item.get("source") == "original_wallet" and item.get("source_currency_id") == CURRENCY.WALLET_CURRENCY_IDS[CURRENCY.DIAMOND] \
 		and item.get("source_intangible_id") == CURRENCY.WALLET_INTANGIBLE_IDS[CURRENCY.DIAMOND] and item.get("hunt_reward") == true \
 		and not record.has("physical_item") and not record.get("player_dropped",false) and not str(record.get("hunt_batch","")).is_empty() \
-		and (amount is int or amount is float) and amount >= 1 and amount <= 10 and amount == int(amount)
+		and (amount is int or amount is float) and amount >= 1 and amount <= 10*DUNGEON_BOSS.max_quantity() and amount == int(amount)
 
 static func _native_stack_record(record: Dictionary) -> bool:
 	var physical: Variant=record.get("physical_item",{})
@@ -156,6 +157,28 @@ func spawn(item_name: String, origin: Vector2, quantity: int = 1, batch: String 
 	# immediately paired stage and commit. Never skip the revalidation on
 	# externally staged records (inventory transfer can save before publish).
 	return _commit_spawn(staged) if not staged.is_empty() else null
+
+## One of many like the one just spawned (a boss with several times the drops):
+## it is owned by the floor and saved from now on, its picture follows within the
+## next frames, LATE_VIEWS a frame. A map entry shows all of them at once.
+const LATE_VIEWS: int = 2
+var _late: Array[String] = []
+func spawn_later(item_name: String, origin: Vector2, batch: String, metadata: Dictionary) -> void:
+	var record: Dictionary = stage_spawn(item_name, origin, 1, batch, metadata)
+	if record.is_empty(): return
+	records[record.id] = record
+	_index_record(record)
+	revision += 1
+	_late.append(str(record.id))
+
+func _show_late() -> void:
+	var shown: int = 0
+	while shown < LATE_VIEWS and not _late.is_empty():
+		var id: String = _late.pop_front()
+		if not records.has(id) or views.has(id) or str(records[id].map_id) != current_map: continue
+		_create_view(records[id])
+		revision += 1
+		shown += 1
 
 func stage_spawn(item_name: String, origin: Vector2, quantity: int = 1, batch: String = "", metadata: Dictionary = {}) -> Dictionary:
 	var item: Dictionary = metadata["item_record"] if metadata.has("item_record") else item_record(item_name)
@@ -473,6 +496,7 @@ func clear_map(map_id: String) -> void:
 		if str(records[id]["map_id"]) == map_id: _remove(id)
 
 func tick(delta: float) -> void:
+	if not _late.is_empty(): _show_late()
 	expiry_timer += delta
 	if expiry_timer >= 0.5:
 		expiry_timer = 0.0
