@@ -15,6 +15,7 @@ func run(suite) -> void:
 	revenge()
 	revenge_rolls()
 	revenge_auto()
+	undead()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 ## The slowest of the slows on the target, in percent of its speed.
@@ -338,3 +339,28 @@ func revenge_auto() -> void:
 	t.check(t.skills.strikes_now(t.record(REVENGE)), "the strike is open again for what is left of its 5 s")
 	world.selected_monster = null
 	world.quickslots = slots
+
+## 다크 언데드 34982: half of the attacks (BuffClass 77062) run node 116354 -> 88712,
+## which lays BuffClass 54232; not again before 116354's CastDelay.
+func undead() -> void:
+	t.arrange(["다크 언데드"], "양손검")
+	var enemy = at(Vector2(64, 0))
+	enemy.magic_resistance = 500
+	var status = t.skills.status
+	var attack: Dictionary = {"attack_type":"melee", "by_spell":false, "main_target":true}
+	var laid: int = 0
+	var rounds: int = 2000
+	var kept: Array = []
+	for i: int in rounds:
+		status.clear()
+		t.world.skill_cooldowns.clear()
+		t.skills.approx_attack_spells(enemy, attack)
+		if modifier(enemy, "source_mr_decrease_pct") <= 0.0: continue
+		laid += 1
+		if kept.is_empty():
+			kept = [modifier(enemy, "source_move_decrease_pct"), modifier(enemy, "source_stun_resistance"), status.magic_resist_change(enemy), float(t.world.skill_cooldowns.get("invoke_spell:116354", 0.0))]
+			enemy.magic_resistance = 100
+			kept.append(status.magic_resist_change(enemy))
+			enemy.magic_resistance = 500
+	t.check(kept == [buff_value(54232, "MoveSpeedDecrease"), -5.0, -500.0 * buff_value(54232, "MagicResistDecreasePercent") / 100.0, 2.0, -60.0], "54232: slow 35 %%, stun resistance, MR -20 %% (at least 60), reuse: %s" % [kept])
+	near_rate(laid, rounds, 0.5 * minf(value(88712, "SpellHitProbabilityBase") / 1000000.0 + 0.03 * float(t.world.level - enemy.monster_level), 0.8), "다크 언데드")

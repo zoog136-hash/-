@@ -250,6 +250,14 @@ func modifier(target: Node, key: String) -> float:
 		return 0.0
 	return float(entry.get("values", {}).get(key, 0))
 
+## What the debuffs take from or give to the target's MR: the flat rows, then
+## MagicResistDecreasePercent of its own MR, at least MagicResistDecreaseMinimum
+## (다크 언데드 54232), as skill_service._ac_decrease does with AC.
+func magic_resist_change(target: TwilightMonster) -> float:
+	var change: float = modifier(target, "mr")
+	var percent: float = modifier(target, "source_mr_decrease_pct")
+	return change - maxf(floorf(float(target.magic_resistance) * percent / 100.0), modifier(target, "source_mr_decrease_min")) if percent > 0.0 else change
+
 func damage_after_reduction(amount: int, target: Node, pierce_fraction: float = 0.0, flat_ignore: int = 0) -> int:
 	return maxi(1,int(round(float(amount)-effective_reduction(target,pierce_fraction,flat_ignore))))
 

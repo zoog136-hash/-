@@ -11,10 +11,9 @@ const WEAPONS := {"요정":"활", "총사":"라이플", "투사":"체인소드",
 ## (gunner_spells523_main_test stages()), 트리플 애로우, 오버 히트 (melee weapons) and
 ## 데스 리퍼 below, 스태틱 필드 and 카운터 리벤지(다크로드) in picked().
 const ELSEWHERE: Array[int] = [17274, 17504, 17424, 38071, 350, 64043, 62744, 69581, 35032]
-## Cards whose stage has no reader in this game yet (reported, not hidden): 다크 언데드
-## and 쉐도우 쇼크 (public estimates), 차징 스턴 (there is no charging). The test fails
-## when one starts to work, too.
-const NOT_YET: Array[int] = [34982, 6283, 65961]
+## Cards whose stage has no reader in this game yet (reported, not hidden): 차징 스턴
+## (there is no charging). The test fails when one starts to work, too.
+const NOT_YET: Array[int] = [65961]
 ## Text of a card -> [catalog.stat key, sign].
 const STATS := {"AC -":["def", 1], "근거리 명중 +":["meleeHit", 1], "근거리 대미지 +":["meleeDamage", 1], "원거리 회피력 +":["er", 1], "최대 HP +":["hp", 1], "Max HP +":["hp", 1], "최대 MP +":["mp", 1],
 	"Max MP +":["mp", 1], "PVP 대미지 리덕션 +":["pvpDamageReduction", 1], "PVE 대미지 리덕션 +":["pveDamageReduction", 1], "CON +":["con", 1], "MR +":["mr", 1], "공격 속도 +":["attackSpeed", 1],
@@ -166,6 +165,10 @@ func picked() -> void:
 		["뇌신", ["스태틱 필드"], "창", 69581, func() -> Array:
 			var progression = skills.progression
 			return progression.RECOVERY.values(progression.RULES.node_for(progression.spec(record("스태틱 필드")).graph, 107963), "SpellDamageBase", "Value"), [123.0], [146.0]],
+		["암흑기사", ["다크 언데드"], "양손검", 34982, func() -> Array: return [skills.invokes.of("spell")[0].nodes[0].hit_chance, skills.invokes.of("spell")[0].nodes[0].modifiers.get("mr", 0.0)], [0.5, 0.0], [0.55, -30.0]],
+		["다크엘프", ["쉐도우 쇼크"], "이도류", 6283, func() -> Array:
+			var stun: Dictionary = skills.invokes.of("spell")[0].nodes[-1]
+			return [stun.status_chance_base, stun.resist_ignore, stun.modifiers.ac], [1.25, 7.0, 10.0], [1.3, 13.0, 25.0]],
 		["마검사", ["라이프 서클", "라이프 서클(에이스)"], "한손검", 96022, func() -> Array: return [int(resolved("라이프 서클").heal)], [20], [23]],
 		["암흑기사", ["카운터 리벤지", "카운터 리벤지(다크로드)"], "양손검", 35032, func() -> Array:
 			skills._open_stage(record("카운터 리벤지"), 88902, [], false, 5.0)

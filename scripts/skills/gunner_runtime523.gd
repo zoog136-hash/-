@@ -282,7 +282,7 @@ func _chance(row: Dictionary, target: TwilightMonster) -> float:
 	if int(row.by_level) == 1:
 		raw += service.Status.level_bonus({"status_level_step":float(row.mr) / 100.0}, target, world) * 1000000.0
 	else:
-		var resistance: float = float(world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(service.status.modifier(target, "mr")))))
+		var resistance: float = float(world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(service.status.magic_resist_change(target)))))
 		raw -= resistance * float(row.mr) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))
 	return clampf(raw, float(row.min), float(row.max) if int(row.max) > 0 else 1000000.0) / 1000000.0
 

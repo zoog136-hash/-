@@ -673,7 +673,8 @@ const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],
 	"AttackedMeleeMagicDamageScaleForArmorBreak":["source_magic_attack_taken_pct",1,0.0001],
 	"DamageReductionPercent":["source_reduction_pct",3,0.0001],"DamageReductionDecreasePercent":["source_reduction_decrease_pct",3,0.0001],
 	"MoveSpeedDecrease":["source_move_decrease_pct",3,0.0001],"CannotSee":["source_cannot_see",20,1.0],
-	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0]}
+	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0],
+	"MagicResistDecreasePercent":["source_mr_decrease_pct",3,0.0001],"MagicResistDecreaseMinimum":["source_mr_decrease_min",1,1.0]}
 ## SpecialResistanceType ID -> the host's status name (status_service).
 const RESISTANCE_KINDS := {1:"ice", 4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"fear", 22:"poison", 41:"silence"}
 ## Kinds the host monsters have a resistance value for.
@@ -851,6 +852,7 @@ static func _control_kind(flags: Dictionary) -> String:
 ## selects original sprites).
 func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {}) -> Dictionary:
 	spell_id = int(swap.get(spell_id, spell_id))
+	spell_id = int(NODE_EFFECTS.get(spell_id, spell_id))
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
 	if int(row.get("SpellCompositionNode",0)) != 0 or int(row.get("SpellCategoryID",0)) == 371: return {"reason":"%d 조건 노드" % spell_id}
@@ -1334,6 +1336,11 @@ const MULTIPLE_SPELLS: Dictionary = {11:[44292, 44302]}
 ## 67054 "(공포 효과)", which its copy 42941 runs by NextSpellClassID.
 const NODE_STATUS_SPELLS: Dictionary = {37921:67054}
 
+## The spell a composition node of an invoked spell runs, where the tables hold
+## no node: 다크 언데드 116354 "#Node" -> 88712 "#효과", whose stage rows name the
+## skill's own card (SpellLevelFrom 34982). 추정: the names and that link say so.
+const NODE_EFFECTS: Dictionary = {116354:88712}
+
 ## The spells a MultipleSpellGroup row fires one after another, [] without one.
 func strike_spells(spell_id: int) -> Array:
 	return MULTIPLE_SPELLS.get(_spell_value(spell_id, "MultipleSpellGroup"), [])
@@ -1568,6 +1575,9 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 				var invoke := _approx_invoke(target, value, level) if not policy.get("invokes",{}).get("own_path",{}).has(owner_id) else {"reason":"발동을 따로 실행"}
 				if invoke.has("reason"): ignored[str(invoke.reason)] = int(ignored.get(str(invoke.reason),0)) + 1
 				else:
+					if invoke.has("every"):
+						for count: Dictionary in buff.bonuses:
+							if str(count.type.Name) == "MaxStackAttackCountForInvokeAttackCountSpell": invoke["every"] = int(count.bonus.Value)
 					if off: invoke["toggle_off"] = true
 					invokes.append(invoke)
 				continue
