@@ -2019,14 +2019,15 @@ func _apply_cast_rules(record: Dictionary, spell_id: int, swap: Dictionary = {})
 
 ## RemoveSelectedBySpell ("적 타겟팅 해제"): a cast of this spell makes everyone who
 ## is after the caster let go. Its own row, or the row of a spell its bundle runs
-## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 is a condition node: both
-## spells it picks from, 105411 and 105451, have the row.
+## on the caster (이머전시 케어 57952 -> 57972). 대시 17514 and 대시(트루퍼)
+## 105751 are condition nodes: the spells they pick from, 105411 and 105451,
+## have the row.
 ## So does a buff with StopActionByTargetting (쉐도우 하이딩 "NPC 타겟팅 즉시 해제",
 ## 앱솔루트 배리어, 할루시네이션 77112).
 func _stops_pursuers(buff_id: int) -> bool:
 	return buff_data(buff_id).get("bonuses",[]).any(func(entry: Dictionary) -> bool:
 		return str(entry.type.get("Name","")) == "StopActionByTargetting" and int(entry.link.get("MinSpellLevel",0)) == 0 and int(entry.bonus.get("Value",0)) == 1)
-const LETS_GO_NODES: Dictionary = {17514:105411}
+const LETS_GO_NODES: Dictionary = {17514:105411, 105751:105451}
 var _lets_go: Dictionary = {}
 var _lets_go_generation: int = -1
 func lets_go(spell_id: int, depth: int = 2) -> bool:

@@ -1015,7 +1015,7 @@ func _forward_cast(skill: Dictionary) -> Dictionary:
 	var forward: Dictionary = skill.duplicate(true)
 	if int(row.get("ID", 0)) != int(skill.get("approx_transform", {}).get("to_spell", skill.get("source523", {}).get("spell_id", 0))):
 		source523.replace_cast(forward, spell_id, catalog.spell_swaps(), str(world.job_class))
-	forward.merge({"mode":"attack", "shape":"single", "reference_dash":true, "reference_dash_only":true, "dash_distance":float(row.get("CastRange", 0)) * 32.0}, true)
+	forward.merge({"cast_spell523":spell_id, "mode":"attack", "shape":"single", "reference_dash":true, "reference_dash_only":true, "dash_distance":float(row.get("CastRange", 0)) * 32.0}, true)
 	return forward
 
 ## ---- Follow-up stages (연계) -------------------------------------------
@@ -1031,7 +1031,7 @@ var stages: Dictionary = {}
 
 func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
-	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or not stage.has("mark") and stage.signature != catalog._projection_signature(): return {}
 	# Without its buff the slot is the buff's again (AUTO keeps 카운터 리벤지 up).
 	if stage.has("buff") and not world.active_skill_buffs.has(stage.buff): return {}
 	return stage.skill
@@ -1085,8 +1085,13 @@ func _open_change(skill: Dictionary, success: bool) -> void:
 
 ## 다크 디멘션 57004: SaveLocation keeps where the dash began for 5 s, and its
 ## change spell 89262 (TargetSpellPositioning) goes back there, free, once.
+## 추정: a death, a load or a class change drops the mark without resetting the
+## reuse (no row tells).
 const MARK_RETURN: String = "mark_return523"
 func _goes_back(spell: int) -> bool: return catalog.source523._spell_value(spell, "TargetSpellPositioning") == 1
+## Coordinates belong to one ground: every portal and stair lays a new field,
+## all of them "aden_world".
+func _ground() -> Array: return [str(world.active_map_id), world.field_map.get_instance_id() if world.field_map != null else 0]
 func _leave_mark(skill: Dictionary, origin: Vector2) -> void:
 	var change: Array = skill.get("stages523", {}).get("success", [])
 	if change.is_empty() or not _goes_back(int(change[0])): return
@@ -1097,13 +1102,13 @@ func _leave_mark(skill: Dictionary, origin: Vector2) -> void:
 	next.merge({"mode":MARK_RETURN, "mp":0, "hp":0, "items":{}, "stage_spell523":int(change[0]),
 		"range":float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("CastRange", 0)) * 32.0}, true)
 	stages[id] = {"skill":next, "left":float(catalog.source523._spell_value(cast, "SaveLocation")), "warm":catalog.source523.stage_warm_up(int(change[0])),
-		"signature":catalog._projection_signature(), "by_hand":true, "mark":origin, "map":str(world.active_map_id),
+		"by_hand":true, "mark":origin, "map":_ground(),
 		"resets":catalog.source523._spell_value(cast, "ResetMainSpellCooltimeIfLinkedSpellNotUsed") == 1}
 
 func _return_to_mark(skill: Dictionary) -> bool:
 	var stage: Dictionary = stages[str(skill.id)]
 	var refusal: String = ""
-	if stage.map != str(world.active_map_id): refusal = "공허의 표식이 이 지역에 없습니다"
+	if stage.map != _ground(): refusal = "공허의 표식이 이 지역에 없습니다"
 	elif world.player.is_held(): refusal = "이동 불가 상태에서는 돌아갈 수 없습니다"
 	elif world.player.global_position.distance_to(stage.mark) > float(skill.range): refusal = "공허의 표식이 너무 멉니다"
 	if not refusal.is_empty():
@@ -1145,6 +1150,7 @@ func cast_mark(skill: Dictionary) -> String:
 ## one that replaces it.
 func _cast_spell(skill: Dictionary) -> int:
 	if skill.has("stage_spell523"): return int(skill.stage_spell523)
+	if skill.has("cast_spell523"): return int(skill.cast_spell523) # without a target
 	var own: int = int(catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("ID", 0))
 	return int(catalog.spell_swaps().get(own, own))
 
