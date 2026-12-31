@@ -541,7 +541,7 @@ func _index_bag() -> void:
 		if locks and (world._item_locked(key, str(uid)) or world._item_locked(key)): continue
 		if not stack and not REFINE.plain_entry(entry): continue
 		if not _bag.has(id): _bag[id] = []
-		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":int(entry.get("level", 0)) if _int(entry.get("level", 0)) else -1,"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
+		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":_held_enchant(entry),"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
 	# 이름만 있는 수량 (old saves, grants without a drop proof): an original
 	# stack kept as a plain bag count under its exact " · 원본#ID" key. The
 	# cheap index counts it; registering proves and adopts it (_plain_stock).
@@ -558,6 +558,12 @@ func _index_bag() -> void:
 	for id: int in COINS.COIN_WALLETS:
 		var coins: int = _coins(id)
 		if coins > 0: _bag[id] = [{"uid":"","stack":true,"enchant":0,"bless":1,"amount":coins,"equipped":false,"plain":true}]
+
+## An enhanced token that cannot be worn (쿠작의 두건) keeps its rank beside
+## its receipt; its level stays 0.
+static func _held_enchant(entry: Dictionary) -> int:
+	var level: Variant = entry.get(STACK.TOKEN_RANK if entry.has(STACK.RECEIPT) else "level", 0)
+	return int(level) if _int(level) else -1
 
 ## The wallet count of an original coin item that is held as a coin wallet
 ## (patch523_item_inventory.COIN_WALLETS), 0 for any other item.
@@ -600,8 +606,7 @@ func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "", c
 		for entry: Dictionary in _bag.get(int(option.item_class_id), []):
 			if not uid.is_empty() and entry.uid!=uid:continue
 			if bool(entry.equipped) or int(entry.bless) != int(option.bless): continue
-			if not bool(entry.stack) and int(entry.enchant) != int(option.enchant): continue
-			if bool(entry.stack) and int(option.enchant) != 0: continue
+			if int(entry.enchant) != int(option.enchant): continue
 			total += int(entry.amount)
 		if total >= 1: return option
 	return {}
@@ -653,17 +658,21 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 			continue
 		equipment.append(info)
 		if equipment.size() == need: return {"ok":true,"kind":"equipment","items":equipment,"option":option}
-	if int(option.enchant) == 0:
+	if int(option.enchant) == 0 or id in STACK.TOKEN_IDS:
 		var stacks: Array = []
 		var total: int = 0
 		for stack: Dictionary in REFINE.stacks_of(world, id, expected_uid).stacks:
 			if int(stack.owned.record.get("source_bless_raw", 1)) != int(option.bless): continue
+			var rank: int = _held_enchant(world.item_instances[stack.uid])
+			if rank != int(option.enchant):
+				_add_reason(reasons, "강화 수치가 다릅니다 (+%d)" % rank)
+				continue
 			stacks.append(stack)
 			total += int(stack.owned.remaining)
 		if total >= need: return {"ok":true,"kind":"stack","requests":REFINE._debit_requests(stacks, need),"option":option}
 		# The rest from a plain bag count of the same item: adopted as a
 		# receipted stack (same count, nothing granted) when registering.
-		var plain: Dictionary = _plain_stock(id) if expected_uid.is_empty() and int(option.bless) == 1 else {}
+		var plain: Dictionary = _plain_stock(id) if expected_uid.is_empty() and int(option.bless) == 1 and int(option.enchant) == 0 else {}
 		if not plain.is_empty():
 			var receipted: int = total
 			total += int(plain.amount)
@@ -818,8 +827,9 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	busy = true
 	var overrides: Dictionary = {}
 	var physical: Array = []
+	var ranked: bool = offer.kind == "stack" and int(offer.option.enchant) > 0
 	if offer.kind == "stack":
-		var debit: Dictionary = STACK.stage_debit(world, offer.requests)
+		var debit: Dictionary = STACK.stage_debit(world, offer.requests, false, ranked)
 		if not debit.get("ok", false):
 			busy = false
 			return _fail(str(debit.get("reason", debit.get("error", "재료 차감 준비 실패"))), "debit")
@@ -857,7 +867,7 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 		next.partial[cid][card_id] = entry
 	next.revision = int(next.revision) + 1
 	overrides[SAVE_KEY] = next
-	if world._save_game(true, overrides) != OK:
+	if (STACK.sealed_delete_save(world, overrides, "collection_register") if ranked else world._save_game(true, overrides)) != OK:
 		busy = false
 		return _fail("저장 실패 · 아이템과 컬렉션은 그대로입니다", "save")
 	world.inventory = overrides.inventory
