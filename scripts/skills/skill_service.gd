@@ -46,6 +46,7 @@ const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
+const SIEGE = preload("res://scripts/siege523/castle_rules.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
 ## The original pictures of running states (stun, sleep, auras).
@@ -731,6 +732,9 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
 			if announce: world._skill_zone_blocked(true)
 			return false
+	if _siege_refuses(str(base.get("id", ""))):
+		if announce: world.hud.show_message(SIEGE.text.callv(SIEGE.NO_SIEGE_SPELL))
+		return false
 	var reason := ""
 	if world.halphas_star.combat.frozen(world.player) or not world.halphas_star.combat.charge.is_empty():reason="자체 동빙 또는 차징 중"
 	elif spell_move.busy(): reason = "원본 이동 효과 진행 중"
@@ -764,6 +768,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		world.skill_cooldowns[str(skill.id) + ":missing"] = 30.0
 		original_procs.tell("%s · %s" % [skill.name, reason])
 	return reason.is_empty()
+
+## CannotUseSiegeZone: a new cast of these skills is refused on the ground of a
+## siege that runs. The skill's own row decides for its upgrades and stages too;
+## what other skills only set off keeps working (docs/skills/IMPLEMENTATION.md).
+## Asked at a press and for an AUTO candidate only; away from a siege it ends at
+## the castles' own state.
+func _siege_refuses(id: String) -> bool:
+	var users: Variant = world.get("ai_users")
+	return users is Object and users.has_method("on_siege_ground") and users.siege_running() \
+		and SIEGE.refuses_spell(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))) and users.on_siege_ground()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.

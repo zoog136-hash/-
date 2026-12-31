@@ -180,6 +180,8 @@ CHECKS = [
     ('dungeon_card_list_main_test', []),
     # 기란 성·아덴 성 공성전; the calendar runs without the original pack.
     ('castle_sieges523_main_test', []),
+    # CannotUseSiegeZone of every skill on the three siege grounds; needs the original pack.
+    ('siege_spell_ban_main_test', []),
     ('boss_route_main_test', []),
     ('boss_change_target_main_test', []),
     ('original_second_form_main_test', []),
@@ -3081,6 +3083,7 @@ def main():
                       'domination_stone_restart_main_test':'DOMINATION_STONE_RESTART_RESULT',
                       'dungeon_card_list_main_test':'DUNGEON_CARD_LIST_RESULT',
                       'castle_sieges523_main_test':'CASTLE_SIEGES_RESULT',
+                      'siege_spell_ban_main_test':'SIEGE_SPELL_BAN_RESULT',
                       'boss_route_main_test':'BOSS_ROUTE_RESULT',
                       'boss_change_target_main_test':'BOSS_CHANGE_TARGET_RESULT',
                       'original_second_form_main_test':'ORIGINAL_SECOND_FORM_RESULT',
