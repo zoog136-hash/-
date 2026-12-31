@@ -51,6 +51,9 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	FRAME_HITCH.start()
+	# Set softly: an update can run beside the APK's earlier boot log.
+	var boot_log: Script = BOOT_LOG
+	boot_log.set("memory_listener", MEMORY_MAP.note_heap)
 	REPORT.ensure(get_tree())
 	# Priority orders this process group only; deferred work, physics and
 	# other groups are not bounded by this marker. Keep the child on re-entry.
@@ -147,8 +150,15 @@ func _process(_delta: float) -> void:
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
 		fields.merge(MEMORY_MAP.take_slow(), true)
-		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0)
+		# Only for the heartbeat that writes a sample's row.
+		var counts: Dictionary = fields.merged({"tex_mb": int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576,
+			"save_kb": save_kb(host)}) if MEMORY_MAP._task >= 0 else {}
+		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0, "/proc/self/smaps", counts)
 		if not memory.is_empty(): BOOT_LOG.mark("memory_map", memory)
+		MEMORY_MAP.KEPT_DATA.step()
+		# The heap's change since the last heartbeat goes to the window opened in it.
+		var opened: String = REPORT.UI_ACTIONS.take_window()
+		MEMORY_MAP.note_heap("window." + opened if not opened.is_empty() else "play." + map_id)
 		var marked: String = BOOT_LOG.mark("alive", fields)
 		var report_fields: Dictionary = fields
 		if host != null and host.has_method("critical_report_rows"):
@@ -157,8 +167,16 @@ func _process(_delta: float) -> void:
 		REPORT.sample(report_fields, marked)
 		BANDS.close_window(BOOT_LOG.marked_number(marked, "majflt"), OS.get_name() == "Android")
 		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
+		MEMORY_MAP.note_available(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
+
+## The save's size, 0 before the first save: get_size() logs an engine error for
+## a file that is not there.
+static func save_kb(host: Object) -> int:
+	if host == null or not host.has_method("save_path"): return 0
+	var path: String = str(host.save_path())
+	return maxi(FileAccess.get_size(path), 0) / 1024 if FileAccess.file_exists(path) else 0
 
 ## What holds memory, so the next loading screen can name it (MB, counts).
 static func alive_fields(map_id: String) -> Dictionary:

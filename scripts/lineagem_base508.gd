@@ -52,7 +52,8 @@ static func _index_cards(value: Dictionary) -> void:
 ## variants). Share every equal sub-value once (shared_values.gd): records,
 ## _by_id and every lookup still return values equal to the built ones, and
 ## record identity (_by_id[id] is the catalog row) is unchanged. Card records
-## are read-only to callers; apply_catalog hands the world deep copies.
+## are read-only to callers; apply_catalog hands the world its own rows over the
+## same values.
 const SHARED = preload("res://scripts/resources/shared_values.gd")
 static func _share_values(value: Dictionary) -> void:
 	var pool: Dictionary = {}
@@ -121,7 +122,9 @@ static func apply_catalog(existing: Dictionary) -> Dictionary:
 	# numeric catalog again. (The former deep copy of the replaced legacy rows,
 	# "_legacy_collectibles_before_base508", had no reader and is not made.)
 	for category: String in ["변신","마법인형","성물"]:
-		result[category] = data.get("catalog",{}).get(category,[]).duplicate(true)
+		# Each row is the world's own; what it holds (bonus, deck and class rows)
+		# is the verified row's, which nobody writes to.
+		result[category] = data.get("catalog",{}).get(category,[]).map(func(record: Dictionary) -> Dictionary: return record.duplicate(false))
 	result.erase("_legacy_collectibles_before_base508")
 	result["_current523_card_input"] = {"available":not data.is_empty(),"problem":current_card_problem,"source_definition_archive":data.get("source_definition_archive",{})}
 	return result

@@ -55,8 +55,9 @@ static func range_pixels(skill: Dictionary) -> float:
 
 ## Cast by hand only (coordinator decision 2026-12-25): each use or second takes
 ## materials, and the original rows have IsAuto false. 도펠겡어 킹 67191 and its
-## ON 88912, 4 흑마법 결정체 a second; 매직 미러 41641, 12 명예 코인 a cast.
-const HAND_ONLY: Dictionary = {"lmref_c2b46040b8bfe1f1":"도펠겡어 킹", "lmref_8a6f583a9b442edd":"매직 미러"}
+## ON 88912, 4 흑마법 결정체 a second; 매직 미러 41641, 12 명예 코인 a cast;
+## 마나 드레인 348, HP and a 마력의 돌 for a 20 % chance (2026-12-30).
+const HAND_ONLY: Dictionary = {"lmref_c2b46040b8bfe1f1":"도펠겡어 킹", "lmref_8a6f583a9b442edd":"매직 미러", "lmref_ce6d154d862b4a64":"마나 드레인"}
 
 static func hand_only(skill: Dictionary) -> bool: return HAND_ONLY.has(str(skill.get("id", "")))
 

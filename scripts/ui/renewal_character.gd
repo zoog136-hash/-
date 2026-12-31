@@ -16,8 +16,8 @@ var gear_icons: Dictionary = {}
 var gear_badges: Dictionary = {}
 var equipment_caption: Label
 ## Third page, left and right column.
-const THIRD_PAGE_SLOTS = [["domination_stone","relic_item","ring3","bracelet2"],["fishing_rod","rune2","ring4","bracelet_bm"]]
-const EXTRA_SLOTS = [["pants","하의"],["shoulder","견갑"],["earring1","귀걸이 I"],["earring2","귀걸이 II"],["seal1","인장 I"],["seal2","인장 II"],["gaiters","각반"],["bracelet","팔찌"],["bracelet2","팔찌 II"],["bracelet_bm","유료 팔찌"],["ring3","반지 III"],["ring4","반지 IV"],["badge","휘장"],["crystal","수정"],["catalyst","카탈리스트"],["rune","룬"],["rune2","룬 II"],["domination_stone","지배석"],["relic_item","유물"],["fishing_rod","낚싯대"]]
+const THIRD_PAGE_SLOTS = [["domination_stone","relic_item","ring3","bracelet2"],["rune2","ring4","bracelet_bm"]]
+const EXTRA_SLOTS = [["pants","하의"],["shoulder","견갑"],["earring1","귀걸이 I"],["earring2","귀걸이 II"],["seal1","인장 I"],["seal2","인장 II"],["gaiters","각반"],["bracelet","팔찌"],["bracelet2","팔찌 II"],["bracelet_bm","유료 팔찌"],["ring3","반지 III"],["ring4","반지 IV"],["badge","휘장"],["crystal","수정"],["catalyst","카탈리스트"],["rune","룬"],["rune2","룬 II"],["domination_stone","지배석"],["relic_item","유물"]]
 var equipment_page_index: int = 0
 var character_tabs: Control
 var empty_slot_art: Dictionary={}

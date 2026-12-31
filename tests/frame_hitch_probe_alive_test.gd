@@ -36,6 +36,24 @@ func owned_rows() -> void:
 	var kept: Dictionary = REPORT_SESSION.clean_snapshot({"last_sample":{"bag_rows":2, "use_rows":3, "journal_rows":4}}).last_sample
 	check(kept == {"bag_rows":2, "use_rows":3, "journal_rows":4}, "the phone report keeps the row counts: " + str(kept))
 
+class Saver extends RefCounted:
+	var path: String = ""
+	func save_path() -> String: return path
+
+## A character without a save yet: 0, and no engine error in the log (the check
+## runner refuses every ERROR line).
+func save_size() -> void:
+	var saver := Saver.new()
+	saver.path = "user://frame_hitch_probe_alive_no_save.json"
+	DirAccess.remove_absolute(saver.path)
+	check(PROBE.save_kb(saver) == 0 and PROBE.save_kb(null) == 0 and PROBE.save_kb(RefCounted.new()) == 0, "no save yet is 0 KB")
+	saver.path = "user://frame_hitch_probe_alive_save.json"
+	var file := FileAccess.open(saver.path, FileAccess.WRITE)
+	file.store_string("x".repeat(5000))
+	file.close()
+	check(PROBE.save_kb(saver) == 4, "a save's size in KB: %d" % PROBE.save_kb(saver))
+	DirAccess.remove_absolute(saver.path)
+
 func _initialize() -> void:
 	var fields: Dictionary = PROBE.alive_fields("aden_world")
 	check(fields.get("map") == "aden_world", "the heartbeat names the map")
@@ -50,6 +68,7 @@ func _initialize() -> void:
 	check(PROBE.world_fields(stub).is_empty(), "a world without a field or renderer adds nothing")
 	stub.free()
 	owned_rows()
+	save_size()
 	check(fields.has("objects"), "the heartbeat counts objects")
 	check(PROBE.frame_cap(20000, false, 0) == PROBE.IDLE_FPS, "no touch for 15 s and no auto hunting: idle frame cap")
 	check(PROBE.frame_cap(20000, true, 0) == PROBE.ACTIVE_FPS, "auto hunting keeps the full frame cap")

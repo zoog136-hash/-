@@ -33,12 +33,9 @@ const EXCLUDED_TERRITORY_TAGS: Array[String] = ["[QUEST]", "[퀘스트]", "[메�
 ## siege, party-escort, gatekeeper and companion actors.
 const NON_HUNT_CATEGORIES: Array[String] = ["Citizen", "Guard", "Slime", "SiegeNpc", "PartyNpc", "PartyImportantNpc", "LastavardGateKeeper", "Companion"]
 
-## Lands whose monsters are the stages of one encounter: [알비노] 암흑룡의
-## 실험실 and 상급 실험실. The tables put the control devices, three 암흑룡,
-## three "최종보스" on one cell and three bonus bosses there, but not the order
-## or which one comes. Spawning them all at once is not that encounter, so
-## they stay out with this reason until it is built.
-const STAGED_ENCOUNTER_LANDS: Array[int] = [48942, 48952]
+## [알비노] 암흑룡의 실험실 and 상급 실험실, whose monsters are the stages of one
+## encounter: only those of ALBINO_LAB stand there, in its order.
+const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
 
 ## Existing boss timer rule: "aden_world" for Aden, "other_maps" elsewhere.
 static func boss_respawn_seconds(land_id: int) -> float:
@@ -396,7 +393,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 	for relation: Dictionary in catalog.shard.spawn_relations:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
-		var reason: String = "staged_encounter" if STAGED_ENCOUNTER_LANDS.has(int(catalog.land.get("ID", -1))) else _excluded_territory(territory)
+		var reason: String = _excluded_territory(territory)
 		var schedule: Dictionary = {}
 		if reason.is_empty() and catalog.has_spawn_hold(pack_id):
 			schedule = weekly_schedule(catalog, pack_id)
@@ -418,6 +415,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
 					if not _enemy(categories, npc): continue
 					if siege_only(npc): continue
+					if ALBINO_LAB.is_lab(int(catalog.land.get("ID", -1))) and not ALBINO_LAB.plays(int(catalog.land.ID), int(view.NpcClassID)): continue
 					# 진 기르타스 comes out of 기르타스, not beside him.
 					if FORMS.RAID_FORMS.values().has(int(view.NpcClassID)): continue
 					var sprite: int = int(npc.get("Sprite", -1))
@@ -498,6 +496,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					# never lets a monster return while the player hunts there.
 					region.hotspot = hotspot.key
 					region.respawn_on_screen = true
+			if ALBINO_LAB.is_lab(int(catalog.land.get("ID", -1))): ALBINO_LAB.stage(int(catalog.land.ID), npc_id, region)
 			if not schedule.is_empty():
 				region.source_open_windows = schedule.windows.duplicate(true)
 				region.source_naturally_disappear = bool(schedule.disappear)

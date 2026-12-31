@@ -103,19 +103,19 @@ func passive() -> void:
 	# HP and MP recover above half the weight. A suite whose bag weighs nothing
 	# gets the game's weights back for this case.
 	var bag: Script = load(LIGHT_BAG) if FileAccess.file_exists(LIGHT_BAG) else null
-	# The 82 % rule of its own change reads this skill itself.
+	# The 83 % rule of its own change reads this skill itself.
 	var limit: Script = load(WEIGHT_RULE) if FileAccess.file_exists(WEIGHT_RULE) else null
 	if bag != null: bag.weigh(world)
 	arrange("광전사", "도끼", [])
 	world.inventory["인장석"] = 1000000
 	check(REGEN.stopped(world) and REGEN.paid(world, 10, 0, false) == 0 and REGEN.paid(world, 10, 0, true) == 0, "half the weight stops the recovery")
-	check(limit == null or not limit.attacks_freely(world), "and 82 % the attacks")
+	check(limit == null or not limit.attacks_freely(world), "and 83 % the attacks")
 	catalog.learned[WAVE] = 1
 	catalog.revision += 1
 	world._invalidate_equipment_static()
 	check(REGEN.stopped(world) and REGEN.paid(world, 10, 0, false) == 10 and REGEN.paid(world, 10, 0, true) == 10, "헤라클레스 keeps all of it, HP too: %s" % [[REGEN.paid(world, 10, 0, false), REGEN.paid(world, 10, 0, true)]])
 	check(int(buff_bonuses(89372, "AttackAbleOverWeight")[0].Value) == 1 and (limit == null or limit.attacks_freely(world)), "attacks at any weight")
-	evidence["82 % rule present"] = limit != null
+	evidence["83 % rule present"] = limit != null
 	if bag != null: bag.apply(world)
 
 func switching() -> void:

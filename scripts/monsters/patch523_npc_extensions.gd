@@ -11,6 +11,7 @@ var poison_interval: float = 1.0
 var heal_target: int = 0
 const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const FORCED_FORM = preload("res://scripts/monsters/forced_form523.gd")
 ## 기란 감옥 1-4층, the only original NpcBuff Lands with a counter barrier
 ## (LandAttribute 154063/154073/154083/154053 -> BuffClass 62333): 20% of the
 ## direct hits on the monsters there do nothing (user decision 2026-12-25). The
@@ -90,15 +91,40 @@ func handles(spell: Dictionary) -> bool:
 	var category: int = int(spell.get("SpellCategoryID",0))
 	var kind: int = int(spell.get("TargetKindID",0))
 	if int(spell.get("TargettingTypeID",0)) not in [1,2]: return false
+	if category == 2 and not transform_spec(spell).is_empty(): return true
 	if category == 2: return (ROWS.SELF_KINDS.has(kind) or ROWS.ALLY_KINDS.has(kind)) and service.attack_rows.duration(id).x > 0 and not service.attack_rows.values("SpellBonus",id,"BuffClassID","BuffClassID").is_empty()
 	if category == 4: return not heal_spec(spell).is_empty()
 	return category == 3 and ROWS.HOSTILE_KINDS.has(kind)
+
+## {BuffClass ID: values} of a spell that turns the player into another form.
+func transform_spec(spell: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	if int(spell.get("SpellCategoryID",0)) != 2 or int(spell.get("TargettingTypeID",0)) != 2 or not ROWS.HOSTILE_KINDS.has(int(spell.get("TargetKindID",0))): return out
+	var id: int = int(spell.get("ID",0))
+	if service.attack_rows.duration(id).x <= 0: return out
+	for value: Variant in service.attack_rows.values("SpellBonus",id,"BuffClassID","BuffClassID"):
+		var form: Dictionary = FORCED_FORM.values(service.attack_rows,int(value))
+		if form.is_empty(): return {}
+		out[int(value)] = form
+	return out
+
+## Whether the spell is aimed at the player, not at the caster or its allies.
+func harmful(spell: Dictionary) -> bool:
+	return int(spell.get("SpellCategoryID",0)) == 3 or not transform_spec(spell).is_empty()
 
 func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool:
 	var id: int = int(spell.ID)
 	if not already_paid and not can_pay(actor,spell): return false
 	var cost: int = int(spell.get("MPCost",0))
 	if cost > 0 and not already_paid: actor.mp -= cost # Explicit host policy: once at validated release.
+	var forms: Dictionary = transform_spec(spell)
+	if not forms.is_empty():
+		# No chance row: it lands as the monster's other spells do.
+		if not service.world._roll_monster_hit(actor,"magic") or service.countered(spell): return false
+		var turned: bool = false
+		for buff: int in forms: turned = service.apply_player_buff(buff,service.attack_rows.duration(id).x,service.buff_values(buff).merged(forms[buff])) or turned
+		last_event = {"kind":"transform","spell":id,"applied":turned}
+		return turned
 	if int(spell.SpellCategoryID) == 2:
 		var changed: bool = false
 		for ally: Node in _allies(actor,spell):

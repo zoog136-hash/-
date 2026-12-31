@@ -11,24 +11,28 @@ extends RefCounted
 ## left out; rows limited to another service region/world (ServerLimitSetID
 ## without a KR world 1 row) are "다른 서버 전용" and left out; the Level 96
 ## 증표 collections stay with growth96 (scripts/progression/growth96_source.gd)
-## so nothing is listed or applied twice. ExpireDateTimeID (기간 컬렉션) has no
-## deadline in TWILIGHT (TWILIGHT 근사, like the crafting policy).
+## so nothing is listed or applied twice.
+## 기간제 (user decision 2026-12-31 "이벤트 기간제 컬랙도 없에"): a row with an
+## ExpireDateTimeID is not listed and takes no new item. It stays in `order`,
+## so a completed one keeps its effect and saved progress is kept as it was (the
+## same way as a collection with a retired material). The IsEvent rows without
+## an end (리니지M 1주년 …) are permanent in the original and stay listed.
 ## Nothing here reads or writes a save; the reader is the verified original
 ## definition archive (current523_definition_rows) or a test fixture.
 const COMMON_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BAKE_NAME: String = "item_book523_collections"
 const BAKE_CODE: Array[String] = ["res://scripts/collections/item_book523_source.gd", "res://scripts/loot/retired_enhancement_items523.gd",
-	"res://scripts/loot/item_label_exclusions523.gd", "res://scripts/quests/retired_quest_items523.gd", "res://scripts/loot/item_period_aliases523.gd"]
+	"res://scripts/loot/item_label_exclusions523.gd", "res://scripts/quests/retired_quest_items523.gd", "res://scripts/loot/item_period_aliases523.gd","res://scripts/content523/angling_removed523.gd"]
 ## MainTabType -> the ItemBook_All tab button (ItemBookCollectionMainTabType).
 const TAB_BUTTONS: Dictionary = {"UnIdentified":"Btn_UnIdentified","Identified":"Btn_Identified","Dungeon":"Btn_Dungeon","Event":"Btn_Event","Level":"Btn_Level","Alchemy":"Btn_Alchemy"}
 const EXCLUDED_TABS: Array[String] = ["Clan"]
 const GROWTH96_LEVEL: int = 96
 const REGION: String = "KR"
 const WORLD_NO: int = 1
-const APPROX_NO_DEADLINE: String = "기간 컬렉션 · 기한 없음 (TWILIGHT 근사)"
 const TABLES: Array[String] = ["ItemBookCollection","ItemBookCollectionMainTabType","ItemBookCardForCollection","ItemBookCardForItem","ItemBookItem","ItemBookCollectionSlot","ItemBookCollectionSlotBonus"]
 
 ## Reads the verified original archive (the shared definition reader).
@@ -177,7 +181,7 @@ func _build() -> bool:
 			"grade_id":int(raw.get("GradeID", 0)),"priority":int(raw.get("DisplayPriority", 0)),"level":int(raw.get("Level", 0)),
 			"event":bool(raw.get("IsEvent", false)),"alchemy":bool(raw.get("Alchemy", false)),"recommend":bool(raw.get("IsRecommend", false)),
 			"cards":cards,"effect_links":lines,"effects":[],"approximations":[]}
-		if int(raw.get("ExpireDateTimeID", 0)) != 0: row.approximations.append(APPROX_NO_DEADLINE)
+		if ended(raw): row["registration_cards"] = []
 		for card: Dictionary in cards: card_owner[str(card.id)] = cid
 		collections[cid] = row
 		listed.append(row)
@@ -187,7 +191,7 @@ func _build() -> bool:
 		return int(a.id) < int(b.id))
 	for row: Dictionary in listed:
 		order.append(str(row.id))
-		var cards: Array = _registration_cards(row.cards)
+		var cards: Array = row.registration_cards if row.has("registration_cards") else _registration_cards(row.cards)
 		if not is_same(cards,row.cards): row["registration_cards"]=cards
 		if not cards.is_empty(): active_order.append(str(row.id))
 	if order.is_empty():
@@ -236,6 +240,19 @@ func registration(cid: String) -> Dictionary:
 	if not row.has("registration_cards"):return row
 	var cards: Array = row.registration_cards
 	return row.merged({"cards":cards},true) if not cards.is_empty() else {}
+
+## The collections that are not listed: a period one of the original table, and
+## the ones only fishing could fill (angling_removed523.gd).
+static func ended(raw: Dictionary) -> bool:
+	return int(raw.get("ExpireDateTimeID", 0)) != 0 or int(raw.get("ID", 0)) in FISHING.COLLECTION_IDS
+
+## True when a collection still takes this ItemBookItem row, read without
+## loading the whole book (the bag's item detail may be the first to ask).
+static func takes(book_item_id: int) -> bool:
+	for link: Dictionary in COMMON_SOURCE.related("ItemBookCardForItem", "ItemBookItemID", book_item_id):
+		for member: Dictionary in COMMON_SOURCE.related("ItemBookCardForCollection", "ItemBookCardID", int(link.ItemBookCardID)):
+			if not ended(COMMON_SOURCE.row("ItemBookCollection", int(member.ItemBookCollectionID))): return true
+	return false
 
 func tab_rows(tab_button: String) -> Array:
 	var found: Array = []

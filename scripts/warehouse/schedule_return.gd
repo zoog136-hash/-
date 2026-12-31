@@ -578,7 +578,7 @@ func try_return(schedule: Dictionary) -> bool:
 	# used up (the host counts hunted time on the game calendar).
 	if feature(definitions,"time") and _time_left(definitions) == 0:
 		return _return(schedule,definitions,RETURN_TIME_EXPIRED)
-	# CancelByOverWeight: no attack or spell above the original weight limit.
+	# CancelByOverWeight: no attack or spell above the weight limit.
 	# With 자동 보관 / 자동 판매 on and something to store or sell, the run goes
 	# to town for it first (TWILIGHT; the original table has only the cancel).
 	if host.schedule_overweight(true):

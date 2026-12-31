@@ -115,7 +115,7 @@ func stat_changes() -> void:
 		world.item_appellation523._active = {"id": 5, "name": "시험 칭호", "priority": 1, "values": {"def": 4}}
 		world.item_appellation523._checked_ms = Time.get_ticks_msec() + 100000)
 	world.item_appellation523._checked_ms = -100000
-	# The weight moves no stat; the 82% limit reads the published weight.
+	# The weight moves no stat; the 83% limit reads the published weight.
 	publish("a bag above the weight limit", true, func(_staged: Dictionary, bag: Dictionary) -> void: bag["시험 재료"] = 90000000)
 	check(world.over_attack_weight(), "above the limit from the bag publish")
 	publish("and back", true, func(_staged: Dictionary, bag: Dictionary) -> void: bag["시험 재료"] = 4)

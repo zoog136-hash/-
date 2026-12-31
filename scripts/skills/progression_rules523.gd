@@ -35,6 +35,11 @@ static func node_for(graph: Dictionary, native_id: int) -> Dictionary:
 		if int(node.row.ID)==native_id:return node
 	return {}
 
+## How far an aura spell looks: its TargetAreaRadius (타운트 99231: 10 cells), else `fallback`.
+static func aura_radius(aura: Dictionary, fallback: float) -> float:
+	var cells: int=int(aura.get("row",{}).get("TargetAreaRadius",0))
+	return cells*48.0 if cells>0 else maxf(24,fallback)
+
 static func option_for(graph: Dictionary, native_id: int, kind: String) -> Dictionary:
 	for option: Dictionary in graph.get("invokes",[]):
 		if int(option.row.ID)==native_id and str(option.type.Name)==kind:return option.row
@@ -98,7 +103,7 @@ func spec_for(id: String, profile: Dictionary, denominator: float) -> Dictionary
 		elif kind=="aura":
 			var option:=option_for(graph,17541,"Aura_Spell")
 			if option.is_empty() or int(option.Param1)!=int(rule.effect_id):return {}
-			summary="ON: 도발 가능한 일반 몬스터 최대10개에 원본10초 도발 · 보스 제외는 TWILIGHT 정책 · 반경%.0fpx/갱신%.1f초(TWILIGHT 설정) · OFF로 중지 · 소모 없음" % [value(id,"radius"),maxf(.1,value(id,"interval"))]
+			summary="ON: 도발 가능한 일반 몬스터 최대10개에 원본10초 도발 · 보스 제외는 TWILIGHT 정책 · 반경%.0fpx · 갱신%.1f초(TWILIGHT 설정) · OFF로 중지 · 소모 없음" % [aura_radius(node_for(graph,int(rule.effect_id)),value(id,"radius")),maxf(.1,value(id,"interval"))]
 		elif kind=="static":
 			var option:=option_for(graph,19153,"Attack_Spell")
 			if option.is_empty() or int(option.Param1)!=107343 or bool(option.BySpellAttack):return {}

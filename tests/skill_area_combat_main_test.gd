@@ -29,7 +29,7 @@ class QuoteProbe extends TwilightOriginalSkillService:
 		return super.material_plan(skill)
 
 	# The fixture checks marker, target and payment order, not hit rolls. With
-	# the original 523 pack Meteor Strike reads the original hit chance (0.95)
+	# the original 523 pack an area spell reads the original hit chance (0.95)
 	# and the seeded roll misses the second actor, so a hit is fixed here.
 	func hit_chance(_skill: Dictionary, _target: TwilightMonster) -> float:
 		return chance
@@ -139,8 +139,8 @@ func run() -> void:
 	world.skill_global_cooldown = 0
 	world.rng.seed = 282026
 	var service: QuoteProbe = world.original_skills
-	var base: Dictionary = service.catalog.record_for("미티어 스트라이크")
-	if not check(not base.is_empty(), "the installed game catalog contains Meteor Strike"):
+	var base: Dictionary = service.catalog.record_for("파이어스톰")
+	if not check(not base.is_empty(), "the installed game catalog contains Fire Storm (47, an area around the caster)"):
 		world.queue_free()
 		finish({})
 		return
@@ -227,7 +227,7 @@ func run() -> void:
 	check(cancelled_id >= 0 and world.pending_attack.is_empty() and marker_effects.size() == 2,
 		"cancelled area windup cannot produce an impact")
 
-	for name: String in ["파이어 볼", "파이어스톰"]:
+	for name: String in ["파이어스톰"]:
 		clear_cooldown(world)
 		var row: Dictionary = service.catalog.record_for(name)
 		service.catalog.learned[str(row.id)] = 1
@@ -236,6 +236,14 @@ func run() -> void:
 		check(world._cast_job_skill(str(row.id)) and world.pending_attack.has("area_skill") and not world.pending_attack.has("target"),
 			name + " uses the same target-free registration")
 
+	# 파이어 볼 51 is cast at a target (TargettingType 2, 3 cells around it).
+	clear_cooldown(world)
+	var aimed: Dictionary = service.catalog.record_for("파이어 볼")
+	service.catalog.learned[str(aimed.id)] = 1
+	service.catalog.revision += 1
+	if bool(service.catalog.resolve(aimed).get("aimed523", false)):
+		before_mp = world.mp
+		check(not world._cast_job_skill(str(aimed.id)) and world.pending_attack.is_empty() and world.mp == before_mp, "파이어 볼 needs its target and costs nothing without one")
 	clear_cooldown(world)
 	var single: Dictionary = service.catalog.record_for("에너지 볼트")
 	service.catalog.learned[str(single.id)] = 1
@@ -330,7 +338,7 @@ func check_lethal_impact(world: TwilightWorld, base: Dictionary, origin: Vector2
 	world.selected_monster = null
 	world.quickslots = [{"kind":"skill", "id":str(base.id), "auto":false}]
 	world._on_quickslot_pressed(0)
-	if not check(world.pending_attack.has("area_skill"), "lethal test registers Meteor through the quickslot"): return
+	if not check(world.pending_attack.has("area_skill"), "lethal test registers Fire Storm through the quickslot"): return
 	var before_vitals: int = int(world.hud_publish_counts.vitals)
 	marker(world)
 	check(order == [first, second] and first.damage_hit_count == 1 and second.damage_hit_count == 1,

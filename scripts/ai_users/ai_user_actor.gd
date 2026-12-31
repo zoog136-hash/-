@@ -310,7 +310,15 @@ func drink_potion() -> bool:
 	if potions <= 0 or potion_cooldown > 0.0 or dead or source_equipment_modifier("source_cannot_use_item") > 0.0: return false
 	potions -= 1
 	potion_cooldown = float(STATE.rule("combat","potion_cooldown",1.6))
-	var heal: int = maxi(1, int(max_hp * float(STATE.rule("combat","potion_heal_ratio",0.25))))
+	var full: int = maxi(1, int(max_hp * float(STATE.rule("combat","potion_heal_ratio",0.25))))
+	# HPPotionDecreasePercent (1,000,000 = 100 %): what it takes beyond the whole
+	# potion is damage, as for a heal (skill_service.reference_npc_healing;
+	# 데스페라도 61471, 150 %: "회복량이 대미지로 치환").
+	var beyond: float = source_equipment_modifier("source_potion_heal_decrease_raw") / 1000000.0 - 1.0
+	if beyond > 0.0:
+		take_damage(maxi(1, int(full * beyond + 0.0001)), false, "skill_reversed_healing")
+		return true
+	var heal: int = source_option_healing(full, true)
 	hp = mini(max_hp, hp + heal)
 	hp_bar.value = hp
 	if is_instance_valid(world_controller) and world_controller.has_method("show_combat_number"):

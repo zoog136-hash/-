@@ -277,6 +277,9 @@
   "window_text_details_main_test": {
    "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
   },
+  "reconnect_vitals_main_test": {
+   "reason": "HP and MP above the base maximum survive a save and a new Main (a saved proc buff cut them before cards and collections were back) on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
@@ -380,6 +383,10 @@
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason": "Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
+  },
+  "shop_while_hunting_main_test": {
+   "args": [],
+   "reason": "Purchases and sales confirmed on the real Main after a potion was drunk, adena came in and a weight buff ended; needs the original merchant, its cart and the original weight scroll."
   },
   "toggle_skills_original_main_test": {
    "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
@@ -676,9 +683,29 @@
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 검색, 거르기, 교체 창, 가방에서 바로 등록하기를 확인한다."
   },
+  "crafted_item_uses_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 제작식으로 만든 장비를 터치로 혼돈의 연금·질서의 연금·용해·연마에 한 번씩 쓰고, 고른 물품과 비용만 한 번 빠지고 다시 불러와도 같은지 확인한다."
+  },
+  "angling_removed_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 낚싯대를 끼고 낚시터에서 저장한 옛 저장을 실제 Main에서 열어 낚싯대는 가방에, 캐릭터는 기란에 있는지, 낚시 제작식·상점·NPC·지도·컬렉션이 보이지 않는지 확인한다."
+  },
+  "angling_quests_main_test": {
+   "timeout": 900,
+   "reason": "원본 팩이 필요하다: 실제 Main의 원본 퀘스트 창에서 낚시 업적 30개를 차례로 받아 보상이 모두 지급·저장되고 받은 줄이 목록에서 빠지는지, 뱃지로 다음 엠블럼을 만들고 폴 카드를 쓸 수 있는지 확인한다."
+  },
+  "craft_collection_register_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 제작한 장비를 저장·재로드 뒤 가방에서 컬렉션에 한 번만 등록하고, 명예 코인 제작과 코인 칸을 확인한다."
+  },
   "original_item_book_effect_market_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
+  },
+  "island_stone_craft_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 과거의 말하는 섬 소환석 2종을 원본 확률의 실패와 성공으로 만들고, 저장·재로드 뒤에도 소환석으로 쓸 수 있는지 확인한다."
   },
   "field_status_board_main_test": {
    "timeout": 600,
@@ -962,6 +989,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "gender_change523_main_test": {
+   "reason": "원본 상점·성별 변경 창과 표가 필요합니다: 실제 터치로 상점에서 클래스 성별 변경을 사서 확인창을 거쳐 성별이 바뀌고, 다이아가 한 번만 빠지며, 저장이 실패하면 다이아와 성별이 모두 그대로이고, 다시 접속해도 유지되는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "timeout": 600,
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
   "auto_native_stacks523_main_test": {
    "reason": "몬스터가 떨어뜨린 원본 묶음과 장비가 자동 판매·자동 보관·정비·스케줄로 실제로 팔리고 보관되는지, 남길 수량·잠금·이전 수량이 섞인 묶음·저장 실패·재접속에서 수량과 영수증이 맞는지 원본 정의로 확인한다."
   },
@@ -1165,7 +1199,7 @@
    "reason": "사망·부활·경험치와 옛 저장 장비의 복구, 복구 슬롯, 523 장비를 잃지 않는 규칙을 실제 Main에서 확인"
   },
   "rules523_weight_main_test": {
-   "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
+   "reason": "무게 83% 초과(사용자 결정) 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
   },
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
@@ -1203,6 +1237,9 @@
   },
   "auto_target_behind_wall_main_test": {
    "reason": "AUTO가 벽 너머 5칸(돌아서 130칸) 몬스터보다 바로 칠 수 있는 몬스터를 먼저 잡고, 돌아가는 길에 나타난 몬스터로 한 번만 바꾸며, 아무도 없으면 돌아가는지 원본 지형의 실제 Main에서 요정·기사·마법사로 확인"
+  },
+  "magic_master_choice_main_test": {
+   "reason": "마법사 디버프 고르기는 원본 창(Nd_MagicMaster), 비용 표, 발동 표가 있어야 열 수 있다: 버튼, 미습득·적용중 표시, 50만·100만 아데나, 저장과 다시 읽기를 실제 Main에서 확인"
   },
   "auto_hunting523_main_ui_test": {
    "timeout": 600,

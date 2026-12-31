@@ -33,6 +33,7 @@ const PACKAGES = preload("res://scripts/shop/source523_cash_packages.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const CASH = preload("res://scripts/shop/source523_cash_market.gd")
+const GENDER_CHANGE = preload("res://scripts/characters/gender_change523.gd")
 const REMOVED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## Refusals that are the buyer's own original condition (a knight test
 ## character, no clan, no card, learned, the original daily count).
@@ -395,6 +396,14 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			window.set("last_purchase", {})
 			window.set("_moved", 0.0)
 			var asked: Dictionary = window.call("_buy", id)
+			if id == GENDER_CHANGE.PURCHASE:
+				# It has its own window (refused here: this Main plays no account
+				# character), never the keypad. gender_change523_main_test buys it
+				# there; no plain purchase may take its price.
+				if check(asked.get("gender_change") == false and not window.calculator.is_open() and not runtime.buy(id, 1).ok and wallet(world, binding) == paid_before, "%s goes to its own window and takes nothing here" % label):
+					evidence.rows = int(evidence.rows) + 1
+					evidence.ok = int(evidence.ok) + 1
+				continue
 			if not window.calculator.is_open() and str(asked.get("refused", "")) == REMOVED_ITEMS.REASON:
 				# 사용자 결정 2026-12-08 (docs/ITEMS523_REMOVAL.md, removed_items523):
 				# an offer holding a removed item is refused by every path. It
