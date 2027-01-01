@@ -4217,7 +4217,11 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
 		return
 	stage = FRAME_HITCH.detail_next("attack.target", stage)
-	if original_skills!=null and original_skills.progression.try_repeat(target):
+	# One shot asks for the worn items and the learned skills in many places.
+	_worn_hold_begin(true)
+	var repeated: bool = original_skills!=null and original_skills.progression.try_repeat(target)
+	_worn_hold_end(true)
+	if repeated:
 		FRAME_HITCH.detail("attack.repeat", stage)
 		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
 		auto_attack_timer=original_skills.progression.last_repeat_interval
@@ -10797,6 +10801,36 @@ func _try_publish_skill_material_hud() -> bool:
 		_publish_skill_material_hud(state)
 	return true
 
+## A shot of a repeat skill that took only `ammo`, arrows kept as a count: its
+## owner counted `before` right before. The bars, the arrows, their weight and the
+## slots that show their number change; the gear, the other rows of the bag, the
+## potion, the blessing and the switches do not. False: the caller publishes as
+## after any other cost.
+func publish_arrow_shot(ammo: String, before: int) -> bool:
+	if not arrow_shot_publish or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes or combinations.active_now() != _published_combination: return false
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	var state: Dictionary = hud.character_state
+	if not is_instance_valid(bag) or not bag.has_method("take_counted_arrows") or not hud.has_method("publish_counted_ammo") or hud.shows_bag_or_sheet(): return false
+	if state.get("weapon_ammo") != ammo or not state.has("carried_points") or not state.has("weapon_ammo_count"): return false
+	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
+	unconfirmed523.arrows_before = before
+	unconfirmed523.rebuild()
+	unconfirmed523.arrows_before = -1
+	if old_bonuses != unconfirmed523.totals:
+		unconfirmed523.totals = old_bonuses # For the caller's publish to see the change.
+		return false
+	if not bag.take_counted_arrows(ammo, before): return false
+	state.hp = hp
+	state.mp = mp
+	hud_publish_counts.items += 1
+	_refresh_combat_hud()
+	_refresh_ammo_counters(false)
+	hud.publish_counted_ammo(ammo, inventory)
+	return true
+
+## Test switch: false publishes the shot like any cost in materials.
+var arrow_shot_publish: bool = true
+
 func _publish_skill_material_hud(state: Dictionary) -> void:
 	_refresh_combat_hud()
 	_update_ain_hud()
@@ -16738,7 +16772,7 @@ func _consume_weapon_ammo() -> bool:
 	_refresh_ammo_counters()
 	return true
 
-func _refresh_ammo_counters() -> void:
+func _refresh_ammo_counters(potions: bool = true) -> void:
 	# Ordinary shots can alternate with skill casts. Keep the already
 	# displayed ammo key current without rebuilding the character sheet.
 	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
@@ -16755,6 +16789,7 @@ func _refresh_ammo_counters() -> void:
 			hud.character_state["inventory_weight"]=hud.character_state.current_weight
 			var bag: Variant=hud.get("lineage_inventory_ui")
 			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
+	if not potions: return
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:
