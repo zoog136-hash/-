@@ -739,7 +739,11 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		var paid: Dictionary=owner.call("consume_ammo",world,str(physical.inventory_key),int(physical.quantity),final_mp,null,false,{"hp_cost":int(skill.get("hp",0)),"legacy_spent":plan.spent.duplicate(true),"skill_id":str(skill.get("id","")),"material_requests":plan.get("physical_materials",[]).duplicate(true),"resolved_skill":skill.duplicate(true).merged({"mp":final_mp},true)})
 		if not paid.get("ok",false) or not paid.get("saved",false) or paid.get("consumed")!=physical.quantity:
 			world.hud.show_message(str(paid.get("reason","원문 스킬 탄약·비용 저장 연결 대기")));return false
-		world._refresh_ammo_counters();return true
+		world._refresh_ammo_counters()
+		if world.get("offline_reward") != null: world.offline_reward.add_shot(str(physical.inventory_key), int(physical.quantity))
+		return true
+	# The arrows or bullets in this bill, which the offline reward counts as shots.
+	var shot: String = world._current_ammo_name() if not plan.spent.is_empty() and world.get("offline_reward") != null else ""
 	var materials: Array = plan.get("physical_materials", [])
 	if not materials.is_empty():
 		var priced: Dictionary=skill.merged({"mp":final_mp},true)
@@ -747,11 +751,15 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		if not paid.get("ok",false) or not paid.get("saved",false):world.hud.show_message(str(paid.get("reason","원문 스킬 재료 저장 연결 대기")));return false
 		if changed is Dictionary and plan.spent.is_empty():
 			changed["native_material_only"] = not materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt"))
+		if plan.spent.has(shot): world.offline_reward.add_shot(shot, int(plan.spent[shot]))
 		return true
 	world.mp -= final_mp
 	world.hp -= int(skill.get("hp", 0))
+	var owned_before: int = int(world.get("ownership_revision")) if "ownership_revision" in world else -1
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
+	if plan.spent.is_empty() and owned_before >= 0 and world.has_method("keep_published_bag"): world.keep_published_bag(owned_before)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
+	if plan.spent.has(shot): world.offline_reward.add_shot(shot, int(plan.spent[shot]))
 	# Only this branch paid ordinary inventory counts. Never report a native
 	# or quest debit as a shop arrow, even if its display name matches.
 	if changed is Dictionary and skill.get("source523_repeated_attack",false):

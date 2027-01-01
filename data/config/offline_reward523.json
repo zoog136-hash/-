@@ -1,0 +1,10 @@
+{
+  "note": "오프라인 보상 규칙. 원본에 없는 이 게임의 기능이라 수치를 여기서만 바꾼다 (scripts/offline/offline_reward523.gd).",
+  "window_minutes": 10,
+  "minimum_hunt_seconds": 60,
+  "efficiency_percent": 50,
+  "minimum_away_minutes": 10,
+  "maximum_away_hours": 8,
+  "rare_grade_value": 4,
+  "rare_kills_maximum": 20000
+}

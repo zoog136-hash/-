@@ -62,9 +62,10 @@ func saved() -> Dictionary:
 	return disk if disk is Dictionary else {}
 
 ## Saved values as text. The two writes may fall on either side of a second:
-## the save's own clock mark (unconfirmed523 "latest_at") is not compared.
+## the save's own clock marks (unconfirmed523 "latest_at" and the time of the
+## offline reward's "mark") are not compared.
 func text(value: Variant) -> String:
-	return RegEx.create_from_string("\"latest_at\":[0-9.]+").sub(JSON.stringify(value, "", false, true), "\"latest_at\":0", true)
+	return RegEx.create_from_string("(\"latest_at\":|\"mark\":\\{\"at\":)[0-9.]+").sub(JSON.stringify(value, "", false, true), "${1}0", true)
 
 ## The payment as it was: a full copy of the bag, and a full copy as its seal.
 func whole_bag_payment() -> Error:

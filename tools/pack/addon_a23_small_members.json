@@ -1,0 +1,7 @@
+{
+ "comment": "Only what addon_a23_members.json adds to addon_a14_members.json, for the small add-on on top of an installed a14 (make-addon.yml with needs=a14). It is not enough without a14.",
+ "members": [
+  "ui_icons/complete_pack/originals/UI/FontImg/Font_Hud_Lv_Set.fnt",
+  "ui_icons/complete_pack/originals/UI/FontImg/Font_Hud_Lv_Set_0.png"
+ ]
+}

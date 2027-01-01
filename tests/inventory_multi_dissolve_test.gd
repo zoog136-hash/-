@@ -49,7 +49,7 @@ func _model() -> void:
 	check(picked[CHROME.DELETE_BUTTON] and not picked[CHROME.DELETE_MULTI], "a selected item shows the single Btn_Delete")
 	chrome._multi = true
 	var multi: Dictionary = chrome._mode_visibility("")
-	check(multi[CHROME.MULTI_CANCEL] and multi[CHROME.DISSOLVE_BUTTON] and not multi[CHROME.DELETE_MULTI] and not multi[CHROME.LOCK_BUTTON] and not multi[CHROME.SORT_BUTTON] and not multi[CHROME.MOVE_BUTTON] and not multi[CHROME.EXTENSION_BUTTON], "multi-select shows only Nd_Sub 취소/용해")
+	check(multi[CHROME.MULTI_CANCEL] and multi[CHROME.DISSOLVE_BUTTON] and not multi[CHROME.DELETE_MULTI] and not multi[CHROME.LOCK_BUTTON] and not multi[CHROME.SORT_BUTTON] and not multi[CHROME.MOVE_BUTTON] and not multi.has(CHROME.EXTENSION_BUTTON), "multi-select shows only Nd_Sub 취소/용해")
 	check(multi[CHROME.DISSOLVE_DISABLED] and not multi[CHROME.DISSOLVE_NORMAL], "용해 is disabled until something is checked")
 	chrome._checked.append("a@@@1")
 	check(chrome._mode_visibility("")[CHROME.DISSOLVE_NORMAL] and chrome.is_checked("a@@@1"), "a checked item enables 용해")

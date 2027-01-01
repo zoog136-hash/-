@@ -48,6 +48,8 @@ var _keypad: RefCounted
 var _search_editor: LineEdit
 var _rows: Array=[]
 var _filtered_rows: Array=[]
+## Collection id -> completed, as the list was ordered with (_listed_done).
+var _done: Dictionary={}
 var _records: Dictionary={}
 var _seen_new_rows: Dictionary={}
 
@@ -70,6 +72,7 @@ func open(parent: Node, category_name: String, identity: String="") -> Dictionar
 	category=category_name
 	_reset_collection_scroll()
 	focus=identity
+	_done.clear()
 	_records.clear()
 	return open_window(parent)
 
@@ -96,13 +99,22 @@ func _filtered() -> Array:
 		if not effect_key.is_empty() and not _has_effect(row,effect_keys):continue
 		if not query.is_empty() and not _matches(row,query):continue
 		result.append(row)
-	# 즐겨찾기 first, each group in its own order.
+	# The completed ones last (user request 2027-01-01), 즐겨찾기 first among
+	# the others and among them, each group in its own order.
 	var marked: Array[String]=bookmarks()
-	if marked.is_empty():return [] if state==4 else result
-	var first: Array=result.filter(func(row: Dictionary) -> bool:return marked.has(str(row.get("id",""))))
-	if state==4:return first
-	var rest: Array=result.filter(func(row: Dictionary) -> bool:return not marked.has(str(row.get("id",""))))
-	return first+rest
+	var groups: Array[Array]=[[],[],[],[]]
+	for row: Dictionary in result:
+		var liked: bool=marked.has(str(row.get("id","")))
+		if state==4 and not liked:continue
+		groups[(2 if _listed_done(row) else 0)+(0 if liked else 1)].append(row)
+	return groups[0]+groups[1]+groups[2]+groups[3]
+
+## Completed when the window opened or the grade was chosen: a collection that
+## completes meanwhile stays where it is.
+func _listed_done(row: Dictionary) -> bool:
+	if _done.is_empty():
+		for each: Dictionary in _rows:_done[str(each.get("id",""))]=bool(each.get("completed",false))
+	return _done.get_or_add(str(row.get("id","")),bool(row.get("completed",false)))
 
 ## The category's bookmarked collection ids.
 func bookmarks() -> Array[String]:
@@ -420,6 +432,7 @@ static func _value(value: float) -> String:
 func _select_grade(value: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	grade=value
+	_done.clear()
 	_reset_collection_scroll()
 	return _stage()
 

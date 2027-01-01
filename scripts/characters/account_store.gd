@@ -25,6 +25,7 @@ const SUMMON_SCROLL=preload("res://scripts/cards/native_secondary_summon_scroll.
 ## Proofs follow warehouse items. Sharing these journals does not share the
 ## resulting learned skill, permanent stat, quest, cooldown or active buff.
 const SHARED_PROOFS := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges"]
+const HUNT_RECORD=preload("res://scripts/offline/hunt_record523.gd")
 static var session: Dictionary = {}
 var path: String = DEFAULT_PATH
 var _hash: String = ""
@@ -632,6 +633,12 @@ func select_character(id: String) -> Dictionary:
 	for record: Dictionary in account.characters:
 		if record.id==id: selected=record
 	if selected.is_empty(): return fail("선택한 캐릭터가 없습니다.")
+	if account.get("selected","")!=id:
+		account.characters=account.characters.duplicate(false)
+		var index: int=account.characters.find(selected)
+		selected=selected.duplicate(false)
+		selected.state=HUNT_RECORD.without_mark(selected.state)
+		account.characters[index]=selected
 	var data: Dictionary=_project(account.shared,selected.state,true)
 	account.selected=id; account.revision=int(account.revision)+1
 	data[KEY]=account

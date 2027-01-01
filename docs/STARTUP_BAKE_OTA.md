@@ -251,6 +251,11 @@ the names whose contents differ: phones would compute those products
 themselves at the first start. Bake a new archive, or pass
 `--allow-older-seed` (also to `tools/android/reseal.sh`) to seal it anyway.
 
+A build that did not make a product the archive holds is refused as well, with
+its name: the proof would leave it out and phones would make it again. Seal
+again; for a product the commit no longer makes, pass `--retired NAME`.
+`--allow-older-seed` does not skip this check.
+
 The release may hold a base seed that phones already have, with its ZIPs
 unchanged and first, and then a ZIP of only the products that are new or whose
 contents changed. A later ZIP replaces the earlier contents of a name; the

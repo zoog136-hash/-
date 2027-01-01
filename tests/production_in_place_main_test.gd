@@ -48,6 +48,7 @@ func fresh_of(shown: Object,kept_order: bool) -> Object:
 	for name: String in shown._scrolls:fresh._scrolls[name].y=shown._scrolls[name].y
 	if kept_order:
 		fresh._order_key=fresh._order_inputs(w);fresh._order_ids.assign(shown._item_ids)
+	fresh._keeps_place=true # drawn at the same place of the list
 	fresh._stage()
 	return fresh
 
@@ -118,8 +119,15 @@ func exact(_archive: String) -> void:
 	var quote: Callable=w.production_preview_quote()
 	var unequal: Array=w.crafting.recipes.keys().filter(func(id: String) -> bool:return w.production_recipe_craftable(id,quote)!=bool(quote.call(id,1).get("ok",false)))
 	ck(w.crafting.recipes.size()>1000 and unequal.is_empty(),"%d recipes marked as quoted: %s" % [w.crafting.recipes.size(),str(unequal.slice(0,5))])
-	var asked: int=x.craftable_checks
-	x._select(x._item_ids[1]);x._set_category(categories[1]);x._set_category("")
+	# The marks are read again each minute (a period item may end): presses that
+	# ran over the change of a minute are measured once more.
+	var asked: int=0
+	for attempt: int in 2:
+		var minute: int=floori(Time.get_unix_time_from_system()/60.0)
+		x._select(x._item_ids[0])
+		asked=x.craftable_checks
+		x._select(x._item_ids[1]);x._set_category(categories[1]);x._set_category("")
+		if floori(Time.get_unix_time_from_system()/60.0)==minute:break
 	ck(x.craftable_checks==asked,"the same bag asks no mark again: %d" % (x.craftable_checks-asked))
 	same("before the bag changes")
 	w.inventory={};w.item_instances={};w._sync_item_instances()
@@ -131,4 +139,85 @@ func exact(_archive: String) -> void:
 	# The closed window comes back with the bag of now.
 	controller.close_production_window();w.gold=2000000000
 	controller.try_open_production_window(w);same("opened again",false)
+	scrolled_away(payable[0])
 	print("PRODUCTION_IN_PLACE_EVIDENCE ",JSON.stringify(evidence))
+
+## A finger moved the chosen recipe out of the list, then the bag changes (a
+## potion used, a pickup, the materials gone): held counts, marks and selection
+## are those of a window built new from the same state, and the list stays where
+## the finger left it, also for an amount and a star; choosing a recipe, a tab or
+## an order and opening the window bring the chosen one into view.
+func scrolled_away(id: String) -> void:
+	var x: Object=controller.production_window()
+	x._order_key=[];x._set_category("");x.select_recipe(id)
+	var recipe: Dictionary=w.crafting.recipes[id]
+	var all: Array=recipe.materials.map(func(row: Dictionary) -> Dictionary:return {"item_class_id":int(row.source_id),"amount":int(row.quantity)*3,"bless_raw":int(row.bless_code),"enchant":0})
+	for change: String in ["more","another item","all gone","back"]:
+		built=x._scene
+		var row: float=x._item_height()
+		var at: int=x._item_ids.find(id)
+		var far: float=-row*float(at+30 if at+50<x._item_ids.size() else at-30)
+		x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+		if not ck(not x._item_rows.has(at),change+": the chosen row is out of the list"):return
+		match change:
+			"more","back":SUPPLY.commit(w,all,{"kind":"qa_shop"})
+			"another item":w.inventory["체력 회복제"]=int(w.inventory.get("체력 회복제",0))+1
+			"all gone":w.inventory={};w.item_instances={}
+		w._sync_item_instances();w.mark_ownership_changed()
+		h.refresh_inventory(w.inventory)
+		x.refresh()
+		ck(x._scrolls.items.y==far and x._item_content.position.y==far,"%s: the list stays at %s: %s" % [change,far,x._scrolls.items.y])
+		var new_one: Object=fresh_of(x,true)
+		ck(x.selected()==id and new_one.selected()==id and x.last_result.quote_ok==new_one.last_result.quote_ok and x.last_result.quote_ok==(change!="all gone"),change+": the same recipe and answer")
+		new_one.close(false);new_one.discard_parked()
+		same("out of the list, "+change,true,true)
+	var far: float=x._scrolls.items.y
+	var place: Callable=func() -> bool:return x._scrolls.items.y==far and x._item_content.position.y==far
+	x._add_count(1);ck(place.call() and x._count==2,"an amount leaves the list: %s" % x._scrolls.items.y)
+	x._reset_count();ck(place.call(),"and its reset")
+	var starred: String=x._item_ids[x._item_rows.keys()[1]]
+	x._toggle_favorite(starred);ck(place.call(),"a star leaves the list")
+	x._toggle_favorite(starred)
+	# A 컬렉션 registration builds the window again (every row's mark).
+	var before: Node2D=x._scene
+	w.item_book523.state.revision+=1
+	x.refresh()
+	ck(x._scene!=before and place.call(),"built again, the list stays: %s" % x._scrolls.items.y)
+	w.item_book523.state.revision-=1
+	x.refresh();built=x._scene
+	same("built again out of the list",true,true)
+	var row: float=x._item_height()
+	var seen: Callable=func() -> bool:
+		var top: float=-row*float(x._item_ids.find(id))
+		return x._item_rows.has(x._item_ids.find(id)) and x._scrolls.items.y>=top-0.01 and x._scrolls.items.y<=top+x._item_size.y-row+0.01
+	x._toggle_ready_first();x._toggle_ready_first()
+	ck(seen.call(),"another order shows the chosen recipe")
+	x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+	x.select_recipe(id);ck(seen.call(),"choosing a recipe shows it")
+	x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+	controller.close_production_window();controller.try_open_production_window(w)
+	ck(x.selected()!=id or seen.call(),"opening the window shows it")
+	# A recipe chosen right after a stage that kept the place is shown: after a
+	# bag change, an amount, a star, and with the materials gone.
+	var away: Callable=func(from: String) -> void:
+		var at: int=x._item_ids.find(from)
+		var y: float=-row*float(at+30 if at+50<x._item_ids.size() else at-30)
+		x._scrolls.items.y=y;x._item_content.position.y=y;x._sync_item_rows()
+	for change: String in ["refresh","amount","star","empty bag"]:
+		x.select_recipe(id);away.call(id)
+		match change:
+			"refresh":x.refresh()
+			"amount":x._add_count(1)
+			"star":x._toggle_favorite(starred);x._toggle_favorite(starred)
+			"empty bag":w.inventory={};w.item_instances={};w._sync_item_instances();x.refresh()
+		ck(not seen.call() and not x._keeps_place,change+": kept its place, and only that stage")
+		x.select_recipe(id);ck(seen.call(),change+": then choosing the recipe shows it")
+	# An amount pressed during 제작 중 ends it first (its own refresh included).
+	SUPPLY.commit(w,all,{"kind":"qa_shop"});w._sync_item_instances();x.refresh()
+	x._craft_confirmed(1,id,1)
+	if ck(x.progress_active(),"제작 중"):
+		x.refresh();away.call(id)
+		var kept_y: float=x._scrolls.items.y
+		x._add_count(1)
+		ck(not x.progress_active() and x._scrolls.items.y==kept_y and x._item_content.position.y==kept_y,"an amount during 제작 중 leaves the list: %s -> %s" % [kept_y,x._scrolls.items.y])
+		x.select_recipe(id);ck(seen.call(),"and choosing the recipe then shows it")

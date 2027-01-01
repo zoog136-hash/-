@@ -124,6 +124,10 @@ func enter() -> Dictionary:
 		_layer=null
 		return _refuse(opened)
 	_window.released.connect(leave)
+	# The release of a finger that holds the stick would end in this screen and
+	# never reach it: let go now, or the character walks on.
+	var stick: Variant=hud().get("joystick")
+	if stick is Control and is_instance_valid(stick):stick.release_on_focus_loss()
 	_router=Router.new()
 	_started=Time.get_ticks_msec()
 	_tick=0.0

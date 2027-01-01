@@ -61,7 +61,10 @@ static func step(world: Object, budget_usec: int = BUDGET_USEC) -> bool:
 			if not (table is Dictionary or table is Array) or table.is_empty(): continue
 			if row[1]: _rows.append([table, _places(table), true])
 			else: _stack.append(table)
-	if _stack.is_empty() and _rows.is_empty() and not _add_land(): return false
+	if _stack.is_empty() and _rows.is_empty() and _equal.is_empty() and not _add_land():
+		# The last turn's budget can end with its last piece.
+		_names = {}
+		return false
 	var started: int = Time.get_ticks_usec()
 	while Time.get_ticks_usec() - started < budget_usec:
 		if not _rows.is_empty(): _share_row()

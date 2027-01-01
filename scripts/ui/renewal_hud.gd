@@ -871,8 +871,15 @@ func set_quickslot_count_state(entries: Array,inventory: Dictionary,buffs: Dicti
 	set_quickslot_state(entries,inventory,buffs,self_enabled)
 	_counted_quickslot_name=""
 
+## The owner's bag revision whose counts every slot shows. The bag is also
+## published without the slots (opening it), and a light publish draws one name.
+var quickslots_revision: int = -1
+
 func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool) -> void:
 	super.set_quickslot_state(entries,inventory,buffs,self_enabled)
+	if _counted_quickslot_name.is_empty():
+		var owner_revision: Variant = get_parent().get("ownership_revision") if get_parent() != null else null
+		quickslots_revision = owner_revision if owner_revision is int else -1
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_combat()
 	update_currency_balances(inventory)
 	# Main supplies its inventory here even on a fresh game without a save file.

@@ -204,6 +204,8 @@ func _filter() -> void:
 		for requirement: Dictionary in row.requirements:haystack+=" "+str(requirement.name)
 		if not needle.is_empty() and not haystack.to_lower().contains(needle):continue
 		filtered.append(row)
+	# The completed ones last, each group in its own order.
+	filtered=filtered.filter(func(row: Dictionary) -> bool:return not row.completed)+filtered.filter(func(row: Dictionary) -> bool:return row.completed)
 	for button: Button in grades:
 		var grade: String=str(button.get_meta("grade"));var count: int=0;var done: int=0
 		for row: Dictionary in rows:

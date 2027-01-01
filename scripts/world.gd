@@ -176,6 +176,9 @@ const CARD_SWAP523 = preload("res://scripts/cards/card_swap523.gd")
 ## TWILIGHT 근사: 획득 후 수명(Life) 장부, 지배 부적 소지 효과.
 const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
+## 오프라인 보상: the last ten minutes of AUTO hunting pay for the time away.
+const OFFLINE_REWARD = preload("res://scripts/offline/offline_reward523.gd")
+var offline_reward = OFFLINE_REWARD.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
 var item_book523 = ITEM_BOOK523.new()
@@ -1231,6 +1234,7 @@ func _process_frame(delta: float) -> void:
 	FRAME_HITCH.add("skills", buff_started)
 	step = FRAME_HITCH.detail_next("world.skills", step)
 	item_life523.tick(delta)
+	offline_reward.tick(delta)
 	item_invoke523.tick(delta)
 	dungeon_extras523.tick()
 	var hitch_7: int = FRAME_HITCH.now()
@@ -1512,6 +1516,7 @@ func _load_data() -> void:
 	item_appellation523.configure(self)
 	card_swap523.configure(self)
 	item_life523.configure(self)
+	offline_reward.configure(self)
 	item_book523.configure(self)
 	item_invoke523.configure(self)
 	equipment_buff523.configure(self)
@@ -2019,6 +2024,30 @@ func _has_recovery_effect(key: String) -> bool:
 	_refresh_equipment_effects()
 	return bool(equipment_effects.get(key,false))
 
+## ItemClass ID -> [worn record as it was read, its original recovery and drain].
+## Reading proves the record against its whole original description, and only the
+## last 64 of those are kept: once other items had been read, one change of a
+## buff described every worn item again in one frame.
+var _worn_passive_reads: Dictionary = {}
+var _worn_passive_generation: int = -1
+func _worn_passives(record: Dictionary) -> Dictionary:
+	const PASSIVE = preload("res://scripts/loot/patch523_passive_items.gd")
+	if not record.get("source_m_native_item",false): return PASSIVE.effects(record)
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _worn_passive_generation:
+		_worn_passive_generation = generation
+		_worn_passive_reads.clear()
+	var id: int = int(record.get("source_item_class_id",0))
+	var held: Variant = _worn_passive_reads.get(id)
+	if original_reads_kept and held is Array and held[0] == record: return held[1]
+	var read: Dictionary = PASSIVE.effects(record)
+	# An empty answer can also mean that the original could not be read.
+	if not read.is_empty() or not CURRENT523_DEFINITION_ROWS.verified_key().is_empty(): _worn_passive_reads[id] = [record.duplicate(true), read]
+	return read
+
+## Test switch: false reads the originals of worn items and potions again.
+var original_reads_kept: bool = true
+
 func _refresh_equipment_effects() -> void:
 	if not equipment_effects_dirty:return
 	equipment_effects_dirty=false
@@ -2029,7 +2058,7 @@ func _refresh_equipment_effects() -> void:
 	var source_mp_regeneration: int=0
 	var passive_npcs: Dictionary={}
 	for record: Dictionary in _all_equipped_records():
-		var effects: Dictionary = preload("res://scripts/loot/patch523_passive_items.gd").effects(record)
+		var effects: Dictionary = _worn_passives(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
 		var source_id: String=PATCH523_ENHANCE.item_id(record)
 		var source_mp: bool=patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id)
@@ -4246,7 +4275,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if native_ammo.get("handled",false):
 		if not native_ammo.get("ok",false) or not native_ammo.get("saved",false) or native_ammo.get("consumed")!=1:
 			hud.show_message(str(native_ammo.get("reason","원본 탄약 발사 연결 대기")));auto_attack_timer=1.0;return
-		native_ammo_bonus=int(native_ammo.damage_bonus);_refresh_ammo_counters()
+		native_ammo_bonus=int(native_ammo.damage_bonus);_refresh_ammo_counters();offline_reward.add_shot(shot_ammo,1)
 	elif not _consume_weapon_ammo():
 		auto_attack_timer = 1.0
 		return
@@ -4324,7 +4353,9 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
-	damage = _elemental_damage_to_monster(damage, _normal_attack_element(weapon, ordinary), target)
+	# A weapon's hit has no element of its own: an element enchant, 엘리멘탈 웨폰
+	# and worn options add their own element damage, and a resistance meets only
+	# that (user decision 2027-01-01, InvokeOption type 34 "속성 대미지").
 	damage += int(consumable_service.call("weapon_element_bonus", weapon, target))
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
@@ -5508,7 +5539,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var item_adena_rate: float = 1.0 + clampf(_equipped_numeric_sum("adena_drop_pct"), 0.0, 500.0) / 100.0
 	var map_rate: float = HUNT_EXPERIENCE.map_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.hunt_base_experience()+int(source_reward.get("experience",0)))
-	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(HUNT_EXPERIENCE.gained(source_experience * map_rate, _experience_multiplier(), exp_rate, _absolute_experience_bonus()))))
+	var ordinary_rate: float = _experience_multiplier()
+	var absolute_bonus: float = _absolute_experience_bonus()
+	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(HUNT_EXPERIENCE.gained(source_experience * map_rate, ordinary_rate, exp_rate, absolute_bonus))))
 	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
 	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
@@ -5541,6 +5574,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}), gained_adena > 0)
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
+	var paid_experience: float = source_experience * map_rate if gained_experience > 0 else 0.0
+	offline_reward.add_kill(monster, gained_experience, paid_experience * ordinary_rate, paid_experience * absolute_bonus, gained_adena, float(gained_adena) / maxf(adena_rate, 1.0), blessing_spent, can_drop_equipment)
 	var level_before: int = level
 	_check_level_up(false, not kill_publish_next_frame)
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
@@ -5735,6 +5770,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		mark_ownership_changed()
 		inventory[CURRENCY_DROP.DIAMOND] = int(inventory.get(CURRENCY_DROP.DIAMOND,0)) + int(claimed.quantity)
 		hud.update_currency_balances(inventory)
+		offline_reward.add_pickup(claimed)
 		_present_ground_pickup(drop, CURRENCY_DROP.DIAMOND, int(claimed.quantity))
 		return true
 	var phase: int=FRAME_HITCH.now()
@@ -5782,6 +5818,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
+	offline_reward.add_pickup(record)
 	phase=FRAME_HITCH.detail_next("loot.rec_dungeon",phase)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
 	phase=FRAME_HITCH.detail_next("loot.rec_unconfirmed",phase)
@@ -5907,6 +5944,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
+	var counted_before: int = _counted_bag_debit.get("before", -1)
 	if state is Dictionary:
 		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
 			"max_weight":capacity,
@@ -5926,12 +5964,15 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
 			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
+		_carry_shown_slots(counted_before)
+		if hud.has_method("_publish_active_buffs"): hud._publish_active_buffs(_combined_active_buffs()) # Their remaining time.
 		FRAME_HITCH.count("item.charge_hud_delta")
 	else:
 		if hud.has_method("set_quick_items"):
 			hud.call("set_quick_items", inventory)
 		if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
 			hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
+			_carry_shown_slots(counted_before)
 		elif hud.has_method("set_quickslot_state"):
 			# The ordinary path also publishes the bag's new inventory model.
 			hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
@@ -6127,6 +6168,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
 		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+	offline_reward.note_drops(monster, batch_id)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
@@ -7972,6 +8014,7 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		physical = _instance_sync_physical_rows()
 		context = _instance_sync_context()
 	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature_of(physical, context, worn_hash)
+	if not synchronized and not context.is_empty(): synchronized = _adopt_untouched_sync(physical, context, worn_hash)
 	var before_instances: Dictionary = item_instances
 	_counted_bag_debit = {}
 	if synchronized and not name_value.is_empty() and not uid.is_empty():
@@ -7987,6 +8030,54 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		_counted_bag_debit["after_sync"] = _instance_sync_key
 		_counted_bag_debit["frame"] = Engine.get_process_frames()
 		_counted_bag_debit["equipment"] = _equipment_changes
+
+## Since the last walk only counts moved (arrows shot, say), all of names the
+## walk leaves alone: a walk now would edit nothing, so its signature is taken
+## for this state as _sync_item_instances would, and a potion drunk between two
+## shots still publishes its one row. Anything else answers false.
+func _adopt_untouched_sync(physical: Array, context: Array, worn_hash: int) -> bool:
+	if not untouched_sync_enabled or not _instance_sync_based or _instance_sync_key == 0 or physical != _instance_sync_rows: return false
+	if hud == null or hud.get("quickslots_revision") != ownership_revision: return false # A slot still shows an older count.
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
+	if not changed is Dictionary or not _walk_leaves_alone(changed): return false
+	var before: int = _instance_sync_key
+	_instance_sync_key = _instance_sync_signature_of(physical, context, worn_hash)
+	_instance_sync_bag = inventory.duplicate()
+	_instance_sync_rows = physical
+	_instance_sync_context_hash = context_hash
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	if is_instance_valid(bag) and bag.has_method("carry_sync_key"): bag.carry_sync_key(before, _instance_sync_key)
+	return true
+
+## Test switch: false lets every moved count ask for a walk.
+var untouched_sync_enabled: bool = true
+
+## The walk makes, drops and prepares no physical entry of these names: their
+## entries are receipted stacks still counted in the bag, or they have none and
+## need none (_sync_item_instance_walk).
+func _walk_leaves_alone(names: Dictionary) -> bool:
+	var receipted: Dictionary = {}
+	for entry: Dictionary in item_instances.values():
+		var owner_name: String = str(entry.get("name", ""))
+		if not names.has(owner_name): continue
+		if not entry.has("source_native_stack_receipt") or int(inventory.get(owner_name, 0)) <= 0: return false
+		receipted[owner_name] = true
+	for name_value: String in names:
+		if not receipted.has(name_value) and inventory.has(name_value) and _needs_physical_item(_find_catalog_item_record(name_value)): return false
+	return true
+
+## A cost of MP or HP alone counts as an ownership change (what was refused is
+## asked again), but the bag shown at `before` is still the bag.
+func keep_published_bag(before: int) -> void:
+	var bag: Variant = hud.get("lineage_inventory_ui") if hud != null else null
+	if not untouched_sync_enabled or not is_instance_valid(bag) or not bag.has_method("carry_revision"): return
+	bag.carry_revision(before, ownership_revision)
+	_carry_shown_slots(before)
+
+## The slots showed the counts of `before`, and what changed since is drawn.
+func _carry_shown_slots(before: int) -> void:
+	if hud.get("quickslots_revision") == before: hud.set("quickslots_revision", ownership_revision)
 
 ## Every physical entry but `uid` is the one it was, and that one keeps the
 ## fields the sync signature reads (a debit edits only its quantities).
@@ -10387,11 +10478,30 @@ func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/
 	# The physical owner only admits HP restoratives with heal_spec.
 	# A bag refresh should not resolve use profiles for every buff or scroll.
 	var healing: Variant = record.get("heal_spec")
-	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and _is_source_hp_potion(record, stack)
 	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
 	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
 	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
 	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
+
+## True when this record drinks as an original HP potion. AUTO and the HUD slot
+## asked twice a second, each time proving the potion's whole original row. A
+## yes is kept for that very record (by value) and the same original tables.
+var _hp_potion_reads: Dictionary = {}
+var _hp_potion_generation: int = -1
+func _is_source_hp_potion(record: Dictionary, stack: Script) -> bool:
+	var healing: Variant = record.get("heal_spec")
+	if not healing is Dictionary or healing.is_empty(): return false
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _hp_potion_generation:
+		_hp_potion_generation = generation
+		_hp_potion_reads.clear()
+	var id: int = int(record.get("source_item_class_id", 0))
+	var held: Variant = _hp_potion_reads.get(id)
+	if original_reads_kept and held is Dictionary and held == record: return true
+	if stack.profile(record).get("kind", "") != "hp": return false
+	_hp_potion_reads[id] = record.duplicate(true)
+	return true
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
@@ -10759,10 +10869,12 @@ func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before
 
 ## An opened box, a card item or an experience item that gave only bag items,
 ## adena, experience below a level, or spares of owned cards: no stat reads
-## them (publish_bag_change_hud still checks its own inputs).
+## them (publish_bag_change_hud still checks its own inputs). An item that
+## travelled spent itself: a Land that takes buffs away published that on
+## arrival, and a carried item that works there (지배 부적) is one of the inputs.
 func _native_use_moves_no_stat(result: Dictionary, buffs_before: int, growth_before: Array) -> bool:
 	if growth_before.is_empty() or growth_before[1] != level or player_npc_buff_signature() != buffs_before: return false
-	if result.get("effect_kind") == "exact_experience": return true
+	if str(result.get("effect_kind", "")) in ["exact_experience", "teleport", "teleport_location"]: return true
 	return result.has("new_card") and not result.new_card
 
 func _publish_statless_use_hud() -> void:
@@ -10874,6 +10986,7 @@ func publish_arrow_shot(ammo: String, before: int) -> bool:
 	_refresh_combat_hud()
 	_refresh_ammo_counters(false)
 	hud.publish_counted_ammo(ammo, inventory)
+	_carry_shown_slots(before)
 	return true
 
 ## Test switch: false publishes the shot like any cost in materials.
@@ -10930,6 +11043,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	_stat_memo_end()
 	if debited:
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
+		_carry_shown_slots(change.before)
 	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
 	FRAME_HITCH.detail("item.buff_hud",started)
 	return true
@@ -11840,7 +11954,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			if not (alchemy_held_items.authorizes(collection_override) or quest_item_provider.authorizes_held_save(collection_override) or preload("res://scripts/loot/current523_native_stack.gd").authorizes(collection_override)) or not owner_boundary.rng_error(collection_override[key]).is_empty():return ERR_INVALID_PARAMETER
 			continue
 		if key in [SLOT_EXPANDERS.RUNE_KEY, EVA_AUTO_POTION.SAVE_KEY]: continue # Validated by the exact native owner above.
-		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
+		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state",OFFLINE_REWARD.SAVE_KEY,"equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
 		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=GENDER_CHANGE.stored_gender(source_gender_id) or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
@@ -11921,6 +12035,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
 		ITEM_LIFE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_LIFE523.SAVE_KEY,item_life523.export_state()),
+		OFFLINE_REWARD.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,OFFLINE_REWARD.SAVE_KEY,offline_reward.export_state()),
 		ITEM_BOOK523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_BOOK523.SAVE_KEY,item_book523.export_state()),
 		ITEM_INVOKE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_INVOKE523.SAVE_KEY,item_invoke523.export_state()),
 		DUNGEON_EXTRAS523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,DUNGEON_EXTRAS523.SAVE_KEY,dungeon_extras523.export_state()),
@@ -12032,6 +12147,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			owned_save_fields[key] = value
 	data.merge(staged_overrides, true)
 	if staged_instances: data.item_instances = collection_override.item_instances
+	OFFLINE_REWARD.bind_mark(data)
 	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
 	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
 	if observed_content.has("state"):
@@ -12745,6 +12861,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
 	item_life523.import_state(data.get(ITEM_LIFE523.SAVE_KEY, {}))
+	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY), data)
 	item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))
 	# Original 아이템 컬렉션 effects join the collection stats (no double count).
 	equipment_collections.refresh_item_book_totals()
@@ -13622,6 +13739,7 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		var original_use: Dictionary = ORIGINAL_ITEM_USES.auto_spec(record)
 		if not original_use.is_empty(): return original_use
 		var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
+		if _is_source_hp_potion(record, stack): return {"kind":"hp", "source_item_id":id}
 		var effect: Dictionary = stack.profile(record)
 		match str(effect.get("kind", "")):
 			"hp": return {"kind":"hp", "source_item_id":id}
@@ -13894,6 +14012,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
 				if candidate.get("box", false): _auto_box_wait = auto_box_delay()
+				elif not candidate.get("ain_charge", false): offline_reward.add_used(item, before - int(inventory.get(item, 0)), priority == 0)
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 			if direct:
@@ -14532,7 +14651,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 		if native.get("handled",false):
 			if not native.get("ok",false) or not native.get("saved",false) or native.get("consumed")!=required_ammo:
 				hud.show_message(str(native.get("reason","원본 스킬 탄약·MP 연결 대기")));return false
-			_refresh_ammo_counters();return true
+			_refresh_ammo_counters();offline_reward.add_shot(ammo_key,required_ammo);return true
 	var old_mp: int = mp
 	var old_ammo: int = int(inventory.get(ammo_key,0))
 	if required_ammo>0 and source_ammo and (SOURCE_AMMO.definition(source_record).is_empty() or old_ammo<required_ammo or not _ammo_worn(ammo_key,true)):
@@ -14542,6 +14661,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if required_ammo > 0:
 		mark_ownership_changed()
 		inventory[ammo_key] = old_ammo - required_ammo
+		offline_reward.add_shot(ammo_key, required_ammo)
 		# Coalesced background save, not one full save per skill (option A).
 		if source_ammo: _request_play_save()
 	return true
@@ -14606,28 +14726,19 @@ func _player_element_resistance(element_name: String) -> float:
 func _elemental_weapon() -> Dictionary:
 	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
 
-## One element per hit. `ordinary`: a normal attack, which 엘리멘탈 웨폰 makes
-## one of the chosen school instead of the weapon's own element.
-func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = false) -> String:
-	if _active_skill_buff_total("element_bonus_holy") > 0:
-		return "holy"
-	if ordinary:
-		var school: String = str(_elemental_weapon().get("element", ""))
-		if not school.is_empty(): return ELEMENT_RULES.channel(school)
-	var weapon: Dictionary = resolved_weapon if resolved_weapon is Dictionary else _equipped_weapon_record()
-	var enchanted: String = str(consumable_service.call("weapon_element", weapon))
-	if enchanted != "":
-		return ELEMENT_RULES.channel(enchanted)
-	return ELEMENT_RULES.channel(str(weapon.get("element", "physical")))
-
+## The worn 조합's element damage (CombinationBonus ElementalDamage) is added to
+## every landed hit, skills too, and only its own element's resistance meets it.
 func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false) -> int:
 	if target==null:return 0
 	var settings: Dictionary=PATCH523_ENHANCE.policy()
-	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
+	var others: bool=not by_spell or settings.get("source_elemental_scope","")=="all_successful_hits"
+	var combined: bool=not combinations.stat_record().is_empty()
+	if not others and not combined:return 0
 	var result: int=0
-	var skill_stats: Dictionary=original_skills.hit_stats() if original_skills!=null else {}
+	var skill_stats: Dictionary=original_skills.hit_stats() if others and original_skills!=null else {}
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
+		var amount: float=combinations.amount("ElementalDamage",{"fire":1,"water":2,"wind":3,"earth":4}[channel]) if combined else 0.0
+		if others:amount+=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)
@@ -14642,8 +14753,6 @@ func _elemental_damage_to_monster(raw_damage: int, element_name: String, target:
 	for record: Dictionary in _all_equipped_records():
 		bonus += float(record.get("element_bonus_" + channel, 0.0))
 	var modified: int = ELEMENT_RULES.damage_with_bonus(raw_damage, bonus)
-	var source_element: int=int({"fire":1,"water":2,"wind":3,"earth":4}.get(channel,0))
-	if source_element>0:modified+=int(combinations.amount("ElementalDamage",source_element))
 	if channel == "holy" and target.is_undead():
 		modified = ELEMENT_RULES.damage_with_bonus(modified, float(_active_skill_buff_total("holy_vs_undead")))
 	return ELEMENT_RULES.damage_after_resistance(modified, target.elemental_resistance_percent(channel) - _equipped_numeric_sum("equipment523_element_pierce_" + channel))
@@ -14670,8 +14779,6 @@ func _try_extra_weapon_hit(target: TwilightMonster, initial_damage: int, attack_
 	if chance <= 0.0 or multiplier <= 0.0 or rng.randf() >= chance:
 		return
 	var damage: int = maxi(1, int(round(float(initial_damage) * multiplier)))
-	# With 엘리멘탈 웨폰 the first hit already carries the element.
-	if _elemental_weapon().is_empty(): damage = _elemental_damage_to_monster(damage, _normal_attack_element(), target)
 	_deal_successful_player_hit(target, damage, false, attack_kind, true, false, {}, false, original_skills.attack_context(attack_kind,false,true) if original_skills != null else {})
 	_try_trigger_passives("on_hit", target,attack_kind,true,false)
 	hud.append_log("%s 추가타 +%d 피해" % [target.monster_name, damage])
@@ -16791,7 +16898,7 @@ func _consume_weapon_ammo() -> bool:
 	if native.get("handled",false):
 		if not native.get("ok",false) or not native.get("saved",false) or native.get("consumed")!=1:
 			hud.show_message(str(native.get("reason","원본 탄약 소비 연결 대기")));return false
-		_refresh_ammo_counters();return true
+		_refresh_ammo_counters();offline_reward.add_shot(ammo_name,1);return true
 	if ammo_name == "": return true
 	var source_record: Dictionary=_find_catalog_item_record(ammo_name)
 	var is_source: bool=source_record.get("source")=="twilight-shop523-ammo"
@@ -16813,6 +16920,7 @@ func _consume_weapon_ammo() -> bool:
 		return false
 	mark_ownership_changed()
 	inventory[ammo_name] = count-1
+	offline_reward.add_shot(ammo_name, 1)
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
 	if is_source: _request_play_save()
@@ -18575,6 +18683,8 @@ func _notification(what: int) -> void:
 		# No frame counted the countdown down while the app was suspended;
 		# the 수호성 cooldown is real time.
 		growth.sync_guardian_cooldowns()
+	if what == NOTIFICATION_APPLICATION_RESUMED and _boot_loading_finished: offline_reward.resumed()
+	if what == NOTIFICATION_APPLICATION_PAUSED and _boot_loading_finished: offline_reward.suspended()
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(player):
 		# A window can now pause between initialization stages. The selected
 		# save still belongs to the loader until the complete world is ready.
@@ -19796,6 +19906,23 @@ func _exit_tree() -> void:
 	current523_aden_play_active = false
 	EQUIPMENT523_INVOKE_DEBUFF.clear(self)
 	equipment523.shutdown(self)
+	_release_shared_tables()
+
+## Caches that outlive this world and hold its item tables: the next world is
+## loaded while they do, and one of them kept a whole catalog more per entry
+## (up to six). Each is checked against the live table before use, so an empty
+## one is only built again.
+func _release_shared_tables() -> void:
+	ITEM_CATALOG_LOOKUP._indexed_sources.clear()
+	preload("res://scripts/resources/kept_table_sharing.gd").reset()
+	preload("res://scripts/loot/legacy_item_migration523.gd")._index_memo = []
+	preload("res://scripts/shop/source523_cash_packages.gd").forget_owner_index()
+	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
+	var drops: Script = preload("res://scripts/loot/patch523_monster_drops.gd")
+	drops._index_catalog = {}
+	drops._index_catalog_size = -1
+	drops._indexes.clear()
+	drops._roll_memo.clear()
 
 func _boot_current523_aden_review() -> bool:
 	if not CURRENT523_ADEN_REVIEW.requested(): return false

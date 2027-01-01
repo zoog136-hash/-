@@ -56,6 +56,10 @@ var _page_icons: Dictionary={}
 ## What the list was derived from, so an unchanged list is not derived again.
 var _tab_totals: Dictionary={}
 var _pool_key: Array=[]
+## Where each row stands (_favorite_key -> [order_rank, open slots, place in the
+## tab]), read when the window opens and when a tab is chosen: a registration
+## or a change of the bag never moves the rows under the finger.
+var _places: Dictionary={}
 var _growth_state: Variant=null
 var _growth_mark: Array=[]
 var _growth_listed: Array=[]
@@ -187,6 +191,7 @@ func open(parent: Node, item_class_id: int=0, uid: String="", registration_only:
 	_selected_slot.clear()
 	_effect_focus=""
 	_choosing_replacement=false
+	_forget_places()
 	return open_window(parent)
 
 func close() -> void:
@@ -247,6 +252,7 @@ func apply_search_query(text: String) -> Dictionary:
 func _reset_search() -> Dictionary:
 	if _query.is_empty() and _focus_item_class_id==0 and _effect_ids.is_empty() and _category==0:return {"ok":true}
 	_query=""
+	if _focus_item_class_id>0:_forget_places() # Other rows than the item's.
 	_focus_item_class_id=0
 	_focus_item_uid=""
 	_focus_registration_only=false
@@ -298,7 +304,7 @@ func _toggle_favorite(key: String) -> Dictionary:
 	return _restage()
 
 ## The collections the sort state shows (진행 중: started, not complete).
-static func filtered(collections: Array, state_index: int, favorites: Dictionary={}, tokens: int=-1) -> Array:
+static func filtered(collections: Array, state_index: int, favorites: Dictionary={}) -> Array:
 	var found: Array=[]
 	for row: Dictionary in collections:
 		var done: bool=bool(row.get("complete",false))
@@ -311,8 +317,6 @@ static func filtered(collections: Array, state_index: int, favorites: Dictionary
 			if id.is_empty() or not favorites.get("%s:%s" % [str(row.get("owner","")),id],false):continue
 		found.append(row)
 	if state_index!=1:return found
-	# Only inspect availability on the rows that survived the progress filter.
-	if tokens>=0:found=registrable_first(found,tokens)
 	var order: Array[Vector2i]=[]
 	for index: int in found.size():
 		var row: Dictionary=found[index]
@@ -330,15 +334,39 @@ static func registrable(row: Dictionary, tokens: int=0) -> bool:
 		if (tokens>0) if growth else bool(card.get("possible",false)):return true
 	return false
 
-## Registrable rows first, each group in its given order.
-static func registrable_first(rows: Array, tokens: int=0) -> Array:
-	var first: Array=[]
-	var rest: Array=[]
+## The order of the list (user request 2027-01-01): what can be registered now,
+## then what has an open card whose item is owned but does not fit it yet (its
+## enhancement, bless, 각인 or lock), then the rest, the completed ones last.
+static func order_rank(row: Dictionary, tokens: int=0) -> int:
+	if bool(row.get("complete",false)):return 3
+	if registrable(row,tokens):return 0
+	return 1 if bool(row.get("owned",false)) else 2
+
+## Rows by order_rank, each group in its given order.
+static func ranked(rows: Array, tokens: int=0) -> Array:
+	var groups: Array[Array]=[[],[],[],[]]
+	for row: Dictionary in rows:groups[order_rank(row,tokens)].append(row)
+	return groups[0]+groups[1]+groups[2]+groups[3]
+
+func _forget_places() -> void:
+	_places.clear()
+	_pool_key=[]
+
+## Rows in the places the tab was opened with; 진행 중 keeps its fewest open
+## slots first within a group.
+func _placed(rows: Array, tokens: int) -> Array:
+	if _places.is_empty() or rows.any(func(row: Dictionary) -> bool:return not _places.has(_favorite_key(row))):
+		_places.clear()
+		for index: int in _tab_rows.size():
+			var row: Dictionary=_tab_rows[index]
+			_places[_favorite_key(row)]=[order_rank(row,tokens),int(row.get("required",0))-int(row.get("registered",0)),index]
+	var keyed: Dictionary={}
 	for row: Dictionary in rows:
-		if registrable(row,tokens):first.append(row)
-		else:rest.append(row)
-	first.append_array(rest)
-	return first
+		var place: Array=_places[_favorite_key(row)]
+		keyed[(int(place[0])<<40)+((int(place[1])<<20) if state==1 else 0)+int(place[2])]=row
+	var order: Array=keyed.keys()
+	order.sort()
+	return order.map(func(key: int) -> Dictionary:return keyed[key])
 
 ## Tab button -> true when that tab lists a registrable collection (the
 ## runtime's cached summary; growth96 counts on 레벨 / 전체).
@@ -357,6 +385,7 @@ func _cycle_state() -> Dictionary:
 func _select_tab(button: String) -> Dictionary:
 	if button==tab:return {"ok":true,"unchanged":true}
 	tab=button
+	_forget_places()
 	_category=0
 	_selected_slot.clear()
 	_reset_collection_scroll()
@@ -471,20 +500,17 @@ func _spec() -> Dictionary:
 	return spec
 
 ## The collections the list shows: the tab's rows by sort state, sidebar,
-## effect filter and search, the registrable ones first.
+## effect filter and search, in the places of _placed.
 func _shown_rows() -> Array:
 	var tokens: int=_tokens()
 	var key: Array=[state,_category,_effect_ids.duplicate(),_query,tokens,_favorites().duplicate() if state==4 else {}]
 	if key==_pool_key:return _shown
 	_pool_key=key
-	# 진행 중 prioritizes the fewest unfinished slots. Use availability as
-	# the stable tie-break, without overriding that primary key afterwards.
-	var pool: Array=filtered(_tab_rows,state,_favorites(),tokens if state==1 else -1)
+	var pool: Array=filtered(_tab_rows,state,_favorites())
 	if _category>0:pool=pool.filter(func(row: Dictionary) -> bool:return _category_of(row)==_category)
 	if not _effect_ids.is_empty():pool=pool.filter(func(row: Dictionary) -> bool:return _filter_data.matches_effect(row,_effect_ids))
 	if not _query.is_empty():pool=pool.filter(_search_matches)
-	# 등록 가능한 컬렉션이 맨 위 (stable: the order above stays within each group).
-	return registrable_first(pool,tokens) if state!=1 else pool
+	return _placed(pool,tokens)
 
 ## The authored text of a node of the collection tab ("" without a pack).
 func _authored_text(path: String) -> String:
