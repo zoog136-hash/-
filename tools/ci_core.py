@@ -668,6 +668,7 @@ CHECKS = [
     ('original_ui_map_area_tab_test', []),
     ('original_ui_production_window_test', []),
     ('production_refresh_reuse_test', []),
+    ('production_in_place_main_test', []),
     ('craft_substitute_autoselect_test', []),
     ('craft_awakening_substitute_pack_test', []),
     ('craft_substitute_touch_main_test', []),
@@ -1728,6 +1729,7 @@ ISOLATED_CHECKS = frozenset({
     'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
+    'production_in_place_main_test',
     'save_refusal_recovers_main_test',
     'card_awakening_hunt_exp_main_test',
     'reconnect_vitals_main_test',
@@ -3655,6 +3657,7 @@ def main():
                       'original_ui_map_area_tab_test':'ORIGINAL_UI_MAP_AREA_TAB_RESULT',
                       'original_ui_production_window_test':'ORIGINAL_UI_PRODUCTION_WINDOW_RESULT',
                       'production_refresh_reuse_test':'PRODUCTION_REFRESH_REUSE_RESULT',
+                      'production_in_place_main_test':'PRODUCTION_IN_PLACE_RESULT',
                       'craft_substitute_autoselect_test':'CRAFT_SUBSTITUTE_AUTOSELECT_RESULT',
                       'craft_awakening_substitute_pack_test':'CRAFT_AWAKENING_SUBSTITUTE_RESULT',
                       'craft_substitute_touch_main_test':'CRAFT_SUBSTITUTE_TOUCH_RESULT',

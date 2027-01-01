@@ -1,0 +1,134 @@
+extends "res://tests/source_inventory_controls_main_test.gd"
+## The 제작 window writes another tab, category, recipe, amount or bag into the
+## tree it has (phone record 2027-01-01: 42 presses, ~107 ms each, the whole
+## window or every row built again). Actual Main, original pack: after each
+## press everything drawn, every tap target and the recipe order equal a second
+## window built new for the same state, the tree and its rows are the ones from
+## before, and a mark already asked is not asked again until the bag changes.
+const WINDOW=preload("res://scripts/ui/original_ui/source_main_production_window.gd")
+const COIN: int=3242
+var evidence: Dictionary={}
+
+func result_marker() -> String:return "PRODUCTION_IN_PLACE_RESULT"
+func pack_part_ran(_source: String) -> bool:return installed_exact
+func pack_part() -> String:return "제작 window presses on actual Main compared with a new window"
+func pack_part_other() -> String:return ""
+
+## Every visible node: where it is, what it draws and what a tap on it does.
+static func drawn(scene: Node2D) -> Array:
+	var lines: Array=[]
+	var origin: Transform2D=scene.get_global_transform().affine_inverse()
+	var stack: Array[Node]=[scene]
+	while not stack.is_empty():
+		var node: Node=stack.pop_back()
+		if node.is_queued_for_deletion() or node is CanvasItem and not (node as CanvasItem).visible:continue
+		stack.append_array(node.get_children())
+		if not node is CanvasItem:continue
+		var at: Transform2D=origin*(node as CanvasItem).get_global_transform()
+		var line: Array=[at.origin.snapped(Vector2(0.01,0.01)),at.get_scale().snapped(Vector2(0.001,0.001)),node.get_class(),(node as CanvasItem).modulate,(node as CanvasItem).self_modulate,(node as CanvasItem).z_index]
+		if node.has_meta("source_text"):line.append(str(node.get_meta("source_text").original_options.text))
+		if node.has_meta("source_bitmap_text"):line.append(str(node.get_meta("source_bitmap_text")._options.text))
+		if node.has_meta("source_button"):
+			var button: Node=node.get_meta("source_button")
+			line.append_array([button.current_state,button._activation.get_method(),button._activation.get_bound_arguments()] if button._activation.is_valid() else [button.current_state])
+		if node is Sprite2D and (node as Sprite2D).texture!=null:line.append_array([(node as Sprite2D).texture.get_size(),(node as Sprite2D).region_rect,(node as Sprite2D).offset,picture_of(node)])
+		lines.append(str(line))
+	lines.sort()
+	return lines
+
+static func picture_of(node: Sprite2D) -> String:
+	var texture: Texture2D=node.texture
+	return str(texture.get_rid().get_id()) if texture is ImageTexture else texture.resource_path
+
+func fresh_of(shown: Object,kept_order: bool) -> Object:
+	var fresh: Object=WINDOW.new()
+	fresh.configure(shown._pack,h)
+	for field: String in ["_tab","_category","_sub2","_pinned","_selected","_count","_ready_first","_source_ids","_query","_detail_choices_for","_picked"]:fresh.set(field,shown.get(field))
+	fresh._parent=shown._parent;fresh._world=shown._world
+	for name: String in shown._scrolls:fresh._scrolls[name].y=shown._scrolls[name].y
+	if kept_order:
+		fresh._order_key=fresh._order_inputs(w);fresh._order_ids.assign(shown._item_ids)
+	fresh._stage()
+	return fresh
+
+var built: Node2D
+## `kept_order`: a bag refresh keeps the listed order on purpose.
+func same(label: String,in_place: bool=true,kept_order: bool=false) -> void:
+	var shown: Object=controller.production_window()
+	var fresh: Object=fresh_of(shown,kept_order)
+	var mine: Array=drawn(shown._scene)
+	var other: Array=drawn(fresh._scene)
+	var extra: Array=mine.filter(func(line: String) -> bool:return not other.has(line))
+	var missing: Array=other.filter(func(line: String) -> bool:return not mine.has(line))
+	ck(mine.size()>150 and extra.is_empty() and missing.is_empty() and mine.size()==other.size(),"%s: drawn as a new window: %d/%d extra %s missing %s" % [label,mine.size(),other.size(),str(extra.slice(0,3)).left(500),str(missing.slice(0,3)).left(500)])
+	ck(shown._item_ids==fresh._item_ids,label+": the same order")
+	if in_place:ck(shown._scene==built,label+": the same tree")
+	built=shown._scene
+	fresh.close(false)
+	fresh.discard_parked()
+	evidence[label]=mine.size()
+
+func exact(_archive: String) -> void:
+	installed_exact=true
+	controller=h.original_main_ui_controller
+	w.level=85;w.gold=2000000000
+	if w.death_recovery.blocked():w.death_recovery.resurrect()
+	for id: int in [366,379,739,COIN]:SUPPLY.commit(w,[{"item_class_id":id,"amount":20,"bless_raw":1,"enchant":0}],{"kind":"qa_shop"})
+	w._sync_item_instances()
+	if not ck(controller.try_open_production_window(w).get("ok",false),"제작 opens"):return
+	await frames()
+	var x: Object=controller.production_window()
+	built=x._scene
+	for tab: String in ["other","equip","other"]:
+		x._set_tab(tab);same("tab "+tab)
+	x._set_tab("main");same("tab main",false)
+	x._set_tab("other");same("tab other from main",false)
+	var ids: Array[String]=x._item_ids
+	for at: int in [3,1,4,2]:
+		x._select(ids[at]);same("recipe %d" % at)
+	var categories: Array=x._categories(w).map(func(row: Array) -> String:return str(row[0]))
+	for category: String in categories.slice(1,9)+[""]:
+		x._set_category(category);same("category "+category)
+		if x._item_ids.size()>2:
+			x._select(x._item_ids[2]);same("recipe of "+category)
+	x._toggle_favorite(x._item_ids[1]);same("star")
+	x._toggle_favorite(x._item_ids[1]);same("star off")
+	x._toggle_ready_first();same("order")
+	x._toggle_ready_first();same("order back")
+	x._select(x._item_ids[3])
+	x._scrolls.items.y=-100.0;x._item_content.position.y=-100.0;x._sync_item_rows();same("scrolled")
+	# A recipe the bag pays: amounts, then the bag changes under it.
+	w.inventory={};w.item_instances={}
+	for id: String in x._item_ids:
+		var recipe: Dictionary=w.crafting.recipes[id]
+		if recipe.get("outcomes",[]).size()>0 or recipe.materials.is_empty() or recipe.materials.size()>3 or not recipe.materials.all(func(row: Dictionary) -> bool:return not row.physical and not row.get("wallet",false) and int(row.quantity)<=20):continue
+		SUPPLY.commit(w,recipe.materials.map(func(row: Dictionary) -> Dictionary:return {"item_class_id":int(row.source_id),"amount":int(row.quantity)*3,"bless_raw":int(row.bless_code),"enchant":0}),{"kind":"qa_shop"})
+		w._sync_item_instances()
+		if w._craft_quote(id,2).get("ok",false):break
+		w.inventory={};w.item_instances={}
+	x.refresh();same("materials came",true,true)
+	var payable: Array=x._item_ids.filter(func(id: String) -> bool:return x._craftable(w,id))
+	if not ck(not payable.is_empty(),"the bag pays a recipe"):return
+	# The list ordered afresh for this bag.
+	x._order_key=[];x._set_category("");same("payable first")
+	x.select_recipe(payable[0]);same("payable recipe")
+	x._add_count(1);same("amount 2")
+	x._reset_count();same("amount 1")
+	# The quick mark of a list answers as the full quote does, for every recipe.
+	var quote: Callable=w.production_preview_quote()
+	var unequal: Array=w.crafting.recipes.keys().filter(func(id: String) -> bool:return w.production_recipe_craftable(id,quote)!=bool(quote.call(id,1).get("ok",false)))
+	ck(w.crafting.recipes.size()>1000 and unequal.is_empty(),"%d recipes marked as quoted: %s" % [w.crafting.recipes.size(),str(unequal.slice(0,5))])
+	var asked: int=x.craftable_checks
+	x._select(x._item_ids[1]);x._set_category(categories[1]);x._set_category("")
+	ck(x.craftable_checks==asked,"the same bag asks no mark again: %d" % (x.craftable_checks-asked))
+	same("before the bag changes")
+	w.inventory={};w.item_instances={};w._sync_item_instances()
+	x.refresh();same("empty bag",true,true)
+	ck(x._item_rows.values().all(func(row: Node) -> bool:return not row.get_meta("row_ok")),"no row stays payable with an empty bag")
+	SUPPLY.commit(w,[{"item_class_id":366,"amount":20,"bless_raw":1,"enchant":0}],{"kind":"qa_shop"})
+	x.refresh();same("bag again",true,true)
+	w.gold=0;x.refresh();same("no adena",true,true)
+	# The closed window comes back with the bag of now.
+	controller.close_production_window();w.gold=2000000000
+	controller.try_open_production_window(w);same("opened again",false)
+	print("PRODUCTION_IN_PLACE_EVIDENCE ",JSON.stringify(evidence))

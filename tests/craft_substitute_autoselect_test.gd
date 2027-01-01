@@ -349,12 +349,26 @@ func _window(world: Node, recipe_id: String) -> void:
 	var asked: int = window.craftable_checks-before_checks
 	check(refreshed.get("ok",false) and window._item_ids == listed,"a bag refresh keeps the shown recipe order")
 	check(asked <= window._item_rows.size()+4 and (listed.size() < 40 or asked < listed.size()/4),"a bag refresh quotes only the mounted rows (%d of %d recipes)" % [asked,listed.size()])
-	before_checks = window.craftable_checks
+	# The bag's marks are kept between presses: drop them, so this order asks.
 	window._set_category("")
 	window._ready_first = true
 	window._toggle_ready_first()
+	window._ok_key = []
+	before_checks = window.craftable_checks
 	window._toggle_ready_first()
 	check(window.craftable_checks-before_checks >= listed.size(),"the sort button still orders the whole list by full quotes")
+	var sorted_ids: Array = window._item_ids.duplicate()
+	var first_lacking: int = sorted_ids.size()
+	for index: int in sorted_ids.size():
+		if not bool(world._craft_quote(sorted_ids[index],1).get("ok",false)):
+			first_lacking = index
+			break
+	var misplaced: Array = sorted_ids.slice(first_lacking).filter(func(id: String) -> bool: return bool(world._craft_quote(id,1).get("ok",false)))
+	check(misplaced.is_empty(),"every craftable recipe stands before the others by its own full quote: %s" % [misplaced.slice(0,5)])
+	window._toggle_ready_first()
+	before_checks = window.craftable_checks
+	window._toggle_ready_first()
+	check(window._item_ids == sorted_ids and window.craftable_checks == before_checks,"the same bag gives the same order without asking again")
 	# Budget: a real craft from the window keeps its scene and rebuilds only the
 	# rows whose mark changed; the committed bag keeps the untouched records.
 	window.select_recipe(recipe_id)

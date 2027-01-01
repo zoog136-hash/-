@@ -116,6 +116,7 @@ func _check_quantity(world: Node, window: RefCounted) -> void:
 	check(reset.get("ok",false) and window._scene==scene and window.count()==1 and _shown_amount(window)=="1","the original reset button updates the same mounted controls")
 	var label: Dictionary=NAMED.locate_exact(scene,window.node_keys(),PRODUCTION.P_PROD+"ProgressBar/Label_Amount")
 	window.node_keys().erase(label.get("key",""))
+	window._field_targets.clear()
 	check(window._add_count(1).get("ok",false) and window._scene!=scene and _shown_amount(window)=="2","a missing live binding falls back to the complete source scene")
 
 func _check_awakening_substitute(world: Node, window: RefCounted) -> void:

@@ -1148,6 +1148,10 @@
     "TWILIGHT_EXACT_ICON_SAMPLE_PACK": "{pack}/images"
    }
   },
+  "production_in_place_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 탭·분류·제작법·수량·가방을 바꿀 때마다 그려진 것과 누를 곳이 새로 만든 창과 같은지, 창을 다시 만들지 않는지, 제작 가능 표시가 전체 견적과 같은지 확인한다."
+  },
   "craft_progress_presentation_main_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true

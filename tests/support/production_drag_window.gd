@@ -2,6 +2,7 @@ extends "res://scripts/ui/original_ui/source_main_production_window.gd"
 ## Use actual list mounting, selection and drag. Only the pack geometry and
 ## per-item art are replaced. A viewport spans three and a half item rows.
 class Geometry extends RefCounted:
+	var duplicate_paths: Dictionary={}
 	func scene(_member: String) -> Dictionary:
 		return {"nodeTree":{"_offset":1,"options":{"widgetOptions":{"size":[160,140]}}}}
 	func row_panel(_member: String, _reads: Dictionary={}) -> Dictionary:

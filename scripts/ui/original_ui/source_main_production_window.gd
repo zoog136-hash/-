@@ -167,6 +167,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_pack=pack
 	_search_supported=pack.manifest.get("scenes",{}).has(SEARCH_KEYPAD)
 	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
+	_list_sizes={}
 	_hud=weakref(hud)
 	_main_supported=pack.manifest.get("scenes",{}).has(TAB_MAIN)
 	for name: String in ["sort","items","materials","recommend","bookmark"]:
@@ -407,6 +408,21 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 ## The recipes of an original-table or 장비 / 기타 tab before its category.
 func _tab_pool(world: Node, views: Dictionary) -> Array[String]:
 	var registry: Dictionary=world.crafting.recipes
+	var key: Array=[_tab,registry.size(),_source_ids.hash()]
+	if key!=_pool_key or not is_same(registry,_pool_registry):
+		_pool=_tab_pool_now(registry,views)
+		_pool_key=key
+		_pool_registry=registry
+		_pool_categories=[]
+	return _pool
+
+var _pool: Array[String]=[]
+var _pool_key: Array=[]
+var _pool_registry: Variant=null
+## _categories of that pool.
+var _pool_categories: Array=[]
+
+func _tab_pool_now(registry: Dictionary, views: Dictionary) -> Array[String]:
 	var ids: Array[String]=[]
 	if SOURCE_TABS.has(_tab) or _tab==FORGE_TAB:
 		for id: String in _source_ids:
@@ -557,24 +573,55 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	if memo:world.call("_stat_memo_begin")
 	if world!=null and world.has_method("production_preview_quote"):
 		_preview_quote=world.production_preview_quote()
-	_ok_memo={}
+	# The marks asked for the last stage hold while nothing they read changed.
+	var stock: Array=_stock_inputs(world)
+	var marks: Array=_mark_inputs(world,stock)
+	if marks.is_empty() or marks!=_ok_key:_ok_memo={}
+	_ok_key=marks
 	_building=true
 	STOCK_MEMO.memo_begin()
 	RULES_MEMO.names_memo_begin()
+	if not stock.is_empty() and stock==_stock_key:STOCK_MEMO._memo[world.get_instance_id()]=_stock
 	# The bounded window trace (open / replace) and, after it, the built
 	# window's node and texture counts (source_action_timing.contents).
 	var timing: String=UI_TRACE.window(self,is_open())
+	var shown: Node2D=_scene
 	var result: Dictionary=_stage_built(quantity_only)
+	_free_spares()
 	UI_TRACE.finish(timing)
-	UI_TRACE.contents(timing,_scene)
+	if _scene!=shown:UI_TRACE.contents(timing,_scene)
+	_stock_key=stock if STOCK_MEMO._memo.has(stock[0] if not stock.is_empty() else 0) else []
+	_stock=STOCK_MEMO._memo[stock[0]] if not _stock_key.is_empty() else {}
 	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false
 	_preview_quote=Callable()
-	_ok_memo={}
 	if memo and is_instance_valid(world):world.call("_stat_memo_end")
 	FRAME_HITCH.add_self("ui_crafting",started,nested)
 	return result
+
+## The bag's receipted stacks as the last stage scanned them (quest_material_inputs
+## .automatic_stock) and what they were read from. Every press scanned the whole
+## bag again for its first quote (~16 ms on PC for 650 items). Previews only: a
+## craft still takes its own fresh quote. production_preview_quote() has just
+## synchronized the bag, so its content signature is current.
+var _stock_key: Array=[]
+var _stock: Dictionary={}
+
+static func _stock_inputs(world: Node) -> Array:
+	if world==null or not world.has_method("production_preview_quote") or not "ownership_revision" in world or int(world._instance_sync_key)==0:return []
+	var preferences: Dictionary=world.ui_preferences
+	@warning_ignore("integer_division")
+	return [world.get_instance_id(),world.ownership_revision,world._instance_sync_key,(preferences.get("item_locks",{}) as Dictionary).hash(),
+		preferences.get("patch523_source_clock_offset_minutes",540),int(Time.get_unix_time_from_system())/60]
+
+## Everything a row's 제작 가능 mark reads: the bag as scanned, and the character.
+static func _mark_inputs(world: Node, stock: Array) -> Array:
+	if stock.is_empty() or not world.has_method("_carrying_capacity"):return []
+	return stock+[int(world.gold),int(world.level),world.job_class,world.hp>0,world._carrying_capacity(),(world.crafting.recipes as Dictionary).size(),
+		(world.patch523_material_choices as Dictionary).hash(),(world.patch523_owned_material_choices as Dictionary).hash(),(world.patch523_crafting_usage as Dictionary).hash()]
+
+var _ok_key: Array=[]
 
 ## Full craftable quotes asked so far (the budget test reads it).
 var craftable_checks: int=0
@@ -632,8 +679,10 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 				FRAME_HITCH.detail("craft.quantity_nodes",started)
 				return _publish_stage(ids.size(),materials.size(),quote,int(updated.pictures),_item_rows.size())
 		_reuse_by_state=true
-	elif not in_place.is_empty() and _can_refresh_list(ids,in_place):
-		var updated: Dictionary=_refresh_list(world,ids,recipe,quantity,materials,in_place=="lists")
+		# The order or the recipe changed: the same lists are written again.
+		in_place="lists"
+	if not in_place.is_empty() and _can_refresh_list(ids,in_place):
+		var updated: Dictionary=_refresh_list(world,ids,recipe,quantity,materials,in_place!="select")
 		if updated.get("ok",false):
 			FRAME_HITCH.detail("craft.quantity_nodes",started)
 			return _publish_stage(ids.size(),materials.size(),quote,int(updated.get("pictures",0)),int(updated.get("reused",0)))
@@ -717,19 +766,22 @@ func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) 
 	return true
 
 ## What the next stage may change in the open window: "select" (another recipe
-## of the same list) or "lists" (another category or order); "" rebuilds it.
+## of the same list) or "lists" (another category or order) or "tab"; "" rebuilds it.
 var _in_place: String=""
 
 func _can_refresh_list(ids: Array[String], change: String) -> bool:
-	if not is_open() or _selected.is_empty() or str(last_result.get("selected","")).is_empty() or last_result.get("tab")!=_tab:return false
+	if not is_open() or _selected.is_empty() or str(last_result.get("selected","")).is_empty() or last_result.get("tab")!=_tab and change!="tab":return false
+	# 메인 and 검색 are drawn with other parts.
+	if change=="tab" and (_tab in ["main","search"] or last_result.get("tab") in ["main","search"]):return false
 	if not is_instance_valid(_item_content) or _shown_quantity.is_empty():return false
-	return change=="lists" or ids==_item_ids
+	return change!="select" or ids==_item_ids
 
 ## Shows the selected recipe (and, for `lists`, the category and recipe lists)
 ## in the kept window: only the changed rows, texts and pictures are made.
 func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictionary, materials: Array[Dictionary], lists: bool) -> Dictionary:
 	var fields: Dictionary={}
-	for part: Dictionary in [_order_spec(),_recipe_spec(world,recipe),quantity]:
+	var reads: Dictionary={}
+	for part: Dictionary in [_tab_spec(),_order_spec(),_recipe_spec(world,recipe),quantity]:
 		for path: String in part:
 			if part[path].has("exclude"):continue
 			if part[path].has("text") or part[path].has("visible") or part[path].has("displaystate"):fields[path]=part[path]
@@ -737,7 +789,7 @@ func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity
 	var product: Dictionary=recipe.get("result",{})
 	var icon: String="Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample"
 	var pictures: int=int(_picture(_scene,_last_out,icon,_record(world,str(product.get("item","")),str(product.get("source_id",""))),str(product.get("item",""))))
-	var filled: Dictionary=_fill(_scene,_last_out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials))
+	var filled: Dictionary=_fill(_scene,_last_out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials),reads)
 	if not filled.get("ok",false):return filled
 	pictures+=int(filled.get("pictures",0))
 	_shown_recipe=recipe.duplicate(true)
@@ -747,34 +799,25 @@ func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity
 		_stale_rows.clear()
 		for index: int in _item_rows:
 			if bool((_item_rows[index] as Node).get_meta("row_chosen",false))!=(_item_ids[index]==_selected):_stale_rows.append(index)
-		return _rebuild_stale_rows({"ok":true,"pictures":pictures})
-	var old: Array=_item_rows.values()
-	var sorted: Dictionary=_windows.get("sort",{})
-	if is_instance_valid(sorted.get("content")):old.append_array((sorted.mounted as Dictionary).values())
+		return _rebuild_stale_rows({"ok":true,"pictures":pictures},reads)
 	_reuse_by_state=true
-	var listed: Dictionary=_fill_items(_scene,_last_out,ids,{})
+	var listed: Dictionary=_fill_items(_scene,_last_out,ids,reads)
 	if not listed.get("ok",false):return listed
-	var categories: Dictionary=_fill_windowed(_scene,_last_out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world))
+	var categories: Dictionary=_fill_windowed(_scene,_last_out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads)
 	if not categories.get("ok",false):return categories
-	var kept: Array=_item_rows.values()
-	for row: Variant in old:
-		if is_instance_valid(row) and not kept.has(row):
-			(row as Node).get_parent().remove_child(row)
-			(row as Node).queue_free()
 	return {"ok":true,"pictures":pictures+int(listed.pictures),"reused":int(listed.get("reused",0))}
 
 ## Mounted rows _can_refresh_quantity found out of date.
 var _stale_rows: Array[int]=[]
 
-func _rebuild_stale_rows(updated: Dictionary) -> Dictionary:
+func _rebuild_stale_rows(updated: Dictionary, reads: Dictionary={}) -> Dictionary:
 	for index: int in _stale_rows:
 		var old: Variant=_item_rows.get(index)
 		_item_rows.erase(index)
-		if is_instance_valid(old):
-			(old as Node).get_parent().remove_child(old)
-			(old as Node).queue_free()
+		if is_instance_valid(old):_spares.append(old)
 	_stale_rows.clear()
-	var synced: Dictionary=_sync_item_rows()
+	var synced: Dictionary=_sync_item_rows(reads)
+	_free_spares()
 	if not synced.get("ok",false):return synced
 	updated["pictures"]=int(updated.get("pictures",0))+int(synced.get("pictures",0))
 	return updated
@@ -794,10 +837,24 @@ func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dicti
 	_shown_quantity=quantity
 	return filled
 
+## Where a field of the open tree is drawn; each is looked up once per tree.
+var _field_targets: Dictionary={}
+var _field_scene: int=0
+
+func _field_target(path: String) -> Dictionary:
+	if _field_scene!=_scene.get_instance_id():
+		_field_scene=_scene.get_instance_id()
+		_field_targets={}
+	var kept: Variant=_field_targets.get(path)
+	if kept is Dictionary and is_instance_valid(kept.player):return kept
+	var found: Dictionary=NamedTree.locate_exact(_scene,_last_out,path,_shown_duplicates)
+	if found.get("ok",false):_field_targets[path]=found
+	return found
+
 func _write_quantity_fields(spec: Dictionary) -> bool:
 	var targets: Dictionary={}
 	for path: String in spec:
-		var target: Dictionary=NamedTree.locate_exact(_scene,_last_out,path,_shown_duplicates)
+		var target: Dictionary=_field_target(path)
 		if not target.get("ok",false):return false
 		targets[path]=target
 	var setters: Dictionary={"text":"set_bound_text","visible":"set_bound_visible","displaystate":"set_bound_displaystate"}
@@ -814,18 +871,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	# Frame.
 	spec[P_ALL+"FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
 	spec[P_ALL+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in TABS:
-		var tab_name: String="Btn_Equip" if name=="equip" else "Btn_Other"
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_On"]={"visible":true,"exclude":_tab!=name}
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
-	for name: String in SOURCE_TABS:
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_On"]={"visible":true,"exclude":_tab!=name}
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
-	for key: String in LOOKUP_TABS:
-		var tab_name: String=P_ALL+"Nd_TabMenu/"+str(LOOKUP_TABS[key])
-		var available: bool=key!="search" or _search_supported
-		spec[tab_name+"_On"]={"visible":true,"exclude":not available or _tab!=key}
-		spec[tab_name+"_Off"]={"visible":true,"exclude":not available or _tab==key,"activate":Callable(self,"_set_tab").bind(key)}
+	spec.merge(_tab_spec())
 	spec[P_ALL+"Production_Tab_Main"]={"exclude":true}
 	if _tab=="main" and _main_supported:
 		for name: String in ["Production_Tab_List","Nd_SearchBar","Production_Popup_Keypad_Layout","Nd_Notice"]:spec[P_ALL+name]={"exclude":true}
@@ -856,6 +902,22 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_LIST+"Nd_Production"]={"visible":true}
 	spec.merge(_recipe_spec(world,recipe))
 	spec.merge(quantity)
+	return spec
+
+## Both states of every tab button are mounted, so another tab of the same
+## window only shows the other one.
+func _tab_spec() -> Dictionary:
+	var nodes: Dictionary={"equip":"Btn_Equip","other":"Btn_Other"}
+	nodes.merge(SOURCE_TABS)
+	nodes.merge(LOOKUP_TABS)
+	var spec: Dictionary={}
+	for key: String in nodes:
+		var path: String=P_ALL+"Nd_TabMenu/"+str(nodes[key])
+		if key=="search" and not _search_supported:
+			for state: String in ["_On","_Off"]:spec[path+state]={"visible":true,"exclude":true}
+			continue
+		spec[path+"_On"]={"visible":_tab==key}
+		spec[path+"_Off"]={"visible":_tab!=key,"activate":Callable(self,"_set_tab").bind(key)}
 	return spec
 
 ## The order button. It and the selected recipe's nodes are written in place
@@ -1062,7 +1124,9 @@ func _categories(world: Node) -> Array:
 	var views: Dictionary=CraftTabs.view_categories(registry)
 	var subs: Dictionary={}
 	var names: Dictionary={}
-	for id: String in _tab_pool(world,views):
+	var pool: Array[String]=_tab_pool(world,views)
+	if not _pool_categories.is_empty():return _pool_categories
+	for id: String in pool:
 		if views.has(id):subs[int(views[id][1])]=true
 		else:names[str((registry[id] as Dictionary).get("category",""))]=true
 	var ordered: Array=[]
@@ -1076,6 +1140,7 @@ func _categories(world: Node) -> Array:
 	for tab_name: String in TABS:known.append_array(TABS[tab_name])
 	for name: String in known:
 		if names.has(name):out.append([name,name])
+	_pool_categories=out
 	return out
 
 ## [[Sub2CategoryID, title]] of the selected original sub category's recipes
@@ -1143,13 +1208,12 @@ func _item_row(world: Node, id: String) -> Dictionary:
 	spec["Btn_Disabled"]={"visible":not ok,"exclude":ok,"activate":Callable(self,"_select").bind(id)}
 	spec["Btn_Disabled/Nd_SoldOut"]={"visible":false,"exclude":true}
 	var pending:=_collection_counts(world,recipe).y
-	spec["Nd_Collection"]={"visible":pending>0,"exclude":pending==0}
-	if pending>0:
-		for variant: String in ["Nd_On","Nd_Off"]:
-			var path: String="Nd_Collection/"+variant
-			var show: bool=ok==(variant=="Nd_On")
-			spec[path]={"visible":show,"exclude":not show}
-			if show:spec[path+"/Label"]={"role":"source_text","text":"(%d)"%pending}
+	spec["Nd_Collection"]={"visible":pending>0}
+	for variant: String in ["Nd_On","Nd_Off"]:
+		var path: String="Nd_Collection/"+variant
+		var show: bool=ok==(variant=="Nd_On")
+		spec[path]={"visible":show,"exclude":not show}
+		if show:spec[path+"/Label"]={"role":"source_text","text":"(%d)"%pending}
 	spec["Label_Production"]={"visible":ok,"exclude":not ok}
 	spec["Label_Item"]={"role":"source_text","text":_title(recipe,result,id)}
 	spec["Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
@@ -1159,8 +1223,8 @@ func _item_row(world: Node, id: String) -> Dictionary:
 	spec["Common_Slot/Btn"]={"activate":Callable(self,"_select").bind(id)}
 	var bookmark: String="Panel/Btn_CheckBox/"
 	var starred: bool=_favorites(world).get(id)==true
-	spec[bookmark+"Btn_Normal"]={"activate":Callable(self,"_toggle_favorite").bind(id),"visible":not starred,"exclude":starred}
-	spec[bookmark+"Btn_Enable"]={"activate":Callable(self,"_toggle_favorite").bind(id),"visible":starred,"exclude":not starred}
+	spec[bookmark+"Btn_Normal"]={"activate":Callable(self,"_toggle_favorite").bind(id),"visible":not starred}
+	spec[bookmark+"Btn_Enable"]={"activate":Callable(self,"_toggle_favorite").bind(id),"visible":starred}
 	return {"member":ROW_ITEM,"ok":ok,"favorite":starred,"spec":spec,"picture":["Common_Slot/Sp_IconSample",_record(world,str(result.get("item","")),str(result.get("source_id",""))),str(result.get("item",""))]}
 
 func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dictionary) -> Dictionary:
@@ -1190,9 +1254,11 @@ func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dicti
 			var id: String=str(kept.get_meta("recipe_id",""))
 			if not _reuse_except.has(id) and int(index)<ids.size() and ids[int(index)]==id:reusable[int(index)]=kept
 	_reuse_except=[]
+	for index: Variant in _item_rows:
+		if not reusable.has(int(index)):_offer_spare(_item_rows[index])
 	_item_ids=ids
 	_item_content=content
-	_item_size=NamedTree.list_size(out,_pack,TAB_LIST,"Nd_ItemList/ListView",reads)
+	_item_size=_list_size(out,TAB_LIST,"Nd_ItemList/ListView",reads)
 	_item_rows={}
 	var row_height: float=_item_height(reads)
 	var height: float=row_height*float(ids.size())
@@ -1203,7 +1269,22 @@ func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dicti
 		var top: float=-row_height*float(at)
 		if scroll.y<top or scroll.y>top+_item_size.y-row_height:scroll.y=top
 	scroll.bind(content,_item_size.y,height)
-	return _sync_item_rows(reads,reusable)
+	var synced: Dictionary=_sync_item_rows(reads,reusable)
+	# A kept row outside the part that is now in view.
+	for index: int in reusable:
+		if _item_rows.get(index)!=reusable[index]:_offer_spare(reusable[index])
+	return synced
+
+## Authored list sizes of this pack; reading one parses its whole member.
+var _list_sizes: Dictionary={}
+
+func _list_size(out: Dictionary, member: String, suffix: String, reads: Dictionary) -> Vector2:
+	var key: String=member+"|"+suffix
+	if not _list_sizes.has(key):
+		var size: Vector2=NamedTree.list_size(out,_pack,member,suffix,reads)
+		if size==Vector2.ZERO:return size
+		_list_sizes[key]=size
+	return _list_sizes[key]
 
 func _item_height(reads: Dictionary={}) -> float:
 	return float(_tree.row_panel(ROW_ITEM,reads).size[1])
@@ -1236,8 +1317,7 @@ func _sync_item_rows(reads: Dictionary={},reusable: Dictionary={}) -> Dictionary
 				reused+=1
 				continue
 		var row: Dictionary=_item_row(world,_item_ids[index])
-		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(row.member,row.spec,row_out,reads)
+		var built: Dictionary=_row_scene(row,reads)
 		if not built.get("ok",false):return built
 		_tree.add_row(_item_content,row.member,built.scene,index,_item_size,0.0,reads)
 		built.scene.set_meta("recipe_id",_item_ids[index])
@@ -1245,9 +1325,109 @@ func _sync_item_rows(reads: Dictionary={},reusable: Dictionary={}) -> Dictionary
 		built.scene.set_meta("row_ok",bool(row.get("ok",false)))
 		built.scene.set_meta("row_favorite",row.favorite)
 		_item_rows[index]=built.scene
-		if bool(row.get("ok",false)):_clear_ready_label(built.scene,row_out)
-		if _picture(built.scene,row_out,str(row.picture[0]),row.picture[1],str(row.picture[2])):pictures+=1
+		pictures+=int(built.pictures)
 	return {"ok":true,"pictures":pictures,"rows":_item_rows.size(),"reused":reused}
+
+## Rows that left a list while this stage is built. A new row of the same shape
+## (member, drawn parts and states) takes one over: only its texts, pictures and
+## tap targets are written. Building a row cost ~8 ms on PC, and a category press
+## builds ~20 of them. Scrolling keeps its own fresh rows: a finger may still
+## hold one that left.
+var _spares: Array[Node2D]=[]
+
+## Only while a stage is built: it frees what no new row took.
+func _offer_spare(row: Variant) -> void:
+	if _building and is_instance_valid(row) and not (row as Node).is_queued_for_deletion():_spares.append(row)
+
+func _free_spares() -> void:
+	for scene: Node2D in _spares:
+		if not is_instance_valid(scene) or scene.is_queued_for_deletion():continue
+		if scene.get_parent()!=null:scene.get_parent().remove_child(scene)
+		scene.queue_free()
+	_spares.clear()
+
+static func _row_shape(row: Dictionary) -> String:
+	var parts: PackedStringArray=[str(row.member)]
+	var spec: Dictionary=row.spec
+	for path: String in spec:
+		var rule: Dictionary=spec[path]
+		parts.append("%s|%s|%s|%d%d%d%d" % [path,rule.get("role",""),rule.get("exclude",""),int(rule.has("visible")),int(rule.has("text")),int(rule.has("activate")),int(rule.has("input"))])
+	return "\n".join(parts)
+
+static func _row_pictures(row: Dictionary) -> Array:
+	return [row.picture] if row.has("picture") else row.get("pictures",[])
+
+static func _row_texts(row: Dictionary) -> Array:
+	return (row.spec as Dictionary).values().map(func(rule: Dictionary) -> String:return str(rule.get("text","")))
+
+## The scene of a list row: a spare of the same shape, else a new one.
+func _row_scene(row: Dictionary, reads: Dictionary) -> Dictionary:
+	var shape: String=_row_shape(row)
+	var same: int=-1
+	for index: int in _spares.size():
+		if not is_instance_valid(_spares[index]) or str(_spares[index].get_meta("row_shape",""))!=shape:continue
+		if same<0:same=index
+		if _row_texts(_spares[index].get_meta("row_source"))==_row_texts(row):
+			same=index
+			break
+	if same>=0:
+		var spare: Node2D=_spares[same]
+		_spares.remove_at(same)
+		if _rewrite_row(spare,row):return {"ok":true,"scene":spare,"pictures":_row_pictures(row).size()}
+		if spare.get_parent()!=null:spare.get_parent().remove_child(spare)
+		spare.queue_free()
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(row.member,row.spec,out,reads)
+	if not built.get("ok",false):return built
+	var scene: Node2D=built.scene
+	if bool(row.get("ok",false)):_clear_ready_label(scene,out)
+	var pictures: int=0
+	var wanted: Array=_row_pictures(row)
+	for picture: Array in wanted:
+		if _picture(scene,out,str(picture[0]),picture[1],str(picture[2])):pictures+=1
+	# A slot without its picture stays hidden: such a row is not taken over.
+	scene.set_meta("row_shape",shape if pictures==wanted.size() else "")
+	var shown: Dictionary={}
+	for picture: Array in wanted:shown[picture[0]]=picture
+	scene.set_meta("row_pictures",shown)
+	scene.set_meta("row_source",row)
+	scene.set_meta("row_out",out)
+	scene.set_meta("row_duplicates",_tree.duplicate_paths.duplicate())
+	return {"ok":true,"scene":scene,"pictures":pictures}
+
+## Two bound Callables are equal whatever values they hold.
+static func _same_target(a: Callable, b: Callable) -> bool:
+	return a==b and a.get_bound_arguments()==b.get_bound_arguments()
+
+## Writes `row` into a scene of the same shape. False when a part cannot be
+## written: the caller drops that scene.
+func _rewrite_row(scene: Node2D, row: Dictionary) -> bool:
+	var old: Dictionary=scene.get_meta("row_source")
+	var out: Dictionary=scene.get_meta("row_out")
+	var duplicates: Dictionary=scene.get_meta("row_duplicates")
+	for path: String in row.spec:
+		var rule: Dictionary=row.spec[path]
+		var before: Dictionary=old.spec[path]
+		var text: bool=rule.has("text") and str(rule.text)!=str(before.text)
+		var target: bool=rule.has("activate") and not _same_target(rule.activate,before.activate)
+		var drawn: bool=rule.has("visible") and bool(rule.visible)!=bool(before.visible)
+		if rule.get("exclude",false) or not (text or target or drawn):continue
+		var located: Dictionary=NamedTree.locate_exact(scene,out,path,duplicates)
+		if not located.get("ok",false):return false
+		if text and not located.player.set_bound_text(located.offset,str(rule.text)).get("ok",false):return false
+		if drawn and not located.player.set_bound_visible(located.offset,bool(rule.visible)).get("ok",false):return false
+		if target:
+			var node: Variant=located.player.source_nodes.get(located.offset)
+			if not is_instance_valid(node) or not node.has_meta("source_button"):return false
+			node.get_meta("source_button").rebind_activation(rule.activate)
+	# The picture of a hidden side stays in its slot.
+	var shown: Dictionary=scene.get_meta("row_pictures")
+	for picture: Array in _row_pictures(row):
+		if picture==shown.get(picture[0]):continue
+		shown[picture[0]]=picture
+		if not _picture(scene,out,str(picture[0]),picture[1],str(picture[2])):return false
+	scene.set_meta("row_source",row)
+	return true
 
 ## Nd_Collection and Label_Production are authored on the same spot of the
 ## row. TWILIGHT 근사: with both on, the collection mark stands left of the
@@ -1268,10 +1448,11 @@ func _material_set_rows(world: Node, materials: Array[Dictionary]) -> Array:
 		for side: int in range(2):
 			var key: String="Production_List_Material_"+("L" if side==0 else "R")+"/"
 			var at: int=start+side
-			if at>=materials.size():
-				spec[key.trim_suffix("/")]={"visible":false,"exclude":true}
-				continue
-			var row: Dictionary=materials[at]
+			# An odd last material hides the right side, which keeps its parts:
+			# another recipe's row can take this one over.
+			var held: bool=at<materials.size()
+			spec[key.trim_suffix("/")]={"visible":held}
+			var row: Dictionary=materials[at] if held else {"item":"","available":0,"required":0}
 			spec[key+"Btn_Pressed"]={"visible":false,"exclude":true}
 			spec[key+"Btn_Normal"]={"activate":Callable(self,"_material_info").bind(at)}
 			spec[key+"Btn_Normal/Label_Item_Name"]={"role":"source_text","text":str(row.item).get_slice(" · 원본#",0)}
@@ -1283,7 +1464,7 @@ func _material_set_rows(world: Node, materials: Array[Dictionary]) -> Array:
 			spec[key+"Btn_Normal/Production_Slot/Sp_Select"]={"visible":false}
 			spec[key+"Btn_Normal/Production_Slot/Text_Amount"]={"visible":false}
 			spec[key+"Btn_Normal/Production_Slot/Btn"]={"activate":Callable(self,"_material_info").bind(at)}
-			pictures.append([key+"Btn_Normal/Production_Slot/Sp_IconSample",_record(world,str(row.item),str(row.source_id),row.get("record",{})),str(row.item)])
+			if held:pictures.append([key+"Btn_Normal/Production_Slot/Sp_IconSample",_record(world,str(row.item),str(row.source_id),row.get("record",{})),str(row.item)])
 		rows.append({"member":ROW_MATERIAL,"spec":spec,"pictures":pictures,"amounts":amounts})
 	return rows
 
@@ -1317,6 +1498,7 @@ func _update_material_amounts(rows: Array) -> bool:
 	for index: int in range(rows.size()):
 		var scene: Node2D=current[index]
 		scene.set_meta("material_row",rows[index])
+		scene.set_meta("row_source",rows[index])
 		scene.set_meta("row_signature",_row_signature(rows[index]))
 	return true
 
@@ -1329,53 +1511,42 @@ static func _material_layout_signature(row: Dictionary) -> String:
 	return str(spec)+str(row.pictures)
 
 static func _row_signature(row: Dictionary) -> String:
-	return str(row.member)+str(row.spec)+str(row.get("pictures",[]))+str(row.get("picture",[]))
+	var targets: Array=[]
+	for rule: Dictionary in (row.spec as Dictionary).values():
+		if rule.get("activate") is Callable:targets.append((rule.activate as Callable).get_bound_arguments())
+	return str(row.member)+str(row.spec)+str(targets)+str(row.get("pictures",[]))+str(row.get("picture",[]))
 
 func _fill(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: Array, reads: Dictionary={}) -> Dictionary:
 	var list: Dictionary=NamedTree.locate(root,out,suffix)
 	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_production_window_list_content_missing")
-	var size: Vector2=NamedTree.list_size(out,_pack,TAB_LIST,suffix.trim_prefix(P_LIST),reads)
+	var size: Vector2=_list_size(out,TAB_LIST,suffix.trim_prefix(P_LIST),reads)
 	var height: float=0.0
 	var pictures: int=0
 	var gap: float=4.0 if scroll=="materials" else 0.0
 	var previous: Dictionary=_fill_rows.get(scroll,{})
 	var kept_rows: Dictionary={}
-	var created: Array[Node2D]=[]
+	var signatures: Array[String]=[]
 	for index: int in range(rows.size()):
-		var row: Dictionary=rows[index]
-		var signature: String=_row_signature(row)
+		signatures.append(_row_signature(rows[index]))
 		var old: Variant=previous.get(index)
-		if is_instance_valid(old) and str((old as Node).get_meta("row_signature",""))==signature:
-			kept_rows[index]=old
-			continue
-		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(row.member,row.spec,row_out,reads)
-		if not built.get("ok",false):
-			for staged: Node2D in created:staged.free()
-			return built
-		created.append(built.scene)
-		built.scene.set_meta("row_signature",signature)
-		if row.has("amounts"):
-			built.scene.set_meta("material_row",row)
-			built.scene.set_meta("material_bindings",row_out)
-			built.scene.set_meta("material_duplicates",_tree.duplicate_paths.duplicate())
-		kept_rows[index]=built.scene
-		var wanted: Array=row.get("pictures",[])
-		if row.has("picture"):wanted=[row.picture]
-		for picture: Array in wanted:
-			if _picture(built.scene,row_out,str(picture[0]),picture[1],str(picture[2])):pictures+=1
-	# All replacement rows are ready. Remove stale rows only from this live
-	# list, not the previous window that the full rebuild owns.
+		if is_instance_valid(old) and str((old as Node).get_meta("row_signature",""))==signatures[index]:kept_rows[index]=old
 	for index: int in previous:
-		var old: Variant=previous[index]
-		if is_instance_valid(old) and old.get_parent()==content and old!=kept_rows.get(index):
-			content.remove_child(old)
-			old.queue_free()
+		if not kept_rows.has(index):_offer_spare(previous[index])
+	for index: int in range(rows.size()):
+		if kept_rows.has(index):continue
+		var built: Dictionary=_row_scene(rows[index],reads)
+		if not built.get("ok",false):return built
+		built.scene.set_meta("row_signature",signatures[index])
+		if rows[index].has("amounts"):
+			built.scene.set_meta("material_row",rows[index])
+			built.scene.set_meta("material_bindings",built.scene.get_meta("row_out"))
+			built.scene.set_meta("material_duplicates",built.scene.get_meta("row_duplicates"))
+		kept_rows[index]=built.scene
+		pictures+=int(built.pictures)
 	for index: int in range(rows.size()):
 		var scene: Node2D=kept_rows[index]
-		if scene.get_parent()!=null:scene.get_parent().remove_child(scene)
 		height+=_tree.add_row(content,rows[index].member,scene,index,size,gap,reads)
 	_fill_rows[scroll]=kept_rows
 	(_scrolls[scroll] as ListScroll).bind(content,size.y,height)
@@ -1394,16 +1565,17 @@ func _fill_windowed(root: Node2D, out: Dictionary, suffix: String, scroll: Strin
 	if rows.is_empty():
 		_windows[scroll]={"content":content,"size":Vector2.ZERO,"rows":rows,"height":1.0,"mounted":{}}
 		return {"ok":true,"pictures":0,"rows":0}
-	var size: Vector2=NamedTree.list_size(out,_pack,TAB_MAIN if suffix.begins_with(P_MAIN) else TAB_LIST,suffix.trim_prefix(P_LIST).trim_prefix(P_MAIN),reads)
+	var size: Vector2=_list_size(out,TAB_MAIN if suffix.begins_with(P_MAIN) else TAB_LIST,suffix.trim_prefix(P_LIST).trim_prefix(P_MAIN),reads)
 	var height: float=float(_tree.row_panel(str(rows[0].member),reads).size[1])
 	if height<=0.0:return _fail("source_production_window_row_geometry_missing")
+	for row: Variant in (_windows.get(scroll,{}) as Dictionary).get("mounted",{}).values():_offer_spare(row)
 	_windows[scroll]={"content":content,"size":size,"rows":rows,"height":height,"mounted":{}}
 	var scroller: ListScroll=_scrolls[scroll]
 	scroller.bind(content,size.y,height*float(rows.size()))
 	scroller.on_move=Callable(self,"_sync_window").bind(scroll)
-	return _sync_window(scroll)
+	return _sync_window(scroll,reads)
 
-func _sync_window(scroll: String) -> Dictionary:
+func _sync_window(scroll: String, reads: Dictionary={}) -> Dictionary:
 	var state: Variant=_windows.get(scroll)
 	if not state is Dictionary or not is_instance_valid(state.content):return {"ok":true,"pictures":0}
 	var top: float=-(_scrolls[scroll] as ListScroll).y
@@ -1419,13 +1591,10 @@ func _sync_window(scroll: String) -> Dictionary:
 	for index: int in range(first,last):
 		if mounted.has(index):continue
 		var row: Dictionary=rows[index]
-		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(row.member,row.spec,row_out,{})
+		var built: Dictionary=_row_scene(row,reads)
 		if not built.get("ok",false):return built
-		_tree.add_row(state.content,row.member,built.scene,index,state.size,0.0)
+		_tree.add_row(state.content,row.member,built.scene,index,state.size,0.0,reads)
 		mounted[index]=built.scene
-		if bool(row.get("ok",false)):_clear_ready_label(built.scene,row_out)
-		if row.has("picture"):_picture(built.scene,row_out,str(row.picture[0]),row.picture[1],str(row.picture[2]))
 	return {"ok":true,"pictures":0,"rows":mounted.size()}
 
 ## The item record the existing image owner reads (patch523 rows by their
@@ -1471,6 +1640,7 @@ func _set_tab(value: String) -> Dictionary:
 	_count=1
 	_source_ids=source_tab_ids(_world.get_ref() if _world!=null else null,value)
 	for scroll: ListScroll in _scrolls.values():scroll.y=0.0
+	_in_place="tab"
 	return _stage()
 
 func search_is_open() -> bool:
@@ -1606,6 +1776,7 @@ func select_recipe(id: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or not world.crafting.recipes.has(id):return _fail("source_production_window_recipe_missing")
 	_prepare_recipe(world,id)
+	_in_place="tab"
 	return _stage()
 
 func _prepare_recipe(world: Node,id: String) -> void:
