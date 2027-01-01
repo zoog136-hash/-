@@ -19781,6 +19781,23 @@ func _exit_tree() -> void:
 	current523_aden_play_active = false
 	EQUIPMENT523_INVOKE_DEBUFF.clear(self)
 	equipment523.shutdown(self)
+	_release_shared_tables()
+
+## Caches that outlive this world and hold its item tables: the next world is
+## loaded while they do, and one of them kept a whole catalog more per entry
+## (up to six). Each is checked against the live table before use, so an empty
+## one is only built again.
+func _release_shared_tables() -> void:
+	ITEM_CATALOG_LOOKUP._indexed_sources.clear()
+	preload("res://scripts/resources/kept_table_sharing.gd").reset()
+	preload("res://scripts/loot/legacy_item_migration523.gd")._index_memo = []
+	preload("res://scripts/shop/source523_cash_packages.gd").forget_owner_index()
+	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
+	var drops: Script = preload("res://scripts/loot/patch523_monster_drops.gd")
+	drops._index_catalog = {}
+	drops._index_catalog_size = -1
+	drops._indexes.clear()
+	drops._roll_memo.clear()
 
 func _boot_current523_aden_review() -> bool:
 	if not CURRENT523_ADEN_REVIEW.requested(): return false
