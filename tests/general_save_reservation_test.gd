@@ -37,6 +37,9 @@ func run() -> void:
 	# "same snapshot" really is the same snapshot.
 	for population: Variant in [world.get("field_population"), world.get("original_population"), world.get("legacy_population")]:
 		if population is Node: (population as Node).set_process(false)
+	# So does the time of the save in the offline reward's mark: an unsettled one
+	# keeps the mark it has.
+	world.offline_reward._settled = false
 	var writer = world.equipment_collections
 	if world._save_game(true) != OK:failures.append("baseline durable save")
 	var baseline_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
