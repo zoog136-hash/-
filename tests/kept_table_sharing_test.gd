@@ -113,6 +113,11 @@ func run() -> void:
 	check(KEPT._rows.size() == 5, "the next world's tables are taken: %d" % KEPT._rows.size())
 	finish(next)
 	check(is_same(next.patch523_equipment.recipes["row:1"].Result, next.patch523_equipment.recipes["row:2"].Result), "and shared")
+	# A budget that ends with the very last piece: a turn does one piece here.
+	var slow: World = made(20)
+	finish(slow, 1)
+	check(KEPT._stack.is_empty() and KEPT._rows.is_empty() and KEPT._equal.is_empty() and KEPT._names.is_empty(), "nothing is held when the budget ends with the work")
+	slow.free()
 	KEPT.reset()
 	LINKS.reset_shared()
 	world.free()
