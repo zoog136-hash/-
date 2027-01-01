@@ -97,6 +97,9 @@ func run() -> void:
 	check(turns > 3, "a part each frame: %d" % turns)
 	check(KEPT._stack.is_empty() and KEPT._rows.is_empty() and KEPT._equal.is_empty() and KEPT._names.is_empty(), "nothing is held afterwards")
 	check(not KEPT.step(world), "and it is over")
+	# The turn can end right after the last part (CI, 2027-01-01).
+	KEPT._names = {"row:1": "row:1"}
+	check(not KEPT.step(world) and KEPT._names.is_empty(), "also when the last part used up the turn before")
 	lands(world)
 	# The list is taken at all: alone in its world, it uses less.
 	var only: World = World.new()
