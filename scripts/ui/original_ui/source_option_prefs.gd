@@ -69,8 +69,8 @@ const FPS_CAPS={"Low":30,"Normal":60,"High":0}
 ## 탐색 범위 in source cells around the AUTO start point (hunt_range.gd); Off has
 ## no limit. 60 셀 is the authored default.
 const SEARCH_RADIUS={"30":30,"60":60,"90":90,"off":0}
-## 자동 절전모드: minutes without a touch during auto hunting before the frame
-## cap drops to the idle cap (frame_hitch_probe).
+## 자동 절전모드: minutes without a touch before the 절전 모드 screen opens
+## (power_saving_mode.gd); the frames drop to the idle cap with it.
 const POWER_SAVE_MSEC={"5m":300000,"30m":1800000,"60m":3600000}
 ## 아이템 줍기 / 장비 아이템 자동 획득: the lowest original Grade.GradeValue taken
 ## (고급 2, 희귀 3; the 특수 grade is above every numbered one).
@@ -176,8 +176,8 @@ static func loot_grade(key: String) -> int:
 static func loot_weight_percent() -> int:
 	return int(LOOT_WEIGHTS.get(str(value(LOOT_WEIGHT_KEY,UNTOUCHED[LOOT_WEIGHT_KEY])),0))
 
-## Milliseconds without a touch while auto hunting before the idle frame cap
-## (0: never during auto hunting, the TWILIGHT default).
+## Milliseconds without a touch before the 절전 모드 screen and, while auto
+## hunting, the idle frame cap (0: never, the authored default).
 static func power_save_msec() -> int:
 	return int(POWER_SAVE_MSEC.get(str(value(POWER_SAVE_KEY,"off")),0))
 

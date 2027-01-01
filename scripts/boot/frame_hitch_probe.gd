@@ -34,8 +34,8 @@ func _enter_tree() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# After one long frame the engine runs up to 8 catch-up physics steps
 	# (every monster AI and the player, per step) before the next frame: the
-	# phone's "after" span (262 ms behind a 4 s frame). Three steps still cover
-	# the 15 fps idle cap at 30 Hz; the world just runs slower during a stall.
+	# phone's "after" span (262 ms behind a 4 s frame). The world just runs
+	# slower during a stall; the idle cap has its own number (physics_steps).
 	if not _headless and Engine.max_physics_steps_per_frame > MAX_PHYSICS_STEPS:
 		Engine.max_physics_steps_per_frame = MAX_PHYSICS_STEPS
 	# Both callbacks are delivered on the main thread. A separate render
@@ -130,7 +130,10 @@ func _process(_delta: float) -> void:
 	# Headless runs (tests, CI) keep the project frame cap.
 	if not _headless:
 		var cap: int = frame_cap(now, auto_enabled, last_input_msec, OPTION_PREFS.active_fps(), OPTION_PREFS.power_save_msec())
+		if power_saving: cap = IDLE_FPS
 		if Engine.max_fps != cap: Engine.max_fps = cap
+		var steps: int = physics_steps(cap)
+		if Engine.max_physics_steps_per_frame != steps: Engine.max_physics_steps_per_frame = steps
 	if now - _alive_at >= ALIVE_MSEC:
 		_alive_at = now
 		var started: int = FRAME_HITCH.now()
@@ -285,11 +288,21 @@ static func ain_hud_field(hud: Variant) -> String:
 ## 367 ms/s, monsters 288 ms/s). 2 steps still keep full game speed down to
 ## 30 fps at 60 Hz; below that the world runs slower instead of stalling.
 const MAX_PHYSICS_STEPS: int = 2
+
+## The steps a frame may run under the frame cap `cap` (0: none). At 15 fps and
+## 60 Hz a frame owes four steps: two of them ran the game at half speed while
+## nobody touched the phone. One step more covers a late frame.
+static func physics_steps(cap: int, ticks: int = Engine.physics_ticks_per_second) -> int:
+	if cap <= 0 or cap * MAX_PHYSICS_STEPS >= ticks: return MAX_PHYSICS_STEPS
+	return ceili(float(ticks) / float(cap)) + 1
+
 ## Frame cap while playing (60 by the user's request, 2026-11-20; was 30).
 const ACTIVE_FPS: int = 60
 const IDLE_FPS: int = 15
 const IDLE_AFTER_MSEC: int = 15000
 static var last_input_msec: int = 0
+## The 절전 모드 screen is open (power_saving_mode.gd): the idle cap holds.
+static var power_saving: bool = false
 var _headless: bool = DisplayServer.get_name() == "headless"
 
 ## `active`: 설정 > 환경 > 게임 프레임 조절 (0: no cap). `auto_idle_after`:

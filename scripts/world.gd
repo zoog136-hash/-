@@ -6339,6 +6339,7 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	else:
 		_refresh_combat_hud()
 		# After the refresh, so its own HP warning does not replace this line.
+		if bool(attacker.get_meta("is_player_combatant",false)): OPTION_WARNINGS.note_attacker(attacker.monster_name)
 		if player.auto_enabled and bool(attacker.get_meta("is_player_combatant",false)):
 			var warning: String = OPTION_WARNINGS.attacked(attacker.monster_name)
 			if not warning.is_empty():

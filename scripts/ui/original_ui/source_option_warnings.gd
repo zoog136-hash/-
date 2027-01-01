@@ -31,7 +31,16 @@ static func potions(left: int, now_msec: int = -1) -> String:
 	var limit: int = int(Prefs.warning(Prefs.WARN_POTION_KEY).amount)
 	return _cross(Prefs.WARN_POTION_KEY, left <= limit, "체력 회복제가 %d개 남았습니다" % maxi(0, left), now_msec)
 
+## The other player whose attack hit last, for the 절전 모드 screen.
+static var last_attacker: String = ""
+static var last_attacker_at: int = 0
+
+static func note_attacker(by: String) -> void:
+	last_attacker = by
+	last_attacker_at = Time.get_ticks_msec()
+
 static func reset() -> void:
+	last_attacker = ""
 	_armed.clear()
 	_last_at.clear()
 	last_warning = {}
