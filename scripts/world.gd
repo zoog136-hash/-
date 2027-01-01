@@ -10744,10 +10744,12 @@ func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before
 
 ## An opened box, a card item or an experience item that gave only bag items,
 ## adena, experience below a level, or spares of owned cards: no stat reads
-## them (publish_bag_change_hud still checks its own inputs).
+## them (publish_bag_change_hud still checks its own inputs). An item that
+## travelled spent itself: a Land that takes buffs away published that on
+## arrival, and a carried item that works there (지배 부적) is one of the inputs.
 func _native_use_moves_no_stat(result: Dictionary, buffs_before: int, growth_before: Array) -> bool:
 	if growth_before.is_empty() or growth_before[1] != level or player_npc_buff_signature() != buffs_before: return false
-	if result.get("effect_kind") == "exact_experience": return true
+	if str(result.get("effect_kind", "")) in ["exact_experience", "teleport", "teleport_location"]: return true
 	return result.has("new_card") and not result.new_card
 
 func _publish_statless_use_hud() -> void:
