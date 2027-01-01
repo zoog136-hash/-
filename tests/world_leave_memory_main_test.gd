@@ -101,8 +101,9 @@ func texts(top: Node) -> Array:
 		var node: Node = nodes.pop_back()
 		if node is CanvasItem and not (node as CanvasItem).visible: continue
 		nodes.append_array(node.get_children())
-		for name: String in ["text", "source_text"]:
-			if name in node and node.get(name) is String and not str(node.get(name)).is_empty(): out.append(str(node.get(name)))
+		var written: Variant = node.get("text") if "text" in node else null
+		if "original_options" in node and node.original_options is Dictionary: written = node.original_options.get("text")
+		if written is String and not written.is_empty(): out.append(written)
 	out.sort()
 	return out
 
@@ -120,13 +121,20 @@ func shown(world: Node) -> Dictionary:
 	if recipes is Dictionary:
 		var ids: Array = recipes.keys().slice(0, 60)
 		out["craft items"] = ids.map(func(id: Variant) -> int: return world._patch523_craft_items_for_recipe(str(id)).hash())
+	var base: Array = texts(hud)
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var native: bool = is_instance_valid(controller)
 	hud.open_crafting()
-	for i: int in 12: await process_frame
-	out["craft window"] = texts(hud)
+	for i: int in 30: await process_frame
+	if native: check(controller.production_window_is_open(), "the original craft window is open")
+	out["craft window"] = texts(hud).filter(func(text: String) -> bool: return not text in base)
+	if native: out["craft recipes"] = controller.production_window()._recipes(world)
 	hud._close_workspace()
 	hud.open_shop()
-	for i: int in 12: await process_frame
-	out["shop window"] = texts(hud)
+	for i: int in 60: await process_frame
+	if native: check(controller.shop_window_is_open(), "the original shop is open")
+	out["shop window"] = texts(hud).filter(func(text: String) -> bool: return not text in base)
+	check(out["shop window"] != out["craft window"], "two different windows")
 	hud._close_workspace()
 	for i: int in 4: await process_frame
 	var unique: Variant = world.loot_catalog.get("patch523_by_name")
