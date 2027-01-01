@@ -12937,8 +12937,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY), data)
 	item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))
 	# Original 아이템 컬렉션 effects join the collection stats (no double count).
-	stage = FRAME_HITCH.detail_next("load.restore_item_book", stage)
 	equipment_collections.refresh_item_book_totals()
+	stage = FRAME_HITCH.detail_next("load.restore_item_book", stage)
 	# An older save has no draws: its 신화 weapons draw once after this load.
 	item_invoke523.import_state(data.get(ITEM_INVOKE523.SAVE_KEY, {}))
 	dungeon_extras523.import_state(data.get(DUNGEON_EXTRAS523.SAVE_KEY, {}))
