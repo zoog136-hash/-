@@ -1017,7 +1017,7 @@ static var ownership_proofs: int = 0
 
 static func clear_proof_cache() -> void:
 	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0;_last_staged_proof=[]
-	_timed_debit_proof.clear()
+	_timed_debit_proof.clear();_restoration_memo.clear()
 
 ## Like clear_proof_cache(), but per-entry proofs of the other physical items
 ## stay: each is reused only when its input still equals the cached one.
@@ -1054,10 +1054,16 @@ static func _proof_entry_readonly(entry: Variant,uid: String) -> Dictionary:
 			cached[2]=locked
 			(cached[0] as Dictionary)["record"]=locked
 		return cached[1]
+	if requantified_proofs and cached is Array and _same_proven_stack(cached,entry,locked):
+		requantified_count+=1
+		var moved: Dictionary=_requantified(cached[1],entry)
+		if not moved.is_empty():
+			_proof_cache[uid]=[SNAPSHOT.copy_sharing_locked(entry),moved,locked,cached[3]]
+			return moved
 	var result: Dictionary=_proof_entry(entry,uid)
 	if _proof_cache.size()>=PROOF_CACHE_LIMIT:_proof_cache.clear()
 	# A locked record cannot change: keep it by reference, not as a deep copy.
-	_proof_cache[uid]=[SNAPSHOT.copy_sharing_locked(entry),result.duplicate(true),locked]
+	_proof_cache[uid]=[SNAPSHOT.copy_sharing_locked(entry),result.duplicate(true),locked,SOURCE.cache_generation()]
 	return result
 
 ## The cached proof input equals `entry`. A record that was already locked
@@ -1076,16 +1082,49 @@ static func _same_proof_input(cached: Array,entry: Dictionary) -> bool:
 		if not kept.has(key) or kept[key]!=entry[key]:return false
 	return true
 
+## The cached proof is of this very stack but for its counts: the receipt is equal
+## and so is the record (a locked one that is the same object cannot differ),
+## proven against the original as it is open now.
+static func _same_proven_stack(cached: Array,entry: Dictionary,locked: Variant) -> bool:
+	if cached.size()<4 or cached[3]!=SOURCE.cache_generation():return false
+	var proven: Dictionary=cached[1]
+	if not proven.has("record") or not proven.has("receipt"):return false
+	var kept: Dictionary=cached[0]
+	if not entry.get(RECEIPT) is Dictionary or kept.get(RECEIPT)!=entry[RECEIPT]:return false
+	if locked!=null and is_same(cached[2],locked):return true
+	return entry.get("record") is Dictionary and kept.get("record")==entry.record
+
+## Only the counts of a proven stack moved (a potion drunk, a scroll used): what
+## was proven of its record and receipt stands, and the counts are checked as in
+## _proof_entry. Each use proved the record against its whole original row again.
+static func _requantified(proven: Dictionary,entry: Dictionary) -> Dictionary:
+	var record: Dictionary=proven.record
+	if entry.get("name")!=record.get("name") or entry.get("level")!=0:return {}
+	var counts: Dictionary=_proof_counts(entry,record,proven.receipt)
+	if counts.is_empty():return {}
+	var moved: Dictionary=proven.duplicate(false)
+	moved.merge(counts,true)
+	return moved
+
+## Test switch: false proves the whole stack again after each change of a count.
+static var requantified_proofs: bool=true
+static var requantified_count: int=0
+
 static func _proof_entry(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary or not entry.get("record") is Dictionary or not entry.get(RECEIPT) is Dictionary:return {}
 	var record: Dictionary=D.current_owned_record(entry.record)
 	if supply_profile(record).is_empty() or entry.get("name")!=record.get("name") or entry.get("level")!=0:return {}
 	var receipt: Dictionary=entry[RECEIPT]
 	if not receipt_valid(receipt,uid) or (not NATIVE_FIELDS.lazy(receipt) and receipt.get("source_original_item")!=NATIVE_FIELDS.full(record).get("source_original_item")) or receipt.get("item_class_id")!=record.get("source_item_class_id") or receipt.get("bless_raw")!=record.get("source_bless_raw"):return {}
+	var counts: Dictionary=_proof_counts(entry,record,receipt)
+	if counts.is_empty():return {}
+	return {"record":record,"remaining":counts.remaining,"used":counts.used,"transferred":counts.transferred,"receipt":receipt,"first_grant_receipt":first_grant_receipt(receipt),"allocated_quantity":counts.allocated_quantity}
+
+static func _proof_counts(entry: Dictionary,record: Dictionary,receipt: Dictionary) -> Dictionary:
 	var remaining: Variant=entry.get(QUANTITY);var used: Variant=entry.get("source_native_stack_used_quantity");var granted: Variant=receipt.get("granted_quantity");var transferred: Variant=entry.get(TRANSFERRED,0)
 	if not integer(remaining) or not integer(used) or not integer(granted) or not integer(transferred) or int(remaining)<1 or int(used)>int(granted)-int(transferred) or int(remaining)!=int(granted)-int(used)-int(transferred):return {}
 	if entry.has(TOKEN_RANK) and (not is_enhancement_token(record) or not integer(entry[TOKEN_RANK]) or int(entry[TOKEN_RANK]) not in range(1,22) or int(remaining)!=1):return {}
-	return {"record":record,"remaining":int(remaining),"used":int(used),"transferred":int(transferred),"receipt":receipt,"first_grant_receipt":first_grant_receipt(receipt),"allocated_quantity":int(granted)}
+	return {"remaining":int(remaining),"used":int(used),"transferred":int(transferred),"allocated_quantity":int(granted)}
 
 ## One save can contain many spent receipts for the same ItemClass. Reuse only
 ## their source input within this synchronous validation, never a receipt verdict.
@@ -2565,9 +2604,28 @@ static func use_quest_original_bag(world: Node,original_item: Dictionary,request
 	if spec.kind in ["source_selectable_reward","source_selectable_bag"]:return selection_pending(world,uid,selected_owned,record,spec)
 	return use_bag(world,uid,selected_owned,record,spec)
 
+## One potion asked this about three times a use, each time reading the whole
+## original row again. Kept for the same record (by value: a stack's compact one,
+## the catalog's full one) and the same tables.
+const RESTORATION_MEMO_LIMIT: int=8
+static var _restoration_memo: Array=[]
+## Test switch: false reads the original row each time.
+static var restoration_kept: bool=true
 static func restoration_metadata(record: Dictionary) -> Dictionary:
+	if int(record.get("source_item_class_id",0)) not in [237,236] or record.get("source_bless_raw")!=1:return {"ok":false}
+	if not restoration_kept:return _restoration_metadata(record)
+	var tables: Array=[SOURCE.identity(),SOURCE.cache_generation(),RESTORATION.source_input_identity]
+	for held: Array in _restoration_memo:
+		if held[0]==tables and held[1]==record:return (held[2] as Dictionary).duplicate()
+	var result: Dictionary=_restoration_metadata(record)
+	if not result.ok:return result
+	tables[2]=RESTORATION.source_input_identity # Read for the first time above.
+	if _restoration_memo.size()>=RESTORATION_MEMO_LIMIT:_restoration_memo.clear()
+	_restoration_memo.append([tables,record.duplicate(true),result.duplicate()])
+	return result
+
+static func _restoration_metadata(record: Dictionary) -> Dictionary:
 	var id: int=int(record.get("source_item_class_id",0))
-	if id not in [237,236] or record.get("source_bless_raw")!=1:return {"ok":false}
 	var values: Dictionary=RESTORATION._source_items()
 	var definition: Dictionary=D.item_definition(record);var raw: Dictionary=definition.get("original_item",{})
 	var held: Dictionary=RESTORATION.source_provenance.get("selected_inputs",{}).get(str(id),{})
