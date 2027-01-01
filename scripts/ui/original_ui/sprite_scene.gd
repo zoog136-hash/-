@@ -1660,6 +1660,42 @@ func reuse_bound_source_scene_from(source_offset: int, previous_renderer: Node2D
 	_sync_source_display(player,node.get_meta("source_display_color",Color.WHITE))
 	return {"ok":true,"reused":true,"player":player,"play_restarted":false,"same_player_instance":true,"runtime_preservation_verified":false}
 
+const SCENE_METAS: Array[StringName]=[&"source_asset_scene",&"source_asset_scene_evidence",&"source_asset_scene_bindings"]
+## Shows a picture on this slot for a while. Its animated scene waits below,
+## hidden and still, as it takes 11-15 ms to build again.
+func cover_bound_source_scene(source_offset: int, owner_result: Dictionary) -> Dictionary:
+	var node: Node2D=source_nodes.get(source_offset)
+	var player: Variant=node.get_meta("source_asset_scene") if node!=null and node.has_meta("source_asset_scene") else null
+	if is_instance_valid(player) and not owner_result.get("source_scene_descriptor") is Dictionary:
+		var kept: Dictionary={"mode":player.process_mode}
+		for key: StringName in SCENE_METAS:
+			if node.has_meta(key):
+				kept[key]=node.get_meta(key)
+				node.remove_meta(key)
+		node.set_meta("source_covered_scene",kept)
+		player.hide()
+		player.process_mode=Node.PROCESS_MODE_DISABLED
+	var shown: Dictionary=set_bound_source_visual_result(source_offset,owner_result)
+	if not shown.get("ok",false) and uncover_bound_source_scene(source_offset):node.visible=true
+	return shown
+
+## The scene of cover_bound_source_scene again; false when there is none.
+func uncover_bound_source_scene(source_offset: int) -> bool:
+	var node: Node2D=source_nodes.get(source_offset)
+	if node==null or not node.has_meta("source_covered_scene"):return false
+	var kept: Dictionary=node.get_meta("source_covered_scene")
+	node.remove_meta("source_covered_scene")
+	var player: Variant=kept.get(SCENE_METAS[0])
+	if not is_instance_valid(player) or player.get_parent()!=node:return false
+	for key: StringName in SCENE_METAS:
+		if kept.has(key):node.set_meta(key,kept[key])
+	node.get_meta("source_sprite").texture=null
+	node.set_meta("source_asset_pending",false)
+	player.process_mode=kept.mode
+	player.show()
+	_sync_source_display(player,node.get_meta("source_display_color",Color.WHITE))
+	return true
+
 static func _detach_source_scene(node: Node2D) -> void:
 	var player: Variant=node.get_meta("source_asset_scene") if node.has_meta("source_asset_scene") else null
 	if is_instance_valid(player):

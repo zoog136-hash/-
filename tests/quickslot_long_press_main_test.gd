@@ -31,7 +31,10 @@ func cases() -> void:
 	for name: String in [PLAIN, RAGNAROK, "매지컬 샷", "거절된 매지컬 샷", RAGNAROK, "매지컬 샷", PLAIN, "거절된 매지컬 샷", PLAIN]:
 		for way: String in ["let go", "second finger", "off the slot", "app to the back"]: await long_press(name, way)
 	await stage_picture()
+	await stage_scene()
 	for way: String in ["let go", "off the slot", "app to the back"]: await plate_guard(way)
+	await charge_time("골든 플레이트", "광전사", "도끼")
+	await charge_time(RAGNAROK, "뇌신", "창")
 	OS.remove_logger(errors)
 
 ## 다크 디멘션 can be pressed once more to go back (89262, IconID 89002): the slot
@@ -79,6 +82,78 @@ func stage_picture() -> void:
 	check(picture.call() == own and shade.call(), "and the skill's own again afterwards")
 	world.skill_cooldowns.erase(str(record.name))
 
+## 브레스 스턴's own icon is an animated scene: 체인 그랩 covers it, and the same
+## scene goes on afterwards.
+func stage_scene() -> void:
+	const NAME := "브레스 스턴"
+	const VIEW := preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
+	current_job = "투사"
+	held = "격투"
+	prepare([NAME])
+	catalog.revision += 1
+	world._invalidate_equipment_static()
+	var id: String = str(catalog.record_for(NAME).id)
+	world.quickslots[world.hud.quickslot_index(2)] = {"kind":"skill", "id":NAME, "skill_id":id}
+	world._publish_player_quickslot_hud()
+	for frame: int in 30: await process_frame
+	var view: RefCounted = world.hud.original_main_ui_controller._quickslot_view
+	var slot: Node2D = view._hits[2].native_slot_scene
+	var icon: Node2D = slot.source_nodes[VIEW.ICON]
+	var scene: Dictionary = slot.bound_source_scene(VIEW.ICON)
+	if not check(scene.ok and scene.player.visible, "its icon is a scene"): return
+	var took: Array = []
+	for round: int in 3:
+		skills._open_stage(catalog.resolve(catalog.by_id[id]), 66753, [], true, 5.0)
+		skills.stages[id].warm = 0.0
+		view.refresh()
+		check(icon.visible and icon.get_meta("source_sprite").texture != null and not scene.player.visible and not scene.player.can_process(), "체인 그랩 covers it")
+		skills.stages.clear()
+		var before: int = Time.get_ticks_usec()
+		view.refresh()
+		took.append(Time.get_ticks_usec() - before)
+		check(slot.bound_source_scene(VIEW.ICON).get("player") == scene.player and scene.player.visible and scene.player.can_process() and icon.visible and icon.get_meta("source_sprite").texture == null, "and the same scene goes on")
+	evidence["the scene again, us"] = took
+
+## A charge lasts FinalStepMaxStepTime after its step; the pick-up of a slot
+## (2 s elsewhere) waits for it.
+func charge_time(name: String, job_name: String, weapon_name: String) -> void:
+	current_job = job_name
+	held = weapon_name
+	for entry: Array in [[2.4, true], [3.7, false]]:
+		world.player.global_position = place
+		prepare([name])
+		catalog.revision += 1
+		world._invalidate_equipment_static()
+		world.pending_attack.clear()
+		world.player.cancel_attack()
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0
+		world.mp = 5000
+		world.hp = world._effective_max_hp()
+		var record: Dictionary = catalog.record_for(name)
+		for item: String in catalog.resolve(record).get("items", {}): world.inventory[item] = 100000
+		world.quickslots[world.hud.quickslot_index(2)] = {"kind":"skill", "id":name, "skill_id":str(record.id)}
+		world._publish_player_quickslot_hud()
+		for frame: int in 4: await process_frame
+		var target: TwilightMonster = spawn(Vector2(40, 0))
+		world.selected_monster = target
+		var control: Control = world.hud.original_quickslot_control(2)
+		at = control.get_global_transform_with_canvas() * (control.size * 0.5)
+		check(is_equal_approx(skills.class_extras.charge_limit(str(record.id)), 3.5), name + ": 0.5 s and 3 s of its rows")
+		touch(at, true)
+		await rest(entry[0])
+		var pointer: Node = world.hud.pointer_transfer
+		check((pointer.mode == "pending") == entry[1] and (pointer.mode == "drag") != entry[1], "%s held %.1f s: %s" % [name, entry[0], pointer.mode])
+		check(entry[1] or skills.class_extras.guard.is_empty(), name + ": no resistance once the slot is picked up")
+		touch(at, false)
+		await rest(0.05)
+		var paid: bool = float(world.skill_cooldowns.get(name, 0)) > 0.0
+		check(paid == entry[1], "%s held %.1f s: cast %s, %s" % [name, entry[0], paid, world.hud.message_label.text])
+		if entry[1]: check(bool(world.pending_attack.get("original_skill", world.pending_attack.get("area_skill", {})).get("charged523", false)), name + ": charged")
+		world.pending_attack.clear()
+		world.player.cancel_attack()
+		target.free()
+
 ## 골든 플레이트 held past its step gives stun and fear resistance (ChargeBonus 192,
 ## trigger 1) for as long as the finger rests on the slot.
 func plate_guard(way: String) -> void:
@@ -105,6 +180,21 @@ func plate_guard(way: String) -> void:
 	check(stats.call() == before, way + ": no resistance before the charge is reached")
 	await rest(0.6)
 	check(stats.call() == before.map(func(value: int) -> int: return value + 10), way + ": +10 while it is held: %s, %s" % [before, stats.call()])
+	# Not while letting go would cast nothing.
+	world.skill_cooldowns[NAME] = 9.0
+	check(stats.call() == before, way + ": none during the reuse")
+	world.skill_cooldowns.clear()
+	var mp: int = world.mp
+	world.mp = 0
+	check(stats.call() == before, way + ": none without MP")
+	world.mp = mp
+	held = "활" # WeaponGroup 241 is axe and spear
+	world.equipped_items = {"weapon":weapon()}
+	world._invalidate_equipment_static()
+	check(not catalog.enabled(catalog.record_for(NAME)) and stats.call() == before, way + ": none with another weapon")
+	held = "도끼"
+	world.equipped_items = {"weapon":weapon()}
+	world._invalidate_equipment_static()
 	if way == "off the slot":
 		var move := InputEventScreenDrag.new()
 		move.position = at + Vector2(0, -160)

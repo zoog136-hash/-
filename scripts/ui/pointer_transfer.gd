@@ -296,7 +296,7 @@ func _input(event: InputEvent) -> void:
 				# A quick pull on a slot whose moves waited behind a stalled
 				# frame is no hold: count the time the finger was seen down.
 				var held: float = elapsed if source.from == "inventory" else _observed_held_ms()/1000.0
-				if held >= L.TOUCH_HOLD_SECONDS:
+				if held >= _pickup_seconds():
 					mode = "drag"
 				elif source.from == "inventory":
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
@@ -345,7 +345,7 @@ func _input(event: InputEvent) -> void:
 			# must neither bypass the hold nor consume a stationary hold.
 			# A charge that could not begin yet is let go of: an ordinary press.
 			if mode == "pending" and source.has("charge") and not moved: held_ms = 0
-			if mode == "pending" and held_ms >= L.TOUCH_HOLD_SECONDS * 1000.0:
+			if mode == "pending" and held_ms >= _pickup_seconds() * 1000.0:
 				mode = "drag"
 			if mode in ["pending","pull"]: _quick_pull_at_touch_end(position)
 			if mode == "slide":
@@ -427,6 +427,14 @@ func _charge_seconds() -> float:
 	if extras == null: return 0.0
 	return extras.charge_seconds(_pressed_skill_id())
 
+## Hold time that picks the pressed slot up. A slot held to charge waits for the
+## end of its original charge (골든 플레이트, 라그나로크: 0.5 + 3 s).
+func _pickup_seconds() -> float:
+	if not source.has("pickup_seconds"):
+		var limit: float = _class_extras().charge_limit(_pressed_skill_id()) if _charge_seconds() > 0.0 else 0.0
+		source["pickup_seconds"] = maxf(L.TOUCH_HOLD_SECONDS, limit)
+	return source.pickup_seconds
+
 func _show_charge() -> void:
 	if hint.visible: return
 	if not source.has("charge_seconds"): source["charge_seconds"] = _charge_seconds()
@@ -495,12 +503,13 @@ func _process(_delta: float) -> void:
 	if mode in ["pending","charge"] and source.has("charge") and elapsed>=L.DETAIL_HOLD_SECONDS and _hold_charge(): return
 	if mode=="pending" and elapsed>=L.DETAIL_HOLD_SECONDS:
 		if source.from in ["inventory","quick"]:
-			if elapsed < L.TOUCH_HOLD_SECONDS:
+			if elapsed < _pickup_seconds():
 				_show_charge()
 				return
 		elif native_skill:
 			if source.entry.is_empty() or not _skill_finger_rests(down_seen_at):return
 		elif pointer<0:return
+		if float(source.get("charge_seconds",0.0)) > 0.0: _guard_charge(false)
 		mode="drag"
 		_show_drag()
 
