@@ -48,7 +48,10 @@ var _shown: bool = false
 ## character came from while it is written, so the map is not asked then.
 var _place: String = ""
 var _second: float = 0.0
-var _ammo: Array = ["", 0]
+## When play last went on, in device time: frames may run on for a while after
+## the app went to the background, and that time was played, not away.
+var _alive: int = 0
+var _suspended: bool = false
 var _boss_batches: Dictionary = {}
 
 static func rule(key: String) -> float:
@@ -78,21 +81,18 @@ func tick(delta: float) -> void:
 	if _second < 1.0: return
 	var seconds: float = _second
 	_second = 0.0
+	var now: int = int(Time.get_unix_time_from_system())
+	if not _suspended or absi(now - _alive) <= 5: _alive = now
 	if not _settled or (not pending.is_empty() and not _shown): _welcome()
 	if not _settled: return # The record still is the one of the time away.
 	record.pass_time(seconds, hunting_now())
 	if record.hunting: _place = str(world.field_map.region_at(world.player.global_position).get("name", ""))
-	# Arrows leave in many places (shots, skills): what is missing since the
-	# last second was shot. New ones only raise the count.
-	var name: String = world._current_ammo_name() if record.hunting else ""
-	var held: int = int(world.inventory.get(name, 0)) if not name.is_empty() else 0
-	if not name.is_empty() and _ammo[0] == name: record.count("ammo", name, int(_ammo[1]) - held)
-	_ammo = [name, held]
 
-func add_kill(monster: TwilightMonster, experience: int, ordinary: float, absolute: float, gold: int, coin: float, blessing: int) -> void:
+func add_kill(monster: TwilightMonster, experience: int, ordinary: float, absolute: float, gold: int, coin: float, blessing: int, all_drops: bool = true) -> void:
 	_tell(experience, gold)
 	if not record.hunting or _boss(monster): return
 	record.add("kills", 1)
+	if all_drops: record.add("open", 1)
 	record.add("exp", experience)
 	record.add("ord", ordinary)
 	record.add("abs", absolute)
@@ -171,6 +171,10 @@ static func _rare(key: String) -> bool:
 static func _grade_value(id: int) -> int:
 	return int(ITEM_GRADE.row(int(LAND_ROWS.row("ItemClass", id).get("GradeID", 0))).get("GradeValue", 0))
 
+## Shots paid for with this many arrows of one name, at the place that pays.
+func add_shot(name: String, amount: int) -> void:
+	record.count("ammo", name, amount)
+
 ## AUTO drank or read one: an HP potion, whose end stops the hunt, or another.
 func add_used(name: String, amount: int, heals: bool) -> void:
 	record.count("hp" if heals else "used", name, amount)
@@ -184,7 +188,7 @@ func export_state() -> Dictionary:
 
 func import_state(value: Variant) -> void:
 	record.import_state(value.get("record") if value is Dictionary else null)
-	mark = value.mark.duplicate() if value is Dictionary and value.get("mark") is Dictionary else {}
+	mark = value.mark.duplicate(true) if value is Dictionary and _sound_mark(value.get("mark")) else {}
 	pending = value.pending.duplicate(true) if value is Dictionary and pending_problem(value.get("pending")).is_empty() else {}
 	for key: String in pending:
 		if pending[key] is float: pending[key] = int(pending[key])
@@ -194,18 +198,28 @@ func import_state(value: Variant) -> void:
 	_rolls = {}
 	_shown = false
 	_second = 0.0
-	_ammo = ["", 0]
 	_boss_batches.clear()
+
+static func _number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and absf(float(value)) < 9.0e15
+
+static func _sound_mark(value: Variant) -> bool:
+	if not value is Dictionary or not _number(value.get("at")) or not value.get("hunting") is bool or not value.get("place") is String: return false
+	var dungeon: Variant = value.get("dungeon", {})
+	if not dungeon is Dictionary: return false
+	return dungeon.is_empty() or (_number(dungeon.get("left")) and dungeon.get("periods") is Dictionary and dungeon.periods.values().all(_number))
 
 static func pending_problem(value: Variant) -> String:
 	if not value is Dictionary: return "형식"
 	if value.is_empty(): return ""
-	for key: String in ["seconds", "exp", "gold"]:
-		if not (value.get(key) is int or value.get(key) is float) or float(value[key]) < 0.0 or not is_finite(float(value[key])): return key
+	for key: String in ["seconds", "exp", "gold", "blessing"]:
+		if not _number(value.get(key)) or float(value[key]) < 0.0: return key
+	for key: String in ["place", "stopped"]:
+		if not value.get(key) is String: return key
 	for key: String in ["items", "hp", "ammo", "used"]:
 		if not value.get(key) is Dictionary: return key
 		for name: Variant in value[key]:
-			if not (value[key][name] is int or value[key][name] is float) or float(value[key][name]) < 1.0: return key
+			if not name is String or not _number(value[key][name]) or float(value[key][name]) < 1.0: return key
 	return ""
 
 # --- back again ------------------------------------------------------------------
@@ -213,13 +227,18 @@ static func pending_problem(value: Variant) -> String:
 ## The app goes to the background: its time starts here, also when the save of
 ## this moment fails.
 func suspended() -> void:
+	_suspended = true
+	_alive = int(Time.get_unix_time_from_system())
 	if _settled: _note_mark()
 
 func _note_mark() -> void:
-	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place}
+	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left()}
 
 ## The app was suspended, not closed: the same question with the mark in memory.
 func resumed() -> void:
+	# A settled mark is of this run: what was played since it is not away.
+	if _settled and not mark.is_empty(): mark.at = maxi(int(mark.at), _alive)
+	_suspended = false
 	_settled = false
 	_rolls = {}
 	_shown = false
@@ -279,10 +298,10 @@ func _plan(now: int) -> Dictionary:
 	var share: float = rule("efficiency_percent") / 100.0 / float(sample.played)
 	var seconds: float = limit
 	var stopped: String = ""
-	var run: Dictionary = world.dungeon_play.state.active
-	var timed: bool = str(run.get("kind", "")) == "special" and str(run.get("status", "")) == "active"
-	if timed:
-		var left: float = float(_dungeon_seconds(run))
+	# The time that was left at the mark: by now the run may have ended.
+	var dungeon: Dictionary = mark.get("dungeon", {})
+	if not dungeon.is_empty():
+		var left: float = float(dungeon.left)
 		if left < seconds: seconds = left; stopped = "던전 이용 시간 소진"
 	for kind: Array in [["hp", "물약 소진"], ["ammo", "화살 소진"]]:
 		var per_second: float = 0.0
@@ -298,7 +317,7 @@ func _plan(now: int) -> Dictionary:
 	if blessing > float(world.ain_service.blessing):
 		blessed = float(world.ain_service.blessing) / float(sample.blessing)
 		blessing = float(world.ain_service.blessing)
-	return {"sample":sample, "seconds":seconds, "stopped":stopped, "timed":timed, "run":run, "factor":factor, "blessed":blessed, "blessing":blessing}
+	return {"sample":sample, "seconds":seconds, "stopped":stopped, "dungeon":dungeon, "factor":factor, "blessed":blessed, "blessing":blessing}
 
 ## Turns the time since the mark into `pending`. True when something was settled.
 ## `rolled`: the finished _rare_rolls() of the same moment.
@@ -312,17 +331,18 @@ func settle(now: int, rolled: Dictionary = {}) -> bool:
 	var factor: float = plan.factor
 	var blessed: float = plan.blessed
 	var dry: Array = _dry_rates()
+	var orb: bool = _orb()
 	var reward: Dictionary = {"seconds":int(plan.seconds), "place":str(mark.get("place", "")), "stopped":plan.stopped,
 		"exp":int(float(sample.exp) * blessed + (float(sample.ord) * float(dry[0]) + float(sample.abs)) * (factor - blessed)),
 		"gold":int(float(sample.gold) * blessed + float(sample.coin) * float(dry[1]) * (factor - blessed)),
 		"blessing":_whole(plan.blessing), "items":rolled.items, "hp":{}, "ammo":{}, "used":{}}
 	for key: String in sample.items:
-		var amount: int = _whole(float(sample.items[key]) * (factor if _drops_dry(key) else blessed))
+		var amount: int = _whole(float(sample.items[key]) * (factor if orb or _drops_dry(key) else blessed))
 		if amount > 0: reward.items[key] = amount
 	# Taken here, in the same live state as `pending`.
 	for kind: String in ["hp", "ammo", "used"]: reward[kind] = _take(sample[kind], factor, kind == "hp")
 	world.ain_service.blessing = maxi(0, int(world.ain_service.blessing) - int(reward.blessing))
-	if plan.timed: _take_dungeon_time(plan.run, int(ceilf(plan.seconds)), now)
+	if not plan.dungeon.is_empty(): _take_dungeon_time(plan.dungeon.periods, int(ceilf(plan.seconds)))
 	record.clear()
 	_join(reward)
 	return true
@@ -332,6 +352,10 @@ func _join(reward: Dictionary) -> void:
 	if pending.is_empty():
 		pending = reward
 		return
+	# What is left of a reward taken in part has no more than its items.
+	if pending.get("paid", false):
+		pending.erase("paid")
+		pending.seconds = 0
 	for key: String in ["seconds", "exp", "gold", "blessing"]: pending[key] = int(pending.get(key, 0)) + int(reward[key])
 	for key: String in ["items", "hp", "ammo", "used"]:
 		for name: String in reward[key]: pending[key][name] = int(pending[key].get(name, 0)) + int(reward[key][name])
@@ -341,9 +365,13 @@ func _join(reward: Dictionary) -> void:
 func _whole(amount: float) -> int:
 	return int(amount) + int(world.rng.randf() < amount - floorf(amount))
 
+## 드래곤의 보호: the first stage also with an empty gauge.
+func _orb() -> bool:
+	return world.ain_service.orb_active() and world.ain_service.source_jade_level_override != 0
+
 ## The experience and adena rates of an empty blessing gauge.
 func _dry_rates() -> Array:
-	var stage: int = 1 if world.ain_service.orb_active() and world.ain_service.source_jade_level_override != 0 else 0
+	var stage: int = int(_orb())
 	var rates: Array = [BLESSING_RULES.experience_multiplier(stage), BLESSING_RULES.adena_multiplier(stage)]
 	return [rates[0] if float(rates[0]) > 0.0 else [1.0, 4.0][stage], rates[1] if float(rates[1]) > 0.0 else [1.0, 1.5][stage]]
 
@@ -357,12 +385,15 @@ static func _drops_dry(key: String) -> bool:
 ## through them, for `budget_usec` or to the end: true when all are done.
 func _rare_rolls(plan: Dictionary, now: int) -> Dictionary:
 	var queue: Array = []
+	# The kills that could drop everything: those of the sample that had the
+	# blessing for it, and only as long as the blessing lasts.
+	var open: float = float(plan.sample.open) / maxf(1.0, float(plan.sample.kills)) * (1.0 if _orb() else float(plan.blessed) / float(plan.factor))
 	var most: int = int(rule("rare_kills_maximum"))
 	for npc: String in plan.sample.npc:
 		if not ITEMS.native(record.identities.get(npc, {})): continue
 		var kills: int = mini(_whole(float(plan.sample.npc[npc]) * float(plan.factor)), most)
 		most -= kills
-		if kills > 0: queue.append({"identity":record.identities[npc], "kills":kills, "blessed":float(kills) * float(plan.blessed) / float(plan.factor)})
+		if kills > 0: queue.append({"identity":record.identities[npc], "kills":kills, "open":float(kills) * open})
 	var filters := PICKUP_RULES.new()
 	filters.refresh()
 	return {"now":now, "queue":queue, "index":0, "groups":null, "filters":filters, "items":{}}
@@ -380,7 +411,7 @@ func _roll(job: Dictionary, budget_usec: int = 0) -> bool:
 			for entry: Dictionary in LOOT.roll_patch523_lazy(provider, false, world.rng):
 				var key: String = item_key(entry.get("item_record", {}))
 				if key.is_empty() or not _rare(key) or not job.filters.allows(entry.item_record, true) or RETIRED.record(entry.item_record): continue
-				if float(job.index) >= float(row.blessed) and not _drops_dry(key): continue
+				if float(job.index) >= float(row.open) and not _drops_dry(key): continue
 				job.items[key] = int(job.items.get(key, 0)) + maxi(1, int(entry.get("quantity", 1)))
 			job.index += 1
 			if budget_usec > 0 and Time.get_ticks_usec() >= until: return false
@@ -470,28 +501,28 @@ func _debit(name: String, amount: int) -> bool:
 		if int(world.inventory[name]) <= 0: world.inventory.erase(name)
 	return true
 
-func _dungeon_seconds(run: Dictionary) -> int:
-	var left: int = 2147483647
-	for id: Variant in run.groups:
-		var pool: Dictionary = world.dungeon_play.state.pools[str(int(id))]
-		left = mini(left, int(pool.base) + int(pool.bonus))
-	return left
+## {left, periods:{pool: period}} of a running dungeon with a time limit, else {}.
+func _dungeon_left() -> Dictionary:
+	var run: Dictionary = world.dungeon_play.state.active
+	if str(run.get("kind", "")) != "special" or str(run.get("status", "")) != "active": return {}
+	var periods: Dictionary = {}
+	for id: Variant in run.groups: periods[str(int(id))] = int(world.dungeon_play.state.pools[str(int(id))].period)
+	return {"left":world.dungeon_play.special_left(), "periods":periods}
 
-## As dungeon_play.account_special takes it: the period's time first.
-func _take_dungeon_time(run: Dictionary, seconds: int, now: int) -> void:
+## As dungeon_play.account_special takes it: the period's time first. Time that
+## was filled again since belongs to the new period and stays. The run itself
+## skips the time away by its own step rule (_tick_special).
+func _take_dungeon_time(periods: Dictionary, seconds: int) -> void:
 	var next: Dictionary = world.dungeon_play.state.duplicate()
-	next.active = run.duplicate()
-	next.active.last = maxi(now, int(run.last))
 	next.pools = next.pools.duplicate()
-	for id: Variant in run.groups:
-		var pool: Dictionary = next.pools[str(int(id))].duplicate()
+	for id: String in periods:
+		if not next.pools.has(id) or int(next.pools[id].period) != int(periods[id]): continue
+		var pool: Dictionary = next.pools[id].duplicate()
 		var from_base: int = mini(seconds, int(pool.base))
 		pool.base = int(pool.base) - from_base
 		pool.bonus = maxi(0, int(pool.bonus) - (seconds - from_base))
-		next.pools[str(int(id))] = pool
+		next.pools[id] = pool
 	world.dungeon_play.state = next
-	world.dungeon_play.special_last_tick = now
-	world.dungeon_play.special_skip = 0
 
 # --- taking the reward -----------------------------------------------------------------
 
@@ -544,7 +575,7 @@ func claim() -> Dictionary:
 	# Experience is the character's own, as after a kill: the save takes the
 	# live value (owner_boundary523 gives the staged one to quests and items).
 	world.experience = int(world.experience) + int(before.exp)
-	overrides[SAVE_KEY] = {"schema":SCHEMA, "record":record.export_state(), "mark":{"at":int(Time.get_unix_time_from_system()), "hunting":false, "place":""}, "pending":rest}
+	overrides[SAVE_KEY] = {"schema":SCHEMA, "record":record.export_state(), "mark":{"at":int(Time.get_unix_time_from_system()), "hunting":false, "place":"", "dungeon":{}}, "pending":rest}
 	if world._save_game_durable(true, overrides) != OK:
 		world.experience = int(world.experience) - int(before.exp)
 		return {"ok":false, "message":"저장하지 못해 보상을 받지 않았습니다. 보상은 그대로 남아 있습니다.", "left":pending.items.size()}

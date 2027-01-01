@@ -36,7 +36,7 @@ func check(ok: bool, label: String) -> bool:
 func frames(count: int = 4) -> void:
 	for i: int in count: await process_frame
 
-const CASES := ["recording", "refusals", "reward", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "saves", "full_bag", "screens", "cost"]
+const CASES := ["recording", "refusals", "reward", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "rare_without_blessing", "background_play", "saves", "full_bag", "screens", "cost"]
 func run() -> void:
 	if PRESENCE.definitions():
 		root.size = Vector2i(2000, 897)
@@ -136,8 +136,8 @@ func collect(entry: Dictionary, amount: int, batch: String) -> void:
 	await create_timer(1.5).timeout
 	check(drop != null and world._collect_ground_drop(drop), "%s picked up: %s" % [entry.item_name, world.hud.message_label.text])
 
-func drop_identity() -> Dictionary:
-	var record: Dictionary = world.BASE508.npc_record(MONSTER, {"atk":8, "speed":70.0, "drop":[]})
+func drop_identity(npc_id: int = MONSTER) -> Dictionary:
+	var record: Dictionary = world.BASE508.npc_record(npc_id, {"atk":8, "speed":70.0, "drop":[]})
 	var projected: Variant = world.patch523_npc_spells.catalog.project_actor_record(record)
 	return D.identity(projected if projected is Dictionary else record, world.patch523_npc_spells.catalog)
 
@@ -147,6 +147,17 @@ func common_drop() -> Dictionary:
 		for entry: Dictionary in LOOT.roll_patch523(groups, false, world.rng):
 			if not offline._rare(offline.item_key(entry.item_record)) and not D.equipment(entry.item_record) and not world.HUNT_ADENA.is_adena_drop(entry): return entry
 	return {}
+
+## In the background for `away` seconds, then the frames until it is settled.
+func background(away: int) -> void:
+	world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	offline.mark.at = int(Time.get_unix_time_from_system()) - away
+	offline.set("_alive", offline.mark.at)
+	world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	offline._shown = true
+	for i: int in 5000:
+		if offline._settled: break
+		offline.tick(1.0)
 
 ## A plain sample: `seconds` of hunting with these sums.
 func hunted(seconds: int, sums: Dictionary, counts: Dictionary = {}) -> void:
@@ -326,6 +337,21 @@ func arrows_end() -> void:
 	# 0.025 a second away: forty last 1600 s.
 	check(settle(2 * HOUR) and near(offline.pending.seconds, 1600) and offline.pending.stopped == "화살 소진" and int(world.inventory.get(arrows, 0)) <= 1, "the hunt ends with the arrows: %s, %d left" % [offline.pending, int(world.inventory.get(arrows, 0))])
 	check(world._save_game(true) == OK, "and the bag is whole")
+	# Back from the background: what the reward took is no shot of the next
+	# second, nor are arrows that leave the bag in another way.
+	await fresh()
+	world.inventory[arrows] = 3000
+	play(60)
+	check(world._consume_weapon_ammo(), "one more shot")
+	check(world._spend_skill_mp({"mp":0, "ammo_per_hit":1, "hits":2}) and offline.record.sample().ammo == {arrows:3}, "a skill's arrows are shots: %s" % [offline.record.sample().ammo])
+	check(world.original_skills.spend({"id":"test", "mp":0, "items":{"화살":4}}) and offline.record.sample().ammo == {arrows:7}, "an original skill's too: %s" % [offline.record.sample().ammo])
+	play(1)
+	background(2 * HOUR)
+	var left: int = int(world.inventory.get(arrows, 0))
+	play(3)
+	world.inventory[arrows] = left - 500
+	play(3)
+	check(left < 2999 and offline.record.sample().ammo.is_empty(), "no shot was made since: %d left, %s" % [left, offline.record.sample().ammo])
 	world.job_class = job
 
 func blessing_end() -> void:
@@ -350,6 +376,21 @@ func timed_dungeon() -> void:
 	check(settle(2 * HOUR) and offline.pending.seconds == 1500 and near(offline.pending.exp, 750000) and offline.pending.stopped == "던전 이용 시간 소진", "only the time that is left: %s" % [offline.pending])
 	var pool: Dictionary = world.dungeon_play.state.pools[group]
 	check(pool.base == 0 and pool.bonus == 0, "and it is used: %s" % [pool])
+	# One second is left; by the time of the settling the run has ended.
+	for filled: bool in [false, true]:
+		await fresh()
+		next = next.duplicate(true)
+		next.pools[group] = {"base":1, "bonus":0, "period":0}
+		next.active = {"kind":"special", "status":"active", "id":"test", "stage_id":0, "groups":[int(group)], "last":int(Time.get_unix_time_from_system())}
+		world.dungeon_play.state = next
+		hunted(600, {"exp":600000})
+		offline.export_state()
+		next = next.duplicate(true)
+		next.active = {}
+		next.pools[group] = {"base":3600, "bonus":0, "period":1} if filled else {"base":0, "bonus":0, "period":0}
+		world.dungeon_play.state = next
+		offline.settle(int(offline.mark.at) + 8 * HOUR)
+		check(int(offline.pending.get("seconds", 0)) <= 1 and int(world.dungeon_play.state.pools[group].base) == (3600 if filled else 0), "the time left when the game closed: %s" % [offline.pending])
 	world.dungeon_play.state = play_state
 
 ## 영웅 and up come from the monsters' own rolls, never from the sample.
@@ -372,6 +413,7 @@ func rare_grades() -> void:
 	world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	world.source_save_blocked = false
 	offline.mark.at = int(Time.get_unix_time_from_system()) - 8 * HOUR
+	offline.set("_alive", offline.mark.at)
 	# As a start does it: over frames, then one save and the window.
 	world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	offline._shown = true
@@ -389,6 +431,31 @@ func rare_grades() -> void:
 	evidence["rare"] = items
 	check(not items.is_empty(), "14400 kills bring a rare one")
 	check(items.keys().all(func(key: String) -> bool: return offline._rare(key)), "only rare grades: %s" % [items])
+
+## Without the blessing the real kills drop only what needs none; the rolls for
+## the time away do the same.
+func rare_without_blessing() -> void:
+	var needing: Array = []
+	for points: int in [0, 50000]:
+		var found: Dictionary = {}
+		for npc: int in [63022, 71904, 18161]:
+			await fresh()
+			bless(points)
+			if points == 0: world.ain_service.dragon_orb_expires_at = 0
+			play(60)
+			for i: int in 3: kill(npc)
+			offline.record.count("npc", str(npc), 597)
+			offline.record.identities[str(npc)] = drop_identity(npc)
+			for turn: int in 3:
+				var slots: Array[Dictionary] = offline.record.slots.duplicate(true)
+				var identities: Dictionary = offline.record.identities.duplicate(true)
+				settle(2 * HOUR)
+				offline.record.slots = slots
+				offline.record.identities = identities
+			found.merge(offline.pending.get("items", {}))
+		needing = found.keys().filter(func(key: String) -> bool: return offline._rare(key) and not offline._drops_dry(key))
+		evidence["rare_at_%d" % points] = [found.size(), needing.size()]
+		check(needing.is_empty() if points == 0 else not needing.is_empty(), "blessing %d: %s" % [points, needing])
 
 # --- saves ------------------------------------------------------------------------------
 
@@ -433,6 +500,9 @@ func saves() -> void:
 	check(offline.pending.is_empty() and not offline.settle(int(Time.get_unix_time_from_system()) + 9 * HOUR), "an old save has nothing to pay")
 	offline.import_state({"record":{"slots":[3, {"exp":-5, "items":{"a":"b"}}]}, "mark":4, "pending":{"exp":-1}})
 	check(offline.pending.is_empty() and offline.mark.is_empty() and offline.record.sample().exp == 0.0, "a damaged record is empty")
+	for at: Variant in [null, [], {}, "x", NAN]:
+		offline.import_state({"record":{}, "mark":{"at":at, "hunting":true, "place":""}, "pending":{}})
+		check(offline.mark.is_empty() and not offline.settle(int(Time.get_unix_time_from_system()) + 9 * HOUR), "a damaged time has nothing to pay: %s" % [at])
 	offline._settled = true
 	check(world._save_game(true) == OK, "and the game saves")
 
@@ -451,8 +521,27 @@ func full_bag() -> void:
 	check(offline.pending.items.get(key) == 100000000 - took and held(MATERIAL) == before + took, "also after a restart")
 	result = offline.claim()
 	check(held(MATERIAL) == before + took and not offline.pending.is_empty() and world.gold == gold + paid, "a full bag takes nothing more: %s" % [result])
+	# The next reward joins it, and its experience and adena are shown.
+	var rest: Dictionary = offline.pending.duplicate(true)
+	await fresh()
+	offline.pending = rest
+	hunted(600, {"exp":600, "gold":600})
+	check(settle(2 * HOUR) and offline.pending.exp == 3600 and offline.pending.seconds == 7200, "a new reward joins: %s" % [offline.pending])
+	var window: RefCounted = load("res://scripts/ui/original_ui/source_main_offline_reward_window.gd").new()
+	window._owner = weakref(offline)
+	check(str(window.lines()).contains("EXP +3,600") and str(window.lines()).contains("아데나 +3,600"), "and is shown: %s" % [window.lines()])
 	offline.pending = {}
 	offline._debit(name_of(MATERIAL), took)
+
+## The frames went on in the background: that time was played, not away.
+func background_play() -> void:
+	hunted(600, {"exp":600000})
+	world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	offline.mark.at = int(Time.get_unix_time_from_system()) - 3 * HOUR
+	play(2)
+	world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	play(2)
+	check(offline.pending.is_empty(), "played time is not paid again: %s" % [offline.pending])
 
 # --- the window and the setting ------------------------------------------------------------
 

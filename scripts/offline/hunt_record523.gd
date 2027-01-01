@@ -7,7 +7,8 @@ extends RefCounted
 const SLOT_SECONDS: float = 60.0
 ## exp / gold: as paid. ord, abs, coin: the same without the blessing's rate
 ## (HUNT_EXPERIENCE.gained: base * ordinary, base * absolute; adena at rate 1).
-const SUMS: Array[String] = ["played", "hunted", "exp", "ord", "abs", "gold", "coin", "blessing", "kills"]
+## open: the kills that had the blessing for every drop.
+const SUMS: Array[String] = ["played", "hunted", "exp", "ord", "abs", "gold", "coin", "blessing", "kills", "open"]
 const COUNTS: Array[String] = ["items", "hp", "ammo", "used", "npc"]
 
 var window: int = 10

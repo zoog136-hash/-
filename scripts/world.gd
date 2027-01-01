@@ -4251,7 +4251,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if native_ammo.get("handled",false):
 		if not native_ammo.get("ok",false) or not native_ammo.get("saved",false) or native_ammo.get("consumed")!=1:
 			hud.show_message(str(native_ammo.get("reason","원본 탄약 발사 연결 대기")));auto_attack_timer=1.0;return
-		native_ammo_bonus=int(native_ammo.damage_bonus);_refresh_ammo_counters()
+		native_ammo_bonus=int(native_ammo.damage_bonus);_refresh_ammo_counters();offline_reward.add_shot(shot_ammo,1)
 	elif not _consume_weapon_ammo():
 		auto_attack_timer = 1.0
 		return
@@ -5549,7 +5549,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
 	var paid_experience: float = source_experience * map_rate if gained_experience > 0 else 0.0
-	offline_reward.add_kill(monster, gained_experience, paid_experience * ordinary_rate, paid_experience * absolute_bonus, gained_adena, float(gained_adena) / maxf(adena_rate, 1.0), blessing_spent)
+	offline_reward.add_kill(monster, gained_experience, paid_experience * ordinary_rate, paid_experience * absolute_bonus, gained_adena, float(gained_adena) / maxf(adena_rate, 1.0), blessing_spent, can_drop_equipment)
 	var level_before: int = level
 	_check_level_up(false, not kill_publish_next_frame)
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
@@ -14532,7 +14532,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 		if native.get("handled",false):
 			if not native.get("ok",false) or not native.get("saved",false) or native.get("consumed")!=required_ammo:
 				hud.show_message(str(native.get("reason","원본 스킬 탄약·MP 연결 대기")));return false
-			_refresh_ammo_counters();return true
+			_refresh_ammo_counters();offline_reward.add_shot(ammo_key,required_ammo);return true
 	var old_mp: int = mp
 	var old_ammo: int = int(inventory.get(ammo_key,0))
 	if required_ammo>0 and source_ammo and (SOURCE_AMMO.definition(source_record).is_empty() or old_ammo<required_ammo or not _ammo_worn(ammo_key,true)):
@@ -14542,6 +14542,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if required_ammo > 0:
 		mark_ownership_changed()
 		inventory[ammo_key] = old_ammo - required_ammo
+		offline_reward.add_shot(ammo_key, required_ammo)
 		# Coalesced background save, not one full save per skill (option A).
 		if source_ammo: _request_play_save()
 	return true
@@ -16791,7 +16792,7 @@ func _consume_weapon_ammo() -> bool:
 	if native.get("handled",false):
 		if not native.get("ok",false) or not native.get("saved",false) or native.get("consumed")!=1:
 			hud.show_message(str(native.get("reason","원본 탄약 소비 연결 대기")));return false
-		_refresh_ammo_counters();return true
+		_refresh_ammo_counters();offline_reward.add_shot(ammo_name,1);return true
 	if ammo_name == "": return true
 	var source_record: Dictionary=_find_catalog_item_record(ammo_name)
 	var is_source: bool=source_record.get("source")=="twilight-shop523-ammo"
@@ -16813,6 +16814,7 @@ func _consume_weapon_ammo() -> bool:
 		return false
 	mark_ownership_changed()
 	inventory[ammo_name] = count-1
+	offline_reward.add_shot(ammo_name, 1)
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
 	if is_source: _request_play_save()
