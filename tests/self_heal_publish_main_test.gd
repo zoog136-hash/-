@@ -101,7 +101,7 @@ func run() -> void:
 	world.active_skill_buffs.erase("시험 치유")
 	var follow: Dictionary = plain(first)
 	follow.approx_self_child = {"effect":"heal", "heal":5}
-	check(not cast(follow, "a heal with a follow-up"), "a follow-up effect publishes in full")
+	check(cast(follow, "a heal with a follow-up"), "a follow-up effect that gives no stat publishes its vitals")
 	var paid: Dictionary = plain(first)
 	paid.items = {"시험 촉매":1}
 	world.inventory["시험 촉매"] = 5
