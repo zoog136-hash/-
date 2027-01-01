@@ -30,9 +30,16 @@ const GROUPS: Array = [
 	["code", [".so"]],
 	["stack", ["[stack", "stack_and_tls", "[anon:thread"]],
 ]
+## Each world of a run (the character list and back) has its own samples: the
+## 2027-01-01 record had 0.9 GB more in its second world and no row that said so.
+const MAX_MAPS: int = 54
+static var _world: int = 1
+static var _played: float = 0.0
 static var _sampled: int = 0
 ## Before the sample that is being read, to take it again.
 static var _sampled_before: int = 0
+## The world whose sample is being read.
+static var _sample_world: int = 1
 ## 0 not yet, 1 asked for, 2 taken.
 static var _low: int = 0
 static var _low_running: bool = false
@@ -237,15 +244,24 @@ static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps", 
 		_result = {}
 		if not fields.is_empty(): fields["read_ms"] = _read_msec
 		if not fields.is_empty():
-			var row: Dictionary = {"at_s": int(played_seconds)}.merged(fields)
+			# `at_s` counts from the entry into this world.
+			var row: Dictionary = {"at_s": int(played_seconds), "world": _sample_world, "run_s": Time.get_ticks_msec() / 1000}.merged(fields)
 			for name: String in COUNTS:
 				if counts.get(name) is int: row[name] = counts[name]
 			if _low_running: row["low"] = 1
 			if not _named_rows.is_empty(): row["names"] = _named_rows
 			_maps.append(row)
 		_named_rows = []
+	if played_seconds < _played:
+		_world += 1
+		_sampled = 0
+		_last_sample_at = -LOW_AFTER_SECONDS
+	_played = played_seconds
 	_sampled_before = _sampled
 	_low_running = _low == 1 and played_seconds - _last_sample_at >= LOW_AFTER_SECONDS
+	if _maps.size() >= MAX_MAPS:
+		_low_running = false
+		return fields
 	if _low_running: _low = 2
 	elif _sampled >= SAMPLE_AT_SECONDS.size() or played_seconds < SAMPLE_AT_SECONDS[_sampled]: return fields
 	else: _sampled += 1
@@ -255,6 +271,7 @@ static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps", 
 		with_names = with_names or SAMPLE_AT_SECONDS[_sampled] in NAMED_AT_SECONDS
 		_sampled += 1
 	_last_sample_at = played_seconds
+	_sample_world = _world
 	var bridge: Dictionary = _android()
 	if bridge.is_empty() and not FileAccess.file_exists(path):
 		if _status.is_empty(): _status = "no_file"
@@ -294,6 +311,11 @@ static func note_available(kb: int) -> void:
 const HEAP_STEP_KB: int = 24 * 1024
 const HEAP_MSEC: int = 200
 const HEAP_ROWS: int = 90
+## The phone's allocator walks its heap for the number: over COST_LIMIT_USEC on
+## average it is read once per HEAP_SLOW_MSEC (the heartbeat) instead of ending
+## for the run after 41 s, as in the 2027-01-01 record; over HEAP_STOP_USEC it ends.
+const HEAP_SLOW_MSEC: int = 4500
+const HEAP_STOP_USEC: int = 8000
 ## Loading takes 1.5-2 GB: its rows are coarser, so they do not use up the list.
 const HEAP_LOADING_ROWS: int = 30
 static var _heap: Array = []
@@ -301,6 +323,7 @@ static var _heap_kb: int = 0
 static var _heap_at: int = -HEAP_MSEC
 ## [readings, total usec] and whether they were too expensive.
 static var _heap_cost: Array[int] = [0, 0]
+static var _heap_slow: bool = false
 static var _heap_stopped: bool = false
 ## Tests only.
 static var _heap_reader: Callable = Callable()
@@ -315,13 +338,15 @@ static func _heap_now_kb() -> int:
 
 static func note_heap(label: String) -> void:
 	var now: int = Time.get_ticks_msec()
-	if _heap_stopped or now - _heap_at < HEAP_MSEC or _heap.size() >= HEAP_ROWS or OS.get_thread_caller_id() != OS.get_main_thread_id(): return
+	if _heap_stopped or now - _heap_at < (HEAP_SLOW_MSEC if _heap_slow else HEAP_MSEC) or _heap.size() >= HEAP_ROWS or OS.get_thread_caller_id() != OS.get_main_thread_id(): return
 	_heap_at = now
 	var started: int = Time.get_ticks_usec()
 	var kb: int = _heap_now_kb()
 	_heap_cost[0] += 1
 	_heap_cost[1] += Time.get_ticks_usec() - started
-	if _heap_cost[0] >= COST_CHECK_READS and _heap_cost[1] > _heap_cost[0] * COST_LIMIT_USEC: _heap_stopped = true
+	if _heap_cost[0] >= COST_CHECK_READS:
+		_heap_slow = _heap_cost[1] > _heap_cost[0] * COST_LIMIT_USEC
+		_heap_stopped = _heap_cost[1] > _heap_cost[0] * HEAP_STOP_USEC
 	if kb <= 0 or absi(kb - _heap_kb) < HEAP_STEP_KB * (2 if _heap.size() < HEAP_LOADING_ROWS else 1): return
 	_heap_kb = kb
 	label = label.left(48)
@@ -446,7 +471,7 @@ static func clean(value: Variant) -> Dictionary:
 	if not value is Dictionary: return {}
 	var maps: Array = []
 	if value.get("maps") is Array:
-		for sample: Variant in (value.maps as Array).slice(0, SAMPLE_AT_SECONDS.size() + 1):
+		for sample: Variant in (value.maps as Array).slice(0, MAX_MAPS):
 			if not sample is Dictionary: continue
 			var row: Dictionary = {}
 			for name: String in _field_names():
@@ -492,7 +517,7 @@ const COUNTS: Array[String] = ["nodes", "objects", "resources", "tables", "actor
 	"bag_rows", "use_rows", "journal_rows", "save_kb"]
 
 static func _field_names() -> Array[String]:
-	var names: Array[String] = ["at_s", "read_ms", "low"]
+	var names: Array[String] = ["at_s", "world", "run_s", "read_ms", "low"]
 	names.append_array(COUNTS)
 	for group: String in GROUPS.map(func(row: Array) -> String: return row[0]) + ["file", "anon"]:
 		names.append(group + "_rss_mb")
@@ -504,6 +529,9 @@ static func reset_for_tests() -> void:
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
 	_named_rows = []
+	_world = 1
+	_sample_world = 1
+	_played = 0.0
 	_sampled = 0
 	_low = 0
 	_low_running = false
@@ -512,6 +540,7 @@ static func reset_for_tests() -> void:
 	_heap_kb = 0
 	_heap_at = -HEAP_MSEC
 	_heap_cost = [0, 0]
+	_heap_slow = false
 	_heap_stopped = false
 	_heap_reader = Callable()
 	KEPT_DATA._sizes = {}
