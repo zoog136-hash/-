@@ -40,14 +40,6 @@ static func from_quest(world: Node, uid: String) -> bool:
 	var supplier: Variant = proof.get("supplier") if proof is Dictionary else null
 	return supplier is Dictionary and supplier.get("kind") in QUEST_SUPPLIERS
 
-## The warehouse never took a held reward piece; the same piece given as
-## ordinary gear stays refused, whatever its class allows (IsStorable).
-static func stored_problem(entry: Dictionary) -> String:
-	var proof: Variant = entry.get("source_m_reward_proof")
-	var supplier: Variant = proof.get("supplier") if proof is Dictionary else null
-	if not supplier is Dictionary or supplier.get("kind") != "quest_current523" or entry.has(STACK.RECEIPT): return ""
-	return "퀘스트 보상 장비는 창고에 맡길 수 없습니다"
-
 ## The one sale rule for held reward gear: the NPC store, the sale screen and
 ## registered automatic / schedule sale all ask it. The original BuyList row
 ## (normal bless, +0) decides the class and the price; the grant must be proven.
