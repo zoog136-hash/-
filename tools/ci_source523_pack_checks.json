@@ -1180,6 +1180,9 @@
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 탭·분류·제작법·수량·가방을 바꿀 때마다 그려진 것과 누를 곳이 새로 만든 창과 같은지, 창을 다시 만들지 않는지, 제작 가능 표시가 전체 견적과 같은지 확인한다."
   },
+  "open_windows_follow_bag_main_test": {
+   "reason": "원본 팩이 필요하다: 실제 Main에서 연 채로 둔 제작 창과 창고가 습득·물약·보상 뒤 새 수량을 목록을 움직이거나 다시 만들지 않고 보여 주는지, 마지막 1개를 쓴 아이템의 상세 창이 닫히는지, 일반 공격의 전투 기록이 몬스터 위 숫자와 같은지 확인한다. 저장하므로 자기만의 프로필에서 돈다."
+  },
   "craft_progress_presentation_main_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true

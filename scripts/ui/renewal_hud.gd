@@ -887,6 +887,7 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
 	if active_section == "menu" and is_instance_valid(menu_page) and menu_page.is_visible_in_tree(): refresh_collection_menu_notice()
 	_publish_active_buffs(buffs)
+	_follow_bag_later()
 
 ## The bag already published the exact retained row. Only the matching
 ## quickslots, weight and any open recipe quote need the new count.
@@ -901,6 +902,7 @@ func publish_counted_item_debit(entries: Array, inventory: Dictionary, self_enab
 		v20_quick_item_buttons[item_name].text = str(int(inventory.get(item_name, 0)))
 	lineage_inventory_ui._refresh_weight()
 	_refresh_open_production()
+	_follow_bag_later()
 
 ## A window that shows the bag or the sheet follows every publish.
 func shows_bag_or_sheet() -> bool:
@@ -2039,6 +2041,49 @@ func refresh_inventory(items: Dictionary) -> void:
 func _refresh_open_production() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("production_window_is_open") and original_main_ui_controller.production_window_is_open():
 		original_main_ui_status["production_window"] = original_main_ui_controller.refresh_production_window()
+		_production_bag = _bag_seen()
+
+## The running world changes the bag behind an open 제작 or 창고 window (습득,
+## AUTO 물약, 오프라인 보상). Both then show the new amounts, in place and at most
+## twice a second. Worn arrows are left out: every shot takes one.
+const BAG_FOLLOW_SECONDS: float = 0.5
+var _bag_follow_queued: bool = false
+## The bag as each window last read it.
+var _production_bag: Dictionary = {}
+var _storage_bag: Dictionary = {}
+
+func _follows_bag() -> bool:
+	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("storage_window_is_open") \
+		and (original_main_ui_controller.production_window_is_open() or original_main_ui_controller.storage_window_is_open())
+
+func _follow_bag_later() -> void:
+	if _bag_follow_queued or not is_inside_tree() or not _follows_bag(): return
+	_bag_follow_queued = true
+	get_tree().create_timer(BAG_FOLLOW_SECONDS).timeout.connect(_follow_bag)
+
+func _bag_seen() -> Dictionary:
+	var bag: Variant = get_parent().get("inventory") if get_parent() != null else null
+	var seen: Dictionary = bag.duplicate() if bag is Dictionary else {}
+	seen.erase(str(character_state.get("weapon_ammo", "")))
+	seen[0] = hash(character_state.get("item_locks", {})) # A locked material is not offered.
+	return seen
+
+func _follow_bag() -> void:
+	_bag_follow_queued = false
+	if not _follows_bag(): return
+	var seen: Dictionary = _bag_seen()
+	if original_main_ui_controller.production_window_is_open() and seen != _production_bag:
+		original_main_ui_status["production_window"] = original_main_ui_controller.follow_production_bag()
+		_production_bag = seen
+	if original_main_ui_controller.storage_window_is_open() and seen != _storage_bag:
+		var changed: Dictionary = {}
+		for item_name: Variant in seen:
+			if seen[item_name] != _storage_bag.get(item_name): changed[item_name] = true
+		for item_name: Variant in _storage_bag:
+			if not seen.has(item_name): changed[item_name] = true
+		# A line under the finger keeps what it shows until the finger is up.
+		if original_main_ui_controller.follow_storage_bag(changed): _storage_bag = seen
+		else: _follow_bag_later()
 
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()

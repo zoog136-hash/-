@@ -2336,6 +2336,11 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
 		context["skill_damage"] = target.last_damage_amount
+	# A normal hit's log line shows the number over the monster. One that began
+	# its next life in this very hit has cleared its record.
+	if context.has("dealt"):
+		if target.life_id != target_life: context["dealt"] = int(final.damage) + equipment523_extra + stolen
+		elif target.damage_hit_count > hits_before: context["dealt"] = target.last_damage_amount
 	if original_skills != null and not original_skills.invokes.fired.is_empty(): original_skills.invokes.show_fired(target)
 	if original_skills != null and ordinary_attack: original_skills.invokes.show_attack_sprites(skill_attack)
 	if original_skills != null and attack_kind == "magic": original_skills.status.consume_magic_exposure(target)
@@ -4461,7 +4466,9 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	var critical: bool = roll.critical
 	var critical_chance: float = roll.chance
 	hit_stage = FRAME_HITCH.detail_next("hit.roll", hit_stage)
-	_deal_successful_player_hit(target,damage,critical,attack_kind,true,false,{"critical_weapon_type":source_weapon_type} if critical and source_weapon_type > 0 else {},true)
+	var hit: Dictionary = {"dealt":0}
+	if critical and source_weapon_type > 0: hit["critical_weapon_type"] = source_weapon_type
+	_deal_successful_player_hit(target,damage,critical,attack_kind,true,false,hit,true)
 	if original_skills != null: original_skills.local_runtime.elemental_swing(target, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.deal", hit_stage)
 	preload("res://scripts/loot/patch523_weapon_bleed.gd").on_normal_hit(self,target)
@@ -4469,7 +4476,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	hit_stage = FRAME_HITCH.detail_next("hit.passives", hit_stage)
 	_try_extra_weapon_hit(target, damage, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.extra", hit_stage)
-	hud.append_log("%s에게 %d %s 피해%s" % [target.monster_name, damage, "원거리" if attack_kind == "ranged" else "근거리", " CRITICAL" if critical else ""] + _combat_math(" · 사거리 %d칸 · 치명타 %.1f%%",[_current_attack_range_cells(), critical_chance * 100.0]))
+	hud.append_log("%s에게 %d %s 피해%s" % [target.monster_name, hit.dealt, "원거리" if attack_kind == "ranged" else "근거리", " CRITICAL" if critical else ""] + _combat_math(" · 사거리 %d칸 · 치명타 %.1f%%",[_current_attack_range_cells(), critical_chance * 100.0]))
 	hit_stage = FRAME_HITCH.detail_next("hit.log", hit_stage)
 	_update_target_hud()
 	FRAME_HITCH.detail("hit.target_hud", hit_stage)
