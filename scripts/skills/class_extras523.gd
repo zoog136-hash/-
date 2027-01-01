@@ -89,6 +89,8 @@ func _can_cast(id: String) -> bool:
 
 ## Seconds a quick slot stays charged under the finger: its step and then
 ## FinalStepMaxStepTime. 0 = no charge.
+## (라그나로크's basis in class_extras523.json still names the former 2 s: that file
+## is a seed input, to be corrected with the next change of its rows.)
 func charge_limit(id: String) -> float:
 	var step: float = charge_seconds(id)
 	if step <= 0.0: return 0.0
