@@ -219,7 +219,7 @@ static func _number(value: Variant) -> bool:
 
 static func _sound_mark(value: Variant) -> bool:
 	if not value is Dictionary or not _number(value.get("at")) or not value.get("hunting") is bool or not value.get("place") is String: return false
-	if not value.get("free_shots", false) is bool or not _number(value.get("orb_until", 0)): return false
+	if not value.get("free_shots", false) is bool or not _number(value.get("orb_until", 0)) or not _number(value.get("gauge", 0)): return false
 	var dungeon: Variant = value.get("dungeon", {})
 	if not dungeon is Dictionary: return false
 	return dungeon.is_empty() or (_number(dungeon.get("left")) and dungeon.get("periods") is Dictionary and dungeon.periods.values().all(_number))
@@ -247,7 +247,7 @@ func suspended() -> void:
 	if _settled: _note_mark()
 
 func _note_mark() -> void:
-	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left(), "free_shots":world._elemental_weapon().has("arrow"),
+	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left(), "free_shots":world._elemental_weapon().has("arrow"), "gauge":int(world.ain_service.blessing),
 		"orb_until":int(world.ain_service.dragon_orb_expires_at) if world.ain_service.source_jade_level_override != 0 else 0}
 
 ## The app was suspended, not closed: the same question with the mark in memory.
@@ -335,7 +335,7 @@ func _plan(now: int) -> Dictionary:
 	if blessing > float(world.ain_service.blessing):
 		blessed = float(world.ain_service.blessing) / float(sample.blessing)
 		blessing = float(world.ain_service.blessing)
-	elif float(sample.blessing) <= 0.0 and float(sample.open) > 0.0 and int(world.ain_service.blessing) <= 0: blessed = minf(factor, orb)
+	elif float(sample.blessing) <= 0.0 and float(sample.open) > 0.0 and float(mark.get("gauge", 0)) <= 0.0: blessed = minf(factor, orb)
 	return {"sample":sample, "seconds":seconds, "stopped":stopped, "dungeon":dungeon, "factor":factor, "blessed":blessed, "orb":clampf(orb - blessed, 0.0, factor - blessed), "blessing":blessing}
 
 ## Turns the time since the mark into `pending`. True when something was settled.

@@ -411,6 +411,14 @@ func blessing_end() -> void:
 	check(settle(2 * HOUR), "settled")
 	due = 80000 * 3 * (kept[0] + dry[0])
 	check(near(offline.pending.exp, due, 200), "only as long as it lasts: %s, due %s" % [offline.pending, due])
+	# The same when the gauge has filled a little by the return.
+	await fresh()
+	bless(0)
+	hunted(600, {"exp":80000 * kept[0], "ord":80000, "kills":10, "open":10})
+	world.ain_service.dragon_orb_expires_at = int(Time.get_unix_time_from_system()) + HOUR
+	offline.export_state()
+	bless(100)
+	check(offline.settle(int(offline.mark.at) + 2 * HOUR) and near(offline.pending.exp, due, 200), "the gauge of the closing counts: %s, due %s" % [offline.pending, due])
 	world.ain_service.dragon_orb_expires_at = 0
 	# A short hunt whose kills cost no whole point yet, with the gauge filled.
 	await fresh()
