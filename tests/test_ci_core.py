@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 import contextlib
@@ -872,6 +873,17 @@ time.sleep(60)
         self.assertEqual(text.count('--weights "$CORE_WEIGHTS"'), 3)
         # Plan, shards and the final count must agree on the profiles.
         self.assertEqual(text.count('--fresh-profiles'), 3)
+
+    def test_only_a_full_run_by_hand_takes_eight_runners(self):
+        text = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        self.assertEqual(re.findall(r'^      max-parallel: (.*)$', text, re.M), ['${{ fromJSON(needs.plan.outputs.at_once) }}'])
+        self.assertIn('      at_once: ${{ steps.at_once.outputs.count }}\n', text)
+        script = textwrap.dedent(re.search(r'^        id: at_once\n.*?^        run: \|\n(.*?)(?=^      - )', text, re.M | re.S).group(1))
+        for event, checks, count in (('workflow_dispatch', '', 8), ('workflow_dispatch', 'a_test', 4), ('schedule', '', 4), ('pull_request', '', 4)):
+            with self.subTest(event=event, checks=checks), tempfile.NamedTemporaryFile('r') as output:
+                subprocess.run(['bash', '-euc', script], check=True, stdout=subprocess.DEVNULL,
+                               env={'PATH': os.environ['PATH'], 'EVENT': event, 'PARTIAL_CHECKS': checks, 'GITHUB_OUTPUT': output.name})
+                self.assertEqual(output.read(), f'count={count}\n')
 
     def test_shard_lane_failure_stops_and_raises(self):
         lanes = [{'shared_profile': True, 'checks': [[0, 'a', []], [2, 'c', []]]},
