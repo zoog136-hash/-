@@ -10917,6 +10917,11 @@ func _bag_stat_inputs() -> Array:
 var _published_stat_inputs: Array = []
 var _published_equipped: Dictionary = {}
 var _published_combination: int = 0
+var _published_aura: int = 0
+## An aura of the worn gear starts and ends without a publish of its own.
+func aura_is_published() -> bool:
+	return ENCHANT_AURA523.values_signature(self) == _published_aura
+
 ## Test switch: false publishes everything, as before.
 var bag_change_publish_enabled: bool = true
 
@@ -11063,6 +11068,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	character_state["card_collection_bonuses"] = card_collections.totals.duplicate(true)
 	character_state["item_locks"] = ui_preferences.get("item_locks",{})
 	_published_stat_inputs = _bag_stat_inputs()
+	_published_aura = ENCHANT_AURA523.values_signature(self)
 	_published_equipped = equipped_items.duplicate()
 	_published_equipment_changes = _equipment_changes
 	_stat_memo_end()

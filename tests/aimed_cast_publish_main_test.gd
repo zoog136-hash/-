@@ -115,7 +115,7 @@ func run() -> void:
 	# The caster's own changes keep the full publish.
 	check(cast(around({"reference_approx523":true, "reference_self_buff":{"duration":5.0, "stats":{"atk":7}}}), "a buff of its own") == 0, "a cast that buffs its caster publishes in full")
 	world.active_skill_buffs.clear()
-	check(cast(around({"source_next523":{"effect":"heal", "heal":5}}), "a follow-up") == 0, "a follow-up publishes in full")
+	check(cast(around({"source_next523":{"effect":"heal", "heal":5}}), "a follow-up") == 1, "a follow-up that gives no stat publishes its vitals")
 	world.inventory["시험 촉매"] = 5
 	check(cast(around({"items":{"시험 촉매":1}}), "an unreceipted material") == 0, "a material without a receipt publishes in full")
 	var worn: Dictionary = {"remaining":30.0, "skill_id":"x", "skill_stats":{"atk":9}}

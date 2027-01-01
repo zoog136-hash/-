@@ -4,6 +4,7 @@ const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.g
 const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const HITCH_DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const TURN_ROWS = preload("res://scripts/crafting/equipment_proc_spell523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -1329,7 +1330,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		else: toggles.erase(id)
 		world.active_skill_buffs.erase(str(skill.name))
 		world.hud.show_message(str(skill.name) + " OFF")
-		world._update_hud("skill_service._commit_held_cast")
+		_publish_other_cast(skill, mode, "effects")
 		return true
 	var area: bool = is_area_cast(skill) and not _targeted_area(skill)
 	# A cast its own rows allow in a fear or a provocation (차지(라이징)): that
@@ -1389,9 +1390,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	var concealed_before: bool = (area or light) and world.is_player_concealed()
+	var concealed_before: bool = world.is_player_concealed()
 	light = light and not concealed_before and (not light_has_materials or spending.get("native_material_only", false))
-	var shown_before: Array = _shown_effects() if light else []
+	var shown_before: Array = _shown_effects()
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
 	_let_go(skill)
@@ -1506,13 +1507,35 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
 	else:
-		world._update_hud("skill_service.cast")
+		# Buffs an attack ends went before the state above was read.
+		var why: String = "buff_ended" if not kept_buffs.is_empty() else "concealed" if concealed_before else "materials" if not skill.get("items", {}).is_empty() \
+			else "effects" if shown_before != _shown_effects() else "aura" if world.has_method("aura_is_published") and not world.aura_is_published() else ""
+		_publish_other_cast(skill, mode, why)
 	FRAME_HITCH.detail("cast.hud", stage)
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	for row: Dictionary in recovery: show_row_effect(row, world.player.global_position, ["effect", "impact"])
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
+
+## Test switch: false publishes everything after these casts, as before.
+var light_casts: bool = true
+var other_casts: int = 0
+
+## The rest: switches, summons, teleports, stealth, heals and attacks that also
+## start something on the caster. No cast moves gear, cards or ownership: one
+## that changed nothing a stat reads (`why` is empty) shows its vitals, and after
+## any other the stats and the bag are read again like after a buff. The
+## session's totals of the phone log name the spell and why.
+func _publish_other_cast(skill: Dictionary, mode: String, why: String) -> void:
+	var started: int = FRAME_HITCH.now()
+	other_casts += 1
+	if not light_casts or not world.has_method("_publish_timed_buff_hud"):
+		world._update_hud("skill_service.cast")
+		return
+	if why.is_empty() and world._try_publish_skill_material_hud(): return
+	world._publish_timed_buff_hud()
+	HITCH_DRAWS.ran("hud.cast.%s.%s.%s" % [why if not why.is_empty() else "refused", mode, cast_mark(skill)], started)
 
 ## False for an attack record that does something to the caster as it is cast
 ## (reference_combat523.apply_cast_effects, temporary_buff).

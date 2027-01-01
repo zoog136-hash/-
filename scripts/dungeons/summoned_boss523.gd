@@ -55,6 +55,11 @@ static func alive(population: Object, npc: int) -> bool:
 	var state: Dictionary = _state(population, npc)
 	return str(state.get("phase", "")) == "alive" and float(state.get("until", 0.0)) > Time.get_unix_time_from_system()
 
+## Whether an item of the player brought this monster.
+static func called(population: Object, monster: Node) -> bool:
+	if not is_instance_valid(population) or population.field == null: return false
+	return population._boss_slots().any(func(slot: Dictionary) -> bool: return slot.region.has(MARK) and is_same(slot.monster, monster))
+
 ## Why the item cannot bring its boss now; "" when it can. Nothing is changed.
 static func refusal(world: Node, npc: int, area: Rect2i) -> String:
 	var population: Object = world.field_population
