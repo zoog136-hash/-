@@ -159,6 +159,7 @@
   "crash_trail_test": 1.0,
   "critical_effect_pixels_gl_test": 60.0,
   "impact_stat_keep_main_test": 242.0,
+  "skill_level_keep_main_test": 215.0,
   "kill_publish_next_frame_main_test": 215.0,
   "patch523_hp_interval_test": 45.0,
   "native_reusable_teleport_bag_test": 45.0,
