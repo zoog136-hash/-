@@ -6079,7 +6079,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	# A boss of the world and master dungeons (monsters/dungeon_boss_rules523.gd).
 	var chance: float = float(monster.drop_factors.get("chance", 1.0))
 	var units: int = int(monster.drop_factors.get("quantity", 1))
-	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility, chance)
+	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility, chance, int(monster.drop_factors.get("rolls", 1)))
 	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
@@ -6092,12 +6092,13 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if earned.is_empty() and not paid_adena:
 		return
 	var batch_id: String = ""
+	var spawned: int = 0
 	for entry: Dictionary in earned:
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
 		# Adena is paid as the kill amount (hunt_adena523), not as a 1-coin drop.
 		if HUNT_ADENA.is_adena_drop(entry): continue
-		var quantity: int = maxi(1, int(entry.get("quantity", 1)))*units
+		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
 		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
 			continue
 		var metadata_started: int = FRAME_HITCH.now()
@@ -6105,11 +6106,11 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
 		FRAME_HITCH.detail("drop.metadata", metadata_started)
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
-		# Gear is one physical item each; everything else lies as one pile.
-		if metadata.has("physical_item"):
-			_spawn_ground_drop(item_name, monster.global_position, 1, batch_id, metadata)
-			for _copy: int in quantity-1: ground_loot.spawn_later(item_name, monster.global_position, batch_id, LOOT_DROP.PATCH523_DROPS.ground_metadata(entry))
-		else: _spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
+		# The many kinds of a dungeon boss: the pictures after the first follow
+		# within the next frames.
+		if monster.drop_factors.is_empty() or spawned == 0: _spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
+		else: ground_loot.spawn_later(item_name, monster.global_position, batch_id, metadata, quantity)
+		spawned += 1
 	# Append to the same hunt after every existing roll and placement. The
 	# wallet uses neither an ItemClass nor the consumable Dragon's Diamond.
 	if paid_adena:

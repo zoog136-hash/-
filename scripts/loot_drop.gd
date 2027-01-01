@@ -356,7 +356,7 @@ static func _pick_material(monster_name: String, is_boss: bool, catalog: Diction
 	return ""
 
 
-static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "", monster_identity: Dictionary = {}, map_id: Variant = "", source_weights: Dictionary = {}, quest_eligibility: Dictionary = {}, chance: float = 1.0) -> Array[Dictionary]:
+static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "", monster_identity: Dictionary = {}, map_id: Variant = "", source_weights: Dictionary = {}, quest_eligibility: Dictionary = {}, chance: float = 1.0, rolls: int = 1) -> Array[Dictionary]:
 	# Preserve the prior base508 seventh-argument API and current map/weights API.
 	if map_id is Dictionary:
 		if not quest_eligibility.is_empty():return []
@@ -371,6 +371,7 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 			var groups: Dictionary = ADDED_DROPS.extend(REWARD_ROW_DROPS.candidates_for_roll(monster_identity, catalog, true), monster_identity, catalog)
 			FRAME_HITCH.detail("drop.candidates", started)
 			return groups
+		if rolls > 1: return roll_distinct(provider.call(), is_boss, rng, chance, rolls)
 		# Developer drop-source UI observes all admitted killed NPCs, even
 		# when no chance passes. Retain that evidence behavior in dev builds.
 		if BUILD_FLAGS.developer_ui(): return roll_patch523(provider.call(), is_boss, rng, chance)
@@ -459,6 +460,56 @@ static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss:
 		if not material.is_empty():
 			earned.insert(material_position, material)
 			material_position += 1
+	return earned
+
+## The whole drop roll of a death `rolls` times over, each item once: what has
+## come out (ItemClass ID and blessing) is no longer among the choices of the
+## later rolls, so a boss of monsters/dungeon_boss_rules523.gd leaves more kinds
+## of items, not copies of one. Same rates, kinds and grade tables as
+## _roll_patch523_once. It ends when nothing is left to come out.
+static func roll_distinct(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator, chance: float, rolls: int) -> Array[Dictionary]:
+	# Candidates by kind (and grade), in the order pick() reads them. A cell is
+	# one item with its variants still to come; a crafting material's cell
+	# stands in both of its lists.
+	var choices: Dictionary = {}
+	var left: int = 0
+	var ids: Array = groups.values()
+	ids.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.item_class_id) < int(b.item_class_id))
+	for group: Dictionary in ids:
+		var keys: Array = group.variants.keys()
+		keys.sort()
+		var crafting: bool = group.kind == "material" and PATCH523_DROPS.is_crafting_material(group.item)
+		var cell: Dictionary = {"group":group, "keys":keys, "crafting":crafting, "lists":[]}
+		cell.lists.append("equipment:" + PATCH523_DROPS.roll_grade(group.item) if group.kind == "equipment" else str(group.kind))
+		if crafting: cell.lists.append("graded_material:" + PATCH523_DROPS.roll_grade(group.item))
+		for name: String in cell.lists: choices.get_or_add(name, []).append(cell)
+		if not group.get("retired_label", false): left += keys.size()
+	var earned: Array[Dictionary] = []
+	var take := func(name: String) -> int:
+		var cells: Array = choices.get(name, [])
+		if cells.is_empty(): return 0
+		var cell: Dictionary = cells[rng.randi_range(0, cells.size() - 1)]
+		var key: Variant = cell.keys[rng.randi_range(0, cell.keys.size() - 1)]
+		# Crafting materials come from their own rolls below only.
+		if name == "material" and cell.crafting: return 0
+		var entry: Dictionary = PATCH523_DROPS.chosen(cell.group, key)
+		if entry.is_empty(): return 0
+		earned.append(entry)
+		cell.keys.erase(key)
+		if cell.keys.is_empty():
+			for list: String in cell.lists: choices[list].erase(cell)
+		return 1
+	var gear_rolls: int = MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1
+	var material_rate: float = BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE
+	for _pass: int in range(rolls * (BOSS_DROP_PASSES if is_boss else 1)):
+		if left <= 0: break
+		if rng.randf() < (BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE) * chance: left -= take.call("potion")
+		for kind: String in ["equipment:", "graded_material:"]:
+			for _attempt: int in range(gear_rolls):
+				var grade: String = _roll_equipment_grade(is_boss, rng, chance)
+				if not grade.is_empty(): left -= take.call(kind + grade)
+		for kind: String in ["material", "currency"]:
+			if rng.randf() < material_rate * chance: left -= take.call(kind)
 	return earned
 
 static func roll(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "") -> Array[String]:
