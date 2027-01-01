@@ -6,12 +6,13 @@ extends "res://tests/orim_result_main_test.gd"
 ## tree order and does not ask z: a window rebuilt as the last child took the
 ## touches of the window over it.
 ## - 던전: the 오림 help stays closable after the dungeon panel's refresh;
-## - 제작: 제작 결과 stays closable after a bag change that builds the 제작
-##   window again;
+## - 제작: 제작 결과 stays closable after a 컬렉션 registration, whose bag change
+##   builds the 제작 window again;
 ## - a window opened later, or opened again, lies over the others.
 ## Every point is chosen where a button of the lower window lies under the
 ## touched one, else the touch would prove nothing.
 const HELP_BUTTON: String=PAGE.P_ORIM+"Btn_HelpBox"
+const CLOAK: int=305 ## 마법 망토 (각인), a 컬렉션 item
 const CLOSING: Array[StringName]=[&"_close_requested",&"close"]
 
 func run() -> void:
@@ -128,8 +129,21 @@ func drag_list(window: RefCounted, by: float) -> void:
 	press_screen(from+Vector2(0,by),false)
 	await wait(3)
 
-## A bag change rebuilds 제작 when its list cannot be updated in place, here
-## because the chosen recipe was scrolled out of the list.
+## Registers one bag item in its collection slot, as its window does.
+func register_one() -> bool:
+	var book: RefCounted=w.item_book523
+	book.prepare()
+	for row: Dictionary in book.source.item_rows(CLOAK):
+		for card: Dictionary in row.cards:
+			for option: Dictionary in card.items:
+				if int(option.item_class_id)!=CLOAK or int(option.bless)!=1:continue
+				if not SUPPLY.commit(w,[{"item_class_id":CLOAK,"amount":1,"bless_raw":1,"enchant":int(option.enchant)}],{"kind":"qa_shop"}):return false
+				w._sync_item_instances();w.mark_ownership_changed()
+				return book.quote(str(row.id),str(card.id)).get("ok",false) and book.execute(str(row.id),str(card.id),int(book.state.revision)).get("ok",false)
+	return false
+
+## Another bag change is written into the open 제작 window (#2719); the one of a
+## 컬렉션 registration builds it again, for every row's collection mark.
 func craft_result() -> void:
 	var opened: Dictionary=controller.try_open_production_window(w)
 	await wait(3)
@@ -155,8 +169,7 @@ func craft_result() -> void:
 	await wait(30)
 	ck(over(result._scene,window._scene),"opened again, 제작 결과 lies over it")
 	var before: Node2D=window._scene
-	w.inventory["체력 회복제"]=int(w.inventory.get("체력 회복제",0))+1
-	w.mark_ownership_changed()
+	if not ck(register_one(),"a 컬렉션 slot takes an item from the bag"):return
 	h.refresh_inventory(w.inventory)
 	await wait(4)
 	ck(window._scene!=before,"the bag change built the 제작 window again")
