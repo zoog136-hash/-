@@ -67,14 +67,36 @@ const GUARD_STATS: Dictionary = {6:"stunResistance", 8:"fearResistance"}
 ## What the charged slot gives while it is still held; empty otherwise.
 var guard: Dictionary = {}
 var _guard_ends: int = 0
+var _guard_of: String = ""
 ## The quick slot of this skill reached its step ("" = the press is over).
 func hold_charge(id: String) -> void:
+	_guard_of = id
 	guard = plate_charge().get("guard", {}) if _is_plate(id) else {}
 	if not guard.is_empty(): _guard_ends = Time.get_ticks_msec() + int(_plate_rows.guard_ms)
 
 func guard_stat(key: String) -> float:
 	if Time.get_ticks_msec() >= _guard_ends: guard = {}
-	return float(guard.get(key, 0))
+	return float(guard[key]) if guard.has(key) and _can_cast(_guard_of) else 0.0
+
+## Nothing is charged while letting go would cast nothing: the reuse, the MP and
+## stones, the weapon. Asked when a resistance is read, not each frame.
+func _can_cast(id: String) -> bool:
+	var service: RefCounted = service_ref.get_ref()
+	var record: Dictionary = service.catalog.by_id.get(id, {})
+	if record.is_empty() or not service.catalog.owned(record): return false
+	var skill: Dictionary = service.catalog._resolved_reference(record)
+	return service.catalog.enabled(skill) and float(service.world.skill_cooldowns.get(str(skill.name), 0)) <= 0.0 and not service._disabled_for(skill) and service.cost_reason(skill).is_empty()
+
+## Seconds a quick slot stays charged under the finger: its step and then
+## FinalStepMaxStepTime. 0 = no charge.
+## (라그나로크's basis in class_extras523.json still names the former 2 s: that file
+## is a seed input, to be corrected with the next change of its rows.)
+func charge_limit(id: String) -> float:
+	var step: float = charge_seconds(id)
+	if step <= 0.0: return 0.0
+	if _is_plate(id): return step + float(plate_charge().guard_ms) / 1000.0
+	var rows: Array = service_ref.get_ref().catalog.source523.SOURCE_ROWS.related("ChargeBonus", "ChargeID", int(entry(id).charge.charge_id))
+	return step + rows.reduce(func(most: float, row: Dictionary) -> float: return maxf(most, float(row.FinalStepMaxStepTime)), 0.0) / 1000.0
 
 func _is_plate(id: String) -> bool:
 	var source523 = service_ref.get_ref().catalog.source523

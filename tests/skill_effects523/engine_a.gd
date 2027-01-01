@@ -325,6 +325,9 @@ func golden_charge() -> void:
 	extras.hold_charge(str(t.record("하울").id))
 	t.check([world._stun_resistance_stat(), world._fear_resistance_stat()] == before, "another skill gives no resistance")
 	extras.hold_charge(id)
+	t.check(t.reuse(NAME) > 0.0 and [world._stun_resistance_stat(), world._fear_resistance_stat()] == before, "none during the reuse")
+	world.skill_cooldowns.clear()
+	world.mp = 5000
 	t.check([world._stun_resistance_stat() - before[0], world._fear_resistance_stat() - before[1]] == [10, 10], "stun and fear resistance +10 while it is held charged")
 	extras._guard_ends -= int(step.FinalStepMaxStepTime)
 	t.check([world._stun_resistance_stat(), world._fear_resistance_stat()] == before and extras.guard.is_empty(), "for %d ms at most" % int(step.FinalStepMaxStepTime))

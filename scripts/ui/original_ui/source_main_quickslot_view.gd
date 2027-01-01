@@ -122,7 +122,9 @@ func _show_stages(rows: Array) -> void:
 			if spell>0 and not _stage_visuals.has(spell):_stage_visuals[spell]=_bindings.stage_visual(spell)
 			var visual: Dictionary=_stage_visuals[spell] if spell>0 else _visuals.get(visible,{})
 			# Without a picture of its own the slot keeps the skill's.
-			if not visual.is_empty():slot.set_bound_source_visual_result(ICON,visual)
+			if spell>0:
+				if not visual.is_empty():slot.cover_bound_source_scene(ICON,visual)
+			elif not slot.uncover_bound_source_scene(ICON) and not visual.is_empty():slot.set_bound_source_visual_result(ICON,visual)
 			if spell>0:_stage_shown[visible]=spell
 			else:_stage_shown.erase(visible)
 		if spell>0:
