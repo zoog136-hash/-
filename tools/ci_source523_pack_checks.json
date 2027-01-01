@@ -17,6 +17,10 @@
    "timeout": 600,
    "reason": "원본 팩에서는 13개 직업의 스킬 전체를 레벨마다, 스킬 카드 강화와 성물까지 적용해 새로 해석한 결과와 비교한다. 비교할 때마다 전부 다시 해석해 PC에서 약 3분 35초 걸린다(팩 없이는 약 45초)."
   },
+  "cast_publish_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩에서는 13개 직업의 시전 스킬 약 250개를 실제로 세 번씩 시전하고, 시전 뒤 화면 값을 전체 갱신 결과와 비교해 PC에서 약 3분 걸린다(팩 없이는 약 30초)."
+  },
   "shop_under_draw_screen_main_test": {
    "reason": "The draw screen over the original shop needs the original draw offers and both UI scenes: real touches at places of the shop below must open and close the draw on actual Main, and the shop must work afterwards. Without the pack only the kept place in the tree runs (partial)."
   },

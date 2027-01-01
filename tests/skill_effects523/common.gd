@@ -305,7 +305,7 @@ func let_go() -> void:
 		if line[1][0] == "할루시네이션": t.check(t.world._is_player_translucent() and not t.world.is_player_concealed(), "its caster is drawn half transparent, not hidden")
 	# 사이드 그랩(레퀴엠) without a target: the dash 93043 has the row.
 	job("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
-	var behind = t.spawn(Vector2(-300, 0))
+	var behind = t.spawn(Vector2(-500, 0)) # out of its 6 cells
 	behind.aggro_remaining = 9.0
 	var dashed: bool = t.cast("사이드 그랩")
 	t.check(t.read_value(93043, "RemoveSelectedBySpell") == 1 and dashed and behind.aggro_remaining == 0.0, "사이드 그랩(레퀴엠) without a target (93043): %s, %s left" % [dashed, behind.aggro_remaining])

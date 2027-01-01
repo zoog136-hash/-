@@ -228,6 +228,7 @@ func tick(delta: float) -> void:
 var _plain: Dictionary = {}
 var _plain_records: Array = []
 var _plain_basis: Array = []
+var _open: Array = [] # The records not in _plain.
 
 ## Recharge from a normal attack hit (on_hit, not by a spell) or a kill.
 func on_event(event: String, attack: Dictionary) -> int:
@@ -241,7 +242,10 @@ func on_event(event: String, attack: Dictionary) -> int:
 		_plain.clear()
 		_plain_records = records
 		_plain_basis = basis
-	for record: Dictionary in records:
+		_open = []
+	if _open.size() != records.size() - _plain.size() or _open.is_empty():
+		_open = records.filter(func(record: Dictionary) -> bool: return not _plain.has(record.get("id")))
+	for record: Dictionary in _open:
 		if _plain.has(record.get("id")): continue
 		if not service.owned_in_pass(record): continue
 		var spec: Dictionary = spec_for(record)
