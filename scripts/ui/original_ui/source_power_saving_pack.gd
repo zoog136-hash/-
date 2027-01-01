@@ -3,8 +3,10 @@ extends "res://scripts/ui/original_ui/source_extended_scene_pack.gd"
 ## pictures only that screen uses (the light running over the HP and MP bars
 ## and the level font) from the installed complete original UI, each pinned by
 ## size and SHA-256 in INDEX. Everything else is the base pack's own. A game
-## pack built before this screen carries the records but not those pictures:
-## has_loose() is false then, and the screen leaves the lights out and words the level.
+## pack built before this screen carries the records and the lights but not the
+## font (game-47cdd35e with a22): holds() tells the screen what to leave out.
+const LIGHTS="UI/Effect/"
+const FONTS="UI/FontImg/"
 const INDEX="res://data/ui/current523_power_saving_index.json"
 const Plain=preload("res://scripts/ui/original_ui/source_pack.gd")
 ## The potion slot's picture place (source_main_potion_slot.gd fills the same).
@@ -19,10 +21,15 @@ static func for_screen(base: RefCounted, spans: Dictionary) -> RefCounted:
 	var choice: Dictionary=Records.Images.original_ui_selection(OS.get_cmdline_user_args(),
 		OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS"),OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS_SHA256"))
 	var complete: String=str(choice.get("path","")).get_base_dir().path_join("complete_pack")
-	var loose: RefCounted=null
-	if Plain._files_intact(complete,index.files).is_empty():
-		loose=Plain.new()
-		loose._adopt({"scenes":{},"atlases":{},"files":index.files},complete,FileAccess.get_sha256(INDEX))
+	# The font and the lights stand or fall each on its own.
+	var held: Dictionary={}
+	for folder: String in [FONTS,LIGHTS]:
+		var part: Dictionary={}
+		for member: String in index.files:
+			if member.begins_with(folder):part[member]=index.files[member]
+		if Plain._files_intact(complete,part).is_empty():held.merge(part)
+	var loose: RefCounted=Plain.new()
+	loose._adopt({"scenes":{},"atlases":{},"files":held},complete,FileAccess.get_sha256(INDEX))
 	var value: Dictionary=wide.manifest.duplicate()
 	var slots: Dictionary=value.get("externally_bound_texture_nodes",{}).duplicate()
 	slots.merge(SLOTS)
@@ -37,11 +44,12 @@ static func for_screen(base: RefCounted, spans: Dictionary) -> RefCounted:
 	pack._loose=loose
 	return pack
 
-func has_loose() -> bool:
-	return _loose!=null
+## Whether the installed pack carries all files of LIGHTS or FONTS.
+func holds(folder: String) -> bool:
+	return _loose.manifest.files.keys().any(func(member: String) -> bool: return member.begins_with(folder))
 
 func _is_loose(reference: Dictionary) -> bool:
-	return str(reference.get("plistFile","")).is_empty() and _loose!=null and _loose.manifest.files.has(_member(str(reference.get("path",""))))
+	return str(reference.get("plistFile","")).is_empty() and _loose.manifest.files.has(_member(str(reference.get("path",""))))
 
 func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 	return _loose.texture(reference,cocos_pixels) if _is_loose(reference) else super.texture(reference,cocos_pixels)
