@@ -7,6 +7,7 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
+const PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const FRESH=preload("res://tests/support/fresh_start.gd")
 ## Time the original map and main UI get to open in the background (the
@@ -43,6 +44,31 @@ func touch(at: Vector2, pressed: bool) -> void:
 func tap(at: Vector2) -> void:
 	touch(at,true);await process_frame
 	touch(at,false);await frames(4)
+
+## The popup's pictures are cut during its delay, a few ms per frame, and not in
+## the frame that opens it. How many frames fit into 2 real seconds depends on
+## the machine, so the game clock (and with it the popup's timer) nearly stands
+## still until the preparation ends; the delay itself is checked afterwards.
+const PREPARE_MSEC: int=60000
+## What the 2 seconds have to hold (114 pictures of 9 pages, 7,789,272 bytes).
+const PREPARE_PICTURES: int=120
+const PREPARE_PAGES: int=9
+const PREPARE_BYTES: int=8*1024*1024
+func prepared(controller: Object) -> void:
+	var until: int=Time.get_ticks_msec()+PREPARE_MSEC
+	Engine.time_scale=0.001
+	while str(PREWARM.last_run.get("stopped","")).is_empty() and Time.get_ticks_msec()<until:await process_frame
+	Engine.time_scale=1.0
+	var made: Dictionary=PREWARM.last_run
+	var pack: RefCounted=DeathPopup.pack()
+	var refs: Dictionary={}
+	for member: String in DeathPopup.REQUIRED:PREWARM._collect(pack.scene(member),refs)
+	var wanted: Array=refs.values().filter(func(reference: Dictionary) -> bool:return not PREWARM._page_member(pack,reference).is_empty() and PREWARM._frame_bytes(pack,reference)<=PREWARM.MAX_FRAME_BYTES)
+	var left: Array=wanted.filter(func(reference: Dictionary) -> bool:return not PREWARM._cached(pack,reference)).map(func(reference: Dictionary) -> String:return str(reference.path))
+	evidence["prepared"]=made.merged({"wanted":wanted.size()})
+	check(not controller.death_popup_is_open(),"the popup waits for its delay, not for its pictures")
+	check(made.get("members")==DeathPopup.REQUIRED.size() and made.get("stopped")=="done" and wanted.size()>50 and left.is_empty(),"all %d pictures of the popup are prepared before it opens: %s, left %s" % [wanted.size(),str(made),str(left)])
+	check(wanted.size()<=PREPARE_PICTURES and int(made.get("pages",0))<=PREPARE_PAGES and int(made.get("bytes",0))<=PREPARE_BYTES,"the preparation stays small enough for the delay: %s" % str(made))
 
 func node_of(popup: RefCounted, suffix: String) -> Node:
 	var located: Dictionary=NamedTree.locate(popup.scene(),popup.last_result.out,suffix)
@@ -144,16 +170,13 @@ func run() -> void:
 	world._on_player_poison_tick(2)
 	check(service.blocked() and service.pending.is_empty(),"lethal tick saves the death")
 	check(not controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"nothing pops up at the moment of death")
+	await prepared(controller)
 	await create_timer(1.2).timeout
 	check(not controller.death_popup_is_open(),"still hidden before 2 seconds")
 	await create_timer(1.2).timeout
 	await frames()
 	if not check(controller.death_popup_is_open(),"original popup opens after the 2 second delay (%s)" % str(world.hud.original_main_ui_status.get("death_popup",{}))):await finish(world);return
 	check(not is_instance_valid(service.death_overlay),"no TWILIGHT overlay over a saved death")
-	# Its pictures were cut during the delay, not in the frame that opens it.
-	var made: Dictionary=preload("res://scripts/ui/original_ui/source_window_prewarm.gd").last_run
-	evidence["prepared"]=made.duplicate()
-	check(made.get("members")==DeathPopup.REQUIRED.size() and made.get("stopped")=="done" and int(made.get("textures",0))>50,"the popup's pictures are prepared during the delay: %s" % str(made))
 	var popup: RefCounted=controller.death_popup()
 	var m: Dictionary=popup.last_result.model
 	var entry: Dictionary=service.state.records[-1]
