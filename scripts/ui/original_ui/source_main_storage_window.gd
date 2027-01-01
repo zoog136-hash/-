@@ -171,18 +171,27 @@ func refresh() -> Dictionary:
 	if _cart_ready:cart.redraw()
 	return result
 
-## The bag changed outside this window: only the rows of `changed` (names) are
-## read again, and the list keeps its place. False while a finger is on the
-## list, so a tap never meets another row than the one it was put on.
-func follow_bag(changed: Dictionary) -> bool:
-	if not is_open():return true
+## The bag changed outside this window (`seen`: renewal_hud._bag_seen): only the
+## rows of the names that differ from the last reading are read again, and the
+## list keeps its place. False while a finger is on the list, so a tap never
+## meets another row than the one it was put on.
+func follow_bag(seen: Dictionary) -> bool:
+	if not is_open() or seen==_seen_bag:return true
 	if _batch_active or int(_pressed_line.bag)>=0:return false
-	_changed_names=changed
+	for name: Variant in seen:
+		if seen[name]!=_seen_bag.get(name):_changed_names[name]=true
+	for name: Variant in _seen_bag:
+		if not seen.has(name):_changed_names[name]=true
+	var listed: Array=cart.state()
 	_update(["bag"])
 	_changed_names={}
-	if _cart_ready:cart.redraw()
+	if _cart_ready:
+		if cart.state()==listed:cart.redraw_weight()
+		else:cart.redraw()
 	return true
 
+## The bag as the rows were last read from it.
+var _seen_bag: Dictionary={}
 var _changed_names: Dictionary={}
 
 ## `fresh` in the place of the rows of the changed names; rows are in name order.
@@ -253,6 +262,8 @@ func _side_rows(side: String) -> Array:
 	var screen: Object=_screen.get_ref() if _screen!=null else null
 	if screen==null:return []
 	var partly: bool=side=="bag" and not _changed_names.is_empty()
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if side=="bag" and hud!=null and hud.has_method("_bag_seen"):_seen_bag=hud.call("_bag_seen")
 	var all_rows: Array=screen.call("rows_for",side=="bag",_changed_names if partly else {})
 	_whole[side]=_with_changed(_whole[side],all_rows) if partly else all_rows
 	var store_tab: String=str(_tabs[side])

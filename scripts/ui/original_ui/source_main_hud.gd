@@ -2245,8 +2245,8 @@ func refresh_storage_window() -> Dictionary:
 	return _storage_window.refresh() if storage_window_is_open() else {"ok":true,"handled":false}
 
 ## Bag items that changed outside the window; false: ask again later.
-func follow_storage_bag(changed: Dictionary) -> bool:
-	return _storage_window.follow_bag(changed) if storage_window_is_open() else true
+func follow_storage_bag(seen: Dictionary) -> bool:
+	return _storage_window.follow_bag(seen) if storage_window_is_open() else true
 
 func close_storage_window() -> void:
 	if storage_window_is_open():

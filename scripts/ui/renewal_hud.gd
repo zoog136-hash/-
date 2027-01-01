@@ -2016,6 +2016,7 @@ func _open_original_production() -> bool:
 	var target: String = CraftUI.pending_focus
 	var native: Dictionary = original_main_ui_controller.try_open_production_window(get_parent(),target)
 	original_main_ui_status["production_window"] = native
+	_production_bag = _bag_seen()
 	if not native.get("handled",false):return false
 	if pointer_transfer != null: pointer_transfer.cancel()
 	workspace.hide()
@@ -2045,12 +2046,11 @@ func _refresh_open_production() -> void:
 
 ## The running world changes the bag behind an open 제작 or 창고 window (습득,
 ## AUTO 물약, 오프라인 보상). Both then show the new amounts, in place and at most
-## twice a second. Worn arrows are left out: every shot takes one.
+## twice a second. Of worn arrows only having some counts: every shot takes one.
 const BAG_FOLLOW_SECONDS: float = 0.5
 var _bag_follow_queued: bool = false
-## The bag as each window last read it.
+## The bag as 제작 last read it (창고 keeps its own).
 var _production_bag: Dictionary = {}
-var _storage_bag: Dictionary = {}
 
 func _follows_bag() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("storage_window_is_open") \
@@ -2064,7 +2064,8 @@ func _follow_bag_later() -> void:
 func _bag_seen() -> Dictionary:
 	var bag: Variant = get_parent().get("inventory") if get_parent() != null else null
 	var seen: Dictionary = bag.duplicate() if bag is Dictionary else {}
-	seen.erase(str(character_state.get("weapon_ammo", "")))
+	var arrows: String = str(character_state.get("weapon_ammo", ""))
+	if seen.has(arrows): seen[arrows] = -1 if int(seen[arrows]) > 0 else 0
 	seen[0] = hash(character_state.get("item_locks", {})) # A locked material is not offered.
 	return seen
 
@@ -2075,15 +2076,8 @@ func _follow_bag() -> void:
 	if original_main_ui_controller.production_window_is_open() and seen != _production_bag:
 		original_main_ui_status["production_window"] = original_main_ui_controller.follow_production_bag()
 		_production_bag = seen
-	if original_main_ui_controller.storage_window_is_open() and seen != _storage_bag:
-		var changed: Dictionary = {}
-		for item_name: Variant in seen:
-			if seen[item_name] != _storage_bag.get(item_name): changed[item_name] = true
-		for item_name: Variant in _storage_bag:
-			if not seen.has(item_name): changed[item_name] = true
-		# A line under the finger keeps what it shows until the finger is up.
-		if original_main_ui_controller.follow_storage_bag(changed): _storage_bag = seen
-		else: _follow_bag_later()
+	# A line under the finger keeps what it shows until the finger is up.
+	if not original_main_ui_controller.follow_storage_bag(seen): _follow_bag_later()
 
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()

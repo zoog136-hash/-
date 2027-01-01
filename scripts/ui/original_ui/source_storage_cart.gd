@@ -202,6 +202,19 @@ func redraw() -> Dictionary:
 		for i: int in visible.size():
 			var prefix: String="Slot_"+str(i+1)+"/"
 			pictures+=int(owner.cart_picture(_slot,rows,prefix,visible[i],Callable(self,"_cart_input")))
+	redraw_weight()
+	return {"ok":true}
+
+## What the cart shows of its lines.
+func state() -> Array:
+	return lines.map(func(line: Dictionary) -> Array:return [line.name,line.id,line.quantity,line.limit])
+
+## The gauge alone: the bag changed, the lines did not. Their slots stay, and
+## with them the press of a finger that is on one.
+func redraw_weight() -> void:
+	if not is_instance_valid(scene):return
+	var owner: Object=_owner.get_ref()
+	var cart: Node2D=scene.project_player([CART_NODE]).player
 	var held: Array[int]=Order.held_weight(owner)
 	var weight: int=held[0]+owner.cart_weight(lines)*(-1 if side=="bag" else 1)
 	var free: bool=Order.free_of_weight(owner)
@@ -211,7 +224,6 @@ func redraw() -> Dictionary:
 	cart.set_bound_text(PENALTY,str(penalty.text) if penalty.get("unable",false) else "무게 패널티 없음")
 	cart.set_bound_percent(GAUGE,percent)
 	cart.source_nodes[MARKER].position.x=float(cart.source_nodes[GAUGE].get_meta("source_size")[0])*percent/100.0
-	return {"ok":true}
 
 ## The horizontal ListView fits one five-slot set: a sideways drag turns it.
 func _cart_input(event: InputEvent) -> void:

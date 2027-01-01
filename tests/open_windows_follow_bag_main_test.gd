@@ -10,6 +10,7 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const DROP = preload("res://scripts/loot/patch523_monster_drops.gd")
+const AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
 const ORIGIN := {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}
@@ -220,7 +221,34 @@ func warehouse() -> void:
 	s._pressed_line.bag = -1
 	await pause(0.8)
 	check(rows_of(s, POTION) == [count - 1], "and follows once the finger is up")
+	# What is in the cart keeps its slots, and a finger on one its press.
+	if check(s._cart_ready, "the cart is there"):
+		var at: int = s._rows.bag.find(s._rows.bag.filter(func(row: Dictionary) -> bool: return row.name == title(IRON))[0])
+		s._cart_staged(2, "bag", s._rows.bag[at], int(s._rows.bag[at].count), s._cart_ticket)
+		var slots: Node = s.cart._slot
+		check(is_instance_valid(slots), "iron is in the cart")
+		drink(); await pause(0.8)
+		check(s.cart._slot == slots and not slots.is_queued_for_deletion() and rows_of(s, POTION) == [held(POTION)], "another item leaves the cart as it is")
 	evidence["warehouse"] = [others, s._rows.bag.size(), s._count_text("bag")]
+	# The last of the worn arrows is shot behind the window.
+	var arrow: String = ""
+	for id: String in AMMO._items():
+		if str(AMMO._items()[id].family) == "화살" and not w._find_catalog_item_record(str(AMMO._items()[id].name)).is_empty(): arrow = str(AMMO._items()[id].name); break
+	w.equipped_items["weapon"] = {"name": "시험 활", "type": "활", "slot": "weapon", "instance_id": ""}
+	w.inventory[arrow] = 2; w.equipped_ammo = arrow; w.ammo_unequipped = false
+	w._invalidate_equipment_static(); w._update_hud("test"); await pause(0.8)
+	check(str(hud.character_state.weapon_ammo) == arrow and s._rows.bag.any(func(row: Dictionary) -> bool: return row.name == arrow), "the worn arrows are listed: %s, %s" % [arrow, hud.character_state.weapon_ammo])
+	w.inventory.erase(arrow); w._update_hud("test"); await pause(0.8)
+	check(not s._rows.bag.any(func(row: Dictionary) -> bool: return row.name == arrow), "the last arrow leaves the list")
+	s._close_requested()
+	for i: int in 3: await process_frame
+	# Opened again with one more, then back to the amount of the last opening.
+	give(POTION, 1); w._update_hud("test")
+	hud.open_warehouse()
+	for i: int in 6: await process_frame
+	check(rows_of(s, POTION) == [held(POTION)], "opened again it shows the bag")
+	check(drink(), "one is drunk again"); await pause(0.8)
+	check(rows_of(s, POTION) == [held(POTION)], "and follows it: %s, %d" % [rows_of(s, POTION), held(POTION)])
 	s._close_requested()
 	for i: int in 3: await process_frame
 
