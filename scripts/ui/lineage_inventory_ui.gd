@@ -408,6 +408,20 @@ func purchase_fits_slots(counts: Dictionary, instances: Dictionary, locks: Dicti
 	if counts.size()+instances.size()<=limit:return true
 	return _project_entries(counts,instances,locks,{},{}).size()<=limit
 
+## The room for a staged purchase, as the bag holds it afterwards: new units of
+## an original stack are their own physical receipt until the next fold
+## (world._merge_native_stacks) puts them on the stack already held. A bag past
+## the limit (pickups are not refused for slots) still takes what needs no
+## further slot.
+func purchase_fits_folded(counts: Dictionary, instances: Dictionary, locks: Dictionary, held_counts: Dictionary, held: Dictionary) -> bool:
+	if purchase_fits_slots(counts,instances,locks):return true
+	var names: Dictionary={}
+	for uid: String in instances:
+		if not held.has(uid):names[str(instances[uid].get("name",""))]=true
+	var plan: Dictionary=preload("res://scripts/loot/native_stack_merge.gd").plan(instances,{},locks,{},names)
+	var rows: int=_project_entries(counts,plan.item_instances,plan.item_locks,{},{}).size() if plan.changed else _project_entries(counts,instances,locks,{},{}).size()
+	return rows<=_slot_capacity() or rows<=_project_entries(held_counts,held,locks,{},{}).size()
+
 func _project_entries(counts: Dictionary, instances: Dictionary, locks: Dictionary, amounts: Dictionary, references: Dictionary) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	var reward_caps: Dictionary = {}

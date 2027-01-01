@@ -466,3 +466,15 @@ func saves() -> void:
 	check(w.alignment_buff.stage()==1 and w.alignment_buff.buff_value("def")==0,"a save without the value is neutral")
 	# The value belongs to the character, not to the account.
 	check("ai_users" not in ACCOUNT.SHARED,"each character keeps its own value")
+	# A new start with that save: the sheet counts the stage and the chaotic
+	# weapon from the first frame (they were missing until the next full publish).
+	for value: int in [-31000,31000]:
+		set_value(value)
+		if not check(w._save_game(true)==OK,"save at %d" % value):return
+		var path: String=w.save_path()
+		w.queue_free()
+		await frames(4)
+		if not await start_main():return
+		check(w.save_path()==path and w.ai_users.state.alignment(PLAYER)==value,"the new start reads %d" % value)
+		check(int(w.hud.character_state.ac)==w._effective_ac(),"the sheet's AC right after the login at %d: %d, live %d" % [value,w.hud.character_state.ac,w._effective_ac()])
+		check(int(w.hud.character_state.melee_damage)==w._melee_damage_stat(),"its damage too at %d: %d, live %d" % [value,w.hud.character_state.melee_damage,w._melee_damage_stat()])

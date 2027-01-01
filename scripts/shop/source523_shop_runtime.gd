@@ -2162,12 +2162,8 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 	if is_instance_valid(bag):
 		var preferences: Variant=world.get("ui_preferences")
 		var locks: Dictionary=preferences.get("item_locks",{}) if preferences is Dictionary else {}
-		if not bag.purchase_fits_slots(inventory,instances,locks):
-			# Pickups may already exceed the readout. Preserve transactions
-			# that keep or reduce those rows, including stack and wallet grants.
-			var before: int=bag._project_entries(world.inventory,world.item_instances,locks,{},{}).size()
-			var after: int=bag._project_entries(inventory,instances,locks,{},{}).size()
-			if after>before:return fail("가방 공간 부족 · 보관함 주문은 유지됩니다")
+		if not bag.purchase_fits_folded(inventory,instances,locks,world.inventory,world.item_instances):
+			return fail("가방 공간 부족 · 보관함 주문은 유지됩니다")
 	return {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_id,"weight_units":weight}
 
 ## Manual previews read the published bag total. A claim can commit while the

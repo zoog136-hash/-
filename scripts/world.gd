@@ -1038,6 +1038,8 @@ func _ready() -> void:
 	if not await _boot_frame(): return
 	_boot_step("world_load_game")
 	var map_entries_before_load: int = _set_map_entries
+	# The load publishes the stats: the saved alignment already counts in them.
+	alignment_buff.configure(self)
 	await _load_game(true, true)
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	if _set_map_entries == map_entries_before_load: _set_map(active_map_id, false)
@@ -1083,7 +1085,6 @@ func _ready() -> void:
 	add_child(world_interactions)
 	world_interactions.configure(self)
 	ai_users.configure(self)
-	alignment_buff.configure(self)
 	if creating_character and CHARACTER_ACCOUNT.session.is_empty() and DisplayServer.get_name() != "headless":
 		hud.call("open_class_selection",true)
 	elif CHARACTER_ACCOUNT.session.is_empty() and _source_gender_needed() and DisplayServer.get_name() != "headless":
@@ -6792,7 +6793,7 @@ func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entrie
 		counts["다이아"]=int(counts["다이아"])-price
 	if carried_weight.total(counts,item_weight_index)>_carrying_capacity()*carried_weight.scale:
 		return {"ok":false,"error":"무게 한도 초과 · 구매하지 않았습니다"}
-	if not bag.purchase_fits_slots(counts,staged.item_instances,ui_preferences.get("item_locks",{})):
+	if not bag.purchase_fits_folded(counts,staged.item_instances,ui_preferences.get("item_locks",{}),inventory,item_instances):
 		return {"ok":false,"error":"가방 공간 부족 · 구매하지 않았습니다"}
 	return result
 

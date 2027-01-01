@@ -803,6 +803,9 @@
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
   },
+  "full_bag_held_stack_main_test": {
+   "reason": "원본 상인 상품과 묶음 규칙이 필요합니다: 칸이 가득 찬 가방에서 이미 가진 묶음에 더 사기·보관함 수령·자동 구매·거래소가 되고, 새 칸이 필요하면 돈을 내지 않고 거절되는지 실제 Main에서 봅니다."
+  },
   "alignment_buffs_main_test": {
    "reason": "Compares the written-out alignment stage rows with the original tables and measures AC with real monster hits on the actual Main; without the pack only the ranges are checked."
   },
