@@ -30,10 +30,9 @@ func reference(w:Node,target:TwilightMonster,kind:String,native:int)->Dictionary
 	if critical:damage=w._player_critical_damage(damage,kind)
 	var element:String="holy"
 	if w._active_skill_buff_total("element_bonus_holy")<=0:
-		var enchanted:String=str(w.consumable_service.call("weapon_element",w._equipped_weapon_record()))
-		element=ELEMENT.channel(enchanted if enchanted!="" else str(w._equipped_weapon_record().get("element","physical")))
+		element=ELEMENT.channel(str(w._equipped_weapon_record().get("element","physical")))
 	damage=w._elemental_damage_to_monster(damage,element,target)
-	damage+=int(w.consumable_service.call("weapon_element_bonus",w._equipped_weapon_record(),target))
+	damage+=int(w.consumable_service.call("weapon_element_bonus",w._equipped_weapon_record(),target,element))
 	return {"damage":damage,"critical":critical,"chance":chance}
 func check_worn_rows(w: TwilightWorld) -> void:
 	var sid := "m523:item:987654321"
