@@ -255,6 +255,7 @@ func refresh() -> Dictionary:
 		_progress["deferred"]=true
 		return {"ok":true,"handled":true,"deferred":true}
 	_refresh_keeps_order=true
+	_keeps_place=true
 	var result: Dictionary=_stage(true)
 	_refresh_keeps_order=false
 	return result
@@ -265,6 +266,10 @@ func refresh() -> Dictionary:
 ## 2026-12-06: ~820 full quotes per craft). Opening the window, a tab,
 ## category, search or the sort button orders the list afresh.
 var _refresh_keeps_order: bool=false
+## The next stage leaves the recipe list where the finger put it: a bag change,
+## an amount, a star or a 교체. Opening the window, another recipe, tab,
+## category, search or order brings the chosen recipe into view.
+var _keeps_place: bool=false
 
 func _kept_order(world: Node) -> Array[String]:
 	if not _refresh_keeps_order or not _ready_first or _item_ids.is_empty() or not is_open():return []
@@ -565,7 +570,11 @@ var _building: bool = false
 func _stage(quantity_only: bool=false) -> Dictionary:
 	# Another action (tab, recipe, count) during 제작 중 ends it first: the
 	# result is already saved and the rebuild would drop the playing bar.
-	if progress_active():_end_progress()
+	if progress_active():
+		# The deferred bag refresh inside is a stage of its own.
+		var keeps: bool=_keeps_place
+		_end_progress()
+		_keeps_place=keeps
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	var world: Node=_world.get_ref() if _world!=null else null
@@ -595,6 +604,7 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false
+	_keeps_place=false
 	_preview_quote=Callable()
 	if memo and is_instance_valid(world):world.call("_stat_memo_end")
 	FRAME_HITCH.add_self("ui_crafting",started,nested)
@@ -753,7 +763,7 @@ func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) 
 	var row_height: float=_item_height()
 	var top: float=-row_height*float(ids.find(_selected))
 	var scroll: ListScroll=_scrolls.items
-	if scroll.y<top or scroll.y>top+_item_size.y-row_height:return false
+	if not _keeps_place and (scroll.y<top or scroll.y>top+_item_size.y-row_height):return false
 	var favorites: Dictionary=_favorites(world)
 	_stale_rows.clear()
 	for index: int in _item_rows:
@@ -1264,7 +1274,7 @@ func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dicti
 	var height: float=row_height*float(ids.size())
 	var scroll: ListScroll=_scrolls.items
 	# Keep the selected recipe in view when it moved out of the window.
-	var at: int=ids.find(_selected)
+	var at: int=ids.find(_selected) if not _keeps_place else -1
 	if at>=0:
 		var top: float=-row_height*float(at)
 		if scroll.y<top or scroll.y>top+_item_size.y-row_height:scroll.y=top
@@ -1720,6 +1730,7 @@ func _toggle_favorite(id: String) -> Dictionary:
 		_stale_rows=[_item_ids.find(id)]
 		return _rebuild_stale_rows(last_result)
 	_reuse_except=[id]
+	_keeps_place=true
 	return _stage()
 
 ## The recipe ids of an original-table tab for this character now.
@@ -1818,6 +1829,7 @@ func _change_count(value: int) -> Dictionary:
 	if value==_count and is_open() and last_result.get("ok",false):return last_result
 	var previous: int=_count
 	_count=value
+	_keeps_place=true
 	var result: Dictionary=_stage(true)
 	if not result.get("ok",false):_count=previous
 	return result
@@ -1863,6 +1875,7 @@ func _replace(slot_key: String) -> Dictionary:
 		chosen[slot_key]=int(_picked.get(slot_key,candidates[next].row_id))
 		world.patch523_material_choices[_selected]=chosen
 		_reuse_except=[_selected]
+		_keeps_place=true
 		return _stage()
 	return _fail("source_production_window_slot_missing")
 
