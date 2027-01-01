@@ -23,7 +23,7 @@ const REGEN=preload("res://scripts/quests/quest_regen523.gd")
 const CURE=preload("res://scripts/quests/quest_cure310.gd")
 const REUSABLE=preload("res://scripts/quests/quest_reusable523.gd")
 const FIXED=preload("res://scripts/quests/quest_fixed_cards523.gd")
-const REVIEWED_IDS: Array[int] = [310,1186,282793,295524,203422,295504,295544,302461,376,385,177292,177322,177342,177432,139781,289172,289182,289202,306611,306621,306631,306641,859,1281,239,233,368202,369002,177192,177202,177212,177222,177232,177252,177332,177452]
+const REVIEWED_IDS: Array[int] = [310,1186,203422,295504,376,385,177292,177322,177342,177432,139781,289172,289182,289202,306611,306621,306631,306641,859,1281,239,233,368202,369002,177192,177202,177212,177222,177232,177252,177332,177452]
 var skill_books=SKILL_BOOKS.new()
 var equipment_owner=preload("res://scripts/quests/quest_equipment523.gd").new()
 ## Lineage M style: only the bound item IDs stay resident (in binding

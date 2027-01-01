@@ -2304,6 +2304,7 @@ func source_active_card_spell_bonus(spell_id: int, field: String) -> float:
 	for record: Dictionary in _all_equipped_records():
 		var spells: Variant = record.get("source_card_spell_options")
 		if spells is Dictionary and spells.has(spell_id):sum_value+=float(spells[spell_id].get(field,0.0))
+	if field=="hit":sum_value+=ORIGINAL_ITEM_USES.form_spell_hit(self,spell_id)
 	return sum_value
 
 func _transformation_skill_bonus(skill_name: String, kind: String) -> float:
@@ -7219,7 +7220,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if item_name.begins_with("[원본 보상] "):
 		var uid: String=str(selected.get("id",""))
 		if item_instances.get(uid,{}).get("name")==item_name and quest_item_provider.try_use_held(self,uid):return
-		hud.show_message("원본 보상 보관 중 · 사용 조건 또는 연결 확인 필요")
+		hud.show_message(ORIGINAL_ITEM_USES.held_note(self,uid))
 		return
 	if str(selected.get("id","")).is_empty() and selected_source.get("type") == "문양 재료":
 		if not growth.source523.plain_recharge(self,selected_source).is_empty():
@@ -13302,7 +13303,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	if record.get("source_m_native_item") == true and PRIMARY_CARD_SCROLL.ITEMS.has(int(record.get("source_item_class_id", 0))):
 		return not PRIMARY_CARD_SCROLL.spec(int(record.source_item_class_id)).is_empty()
 	if option_awakening.quickslot_item_supported(item_name,uid,record):return true
-	if item_name.begins_with("[원본 보상] "):return not uid.is_empty() and quest_item_provider.quickslot_held_supported(self,uid)
+	if item_name.begins_with("[원본 보상] "):return not uid.is_empty() and (quest_item_provider.quickslot_held_supported(self,uid) or ORIGINAL_ITEM_USES._identify(self,item_name,uid,record)>0)
 	if quest_item_provider.handles(record):return true
 	# Storage/sale definitions have no manual owner merely because the name
 	# resembles an enhancement scroll. Preserve any verified automatic rule.
