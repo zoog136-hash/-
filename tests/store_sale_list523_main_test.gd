@@ -8,6 +8,7 @@ const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
 const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
 const SHARD := 111573 # [재료] 영혼석 파편 (각인)
 const LONG_NAME := 131251 # 흑정령의 수정 (쉐도우 콤비네이션)(각인), 10,000,000 adena each
+const LOAD := "검증 짐" # one point each, only in _weight_line
 const ORIGIN := {"kind":"store_sale_list_test", "initial_level_origin":"twilight_debug_default_zero"}
 var pack_ran: bool = false
 var store: RefCounted
@@ -390,27 +391,48 @@ func _rings() -> Array:
 	return out
 
 ## Above 83% of the carrying weight both carts say 행동불가, and neither does for a
-## character who attacks at any weight.
+## character who attacks at any weight (헤라클레스 learned). The bag is really
+## that heavy: a sheet written by hand went back to the bag's own weight when the
+## HUD published between the two reads.
 func _weight_line(boots: String) -> void:
 	await _loot(BOOTS)
+	var rule: Script = preload("res://scripts/combat/weight_penalty523.gd")
+	var catalog: RefCounted = world.original_skills.catalog
+	var hercules: String = str(catalog.source523.record_for_spell(113902))
+	var job: String = world.job_class
+	check(not world.item_weight_index.has(LOAD) and not world.inventory.has(LOAD), "the load is the test's own")
+	world.item_weight_index[LOAD] = 1
 	if not await _open(_npc("잡화상인"), "heavy"): return
-	var sheet: Dictionary = world.hud.lineage_inventory_ui.character_state
-	var kept: Dictionary = sheet.duplicate()
-	var capacity: float = float(sheet.get("max_weight", sheet.get("carrying_capacity", 0)))
-	sheet["carried_points"] = capacity * 0.9
 	for free: bool in [false, true]:
-		sheet[store.Order.Menu.WEIGHT_RULE.FREE_KEY] = free
+		world.job_class = "광전사" if free else job
+		if free: catalog.learned[hercules] = 1
+		world._invalidate_equipment_static()
+		world.inventory.erase(LOAD)
+		var limit: int = world._carrying_capacity() * int(world.carried_weight.scale)
+		world.inventory[LOAD] = ceili((limit * 0.9 - world._inventory_weight_units()) / world.carried_weight.scale)
+		world.mark_ownership_changed()
+		world._update_hud()
+		await frames(2)
+		var share: float = world._inventory_weight_units() * 100.0 / limit
+		check(share >= 90.0 and share < 90.1 and rule.attacks_freely(world) == free, "the bag weighs 90%%: %.4f, free=%s" % [share, free])
+		var shown: String = "%.3f%%" % (floorf(share * 1000.0 + 0.000001) / 1000.0)
 		if not store.sell_list.lines.is_empty():
 			store.sell_list.remove(0)
 			store._show_sell_list()
 		store.order._redraw(store)
+		world._update_hud() # a publish between the two carts changes nothing
 		var buying: Array = _weight_texts(store.order.scene)
 		await _tap_item(boots, _ids(boots)[0])
 		var selling: Array = _weight_texts(store.sell_list.scene)
 		metrics["weight line free=%s" % free] = [buying, selling]
-		check(selling == buying and buying[0] == "90.000%" and buying[1] == ("무게 패널티 없음" if free else str(store.Order.Menu.WEIGHT_RULE.TEXT.original(store.Order.Menu.WEIGHT_RULE.UNABLE_LABEL))), "both carts say the same at 90%%, free=%s: %s %s" % [free, buying, selling])
-	sheet.clear()
-	sheet.merge(kept)
+		check(selling == buying and buying[0] == shown and buying[1] == ("무게 패널티 없음" if free else str(store.Order.Menu.WEIGHT_RULE.TEXT.original(store.Order.Menu.WEIGHT_RULE.UNABLE_LABEL))), "both carts say the same at 90%%, free=%s: %s %s" % [free, buying, selling])
+	catalog.learned.erase(hercules)
+	world.job_class = job
+	world.inventory.erase(LOAD)
+	world.item_weight_index.erase(LOAD)
+	world._invalidate_equipment_static()
+	world.mark_ownership_changed()
+	world._update_hud()
 	store.sell_list.clear()
 	store._show_sell_list()
 
