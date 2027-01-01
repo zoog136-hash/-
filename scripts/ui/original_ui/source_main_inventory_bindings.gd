@@ -251,7 +251,99 @@ func bind_presented(scene: Node2D) -> Dictionary:
 	if not is_instance_valid(scene) or str(scene.get("source_member"))!=MEMBER:return _fail("source_main_inventory_scene_mismatch")
 	_scene=weakref(scene)
 	_fit_footer(scene)
+	_mount_info_button(scene)
 	return {"ok":true}
+
+## --- 상세보기 (magnifier) ---
+## Inventory_All.csb has no such button. The original client's other bag
+## windows do, in the same bottom row (user request 2027-01-01): this is the
+## Btn_ToolTip of Exchange_All.csb, whose nine-patch, 40 height and y -192 are
+## the bag's own. Its "상세" caption is left out like on the bag's five
+## icon-only buttons. It opens the selected item's existing detail.
+const INFO_MEMBER="UI/FloatingUi/Exchange_All.csb"
+const INFO_SHA256="983d95e9fbd63da71337dde3057d6e0483cad751287d5f3ee5663172238df67c"
+const INFO_BUTTON=8152
+const INFO_NORMAL=9104
+const INFO_DISABLED=8204
+const INFO_ICONS: Array[int]=[9160,8260]
+## UITextData_Korean 76, "먼저 이동할 아이템을 선택하시오.", for this action.
+const INFO_PICK_TEXT="먼저 상세 정보를 볼 아이템을 선택하시오."
+## The authored row: 60 wide buttons, Btn_Extension to Btn_Array.
+const ROW_WIDTH: float=60.0
+const ROW_BUTTONS: Array[int]=[EXTENSION_BUTTON,MOVE_BUTTON,LOCK_BUTTON,DELETE_BUTTON,DELETE_MULTI,SORT_BUTTON]
+var _info: Node2D
+
+func info_button() -> Node2D:
+	return _info.source_nodes[INFO_BUTTON] if is_instance_valid(_info) and not _info.is_queued_for_deletion() else null
+
+## Beside Btn_Extension, away from 삭제. The wide bag has room left of the row
+## at the authored size and pitch. The narrow one is full, so its buttons share
+## the same row span and gaps with a sixth; the icons keep their size.
+## A rebuilt bag takes the built button over instead of making another one.
+func _mount_info_button(scene: Node2D) -> void:
+	var first: Node2D=scene.source_nodes.get(EXTENSION_BUTTON)
+	var last: Node2D=scene.source_nodes.get(SORT_BUTTON)
+	if first==null or last==null or not _has_info_action() or (info_button()==null and not _build_info_button()):return
+	var button: Node2D=info_button()
+	var row: Node2D=first.get_parent()
+	if _info.get_parent()==row:return
+	if _info.get_parent()==null:row.add_child(_info)
+	else:_info.reparent(row,false)
+	var gap: float=(last.position.x-first.position.x)/4.0-ROW_WIDTH
+	var width: float=ROW_WIDTH
+	var centre: Vector2=first.position-Vector2(ROW_WIDTH+gap,0)
+	var branch: Node=scene.source_nodes.get(FRAMES[true].parent)
+	if branch==null or not branch.visible:
+		var left: float=first.position.x-ROW_WIDTH*0.5
+		width=(last.position.x-first.position.x+ROW_WIDTH-gap*5.0)/6.0
+		centre=Vector2(left+(width+gap)+width*0.5,first.position.y)
+		for offset: int in ROW_BUTTONS:
+			var node: Node2D=scene.source_nodes.get(offset)
+			if node==null:continue
+			var place: int=[EXTENSION_BUTTON,0,MOVE_BUTTON,LOCK_BUTTON,DELETE_BUTTON,SORT_BUTTON].find(DELETE_BUTTON if offset==DELETE_MULTI else offset)
+			node.position.x=left+place*(width+gap)+width*0.5
+			node.get_meta("source_button").fit_width(width)
+	button.get_meta("source_button").fit_width(width)
+	_info.position+=centre-row.to_local(button.global_position)
+	refresh_selected_controls(scene)
+
+func _has_info_action() -> bool:
+	var bag: Object=_live_inventory()
+	return bag!=null and bag.has_method("open_item_info")
+
+func _build_info_button() -> bool:
+	if _pack.manifest.get("files",{}).get(INFO_MEMBER,{}).get("sha256","")!=INFO_SHA256:return false
+	var built: Node2D=preload("res://scripts/ui/original_ui/sprite_scene.gd").new()
+	var scope: Array[int]=[INFO_BUTTON]
+	scope.append_array(INFO_ICONS)
+	var result: Dictionary=built.configure_nodes(_pack,INFO_MEMBER,scope,{
+		INFO_BUTTON:{"role":"button","activate":Callable(self,"show_selected_info"),"displaystate":true,"visible":true},
+		INFO_NORMAL:{"visible":true},INFO_DISABLED:{"visible":true}})
+	if not result.get("ok",false):
+		built.free()
+		return false
+	# Beside a caption the icon stands left of the centre; alone it is centred.
+	for offset: int in INFO_ICONS:built.source_nodes[offset].position.x=0.0
+	_info=built
+	return true
+
+func show_selected_info() -> Dictionary:
+	var bag: Object=_live_inventory()
+	if bag==null:return _fail("source_main_inventory_existing_bag_unavailable")
+	close_sort()
+	var reference: String=str(bag.get("selected_item"))
+	if reference.is_empty() or not bag.get("sorted_references").has(reference):
+		_notify(INFO_PICK_TEXT)
+		return _fail("source_inventory_existing_selection_required")
+	return {"ok":bool(bag.call("open_item_info",reference)),"reference":reference}
+
+func _refresh_info_button(selected: bool) -> void:
+	if info_button()==null or _info.get_meta("shown_for",-1)==int(selected)+2*int(move_pending() or _multi):return
+	_info.set_meta("shown_for",int(selected)+2*int(move_pending() or _multi))
+	_info.visible=not move_pending() and not _multi
+	_info.set_bound_displaystate(INFO_BUTTON,selected)
+	_info.set_bound_visible(INFO_NORMAL,selected)
+	_info.set_bound_visible(INFO_DISABLED,not selected)
 
 ## Text_Volume is a fixed-width box; its empty space is not ink. Fit only
 ## when the actual gold and slot count strings would meet. Keep the
@@ -372,6 +464,7 @@ func _apply_mode(scene: Node2D) -> void:
 	for offset: int in shown:
 		if scene.source_nodes.has(offset):scene.set_bound_visible(offset,shown[offset])
 	if scene.source_nodes.has(DISSOLVE_BUTTON):scene.set_bound_displaystate(DISSOLVE_BUTTON,not _checked.is_empty())
+	_refresh_info_button(bag!=null and not str(bag.get("selected_item")).is_empty())
 
 ## --- 일괄 용해 (multi-select) ---
 func multi_supported() -> bool:
