@@ -27,7 +27,6 @@ var _solvent_reference: String = ""
 var _solvent_method: int = 0
 var controller: Node
 var search_row: HBoxContainer
-var expand_button: Button
 var lock_button: Button
 var acquisition_button: Button
 ## 확률: the original 523 획득 가능 아이템 window for a lucky bag (its rows).
@@ -210,9 +209,6 @@ func _ready() -> void:
 	sort_button.name = "InventorySort"
 	sort_button.tooltip_text = "재화, 장비, 소모품, 기타 순으로 품목 번호를 정렬합니다."
 	actions.add_child(sort_button)
-	expand_button = UI.button("확장",_toggle_expanded,Vector2(62,44))
-	expand_button.name = "ExpandInventory"
-	actions.add_child(expand_button)
 	var detail_button: Button = UI.button("상세정보",open_selected_info,Vector2(86,44))
 	var delete_button: Button=UI.button("삭제",func() -> void: request_selected_delete(),Vector2(56,44))
 	delete_button.set_script(NATIVE_BUTTON)
@@ -254,12 +250,13 @@ func expand_window() -> Control:
 	var workspace: Variant = controller.get("workspace") if is_instance_valid(controller) else null
 	return workspace if is_instance_valid(workspace) and workspace is Control and workspace.has_method("fit_viewport") else null
 
+## No button calls it: the bag always opens in 4 columns (user 2027-01-01).
+## The mark is never saved.
 func _toggle_expanded() -> void:
 	var window: Control = expand_window()
 	if window == null: return
 	var expanded: bool = not window.get_meta("expanded",false)
 	window.set_meta("expanded",expanded)
-	expand_button.text = "기본" if expanded else "확장"
 	window.fit_viewport()
 	_reflow()
 
