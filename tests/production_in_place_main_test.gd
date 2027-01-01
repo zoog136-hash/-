@@ -40,15 +40,15 @@ static func picture_of(node: Sprite2D) -> String:
 	var texture: Texture2D=node.texture
 	return str(texture.get_rid().get_id()) if texture is ImageTexture else texture.resource_path
 
-func fresh_of(shown: Object,kept_order: bool,item_y: float=NAN) -> Object:
+func fresh_of(shown: Object,kept_order: bool) -> Object:
 	var fresh: Object=WINDOW.new()
 	fresh.configure(shown._pack,h)
 	for field: String in ["_tab","_category","_sub2","_pinned","_selected","_count","_ready_first","_source_ids","_query","_detail_choices_for","_picked"]:fresh.set(field,shown.get(field))
 	fresh._parent=shown._parent;fresh._world=shown._world
 	for name: String in shown._scrolls:fresh._scrolls[name].y=shown._scrolls[name].y
-	if not is_nan(item_y):fresh._scrolls.items.y=item_y
 	if kept_order:
 		fresh._order_key=fresh._order_inputs(w);fresh._order_ids.assign(shown._item_ids)
+	fresh._keeps_place=true # drawn at the same place of the list
 	fresh._stage()
 	return fresh
 
@@ -136,8 +136,10 @@ func exact(_archive: String) -> void:
 	print("PRODUCTION_IN_PLACE_EVIDENCE ",JSON.stringify(evidence))
 
 ## A finger moved the chosen recipe out of the list, then the bag changes (a
-## potion used, a pickup, the materials gone): held counts, marks, selection and
-## the list's place are those of a window built new from the same state.
+## potion used, a pickup, the materials gone): held counts, marks and selection
+## are those of a window built new from the same state, and the list stays where
+## the finger left it, also for an amount and a star; choosing a recipe, a tab or
+## an order and opening the window bring the chosen one into view.
 func scrolled_away(id: String) -> void:
 	var x: Object=controller.production_window()
 	x._order_key=[];x._set_category("");x.select_recipe(id)
@@ -157,8 +159,34 @@ func scrolled_away(id: String) -> void:
 		w._sync_item_instances();w.mark_ownership_changed()
 		h.refresh_inventory(w.inventory)
 		x.refresh()
-		var new_one: Object=fresh_of(x,true,far)
-		ck(is_equal_approx(new_one._scrolls.items.y,x._scrolls.items.y) and new_one._item_content.position==x._item_content.position,"%s: the list stands where a new window puts it: %s / %s" % [change,x._scrolls.items.y,new_one._scrolls.items.y])
+		ck(x._scrolls.items.y==far and x._item_content.position.y==far,"%s: the list stays at %s: %s" % [change,far,x._scrolls.items.y])
+		var new_one: Object=fresh_of(x,true)
 		ck(x.selected()==id and new_one.selected()==id and x.last_result.quote_ok==new_one.last_result.quote_ok and x.last_result.quote_ok==(change!="all gone"),change+": the same recipe and answer")
 		new_one.close(false);new_one.discard_parked()
 		same("out of the list, "+change,true,true)
+	var far: float=x._scrolls.items.y
+	var place: Callable=func() -> bool:return x._scrolls.items.y==far and x._item_content.position.y==far
+	x._add_count(1);ck(place.call() and x._count==2,"an amount leaves the list: %s" % x._scrolls.items.y)
+	x._reset_count();ck(place.call(),"and its reset")
+	var starred: String=x._item_ids[x._item_rows.keys()[1]]
+	x._toggle_favorite(starred);ck(place.call(),"a star leaves the list")
+	x._toggle_favorite(starred)
+	# A 컬렉션 registration builds the window again (every row's mark).
+	var before: Node2D=x._scene
+	w.item_book523.state.revision+=1
+	x.refresh()
+	ck(x._scene!=before and place.call(),"built again, the list stays: %s" % x._scrolls.items.y)
+	w.item_book523.state.revision-=1
+	x.refresh();built=x._scene
+	same("built again out of the list",true,true)
+	var row: float=x._item_height()
+	var seen: Callable=func() -> bool:
+		var top: float=-row*float(x._item_ids.find(id))
+		return x._item_rows.has(x._item_ids.find(id)) and x._scrolls.items.y>=top-0.01 and x._scrolls.items.y<=top+x._item_size.y-row+0.01
+	x._toggle_ready_first();x._toggle_ready_first()
+	ck(seen.call(),"another order shows the chosen recipe")
+	x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+	x.select_recipe(id);ck(seen.call(),"choosing a recipe shows it")
+	x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+	controller.close_production_window();controller.try_open_production_window(w)
+	ck(x.selected()!=id or seen.call(),"opening the window shows it")

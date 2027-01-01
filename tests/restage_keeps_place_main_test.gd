@@ -169,10 +169,12 @@ func craft_result() -> void:
 	await wait(30)
 	ck(over(result._scene,window._scene),"opened again, 제작 결과 lies over it")
 	var before: Node2D=window._scene
+	var place: float=window._scrolls.items.y
 	if not ck(register_one(),"a 컬렉션 slot takes an item from the bag"):return
 	h.refresh_inventory(w.inventory)
 	await wait(4)
 	ck(window._scene!=before,"the bag change built the 제작 window again")
+	ck(place<0.0 and is_equal_approx(window._scrolls.items.y,place) and is_equal_approx(window._item_content.position.y,place),"its list stays where the finger left it: %s -> %s" % [place,window._scrolls.items.y])
 	ck(over(result._scene,window._scene),"제작 결과 is still over it")
 	var spot: Dictionary=covered(result._scene,window._scene)
 	evidence["craft"]=spot.get("under","")
