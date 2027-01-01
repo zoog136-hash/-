@@ -180,6 +180,15 @@ static func _allocator(payload: Dictionary, account: Dictionary) -> Dictionary:
 static func seal_payload(payload: Dictionary) -> Dictionary:
 	return _seal(payload.duplicate(true))
 
+## seal_payload for World's load, which owns the parsed `payload`: everything is
+## copied once, not three times. The body returned shares its containers with
+## its own envelope, which a load drops when it has taken the body. Item records
+## are copies and not the locked ones of SAVE_TRIM.loaded_save, as with
+## seal_payload: a load may still repair them (catalog_grade_policy,
+## refresh_derived_options).
+static func seal_loaded(payload: Dictionary) -> Dictionary:
+	return _seal(payload.duplicate(false), true)
+
 ## The worker already owns these journals. Normal account projections still
 ## copy from live inputs, and unrelated shared fields keep their usual copy.
 static func _writer_shared_fields(data: Dictionary, frozen_proofs: bool) -> Dictionary:

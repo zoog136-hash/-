@@ -73,6 +73,11 @@ func check_load(data: Dictionary) -> String:
 	if not data.has(SAVE_KEY): return "" # An existing save starts unawakened.
 	return core.validate_state(data[SAVE_KEY], data.get("card_draw_fusion", {}))
 
+## What check_load and prepare_load read from a save. The whole save was
+## written out as text here, twice a load (523.2576: ~2 s of a 7 MB save on a PC).
+func _load_fingerprint(data: Dictionary) -> String:
+	return JSON.stringify([data.has(SAVE_KEY), data.get(SAVE_KEY), data.get("card_draw_fusion")]).sha256_text()
+
 func prepare_load(data: Dictionary) -> bool:
 	_prepared_load_fingerprint = ""
 	_prepared_state = {}
@@ -96,12 +101,12 @@ func prepare_load(data: Dictionary) -> bool:
 			load_error = "각성 저장 이전 백업 무결성 확인 실패"
 			return false
 	_prepared_state = core.normalized_state(data.get(SAVE_KEY, Core.fresh_state()))
-	_prepared_load_fingerprint = JSON.stringify(data).sha256_text()
+	_prepared_load_fingerprint = _load_fingerprint(data)
 	load_error = ""
 	return true
 
 func accept_load(data: Dictionary) -> bool:
-	if _prepared_load_fingerprint != JSON.stringify(data).sha256_text():
+	if _prepared_load_fingerprint != _load_fingerprint(data):
 		if not prepare_load(data): return false
 	# All disk IO and validation were performed before other world state changes.
 	progress = _prepared_state.duplicate(true)

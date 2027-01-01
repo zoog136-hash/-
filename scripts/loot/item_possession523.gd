@@ -24,9 +24,10 @@ var _lands: Dictionary = {}
 ## IgnoreNoTeleport rows name (usually none). lands() ran item_definition()
 ## (a full original description, ~264 KB) for every carried physical once a
 ## second; with more distinct items than the definition LRU holds it rebuilt
-## all of them each second. Kept per definition-cache generation.
-var _class_lands: Dictionary = {}
-var _class_lands_generation: int = -1
+## all of them each second. Kept per definition-cache generation, for every
+## World of this process (the next character entered asks for the same items).
+static var _class_lands: Dictionary = {}
+static var _class_lands_generation: int = -1
 var _checked_ms: int = -100000
 var _land_ms: int = -100000
 var _land: int = -1
@@ -61,7 +62,10 @@ func lands() -> Dictionary:
 func _class_has_lands(class_id: int) -> bool:
 	if not _class_lands.has(class_id):
 		var found: bool = false
-		for row: Dictionary in D.definition_id(str(class_id)).get("item_bonus", []):
+		# The whole definition only of an item with a possession row: reading
+		# it for every item of the bag was most of the first stats of a load.
+		var held: bool = ROWS.related("ItemBonus", "ItemClassID", class_id).any(func(row: Dictionary) -> bool: return row.get("IsPossession") == true)
+		for row: Dictionary in D.definition_id(str(class_id)).get("item_bonus", []) if held else []:
 			if str(row.get("bonus_type",{}).get("Name","")) != "IgnoreNoTeleport" or row.get("IsPossession") != true: continue
 			var bonus: Dictionary = row.get("bonus",{})
 			if int(bonus.get("BonusApplicationTypeID",0)) == 11 and int(bonus.get("Value",0)) == 1: found = true
@@ -110,8 +114,8 @@ const CARRY := {"PVEDamageReduction":["pve_damage_reduction","Value"],"DamageRed
 	"ExperienceAdditionPercent":["xp","Percentage"],"SpecialResistance":["stun_resistance","Percentage"],
 	"PVPDamageReduction":["pvp_damage_reduction","Value"],"PVPDamageReductionPercent":["pvp_damage_reduction_pct","Percentage"]}
 ## ItemClass ID -> {field: value} of its carry rows ({} for most items).
-var _carry_class: Dictionary = {}
-var _carry_class_generation: int = -1
+static var _carry_class: Dictionary = {}
+static var _carry_class_generation: int = -1
 var _carry_totals: Dictionary = {}
 var _carry_ms: int = -100000
 ## uid -> [locked record, its ItemClass ID or 0]; bag key -> plain_key_id().
