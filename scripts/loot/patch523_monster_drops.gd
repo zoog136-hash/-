@@ -1273,10 +1273,22 @@ static func pack_identity() -> Dictionary:
 	if identity.is_empty():return {}
 	return {"schema":4,"source_snapshot":"patch523","kind":"current523_original_definition_projection","sha256":identity.source_sha256,"source_definition_archive":identity,"projection":"current523_original_typed_game_dto_v1","registered_count":int(data().get("current_native_registered_count",0)),"full_native_effects_complete":false}
 
+## definition_id(item_id).native_record, to read only. The registered item
+## template holds the same record (load_game_stages_main_test);
+## building the whole definition again took ~2 ms an item for a bag larger than
+## the definition cache (a load proves every item of every character).
+static func _native_record(item_id: String) -> Dictionary:
+	if not _definition_lru.has(item_id) and not data().is_empty():
+		var template: Dictionary=NATIVE_FIELDS._template(item_id)
+		if not template.is_empty() and template.get("source_definition_archive")==CURRENT_SOURCE.identity():
+			_definition_ids[item_id]=true # As definition_id() remembers it.
+			return template
+	return definition_id(item_id).get("native_record",{})
+
 static func current_owned_record(saved: Dictionary) -> Dictionary:
 	if saved.get("source_m_native_item")!=true:return saved
 	var id: String=str(int(saved.get("source_item_class_id",0)))
-	var original: Dictionary=definition_id(id).get("native_record",{})
+	var original: Dictionary=_native_record(id)
 	if original.is_empty() or saved.get("source")!="lineagem_patch523" or saved.get("source_snapshot")!="patch523":return {}
 	var current: Dictionary=expected_variant(original,saved)
 	if not matches(current,saved):return {}

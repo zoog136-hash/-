@@ -11704,21 +11704,24 @@ func _validation_reads_save_file() -> bool:
 	if source_item_backup_checked_path != save_path() and not LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return true
 	return expedition_local != null and expedition_local.get("migration_backup_pending") == true
 
-func _prepare_patch523_item_save_backup() -> Error:
+## `loaded`: [bytes, marker] of the save file a load has just read and parsed.
+func _prepare_patch523_item_save_backup(loaded: Array = []) -> Error:
 	if LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return OK
 	var target: String = save_path()
 	if source_item_backup_checked_path == target: return OK
 	if FileAccess.file_exists(target):
-		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(target)
-		# JSON.parse_string() emits an engine ERROR on a save cut short even if handled.
-		var parser := JSON.new()
-		if parser.parse(bytes.get_string_from_utf8()) != OK or not parser.data is Dictionary: return ERR_FILE_CORRUPT
-		var existing: Dictionary = parser.data
+		var bytes: PackedByteArray = loaded[0] if loaded.size() == 2 else FileAccess.get_file_as_bytes(target)
+		var saved_marker: Variant = loaded[1] if loaded.size() == 2 else null
+		if loaded.size() != 2:
+			# JSON.parse_string() emits an engine ERROR on a save cut short even if handled.
+			var parser := JSON.new()
+			if parser.parse(bytes.get_string_from_utf8()) != OK or not parser.data is Dictionary: return ERR_FILE_CORRUPT
+			saved_marker = parser.data.get("source_item_catalog",{})
 		# JSON reads every number back as a float (source_bytes 25031173.0,
 		# registered_count 18638.0), so the saved marker never == the live
 		# identity and every start copied the whole save to a new
 		# .pre-current523-original-input-<sha> backup. Compare the integer form.
-		var marker: Variant = CURRENT523_DEFINITION_ROWS.normalize_loaded_integers(existing.get("source_item_catalog",{}))
+		var marker: Variant = CURRENT523_DEFINITION_ROWS.normalize_loaded_integers(saved_marker)
 		var actual_input: Dictionary=LOOT_DROP.PATCH523_DROPS.pack_identity()
 		if actual_input.get("schema")==4 and marker!=actual_input:
 			var fingerprint: String=preload("res://scripts/lineagem_pack_install.gd").sha(bytes)
@@ -12273,6 +12276,30 @@ func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 		_play_restore_after_load = false
 		_restore_current523_aden_play.call_deferred()
 
+## Between two stages of a load that only read the save and check it: nothing
+## of the game has changed yet, so a frame may pass under the paused Loading
+## (523.2576: one 2.8-5.8 s frame). From the first accepted state on, calls the
+## owners defer must still run after the whole load, so that part stays one
+## piece up to the map.
+func _load_pause(boot_frames: bool, step: String) -> bool:
+	if not boot_frames or not _boot_overlay_active: return true
+	if not await _boot_frame(): return false
+	_boot_step("world_load_game_" + step)
+	return true
+
+const LOAD_SLICE_USEC: int = 30000
+
+func _prove_loaded_items(data: Dictionary) -> bool:
+	var stacks: Script = preload("res://scripts/loot/current523_native_stack.gd")
+	var rows: Array = []
+	for held: Variant in [data.get("item_instances"), data.get("warehouse", {}).get("instances") if data.get("warehouse") is Dictionary else null, character_dormant_physical]:
+		if held is Dictionary: for uid: Variant in held: rows.append([str(uid), held[uid]])
+	var at: int = 0
+	while at < rows.size():
+		if not await _load_pause(true, "items"): return false
+		at = stacks.prove_ahead(rows, at, LOAD_SLICE_USEC)
+	return await _load_pause(true, "owners")
+
 func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# The saved HP is held to the maximum of the saved stages, so those are not waited for.
 	if original_skills != null and original_skills.catalog != null: original_skills.catalog.may_wait = false
@@ -12295,6 +12322,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# JSON.parse_string() emits an engine ERROR on invalid saves even if handled.
 	# The explicit parser returns an error code, so damaged local saves can be
 	# rejected without corrupting the current session or failing a smoke test.
+	# The phone log names what a load spends (523.2576: one 2.8-5.8 s frame).
+	var stage: int = FRAME_HITCH.now()
 	var save_parser: JSON = JSON.new()
 	var original_save_bytes: PackedByteArray=FileAccess.get_file_as_bytes(save_path())
 	var loaded_save_file: String=save_path()
@@ -12302,7 +12331,11 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	save_hash_context.start(HashingContext.HASH_SHA256)
 	if not original_save_bytes.is_empty():save_hash_context.update(original_save_bytes)
 	var loaded_save_sha: String=save_hash_context.finish().hex_encode()
+	stage = FRAME_HITCH.detail_next("load.read", stage)
+	if not await _load_pause(boot_frames, "parse"): return
+	stage = FRAME_HITCH.now()
 	var parse_error: Error = save_parser.parse(original_save_bytes.get_string_from_utf8())
+	stage = FRAME_HITCH.detail_next("load.parse", stage)
 	if parse_error != OK or not save_parser.data is Dictionary:
 		equipment_collections.save_blocked = true
 		source_save_blocked = true
@@ -12313,12 +12346,17 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	save_file_unreadable = false
 	var value: Variant = save_parser.data
 	SAVE_WRITER.drop_short_backups(loaded_save_file, loaded_save_sha, original_save_bytes.size())
+	stage = FRAME_HITCH.detail_next("load.short_backups", stage)
+	if not await _load_pause(boot_frames, "account"): return
+	stage = FRAME_HITCH.now()
 	CHARACTER_ACCOUNT.expand(value)
+	stage = FRAME_HITCH.detail_next("load.account_expand", stage)
 	var account_error: String = CHARACTER_ACCOUNT.validate(value)
 	if not account_error.is_empty():
 		source_save_blocked=true
 		hud.show_message(account_error)
 		return
+	stage = FRAME_HITCH.detail_next("load.account_check", stage)
 	if not BONUS_STAT_CAP.valid_extension(value.get(BONUS_STAT_CAP.SAVE_KEY, 0)):
 		source_save_blocked = true
 		hud.show_message("스탯 상한 저장 형식 오류 · 기존 저장 보존")
@@ -12349,20 +12387,31 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		source_save_blocked = true
 		hud.show_message("기록 정리 전 백업 실패 · 기존 저장 보존")
 		return
+	stage = FRAME_HITCH.detail_next("load.backups", stage)
+	if not await _load_pause(boot_frames, "trim"): return
+	stage = FRAME_HITCH.now()
 	preload("res://scripts/resources/current523_definition_rows.gd").normalize_loaded_save(value)
 	# Older saves: drop acquisition history no rule reads (drop proofs, receipt
 	# row copies, per-floor pickup receipts). Owned state is unchanged.
+	stage = FRAME_HITCH.detail_next("load.normalize", stage)
 	SAVE_TRIM.loaded_save(value)
 	# Receipts hold only item ID, bless and count; ledger/merge/partition
 	# history is dropped (user 2026-12-05, native_stack_compact.gd).
+	stage = FRAME_HITCH.detail_next("load.trim", stage)
 	preload("res://scripts/loot/native_stack_compact.gd").loaded_save(value)
 	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
+	stage = FRAME_HITCH.detail_next("load.compact", stage)
+	if not await _load_pause(boot_frames, "keep"): return
+	stage = FRAME_HITCH.now()
 	# The validated file just read: the next save needs no second parse of it.
 	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
 		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),value[CHARACTER_ACCOUNT.KEY],loaded_save_sha)
 	character_dormant_physical = CHARACTER_ACCOUNT.dormant_items(value)
 	gender_change_elsewhere = GENDER_CHANGE.bought_elsewhere(value.get(CHARACTER_ACCOUNT.KEY))
 	var data: Dictionary = value as Dictionary
+	stage = FRAME_HITCH.detail_next("load.account_keep", stage)
+	if not await _load_pause(boot_frames, "check"): return
+	stage = FRAME_HITCH.now()
 	var extra_error: String=unconfirmed523.check_load(data)
 	if not extra_error.is_empty():
 		unconfirmed523.save_blocked=true;unconfirmed523.problem=extra_error;hud.show_message(extra_error);return
@@ -12373,6 +12422,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		equipment523.problem = quest_owner_error
 		hud.show_message(quest_owner_error)
 		return
+	stage = FRAME_HITCH.detail_next("load.check_quests", stage)
 	var equipment523_error: String = equipment523.check_load(data.get("equipment523_set_effects",{}))
 	if not equipment523_error.is_empty():
 		source_save_blocked = true
@@ -12445,6 +12495,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 			protection523.save_blocked = true
 			hud.show_message("가호 이전 백업 실패 · 기존 저장 보존")
 			return
+	stage = FRAME_HITCH.detail_next("load.check_states", stage)
 	var saved_items: Dictionary = data.get("source_item_catalog",{}) if data.get("source_item_catalog",{}) is Dictionary else {}
 	var current_items: Dictionary = LOOT_DROP.PATCH523_DROPS.pack_identity()
 	var old_history: Variant=data.get("source_item_catalog_history",[])
@@ -12459,11 +12510,12 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		return
 	if int(saved_items.get("schema",0))==4 and (saved_items.get("kind")!="current523_original_definition_projection" or saved_items.get("source_definition_archive",{}).get("source_sha256")!=preload("res://scripts/resources/current523_definition_rows.gd").SOURCE_SHA):
 		source_item_save_blocked=true;hud.show_message("기존 새 원문 아이템 출처 확인 필요 · 저장 보존");return
-	if not current_items.is_empty() and _prepare_patch523_item_save_backup()!=OK:
+	if not current_items.is_empty() and _prepare_patch523_item_save_backup([original_save_bytes, value.get("source_item_catalog",{})])!=OK:
 		source_item_save_blocked=true
 		hud.show_message("원본 아이템 입력 전환 백업 실패 · 기존 저장 보존")
 		return
 	source_item_save_blocked=false
+	stage = FRAME_HITCH.detail_next("load.item_backup", stage)
 	var source_shop_error: String = source_shop.check_load(data)
 	if source_shop_error.is_empty(): source_shop_error = source_shop.prepare_load(data, save_path(), loaded_save_sha)
 	if not source_shop_error.is_empty():
@@ -12479,10 +12531,16 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if peer_shop!=null:
 		var peer_error:String=peer_shop.check_load(data)
 		if not peer_error.is_empty():peer_shop.save_blocked=true;hud.show_message(peer_error);return
+	stage = FRAME_HITCH.detail_next("load.check_shop", stage)
 	var owner_boundary=preload("res://scripts/crafting/patch523_owner_transactions.gd")
 	var owner_error: String=owner_boundary.quest_error(self,data.get("quest_state",{}))
 	if owner_error.is_empty() and data.has("patch523_transaction_rng"):owner_error=owner_boundary.rng_error(data.patch523_transaction_rng)
+	stage = FRAME_HITCH.detail_next("load.check_owner", stage)
+	if boot_frames and _boot_overlay_active and owner_error.is_empty():
+		if not await _prove_loaded_items(data): return
+		stage = FRAME_HITCH.now()
 	if owner_error.is_empty():owner_error=preload("res://scripts/loot/current523_native_stack.gd").state_error(data.get("inventory",{}),data.get("item_instances",{}),data.get("consumable_state",{}),data.get("warehouse",{}),data.get("ground_drops",[]),character_dormant_physical)
+	stage = FRAME_HITCH.detail_next("load.check_items", stage)
 	if owner_error.is_empty() and expedition_local!=null and data.has("expedition523_local"):owner_error=owner_boundary.expedition_error(self,data.expedition523_local)
 	if owner_error.is_empty() and protection523!=null and data.has("protection523"):owner_error=owner_boundary.protection_error(self,data.protection523)
 	if not owner_error.is_empty():
@@ -12495,18 +12553,24 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 			quest_service.save_blocked = true
 			hud.show_message(quest_error+" · 기존 저장 보존")
 			return
+	stage = FRAME_HITCH.detail_next("load.check_owner", stage)
+	if not await _load_pause(boot_frames, "seal"): return
+	stage = FRAME_HITCH.now()
 	var map_migration: Dictionary=SOURCE_MAP84.prepare_migrations(data,loaded_save_sha)
 	if not map_migration.ok:
 		source_save_blocked=true;hud.show_message(str(map_migration.error));return
 	data=map_migration.data
+	stage = FRAME_HITCH.detail_next("load.map_migration", stage)
 	if data.has(CHARACTER_ACCOUNT.KEY):
 		# Spatial migrations transform the flat owner payload. Refresh its
 		# selected snapshot and account allocator before staging another file.
-		var sealed_account: Dictionary=CHARACTER_ACCOUNT.seal_payload(data)
+		var sealed_account: Dictionary=CHARACTER_ACCOUNT.seal_loaded(data)
 		if not sealed_account.get("ok",false):
 			source_save_blocked=true; hud.show_message(str(sealed_account.get("problem","계정 저장 이전 검증 실패"))); return
 		data=sealed_account.payload
 		character_dormant_physical=CHARACTER_ACCOUNT.dormant_items(data)
+	elif is_same(data,value): data=value.duplicate(true) # Unlocked item records, as seal_loaded gives.
+	stage = FRAME_HITCH.detail_next("load.account_seal", stage)
 	# Validate every new-map player/drop coordinate before inventory, bosses or
 	# outgoing actors are changed. Unknown layout revisions require migration.
 	var map84_error: String=SOURCE_MAP84.validate_save(data)
@@ -12514,6 +12578,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		source_save_blocked=true
 		hud.show_message(map84_error)
 		return
+	stage = FRAME_HITCH.detail_next("load.map_check", stage)
 	var growth_error: String = growth.validate(data.get("growth",growth.empty_state()))
 	var halphas_error: String = halphas_star.check_load(data)
 	if not halphas_error.is_empty():
@@ -12526,6 +12591,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		equipment_collections.save_blocked = true
 		hud.show_message("자동 보관·판매 설정 손상 · 기존 저장 보존")
 		return
+	stage = FRAME_HITCH.detail_next("load.check_growth", stage)
 	var collection_error: String = equipment_collections.check_load(data)
 	if not collection_error.is_empty():
 		equipment_collections.save_blocked = true
@@ -12541,6 +12607,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		equipment_collections.save_blocked = true
 		hud.show_message(awakening_error)
 		return
+	stage = FRAME_HITCH.detail_next("load.check_collections", stage)
 	var saved_map_id: String = str(data.get("map_id", ""))
 	if saved_map_id in ["albino_03","albino_04"]:
 		var retirement_sha: String=FileAccess.get_sha256(save_path())
@@ -12614,6 +12681,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		source_save_blocked = true
 		hud.show_message("원본 523 리소스 팩이 필요한 저장입니다 · 기존 저장을 보존합니다")
 		return
+	stage = FRAME_HITCH.detail_next("load.map_moves", stage)
 	if original_skills != null and not data.has("original_skill_state") and not FileAccess.file_exists(save_path() + ".pre-original-skills"):
 		var backup_error := DirAccess.copy_absolute(save_path(), save_path() + ".pre-original-skills")
 		if backup_error != OK:
@@ -12635,6 +12703,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		if not staged_map_save.ok:
 			source_save_blocked=true;hud.show_message(str(staged_map_save.error));return
 		migrated_save_path=str(staged_map_save.target_path)
+	stage = FRAME_HITCH.detail_next("load.prepare", stage)
+	if not await _load_pause(boot_frames, "import"): return
+	stage = FRAME_HITCH.now()
 	var collection_payload: Dictionary = data
 	if data.has(CHARACTER_ACCOUNT.KEY):
 		# Keep the namespace marker for the writer's missing-session guard.
@@ -12655,7 +12726,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		migrated_save_path=prior_save_path;return
 	# Invalid saves and failed accept/migration steps must retain the live source field.
 	# Close it only after every fallible accepted-load step has succeeded.
+	stage = FRAME_HITCH.detail_next("load.accept_collections", stage)
 	if current523_aden_play_active: close_current523_aden_play(false)
+	stage = FRAME_HITCH.detail_next("load.close_field", stage)
 	expedition_local.restore(data)
 	if peer_shop!=null:peer_shop.accept_load(data)
 	SOURCE_MAP84.accept_layouts(data)
@@ -12670,7 +12743,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	growth96.restore(data.get("growth96",GROWTH96.fresh()))
 	half_elixir.accept(data.get("half_elixir523", HALF_ELIXIR.fresh()))
 	titles.restore(data)
+	stage = FRAME_HITCH.detail_next("load.restore_states", stage)
 	quest_service.import_state(data.get("quest_state", {}))
+	stage = FRAME_HITCH.detail_next("load.restore_quests", stage)
 	if protection523!=null and protection523.has_method("load_state") and not protection523.call("load_state",data):
 		patch523_owner_state_problem="가호 소유자 저장 복원 실패 · 기존 상태 보존"
 		migrated_save_path=prior_save_path
@@ -12683,6 +12758,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# any live combat, summons or shields. Only an accepted load may reset them.
 	source_save_blocked = false
 	_clear_combat_actions()
+	stage = FRAME_HITCH.detail_next("load.restore_protection", stage)
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
@@ -12696,6 +12772,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	source_dungeon_runs.restore(data.get("source_dungeon523",DUNGEON_RUNS.empty_state()))
 	dungeon_play.restore(data.get("source_dungeon_play",DUNGEON_PLAY.empty_state()))
 	pending_dungeon_events.clear()
+	stage = FRAME_HITCH.detail_next("load.restore_warehouse", stage)
 	level = maxi(1, int(data.get("level", level)))
 	experience = maxi(0, int(data.get("experience", data.get("exp", experience))))
 	exp_need = maxi(1, int(data.get("exp_need", exp_need)))
@@ -12768,6 +12845,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		var saved_options: Variant = source_context.get("active_card_options", {})
 		source_card_visual_options = saved_options.duplicate(true) if saved_options is Dictionary else {}
 	_sync_card_class_variant()
+	stage = FRAME_HITCH.detail_next("load.restore_character", stage)
 	var saved_ui: Variant = data.get("ui_preferences", {})
 	ui_preferences = saved_ui.duplicate(true) if saved_ui is Dictionary else {}
 	ui_preferences["consumable_auto"] = CONSUMABLE_AUTO.normalize(ui_preferences.get("consumable_auto", {}))
@@ -12787,6 +12865,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if growth != null: growth.sync_guardian_cooldowns()
 	skill_cooldown_totals.clear()
 	skill_global_cooldown = maxf(0.0, float(data.get("skill_global_cooldown", 0.0)))
+	stage = FRAME_HITCH.detail_next("load.restore_ui", stage)
 	if original_skills != null:
 		original_skills.catalog.import_state(data)
 	var item_buffs_value: Variant = data.get("active_item_buffs", {})
@@ -12807,16 +12886,20 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_prune_active_skill_buffs_for_current_job()
 	player.set_class_index(class_index)
 	player.clear_status_effects()
+	stage = FRAME_HITCH.detail_next("load.restore_skills", stage)
 	combinations.accept_load(data)
 	monsterbook523_runtime.reset_pending()
 	monsterbook523.import_state(data.get("monsterbook523", {"schema":1,"books":{}}))
 	monsterbook523_runtime.save_blocked = false
+	stage = FRAME_HITCH.detail_next("load.restore_monsterbook", stage)
 	card_collections.import_policy(data.get("card_collection_policy",{}))
 	card_draw_fusion.import_state(data.get("card_draw_fusion", {}))
 	if _full_cards_playtest_active() and preload("res://scripts/boot/build_flags.gd").developer_ui(): card_draw_fusion.grant_full_collection_for_playtest(10)
 	# Old version-1 ownership is already permanent. Derive silently before HP/MP
 	# clamping, with no card consumption, grant, or new mutable save field.
+	stage = FRAME_HITCH.detail_next("load.restore_cards", stage)
 	card_collections.restore_from_owned()
+	stage = FRAME_HITCH.detail_next("load.card_collections", stage)
 	var equipped_value: Variant = data.get("equipped_catalog", equipped_catalog)
 	if equipped_value is Dictionary:
 		equipped_catalog = equipped_value as Dictionary
@@ -12833,29 +12916,37 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if enhancement_value is Dictionary:
 		enhancement_levels = enhancement_value as Dictionary
 	var stored_instances: Variant = data.get("item_instances", {})
+	stage = FRAME_HITCH.detail_next("load.restore_equipment", stage)
 	source_shop.accept_load(data)
 	item_instances = stored_instances as Dictionary if stored_instances is Dictionary else {}
 	# Before the instance sync below: slots 2/3 hold physical stones.
+	stage = FRAME_HITCH.detail_next("load.restore_shop", stage)
 	domination_stones.import_state(data.get(DOMINATION_STONES.SAVE_KEY, {}))
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
 	clan_raid_account.import_state(data[CLAN_RAID_ACCOUNT.SAVE_KEY] if data.has(CLAN_RAID_ACCOUNT.SAVE_KEY) else CLAN_RAID_ACCOUNT.from_older(data))
+	stage = FRAME_HITCH.detail_next("load.restore_clan", stage)
 	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}), level)
+	stage = FRAME_HITCH.detail_next("load.restore_ai_users", stage)
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
+	stage = FRAME_HITCH.detail_next("load.restore_content", stage)
 	item_life523.import_state(data.get(ITEM_LIFE523.SAVE_KEY, {}))
 	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY), data)
 	item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))
 	# Original 아이템 컬렉션 effects join the collection stats (no double count).
+	stage = FRAME_HITCH.detail_next("load.restore_item_book", stage)
 	equipment_collections.refresh_item_book_totals()
 	# An older save has no draws: its 신화 weapons draw once after this load.
 	item_invoke523.import_state(data.get(ITEM_INVOKE523.SAVE_KEY, {}))
 	dungeon_extras523.import_state(data.get(DUNGEON_EXTRAS523.SAVE_KEY, {}))
 	skill_cards523.import_state(data.get(SKILL_CARD523.SAVE_KEY, {}))
+	stage = FRAME_HITCH.detail_next("load.collection_totals", stage)
 	CATALOG_GRADES.synchronize_saved_grades(catalog_db.get("아이템", []), item_db,
 		item_instances, equipped_items, warehouse.instances)
+	stage = FRAME_HITCH.detail_next("load.saved_grades", stage)
 	next_item_instance_id = maxi(1, int(data.get("next_item_instance_id", 1)))
 	for raw_id: Variant in item_instances.keys():
 		if str(raw_id).is_valid_int() and str(raw_id).length() <= 18:
@@ -12867,18 +12958,25 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# Pre-November items -> the original 523 item of exactly the same name
 	# (smallest ID for a shared name); unmatched ones are deleted (user
 	# decisions 2026-11-13), before the physical-record sync below.
+	stage = FRAME_HITCH.detail_next("load.item_ids", stage)
 	var legacy_items: Dictionary=preload("res://scripts/loot/legacy_item_migration523.gd").run(self,data.get("legacy_item_migration523",{}),loaded_save_file,original_save_bytes)
 	legacy_item_marker=(legacy_items.get("marker",{}) as Dictionary).duplicate(true)
 	if not legacy_items.get("ok",false):hud.append_log("이전 아이템 523 교체 보류 · %s · 기존 아이템 보존" % str(legacy_items.get("error","")))
 	elif legacy_items.get("changed",false):hud.append_log("이전 아이템 %d종을 같은 이름의 523 원본으로 교체 · 같은 이름의 원본이 없는 %d종 삭제(백업 보존) · %d종 보류" % [int(legacy_item_marker.migrated_count),int(legacy_item_marker.get("deleted_count",0)),int(legacy_item_marker.unmatched_count)])
+	stage = FRAME_HITCH.detail_next("load.legacy_items", stage)
 	var waters: Dictionary=COUNTED_WATERS.fold(self,loaded_save_file,original_save_bytes,PERIOD_STOCK)
 	if not str(waters.problem).is_empty():hud.append_log("축복의 성수 묶음 정리 보류 · %s · 아이템은 그대로입니다" % str(waters.problem))
 	for surplus: String in waters.surplus:hud.append_log("축복의 성수 묶음 정리 · %s · 창고에 맡긴 만큼 남은 기록 제거" % surplus)
+	stage = FRAME_HITCH.detail_next("load.waters", stage)
 	_migrate_patch523_physical_records()
+	stage = FRAME_HITCH.detail_next("load.physical_records", stage)
 	_sync_item_instances()
+	stage = FRAME_HITCH.detail_next("load.sync_items", stage)
 	_normalize_equipment_slots()
 	_attach_missing_equipment_instance_ids()
+	stage = FRAME_HITCH.detail_next("load.equipment_slots", stage)
 	_refresh_patch523_equipment_options()
+	stage = FRAME_HITCH.detail_next("load.equipment_options", stage)
 	consumable_service.call("migrate_legacy_elemental")
 	_enforce_patch523_equipment_use()
 	_enforce_weapon_class_compatibility(true)
@@ -12886,6 +12984,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_enforce_shield_weapon_compatibility(true)
 	# Worn duplicates over the source EquipSlotConfig limit (user decision
 	# 2026-11-13): unequip the later slot once; the item stays in the bag.
+	stage = FRAME_HITCH.detail_next("load.equipment_rules", stage)
 	var saved_group_marker: Variant=data.get("equip_group_limit523",{})
 	var equip_limit: Script=preload("res://scripts/loot/current523_equip_group_limit.gd")
 	equip_group_marker=equip_limit.enforce_item_limit(self,equip_limit.enforce_loaded(self,saved_group_marker))
@@ -12895,22 +12994,28 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 			if not released in told:hud.append_log("불러오기 장착 정리 · %s · 가방으로 해제" % str(released.get("reason","")))
 	# Source possession/pass bonuses must use the restored ownership and
 	# character before the saved HP is clamped to its effective maximum.
+	stage = FRAME_HITCH.detail_next("load.equipment_groups", stage)
 	unconfirmed523.rebuild()
 
 	equipment523.after_load(self,data.get("equipment523_set_effects",{}))
 	alchemy_held_items.after_load()
+	stage = FRAME_HITCH.detail_next("load.possession", stage)
 	_invalidate_equipment_static()
+	stage = FRAME_HITCH.detail_next("load.stats_reset", stage)
 	_restore_equipped_visuals()
+	stage = FRAME_HITCH.detail_next("load.visuals", stage)
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
 	_refresh_skill_stealth_visual()
 	hp = clampi(saved_hp, 0, _effective_max_hp())
 	mp = clampi(saved_mp, 0, _effective_max_mp())
+	stage = FRAME_HITCH.detail_next("load.stats", stage)
 	var map_id: String = str(data.get("map_id", active_map_id))
 	if not maps_by_id.has(map_id):
 		map_id = active_map_id
 	if boot_frames and _boot_overlay_active:
 		if not await _boot_frame(): return
 		_boot_step("world_load_game_map")
+	stage = FRAME_HITCH.now()
 	# Capture outgoing actors before importing; otherwise map teardown could
 	# overwrite the loaded boss snapshot with the pre-load HP/cooldown.
 	field_population.configure(self,null)
@@ -12918,14 +13023,18 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	original_population.import_state(data.get("original_monster_world",{}))
 	loading_source_door_state=true
 	unentered_saved_location.clear()
+	stage = FRAME_HITCH.detail_next("load.import_monsters", stage)
 	_set_map(map_id, false)
+	stage = FRAME_HITCH.detail_next("load.set_map", stage)
 	loading_source_door_state=false
 	if boot_frames and _boot_overlay_active:
 		if not await _boot_frame(): return
 		_boot_step("world_load_game_finish")
+		stage = FRAME_HITCH.now()
 	if field_map == null:
 		for key: String in UNENTERED_LOCATION_KEYS:
 			if data.has(key): unentered_saved_location[key] = data[key]
+	stage = FRAME_HITCH.detail_next("load.after_map", stage)
 	_restore_ground_drops(data.get("ground_drops", []))
 	var period_stock: int = PERIOD_STOCK.apply_loaded(self)
 	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)
@@ -12940,6 +13049,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 			if _is_walkable_world(saved_position):
 				player.global_position = saved_position
 				player.camera.reset_smoothing()
+	stage = FRAME_HITCH.detail_next("load.drops", stage)
 	_update_job_skillbar()
 	if original_skills != null:
 		original_skills.import_state(data.get("original_combat_state", {}))
@@ -12947,6 +13057,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		settle_buff_groups(true)
 	# With the switches and shields back every maximum is final. A buff that ran
 	# out while the game was closed is gone from it, and cuts here.
+	stage = FRAME_HITCH.detail_next("load.skill_state", stage)
 	hp = clampi(saved_hp, 0, _effective_max_hp())
 	mp = clampi(saved_mp, 0, _effective_max_mp())
 	if (source_dungeon_runs.has_experience_award() or dungeon_play.has_experience_award()) and experience >= exp_need: _check_level_up()
@@ -12956,7 +13067,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	quest_item_provider.reconcile_held_arc_material(self)
 	# _update_hud also folds an old save's separate receipted stacks of one
 	# item into one slot (_merge_native_stacks).
+	stage = FRAME_HITCH.detail_next("load.reconcile", stage)
 	_update_hud("load_game_steps")
+	stage = FRAME_HITCH.detail_next("load.hud", stage)
 	_refresh_source_dungeon_panel()
 	_emit_consumable_auto_settings()
 	_refresh_regional_return_slots()

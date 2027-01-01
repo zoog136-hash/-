@@ -1036,6 +1036,18 @@ static func proof_entry(entry: Variant,uid: String) -> Dictionary:
 	_select_proof_archive()
 	return _proof_entry_readonly(entry,uid).duplicate(false)
 
+## Proves the stacks of `rows` from index `from` on for about `usec`, and
+## returns the next index (rows.size(): all done). state_error() right after
+## finds them proven: a load does this in slices between loading frames.
+static func prove_ahead(rows: Array,from: int,usec: int) -> int:
+	var until: int=Time.get_ticks_usec()+usec
+	_select_proof_archive()
+	var at: int=from
+	while at<rows.size() and Time.get_ticks_usec()<until:
+		if rows[at][1] is Dictionary and rows[at][1].has(RECEIPT):_proof_entry_readonly(rows[at][1],rows[at][0])
+		at+=1
+	return at
+
 static func _select_proof_archive() -> void:
 	var identity: Variant=SOURCE.identity()
 	if identity!=_proof_identity:_proof_cache.clear();_proof_identity=identity

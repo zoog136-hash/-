@@ -203,8 +203,11 @@ static func referenced(data: Dictionary, mid: String) -> bool:
 				if str(id).begins_with(mid+":"):return true
 	return false
 
+## "data" is the caller's own save unless a map has to move (MIGRATION.plan
+## makes the moved one): a copy of every other save, with the items of all
+## characters, only cost time and memory.
 static func prepare_migrations(original: Dictionary, source_sha: String) -> Dictionary:
-	var data: Dictionary=original.duplicate(true)
+	var data: Dictionary=original
 	var changed: bool=false
 	if not data.get("source_map84_layouts",{}) is Dictionary:return {"ok":false,"error":"지도 저장 식별자가 손상되었습니다"}
 	for mid: String in policy():
@@ -217,6 +220,7 @@ static func prepare_migrations(original: Dictionary, source_sha: String) -> Dict
 		if not previous.is_empty() and int(previous.get("layout_revision",0))>=int(rule.layout_revision):return {"ok":false,"error":"알 수 없는 새 지도 revision · 이전하지 않고 원본 저장을 보존합니다"}
 		var field: RemakePlayableField=load_field(mid)
 		if field==null:return {"ok":false,"error":"좌표 이전 대상 맵 팩 누락·손상 · 원본 저장을 보존합니다"}
+		if is_same(data,original):data=original.duplicate(true)
 		var result: Dictionary=MIGRATION.plan(data,mid,field,rule,source_sha)
 		field.close()
 		if not result.ok:return result
