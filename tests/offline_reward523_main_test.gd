@@ -378,7 +378,13 @@ func arrows_end() -> void:
 	world.job_class = job
 
 func blessing_end() -> void:
-	var dry: Array = offline._dry_rates()
+	# The rates of an empty gauge, and those under 드래곤의 보호.
+	bless(0)
+	world.ain_service.dragon_orb_expires_at = 0
+	var dry: Array = [world.ain_service.experience_rate(), world.ain_service.adena_rate()]
+	world.ain_service.dragon_orb_expires_at = int(Time.get_unix_time_from_system()) + HOUR
+	var kept: Array = [world.ain_service.experience_rate(), world.ain_service.adena_rate()]
+	world.ain_service.dragon_orb_expires_at = 0
 	hunted(600, {"exp":600000, "ord":80000, "gold":60000, "coin":20000, "blessing":600}, {"items":{"%d:1" % MATERIAL:600}})
 	bless(1800)
 	# 0.5 a second: one hour of two with the blessing.
@@ -387,6 +393,29 @@ func blessing_end() -> void:
 	var coins: float = 60000 * 3 + 20000 * dry[1] * 3
 	check(near(offline.pending.exp, due, 2) and near(offline.pending.gold, coins, 2), "the rest at the rates without it: %s, due %s %s" % [offline.pending, due, coins])
 	check(offline._drops_dry(offline.DIAMOND), "다이아 needs no blessing")
+	# 드래곤의 보호 ends 90 minutes after the game closed: an hour with the
+	# blessing, half an hour with it alone, half an hour with nothing.
+	await fresh()
+	hunted(600, {"exp":600000, "ord":80000, "gold":60000, "coin":20000, "blessing":600})
+	bless(1800)
+	world.ain_service.dragon_orb_expires_at = int(Time.get_unix_time_from_system()) + HOUR * 3 / 2
+	check(settle(2 * HOUR), "settled")
+	due = 600000 * 3 + 80000 * 1.5 * (kept[0] + dry[0])
+	coins = 60000 * 3 + 20000 * 1.5 * (kept[1] + dry[1])
+	check(kept[0] > dry[0] and near(offline.pending.exp, due, 200) and near(offline.pending.gold, coins, 50), "each part at its rates: %s, due %s %s" % [offline.pending, due, coins])
+	# A hunt that had nothing but 드래곤의 보호, which ends after an hour.
+	await fresh()
+	bless(0)
+	hunted(600, {"exp":80000 * kept[0], "ord":80000, "kills":10, "open":10})
+	world.ain_service.dragon_orb_expires_at = int(Time.get_unix_time_from_system()) + HOUR
+	check(settle(2 * HOUR), "settled")
+	due = 80000 * 3 * (kept[0] + dry[0])
+	check(near(offline.pending.exp, due, 200), "only as long as it lasts: %s, due %s" % [offline.pending, due])
+	world.ain_service.dragon_orb_expires_at = 0
+	# A short hunt whose kills cost no whole point yet, with the gauge filled.
+	await fresh()
+	hunted(600, {"exp":600000, "ord":80000, "kills":1, "open":1})
+	check(settle(2 * HOUR) and near(offline.pending.exp, 3600000), "a filled gauge is no empty one: %s" % [offline.pending])
 
 func timed_dungeon() -> void:
 	var play_state: Dictionary = world.dungeon_play.state

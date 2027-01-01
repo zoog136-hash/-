@@ -219,7 +219,7 @@ static func _number(value: Variant) -> bool:
 
 static func _sound_mark(value: Variant) -> bool:
 	if not value is Dictionary or not _number(value.get("at")) or not value.get("hunting") is bool or not value.get("place") is String: return false
-	if not value.get("free_shots", false) is bool: return false
+	if not value.get("free_shots", false) is bool or not _number(value.get("orb_until", 0)): return false
 	var dungeon: Variant = value.get("dungeon", {})
 	if not dungeon is Dictionary: return false
 	return dungeon.is_empty() or (_number(dungeon.get("left")) and dungeon.get("periods") is Dictionary and dungeon.periods.values().all(_number))
@@ -247,7 +247,8 @@ func suspended() -> void:
 	if _settled: _note_mark()
 
 func _note_mark() -> void:
-	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left(), "free_shots":world._elemental_weapon().has("arrow")}
+	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left(), "free_shots":world._elemental_weapon().has("arrow"),
+		"orb_until":int(world.ain_service.dragon_orb_expires_at) if world.ain_service.source_jade_level_override != 0 else 0}
 
 ## The app was suspended, not closed: the same question with the mark in memory.
 func resumed() -> void:
@@ -326,12 +327,16 @@ func _plan(now: int) -> Dictionary:
 	# Nothing left to hunt with: the window says so.
 	if seconds < 1.0: return {"stopped":stopped} if stopped in ["물약 소진", "화살 소진"] else {}
 	var factor: float = share * seconds
+	# The time away in order: as the sample was, then with 드래곤의 보호 alone,
+	# then with an empty gauge.
+	var orb: float = clampf(float(mark.get("orb_until", 0)) - float(mark.at), 0.0, seconds) * share
 	var blessed: float = factor
 	var blessing: float = float(sample.blessing) * factor
 	if blessing > float(world.ain_service.blessing):
 		blessed = float(world.ain_service.blessing) / float(sample.blessing)
 		blessing = float(world.ain_service.blessing)
-	return {"sample":sample, "seconds":seconds, "stopped":stopped, "dungeon":dungeon, "factor":factor, "blessed":blessed, "blessing":blessing}
+	elif float(sample.blessing) <= 0.0 and float(sample.open) > 0.0 and int(world.ain_service.blessing) <= 0: blessed = minf(factor, orb)
+	return {"sample":sample, "seconds":seconds, "stopped":stopped, "dungeon":dungeon, "factor":factor, "blessed":blessed, "orb":clampf(orb - blessed, 0.0, factor - blessed), "blessing":blessing}
 
 ## Turns the time since the mark into `pending`. True when something was settled.
 ## `rolled`: the finished _rare_rolls() of the same moment.
@@ -348,14 +353,16 @@ func settle(now: int, rolled: Dictionary = {}) -> bool:
 	var sample: Dictionary = plan.sample
 	var factor: float = plan.factor
 	var blessed: float = plan.blessed
-	var dry: Array = _dry_rates()
-	var orb: bool = _orb()
+	var orb: float = plan.orb
+	var dry: float = factor - blessed - orb
+	var with_orb: Array = _rates(1)
+	var without: Array = _rates(0)
 	var reward: Dictionary = {"seconds":int(plan.seconds), "place":str(mark.get("place", "")), "stopped":plan.stopped,
-		"exp":int(float(sample.exp) * blessed + (float(sample.ord) * float(dry[0]) + float(sample.abs)) * (factor - blessed)),
-		"gold":int(float(sample.gold) * blessed + float(sample.coin) * float(dry[1]) * (factor - blessed)),
+		"exp":int(float(sample.exp) * blessed + float(sample.ord) * (float(with_orb[0]) * orb + float(without[0]) * dry) + float(sample.abs) * (orb + dry)),
+		"gold":int(float(sample.gold) * blessed + float(sample.coin) * (float(with_orb[1]) * orb + float(without[1]) * dry)),
 		"blessing":_whole(plan.blessing), "items":rolled.items, "hp":{}, "ammo":{}, "used":{}}
 	for key: String in sample.items:
-		var amount: int = _whole(float(sample.items[key]) * (factor if orb or _drops_dry(key) else blessed))
+		var amount: int = _whole(float(sample.items[key]) * (factor if _drops_dry(key) else blessed + orb))
 		if amount > 0: reward.items[key] = amount
 	# Taken here, in the same live state as `pending`.
 	for kind: String in ["hp", "ammo", "used"]: reward[kind] = _take(sample[kind], factor, kind)
@@ -383,13 +390,9 @@ func _join(reward: Dictionary) -> void:
 func _whole(amount: float) -> int:
 	return int(amount) + int(world.rng.randf() < amount - floorf(amount))
 
-## 드래곤의 보호: the first stage also with an empty gauge.
-func _orb() -> bool:
-	return world.ain_service.orb_active() and world.ain_service.source_jade_level_override != 0
-
-## The experience and adena rates of an empty blessing gauge.
-func _dry_rates() -> Array:
-	var stage: int = int(_orb())
+## The experience and adena rates of an empty blessing gauge: 0, or 1 under
+## 드래곤의 보호.
+static func _rates(stage: int) -> Array:
 	var rates: Array = [BLESSING_RULES.experience_multiplier(stage), BLESSING_RULES.adena_multiplier(stage)]
 	return [rates[0] if float(rates[0]) > 0.0 else [1.0, 4.0][stage], rates[1] if float(rates[1]) > 0.0 else [1.0, 1.5][stage]]
 
@@ -404,8 +407,8 @@ static func _drops_dry(key: String) -> bool:
 func _rare_rolls(plan: Dictionary, now: int) -> Dictionary:
 	var queue: Array = []
 	# The kills that could drop everything: those of the sample that had the
-	# blessing for it, and only as long as the blessing lasts.
-	var open: float = float(plan.sample.open) / maxf(1.0, float(plan.sample.kills)) * (1.0 if _orb() else float(plan.blessed) / float(plan.factor))
+	# blessing for it, and only as long as the blessing or 드래곤의 보호 lasts.
+	var open: float = float(plan.sample.open) / maxf(1.0, float(plan.sample.kills)) * (float(plan.blessed) + float(plan.orb)) / float(plan.factor)
 	var most: int = int(rule("rare_kills_maximum"))
 	for npc: String in plan.sample.npc:
 		if not ITEMS.native(record.identities.get(npc, {})): continue
