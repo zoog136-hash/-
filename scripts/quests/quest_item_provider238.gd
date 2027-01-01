@@ -363,7 +363,7 @@ func reconcile_held_bag_stacks(world: Node) -> bool:
 			instances = world.item_instances.duplicate()
 			quest_state = world.quest_service.export_state()
 			if not quest_state.has("item_grants"): quest_state["item_grants"] = {}
-		if partly and not (load("res://scripts/loot/inventory_item_delete.gd").quest_debit(world, quest_state, uid, int(owned.quantity), TO_BAG) as String).is_empty(): continue
+		if partly and not _book_rest(world, quest_state, uid, owned): continue
 		var name: String = str(owned.inventory_key)
 		inventory[name] = int(inventory[name]) - int(owned.quantity)
 		if inventory[name] == 0: inventory.erase(name)
@@ -397,9 +397,19 @@ func reconcile_held_bag_stacks(world: Node) -> bool:
 	world._request_deferred_save()
 	return true
 
-## The held-use consumer named in the ledger when a partly used reward's rest
-## becomes ordinary bag items.
-const TO_BAG := "twilight_quest_reward_to_bag_v1"
+## The rest of a partly used reward leaves its held form: the common debit's own
+## ledger row, in the staged state.
+func _book_rest(world: Node, state: Dictionary, uid: String, owned: Dictionary) -> bool:
+	var left: int = int(owned.quantity)
+	var used: Dictionary = preload("res://scripts/quests/quest_reward_consumption.gd").stage(world, [{"physical_id":uid,"quantity":left,
+		"expected_quantity":left,"expected_remaining":0,"quest_reward_receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true)}], ORIGINAL.SOURCE_SHA)
+	if not used.get("ok", false): return false
+	if not state.item_grants.has(owned.quest_id): state.item_grants[owned.quest_id] = []
+	var rows: Array = state.item_grants[owned.quest_id]
+	for index: int in range(rows.size() - 1, -1, -1):
+		if int(rows[index].reward_id) == int(owned.reward_id): rows.remove_at(index)
+	rows.append_array(used.overrides.quest_state.item_grants[owned.quest_id].filter(func(row: Dictionary) -> bool: return int(row.reward_id) == int(owned.reward_id)))
+	return true
 
 ## The lock of a held piece goes to the piece that replaces it.
 func _move_locks(world: Node, staged: Dictionary, locked: Array) -> void:
