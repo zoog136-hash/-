@@ -1,0 +1,14 @@
+# 메모리 측정 도구 (병합하지 않는 진단 브랜치)
+
+`reentry_memory.gd`를 게임 사본의 `tests/_re.gd`로 복사해 실행합니다. 캐릭터 목록 → 월드 → 목록을 실제 로딩 경로로 오갑니다.
+
+    XDG_DATA_HOME=<빈 폴더> XDG_CONFIG_HOME=.. XDG_CACHE_HOME=.. godot --headless --path <사본> -s res://tests/_re.gd -- \
+      --turns=1 --play=40 --twilight-cooked-actors=<cooked> --source523-pack=<원본 팩>
+
+시작 캐시가 만들어진 프로필을 다시 써야 폰과 같은 조건입니다. 첫 실행은 버립니다.
+
+- `--turns=N --play=초`: 오가는 횟수와 사냥 시간. `RE lobby/ready/played` 줄이 정적 메모리와 RSS.
+- `--ablate=lobby` 또는 `played`: 그 시점에 표를 하나씩 비우며 줄어든 양을 출력(`RE ABL MB x개수 이름`) 후 종료. 두 곳이 나눠 든 것은 나중에 비운 쪽에 잡힙니다.
+- `--dump=lobby`: 비우지 않고 걸어서 추정. `--held=1`: 나간 월드의 표를 아직 잡고 있는 정적 변수. `--share=1`: 표마다 글자 합치기 효과.
+
+`malloc_histogram.c`: `gcc -O2 -shared -fPIC -o mh.so malloc_histogram.c -ldl -lpthread`, `LD_PRELOAD=mh.so MHOUT=출력파일`로 1초마다 조각 수·크기 분포와 안드로이드 할당기 어림값을 씁니다. `MHGO=파일`이 생기면 중복 글자를 셉니다.
