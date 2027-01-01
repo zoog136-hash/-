@@ -1505,8 +1505,29 @@ func _mount_deferred_project(offset: int, slot: Node2D) -> Dictionary:
 	slot.queue_free()
 	parent.add_child(nested)
 	parent.move_child(nested,position)
+	nested.set_meta("deferred_source",_deferred_projects[offset])
 	_deferred_projects.erase(offset)
 	nested._sync_source_display(nested,nested._source_parent_display())
+	return {"ok":true}
+
+## Takes a page mounted by _mount_deferred_project out again: its place holds
+## the hidden slot as before it was first shown.
+func unmount_deferred_project(offset: int) -> Dictionary:
+	var mounted: Dictionary=project_player([offset])
+	if not mounted.ok:return mounted
+	var nested: Node2D=mounted.player
+	if not nested.has_meta("deferred_source") or nested.get_parent()==null:return {"ok":false,"error":"source_project_not_deferred","offset":offset}
+	var source: Dictionary=nested.get_meta("deferred_source")
+	var slot:=Node2D.new()
+	slot.hide()
+	nested.add_sibling(slot)
+	nested.hide()
+	nested.queue_free()
+	source_nodes[offset]=slot
+	var options: Dictionary=source.options
+	var action_tag: int=int(options.get("widgetOptions",options.get("nodeOptions",options)).actionTag)
+	if action_tag!=0:_tags[action_tag]=slot
+	_deferred_projects[offset]=source
 	return {"ok":true}
 
 func activate_authored_component_opacity() -> Dictionary:

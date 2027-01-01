@@ -156,6 +156,7 @@ func close() -> void:
 ## Search conditions, the class filter and the sort stay as before.
 func _release_open_state() -> void:
 	_view={}
+	_page_specs.clear()
 	_craft_memo.clear()
 	_trim_icon_caches(0)
 	_icon_cache_floors=null
@@ -184,40 +185,185 @@ func _trim_icon_caches(slack: int) -> void:
 		if pack is Object and pack.has_method("trim_texture_cache"):
 			pack.trim_texture_cache(int(floors.get(pack.get_instance_id(),0))+slack)
 
+## One read of an original record serves the binder and the renderer (nothing
+## here writes into it). It is not kept: the records of all pages are ~10 MB.
+func _share_stage_records() -> bool:
+	return true
+
 func _stage() -> Dictionary:
 	_popup_scene=null
+	_page_specs.clear()
+	_links_mounted=result_item>0 and tab=="search"
 	var result: Dictionary=super._stage()
 	_trim_icon_caches(ICON_CACHE_SLACK_BYTES)
 	return result
 
 ## --- In-place updates ----------------------------------------------------------
 ## A press changes only what it affects: the bound texts and states that
-## differ and the named lists. Anything else (another tab, popup or list
-## view, whose nodes are not mounted) builds the window.
+## differ, the pages that come or go and the named lists. Another tab builds
+## the window.
 var _shown_spec: Dictionary={}
 var _popup_scene: Node2D
+
+## The original pages (each its own scene file) of the search tab and the
+## keypad. One is read when it is first shown; afterwards it is hidden and
+## shown again with what differs. The class buttons are a page of the item page.
+const PAGE_ITEMS=SEARCH+"Tab_Search_Category"
+const PAGE_CLASS=PAGE_ITEMS+"/Common_ButtonSet_Class_Layout"
+const PAGE_RESULT=SEARCH+"Tab_Search_Result"
+const PAGE_FILTER=SEARCH+"Popup_Filter"
+const PAGE_KEYPAD="Trade_Popup_Keypad"
+const PAGES: Array[String]=[PAGE_ITEMS,PAGE_CLASS,PAGE_RESULT,PAGE_FILTER,PAGE_KEYPAD]
+const PAGE_HIDDEN: Dictionary={"visible":false,"defer_until_shown":true,"lazy_bind":true}
+const LISTS: Dictionary={"tree":["ListView_Button","category_rows"],"items":["Tab_Search_Category/ListView","items"],"results":["Tab_Search_Result/ListView","listings"]}
+## The lists stay for 뒤로; a closed popup leaves the window.
+const POPUP_PAGES: Array[String]=[PAGE_CLASS,PAGE_FILTER,PAGE_KEYPAD]
+## Page -> the rules it was last shown with, while it is hidden.
+var _page_specs: Dictionary={}
+
+## The rules of `spec` inside `page`; `frame` receives the ones in no page.
+static func _by_page(spec: Dictionary, frame: Dictionary) -> Dictionary:
+	var pages: Dictionary={}
+	for page: String in PAGES:pages[page]={}
+	for path: String in spec:
+		if path in PAGES:continue
+		var owner: String=""
+		for page: String in PAGES:
+			if path.begins_with(page+"/") and page.length()>owner.length():owner=page
+		if not owner.is_empty():pages[owner][path]=spec[path]
+		else:frame[path]=spec[path]
+	return pages
+
+static func _page_shown(spec: Dictionary, page: String) -> bool:
+	return bool(spec.get(page,{}).get("visible",false))
 
 ## `keep`: the same list again (새로 고침, a purchase) stays where it was.
 func _update(lists: Array, keep: bool=false) -> Dictionary:
 	if not is_open():return _stage()
-	var before: Dictionary=_shown_spec
-	if not _write_changes(before,_spec()):return _stage()
-	for name: String in lists:
-		var suffix: String=SEARCH+str({"tree":"ListView_Button","items":"Tab_Search_Category/ListView","results":"Tab_Search_Result/ListView"}[name])
-		var list: Dictionary=_list(_scene,_out,suffix)
-		if not list.get("ok",false):return _stage()
-		var at: float=float(_scrolls.get(list.key,{}).get("value",0.0)) if name=="tree" or keep else 0.0
-		for row: Node in (list.content as Node).get_children():
-			if row.get_meta(ROW_LIST_META,"")!=list.key:continue
-			(row as Node2D).hide()
-			row.queue_free()
-		_scrolls.erase(list.key)
-		var filled: Dictionary=_fill_tree(_scene,_out) if name=="tree" else (_fill_items(_scene,_out) if name=="items" else _fill_results(_scene,_out))
-		if not filled.get("ok",false):return _stage()
-		_scroll_to(list.key,at)
-		last_result.filled[{"tree":"category_rows","items":"items","results":"listings"}[name]]=filled.rows
+	var trees: Variant=_stage_trees
+	_stage_trees={}
+	var timing := UI_TRACE.window(self,true)
+	var updated: bool=_update_mounted(lists,keep)
+	UI_TRACE.finish(timing)
+	_stage_trees=trees
+	if not updated:return _stage()
 	_trim_icon_caches(ICON_CACHE_SLACK_BYTES)
 	return last_result
+
+func _update_mounted(lists: Array, keep: bool) -> bool:
+	var before: Dictionary=_shown_spec
+	var after: Dictionary=_spec()
+	if before.is_empty() or not last_result.get("filled") is Dictionary:return false
+	var frame_before: Dictionary={}
+	var frame_after: Dictionary={}
+	var pages_before: Dictionary=_by_page(before,frame_before)
+	var pages_after: Dictionary=_by_page(after,frame_after)
+	if result_item>0 and not _links_mounted:
+		if not _mount_links(frame_after):return false
+		for path: String in frame_after:
+			if path.begins_with(SEARCH+LINKS[0]) or path.begins_with(SEARCH+LINKS[1]):frame_before[path]=frame_after[path]
+	if not _same_unbound(frame_before,frame_after):return false
+	var came: Array[String]=[]
+	for page: String in PAGES:
+		if before.has(page)!=after.has(page):
+			# The class buttons go and come with the item page around them.
+			if page!=PAGE_CLASS:return false
+		var was: bool=_page_shown(before,page)
+		var shows: bool=_page_shown(after,page)
+		if was and not shows:
+			if page in POPUP_PAGES and drop_lazy_project(_scene,_out,page):continue
+			_page_specs[page]=pages_before[page]
+			if not _set_page(page,false):return false
+		elif shows:
+			var known: Variant=pages_before[page] if was else _page_specs.get(page)
+			if known==null:
+				if not bind_lazy_project(_scene,_out,page,after):return false
+			elif not _same_unbound(known,pages_after[page]) or not _apply_changed_bindings(_scene,_out,known,pages_after[page]):return false
+			if not was:
+				_page_specs.erase(page)
+				if not _set_page(page,true):return false
+				came.append(page)
+	if not _apply_changed_bindings(_scene,_out,frame_before,frame_after):return false
+	_shown_spec=after
+	if tab=="search":
+		_place_conditions(_scene,_out)
+		_part_item_links(_scene,_out)
+	if PAGE_FILTER in came:_fit_first_step(_scene,_out)
+	_raise_popups(_scene,_out)
+	if PAGE_KEYPAD in came:call_deferred("_attach_editor")
+	last_result.filled["popup"]=popup
+	return tab!="search" or _update_lists(lists,keep,came)
+
+const LINKS: Array[String]=["Btn_Collection","Btn_Production"]
+const TAB_MEMBER="UI/Trade/Trade_Tab_Search.csb"
+var _links_mounted: bool=false
+
+## Adds LINKS at their own place of the mounted search tab, above it as they
+## are authored. Their nodes join the tab's, so every path finds them.
+func _mount_links(spec: Dictionary) -> bool:
+	var project: Dictionary=_out.get("/"+SEARCH.trim_suffix("/"),{})
+	var tab_scene: Dictionary=_scene.project_player([project.offset]) if not project.is_empty() else {}
+	if not tab_scene.get("ok",false):return false
+	var rules: Dictionary={}
+	for pattern: String in spec:
+		(rules.get_or_add(pattern.substr(pattern.rfind("/")+1),[]) as Array).append(["/"+pattern,spec[pattern]])
+	var scope: Array[int]=[]
+	var bindings: Dictionary={}
+	var external: Array=_pack.manifest.get("externally_bound_texture_nodes",{}).get(TAB_MEMBER,[])
+	for node: Dictionary in _read_stage_tree(TAB_MEMBER).get("children",[]):
+		var options: Dictionary=node.get("options",{})
+		if options.get("widgetOptions",options.get("nodeOptions",options)).get("name","") in LINKS:
+			_walk(node,TAB_MEMBER,"/"+SEARCH.trim_suffix("/"),[project.offset],rules,scope,bindings,external,_out,"")
+	var buttons:=Scene.new()
+	if scope.is_empty() or not buttons.configure_project(_pack,ROOT,int(project.offset),bindings,scope).get("ok",false):
+		buttons.free()
+		return false
+	# The tab is authored hidden; its own copy of the place is shown.
+	(buttons.get_child(0) as Node2D).show()
+	tab_scene.player.add_sibling(buttons)
+	tab_scene.player.source_nodes.merge(buttons.source_nodes)
+	tab_scene.player._bindings.merge(buttons._bindings)
+	_links_mounted=true
+	return true
+
+func _set_page(page: String, shows: bool) -> bool:
+	var located: Dictionary=_locate(_scene,_out,page)
+	return located.get("ok",false) and located.player.set_bound_visible(located.offset,shows).get("ok",false)
+
+## The named lists, and the shown page's list when it holds other rows.
+func _update_lists(lists: Array, keep: bool, came: Array[String]) -> bool:
+	var shown: String="results" if result_item>0 else "items"
+	var gone: String="items" if result_item>0 else "results"
+	for name: String in ["tree",shown]:
+		var list: Dictionary=_list(_scene,_out,SEARCH+str(LISTS[name][0]))
+		if not list.get("ok",false):return false
+		var state: Dictionary=_scrolls.get(list.key,{})
+		var arrived: bool=name!="tree" and (PAGE_RESULT if name=="results" else PAGE_ITEMS) in came
+		var at: float=float(state.get("value",0.0)) if name=="tree" or ((keep or name not in lists) and not arrived) else 0.0
+		if name=="tree":
+			if name not in lists:continue
+		elif state.has("market_rows") and state.market_rows==_view.get("listings" if name=="results" else "items",[]):
+			if name in lists or arrived:_scroll_to(list.key,at)
+			last_result.filled[LISTS[name][1]]=(state.market_rows as Array).size()
+			continue
+		_clear_list(list)
+		var filled: Dictionary=_fill_tree(_scene,_out) if name=="tree" else (_fill_items(_scene,_out) if name=="items" else _fill_results(_scene,_out))
+		if not filled.get("ok",false):return false
+		_scroll_to(list.key,at)
+		last_result.filled[LISTS[name][1]]=filled.rows
+	last_result.filled.erase(LISTS[gone][1])
+	# The item list waits behind the offers for 뒤로; the offers are left.
+	if gone=="results":
+		var left: Dictionary=_list(_scene,_out,SEARCH+str(LISTS[gone][0]))
+		if left.get("ok",false):_clear_list(left)
+	return true
+
+func _clear_list(list: Dictionary) -> void:
+	for row: Node in (list.content as Node).get_children():
+		if row.get_meta(ROW_LIST_META,"")!=list.key:continue
+		(row as Node2D).hide()
+		row.queue_free()
+	_scrolls.erase(list.key)
 
 func _write_changes(before: Dictionary, after: Dictionary) -> bool:
 	if not _same_unbound(before,after) or not _apply_changed_bindings(_scene,_out,before,after):return false
@@ -378,7 +524,7 @@ func _spec() -> Dictionary:
 				spec[button+"_Off/Label"]=spec[button+"_On/Label"]
 		spec[S+TAB_NODES[name]]={"visible":true} if on else {"exclude":true}
 	if popup=="keypad":spec["Trade_Popup_Keypad"]={"visible":true}
-	else:spec["Trade_Popup_Keypad"]={"exclude":true}
+	else:spec["Trade_Popup_Keypad"]=PAGE_HIDDEN
 	match tab:
 		"search":spec.merge(_search_spec(),true)
 		"sell":spec.merge(_sell_spec(),true)
@@ -395,6 +541,20 @@ func _build_stage() -> Dictionary:
 	_shown_spec=_pending_spec if built.get("ok",false) else {}
 	return built
 
+## The authored caption of the name search without a name.
+var _hint: String=""
+func _search_hint() -> String:
+	if not _hint.is_empty() or _pack==null:return _hint
+	var node: Dictionary=_read_stage_tree(TAB_MEMBER)
+	for part: String in ["Nd_SearchBar","Btn_Search","Text"]:
+		var inner: Dictionary={}
+		for child: Dictionary in node.get("children",[]):
+			var options: Dictionary=child.get("options",{})
+			if options.get("widgetOptions",options.get("nodeOptions",options)).get("name","")==part:inner=child
+		node=inner
+	_hint=str(node.get("options",{}).get("text",""))
+	return _hint
+
 func _search_spec() -> Dictionary:
 	var spec: Dictionary={}
 	for absent: String in ["Trade_Tab_Search_Attr","Nd_Button_List"]:
@@ -402,7 +562,7 @@ func _search_spec() -> Dictionary:
 	spec.merge(_filter_spec(),true)
 	spec[SEARCH+"Nd_SearchBar/Btn_Reset_All"]={"activate":Callable(self,"_reset_search")}
 	spec[SEARCH+"Nd_SearchBar/Btn_Search"]={"activate":Callable(self,"_open_keypad")}
-	if not query.is_empty():spec[SEARCH+"Nd_SearchBar/Btn_Search/Text"]={"role":"source_text","text":query}
+	spec[SEARCH+"Nd_SearchBar/Btn_Search/Text"]={"role":"source_text","text":query if not query.is_empty() else _search_hint()}
 	var showing_result: bool=result_item>0
 	var items: Array=_view.get("items",[])
 	var save_issue: String=str(_view.get("save_problem",""))
@@ -415,8 +575,20 @@ func _search_spec() -> Dictionary:
 		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":unavailable},true)
 	elif not showing_result and items.is_empty() and (category!=0 or not query.is_empty()):
 		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":Texts.original(NO_RESULT).replace("\\n","\n").replace("\r","")},true)
+	# The two buttons of an item's offers join the window with the first offers
+	# (their pictures are on a page nothing else here needs).
+	if not showing_result and not _links_mounted:
+		for button: String in LINKS:spec[SEARCH+button]={"exclude":true}
+		return _items_spec(spec)
+	var collection: bool=showing_result and _has_collection(result_item)
+	spec[SEARCH+"Btn_Collection"]={"visible":showing_result,"activate":Callable(self,"_collection_pressed"),"displaystate":collection}
+	spec[SEARCH+"Btn_Collection/Normal"]={"visible":collection}
+	spec[SEARCH+"Btn_Collection/Disabled"]={"visible":not collection}
+	spec[SEARCH+"Btn_Production"]={"visible":showing_result and not _craft_links(result_item).is_empty(),"activate":Callable(self,"_production_pressed")}
+	spec[SEARCH+"Btn_Production/Normal"]={"visible":true}
+	spec[SEARCH+"Btn_Production/Disabled"]={"visible":false}
 	if showing_result:
-		spec[SEARCH+"Tab_Search_Category"]={"exclude":true}
+		spec[SEARCH+"Tab_Search_Category"]=PAGE_HIDDEN
 		var r: String=SEARCH+"Tab_Search_Result/"
 		spec[SEARCH+"Tab_Search_Result"]={"visible":true}
 		for absent: String in ["ToolTip_Result","Nd_TitleBar/Btn_CheckBox_All","Btn_Buy_Batch"]:spec[r+absent]={"exclude":true}
@@ -429,25 +601,19 @@ func _search_spec() -> Dictionary:
 			spec[r+"Nd_TitleBar/Btn_Sort_Off_%d" % index]={"visible":not on,"activate":Callable(self,"_sort_pressed").bind(index)}
 			spec[r+"Nd_TitleBar/Btn_Sort_Up_%d" % index]={"visible":on and sort_up,"activate":Callable(self,"_sort_pressed").bind(index)}
 			spec[r+"Nd_TitleBar/Btn_Sort_Down_%d" % index]={"visible":on and not sort_up,"activate":Callable(self,"_sort_pressed").bind(index)}
-		var collection: bool=_has_collection(result_item)
-		spec[SEARCH+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collection}
-		spec[SEARCH+"Btn_Collection/Normal"]={"visible":collection}
-		spec[SEARCH+"Btn_Collection/Disabled"]={"visible":not collection}
-		var crafts: bool=not _craft_links(result_item).is_empty()
-		spec[SEARCH+"Btn_Production"]={"visible":crafts,"activate":Callable(self,"_production_pressed")}
-		spec[SEARCH+"Btn_Production/Normal"]={"visible":true}
-		spec[SEARCH+"Btn_Production/Disabled"]={"visible":false}
-	else:
-		spec[SEARCH+"Btn_Collection"]={"exclude":true}
-		spec[SEARCH+"Btn_Production"]={"exclude":true}
-		spec[SEARCH+"Tab_Search_Result"]={"exclude":true}
-		var c: String=SEARCH+"Tab_Search_Category/"
-		spec[SEARCH+"Tab_Search_Category"]={"visible":true}
-		spec[c+"ToolTip_CommonType"]={"exclude":true}
-		spec.merge(_class_spec(c),true)
-		spec[c+"Btn_Reset"]={"activate":Callable(self,"_refresh_pressed")}
-		var title: String=market.category_name(category) if category!=0 else ("검색: "+query if not query.is_empty() else "")
-		spec[c+"Nd_TitleBar/Label_Num"]={"role":"source_text","text":title}
+	else:_items_spec(spec)
+	return spec
+
+## The item page is shown, the offers are not.
+func _items_spec(spec: Dictionary) -> Dictionary:
+	spec[SEARCH+"Tab_Search_Result"]=PAGE_HIDDEN
+	var c: String=SEARCH+"Tab_Search_Category/"
+	spec[SEARCH+"Tab_Search_Category"]={"visible":true}
+	spec[c+"ToolTip_CommonType"]={"exclude":true}
+	spec.merge(_class_spec(c),true)
+	spec[c+"Btn_Reset"]={"activate":Callable(self,"_refresh_pressed")}
+	var title: String=market.category_name(category) if category!=0 else ("검색: "+query if not query.is_empty() else "")
+	spec[c+"Nd_TitleBar/Label_Num"]={"role":"source_text","text":title}
 	return spec
 
 func _sell_spec() -> Dictionary:
@@ -526,18 +692,18 @@ func _filter_spec() -> Dictionary:
 	spec[b+"Btn_Normal"]={"visible":not (active or open),"activate":Callable(self,"_open_filter")}
 	spec[b+"Btn_Pressed"]={"visible":active or open,"activate":Callable(self,"_open_filter")}
 	var d: String=SEARCH+"Nd_Details/ListView/"
-	# Unused condition lines are left out so the shown ones stack from the top.
+	# Unused condition lines stay hidden; the shown ones stand side by side.
 	var span: Array=conditions.enchant
-	if span==[0,ENCHANT_TOP]:spec[d+"Label_Enchant"]={"exclude":true}
-	else:spec[d+"Label_Enchant"]={"role":"source_text","text":"강화: %s ~ %s" % [_enchant_name(int(span[0])),_enchant_name(int(span[1]))]}
-	if str(conditions.element).is_empty():spec[d+"Label_Elemental"]={"exclude":true}
-	else:spec[d+"Label_Elemental"]={"role":"source_text","text":"속성 강화: %s %d단 ~ %d단" % [ELEMENT_NAMES.get(conditions.element,""),int(conditions.steps[0]),int(conditions.steps[1])]}
-	if (conditions.bless as Array).is_empty():spec[d+"Label_Bless"]={"exclude":true}
-	else:spec[d+"Label_Bless"]={"role":"source_text","text":"축복: "+_names(conditions.bless,BLESS_NAMES)}
-	if (conditions.grades as Array).is_empty():spec[d+"Label_Grade"]={"exclude":true}
-	else:spec[d+"Label_Grade"]={"role":"source_text","text":"등급: "+_names(conditions.grades,GRADE_NAMES)}
+	if span==[0,ENCHANT_TOP]:spec[d+"Label_Enchant"]={"role":"source_text","text":"","visible":false}
+	else:spec[d+"Label_Enchant"]={"role":"source_text","text":"강화: %s ~ %s" % [_enchant_name(int(span[0])),_enchant_name(int(span[1]))],"visible":true}
+	if str(conditions.element).is_empty():spec[d+"Label_Elemental"]={"role":"source_text","text":"","visible":false}
+	else:spec[d+"Label_Elemental"]={"role":"source_text","text":"속성 강화: %s %d단 ~ %d단" % [ELEMENT_NAMES.get(conditions.element,""),int(conditions.steps[0]),int(conditions.steps[1])],"visible":true}
+	if (conditions.bless as Array).is_empty():spec[d+"Label_Bless"]={"role":"source_text","text":"","visible":false}
+	else:spec[d+"Label_Bless"]={"role":"source_text","text":"축복: "+_names(conditions.bless,BLESS_NAMES),"visible":true}
+	if (conditions.grades as Array).is_empty():spec[d+"Label_Grade"]={"role":"source_text","text":"","visible":false}
+	else:spec[d+"Label_Grade"]={"role":"source_text","text":"등급: "+_names(conditions.grades,GRADE_NAMES),"visible":true}
 	if not open:
-		spec[SEARCH+"Popup_Filter"]={"exclude":true}
+		spec[SEARCH+"Popup_Filter"]=PAGE_HIDDEN
 		return spec
 	spec[SEARCH+"Popup_Filter"]={"visible":true}
 	spec[FILTER+"Bg_World"]={"exclude":true}
@@ -630,11 +796,9 @@ func _class_spec(c: String) -> Dictionary:
 	spec[c+"Btn_Sort/Enable"]={"visible":choosing_class}
 	spec[c+"Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":caption}
 	spec[c+"Btn_Sort/Enable/Text_Class"]={"role":"source_text","text":caption}
-	if not choosing_class:
-		spec[c+"Common_ButtonSet_Class_Layout"]={"exclude":true}
-		spec[c+"Btn_Close"]={"exclude":true}
-		return spec
-	spec[c+"Btn_Close"]={"visible":true,"activate":Callable(self,"_toggle_class")}
+	spec[c+"Btn_Close"]={"visible":choosing_class,"activate":Callable(self,"_toggle_class")}
+	spec[c+"Common_ButtonSet_Class_Layout"]={"visible":true} if choosing_class else PAGE_HIDDEN
+	if not choosing_class:return spec
 	var k: String=c+"Common_ButtonSet_Class_Layout/Nd_ButtonSet/"
 	spec[k+"Btn_All_On"]={"visible":class_filter==0,"activate":Callable(self,"_choose_class").bind(0)}
 	spec[k+"Btn_All_Off"]={"visible":class_filter!=0,"activate":Callable(self,"_choose_class").bind(0)}
@@ -652,9 +816,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		_place_conditions(root,out)
 		_part_item_links(root,out)
 	if popup=="filter":_fit_first_step(root,out)
-	for name: String in [SEARCH+"Popup_Filter","Trade_Popup_Keypad"]:
-		var front: Dictionary=_locate(root,out,name)
-		if front.get("ok",false):(front.player.source_nodes[front.offset] as Node2D).z_index=POPUP_Z
+	_raise_popups(root,out)
 	var filled: Dictionary={"tab":tab,"popup":popup}
 	match tab:
 		"search":
@@ -689,6 +851,11 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 ## showed through them.
 const POPUP_Z: int=8
 
+func _raise_popups(root: Node2D, out: Dictionary) -> void:
+	for page: String in [PAGE_FILTER,PAGE_KEYPAD]:
+		var front: Dictionary=_locate(root,out,page)
+		if front.get("ok",false):(front.player.source_nodes[front.offset] as Node2D).z_index=POPUP_Z
+
 func _label_of(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
 	var located: Dictionary=_locate(root,out,suffix)
 	var owner: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
@@ -713,8 +880,9 @@ func _place_conditions(root: Node2D, out: Dictionary) -> void:
 	var labels: Array[Node2D]=[]
 	var total: float=-CONDITION_GAP
 	for name: String in CONDITION_LABELS:
-		var label: Node2D=_label_of(root,out,SEARCH+"Nd_Details/ListView/"+name)
-		if label==null:continue
+		var path: String=SEARCH+"Nd_Details/ListView/"+name
+		var label: Node2D=_label_of(root,out,path)
+		if label==null or not bool(_pending_spec.get(path,{}).get("visible",false)):continue
 		labels.append(label)
 		total+=label.source_block().size.x+CONDITION_GAP
 	var fit: float=minf(1.0,CONDITION_WIDTH/maxf(1.0,total))
@@ -730,9 +898,12 @@ func _place_conditions(root: Node2D, out: Dictionary) -> void:
 ## item with both keeps them side by side (TWILIGHT 근사).
 const ITEM_LINK_STEP: float=195.0
 func _part_item_links(root: Node2D, out: Dictionary) -> void:
-	if result_item<=0 or _craft_links(result_item).is_empty():return
+	if result_item<=0:return
 	var located: Dictionary=_locate(root,out,SEARCH+"Btn_Collection")
-	if located.get("ok",false):(located.player.source_nodes[located.offset] as Node2D).position.x-=ITEM_LINK_STEP
+	if not located.get("ok",false):return
+	var button: Node2D=located.player.source_nodes[located.offset]
+	if not button.has_meta("authored_x"):button.set_meta("authored_x",button.position.x)
+	button.position.x=float(button.get_meta("authored_x"))-(0.0 if _craft_links(result_item).is_empty() else ITEM_LINK_STEP)
 
 func _fit_reclaim_label(root: Node2D, out: Dictionary) -> void:
 	var suffix: String="Btn_Sell_On" if tab=="sell" else "Btn_Sell_Off"
@@ -1131,8 +1302,7 @@ func _category_pressed(id: int) -> Dictionary:
 	var left: int=category
 	category=id
 	result_item=0
-	# With offers shown the item list is not mounted: the window is built.
-	if is_open() and _shown_spec.has(SEARCH+"Tab_Search_Category/Btn_Reset") and _sub_scenes.has(id) and _repick_subs([left,id]):return _update(["items"])
+	if is_open() and _sub_scenes.has(id) and _repick_subs([left,id]):return _update(["items"])
 	return _update(["tree","items"])
 
 func _item_pressed(id: int, bless: int=1) -> Dictionary:
@@ -1140,12 +1310,12 @@ func _item_pressed(id: int, bless: int=1) -> Dictionary:
 	if _behind_popup():return _ignore()
 	result_item=id
 	result_bless=bless
-	return _stage()
+	return _update(["results"])
 
 func _back_to_items() -> Dictionary:
 	if _behind_popup():return _ignore()
 	result_item=0
-	return _stage()
+	return _update(["items"])
 
 func _refresh_pressed() -> Dictionary:
 	if _behind_popup():return _ignore()
@@ -1158,12 +1328,12 @@ func _reset_search() -> Dictionary:
 	query=""
 	result_item=0
 	if is_instance_valid(_editor):_editor.text=""
-	return _stage()
+	return _update(["tree","items"],true)
 
 func _open_keypad() -> Dictionary:
 	if _behind_popup():return _ignore()
 	popup="keypad"
-	return _stage()
+	return _update([])
 
 func _apply_query() -> Dictionary:
 	if is_instance_valid(_editor) and _editor.has_method("apply_ime"):_editor.call("apply_ime")
@@ -1174,7 +1344,7 @@ func _apply_query() -> Dictionary:
 	category=0 if not text.is_empty() else category
 	open_top=0 if not text.is_empty() else open_top
 	result_item=0
-	return _stage()
+	return _update(["tree","items"],true)
 
 func _clear_query() -> Dictionary:
 	if is_instance_valid(_editor):_editor.text=""
@@ -1185,7 +1355,7 @@ func _close_popup() -> Dictionary:
 	_end_purchase()
 	_release_editor()
 	popup=""
-	if not bought:return _stage()
+	if not bought:return _update([])
 	_drop_popup()
 	return last_result
 
@@ -1246,7 +1416,7 @@ func _open_filter() -> Dictionary:
 	_release_editor()
 	_draft=conditions.duplicate(true)
 	popup="filter"
-	return _stage()
+	return _update([])
 
 func _filter_toggle(group: String, code: int) -> Dictionary:
 	var chosen: Array=_draft.get(group,[]).duplicate()
@@ -1266,18 +1436,18 @@ func _filter_apply() -> Dictionary:
 	conditions.merge(_draft.duplicate(true),true)
 	popup=""
 	result_item=0
-	return _stage()
+	return _update(["items"],true)
 
 func _toggle_class() -> Dictionary:
 	if _behind_popup():return _ignore()
 	choosing_class=not choosing_class
-	return _stage()
+	return _update([])
 
 func _choose_class(class_id: int) -> Dictionary:
 	if _behind_popup():return _ignore()
 	class_filter=class_id
 	choosing_class=false
-	return _stage()
+	return _update(["items"],true)
 
 func _sort_pressed(index: int) -> Dictionary:
 	if _behind_popup():return _ignore()

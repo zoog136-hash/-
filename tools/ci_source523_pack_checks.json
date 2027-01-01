@@ -848,6 +848,9 @@
   "skill_costs_summon_certificate_main_test": {
    "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
   },
+  "trade_pages_in_place_main_test": {
+   "reason": "원본 거래소 창과 표가 필요합니다: 아이템 선택·뒤로·이름 검색·검색 조건·직업을 누를 때 창을 그대로 두고 바뀐 페이지만 바꾸며, 보이는 것이 새로 만든 창과 모두 같고 닫은 창은 다시 내려가는지 봅니다."
+  },
   "original_ui_trade_window_test": {
    "args": ["--main"],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
