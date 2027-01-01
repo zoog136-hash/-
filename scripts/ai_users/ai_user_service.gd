@@ -13,6 +13,7 @@ const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const DEATH_STATS = preload("res://scripts/progression/stat_effects523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
+const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
@@ -584,12 +585,13 @@ func foe_valid(actor: TwilightAiUser, foe: Variant, kind: String) -> bool:
 			return not foe.dead and foe.get_parent() == world.monsters_root and pvp_allowed(actor.global_position, foe.global_position) \
 				and actor.global_position.distance_to(foe.global_position) <= leash
 		"monster":
-			return not foe.dead and not foe.concealed523 and foe.get_parent() == world.monsters_root \
+			return not foe.dead and not foe.concealed523 and not DUNGEON_BOSS.spared_by_ai_users(foe) and foe.get_parent() == world.monsters_root \
 				and actor.global_position.distance_to(foe.global_position) <= leash
 	return false
 
 ## PvP enemies first (on sight), then the current fight, then the nearest
-## monster nobody else (the player or another AI) is already fighting.
+## monster nobody else (the player or another AI) is already fighting. The bosses
+## of the world and master dungeons are the player's alone.
 func choose_foe(actor: TwilightAiUser) -> Dictionary:
 	if battle()!=null:return battle().foe(actor)
 	var sight: float = float(STATE.rule("combat","sight_radius",520.0))
@@ -618,7 +620,7 @@ func choose_foe(actor: TwilightAiUser) -> Dictionary:
 	for node: Node in world.monsters_root.get_children():
 		if node is TwilightAiUser or not node is TwilightMonster: continue
 		var monster: TwilightMonster = node
-		if monster.dead or monster.concealed523 or monster == world.selected_monster or monster == world.auto_target: continue
+		if monster.dead or monster.concealed523 or monster == world.selected_monster or monster == world.auto_target or DUNGEON_BOSS.spared_by_ai_users(monster): continue
 		if is_instance_valid(monster.ai_user_foe) and monster.ai_user_foe != actor: continue
 		var distance: float = actor.global_position.distance_to(monster.global_position)
 		if distance < best_distance:
@@ -651,7 +653,7 @@ func _tracer(actor: TwilightAiUser, foe: Node2D, attack_kind: String) -> void:
 	tween.tween_callback(line.queue_free)
 
 func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
-	if monster == null or monster.dead: return
+	if monster == null or monster.dead or DUNGEON_BOSS.spared_by_ai_users(monster): return
 	var chance: float = world._physical_hit_chance(actor.melee_accuracy, monster.hit_armor_class(), 0)
 	if world.rng.randf() >= chance:
 		monster.show_miss()
@@ -725,7 +727,7 @@ func monster_hits_ai(monster: TwilightMonster, actor: TwilightAiUser) -> void:
 		actor.show_miss()
 		return
 	var damage: int = maxi(1, _variance(float(monster.ai_user_power())) - actor.damage_reduction)
-	if actor.foe == null:
+	if actor.foe == null and not DUNGEON_BOSS.spared_by_ai_users(monster):
 		actor.foe = monster; actor.foe_kind = "monster"
 	actor.receive_damage(damage, "monster")
 

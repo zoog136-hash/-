@@ -259,6 +259,75 @@ func pick_up(records: Array,units: int,label: String) -> void:
 	check(grown>=units,"%s: a pile of %d goes into the bag whole: %d"%[label,units,grown])
 	evidence[label+" pickup"]={"taken":taken,"slowest_ms":snappedf(slowest,0.1)}
 
+## An AI user beside this monster: one of the dungeons' bosses takes nothing from
+## it on any way, and the user does something else; another one is fought.
+func beside(boss: TwilightMonster,spared: bool,label: String) -> void:
+	var users: RefCounted=world.ai_users
+	users.set_enabled(true)
+	users.clear_actors()
+	users._populated=true
+	users.state.ensure_roster(24,world.level,world.rng)
+	var home: Vector2=world.player.global_position
+	var clear: Dictionary=world.field_map.nearest_clear_point(boss.global_position+Vector2(60,0),32,func(_p: Vector2) -> bool:return true)
+	if not check(clear.get("ok",false),"%s: ground beside it"%label):return
+	var at: Vector2=clear.position
+	var actor: Variant=users.spawn_member(users.state.state.roster.keys()[0],at,at)
+	if not check(actor!=null,"%s: an AI user"%label):return
+	actor.set_physics_process(false)
+	actor.melee_accuracy=1000000
+	actor.hp=actor.max_hp
+	world.player.global_position=home+Vector2(3000,0) # no quarrel with the player
+	world.selected_monster=null;world.auto_target=null
+	var others: Array=world.monsters_root.get_children().filter(func(node: Node) -> bool:return node is TwilightMonster and node!=boss and node!=actor)
+	for other: Node in others:other.dead=true
+	boss.hp=boss.max_hp
+	var choice: Dictionary=users.choose_foe(actor)
+	check(choice.is_empty() if spared else is_same(choice.get("node"),boss),"%s: an AI user alone with it %s"%[label,"picks nothing" if spared else "picks it"])
+	# Already its foe, a blow under way, and struck by it.
+	actor.foe=boss;actor.foe_kind="monster"
+	check(users.foe_valid(actor,boss,"monster")!=spared and users.choose_foe(actor).is_empty()==spared,"%s: as the foe it already had"%label)
+	for kind: String in ["melee","ranged","magic"]:
+		for _i: int in 60:users.resolve_strike(actor,boss,"monster",kind)
+	check((boss.hp==boss.max_hp)==spared and (boss.ai_user_foe==null)==spared,"%s: 180 blows take %d HP"%[label,boss.max_hp-boss.hp])
+	actor.foe=null;actor.foe_kind=""
+	for _i: int in 60:
+		actor.hp=actor.max_hp
+		users.monster_hits_ai(boss,actor)
+		if actor.hp<actor.max_hp:break
+	check(actor.hp<actor.max_hp and (actor.foe==null)==spared,"%s: its own blow lands on the AI user, who %s"%[label,"does not answer" if spared else "answers"])
+	if spared:
+		# On its own feet for three seconds, from the boss as its foe.
+		actor.foe=boss;actor.foe_kind="monster";actor.hp=actor.max_hp
+		var from: Vector2=actor.global_position
+		var walked: float=0.0
+		actor.set_physics_process(true)
+		for _i: int in 180:
+			await physics_frame
+			walked=maxf(walked,actor.global_position.distance_to(from))
+		check(boss.hp==boss.max_hp and actor.foe==null and walked>20.0,"%s: it walks on instead of standing there: %.0f px"%[label,walked])
+		actor.set_physics_process(false)
+		# An ordinary monster of the same dungeon is hunted as before.
+		var plain: TwilightMonster=null
+		for row: Dictionary in world.field_population.slots:
+			if row.region.mode!="normal" or row.region.has("hidden_monster") or is_instance_valid(row.monster):continue
+			plain=await stand(row)
+			if plain!=null:break
+		if check(plain!=null and plain.drop_factors.is_empty(),"%s: an ordinary monster stands on the map"%label):
+			world.player.global_position=plain.global_position+Vector2(3000,0)
+			actor.global_position=plain.global_position+Vector2(40,0)
+			actor.foe=null;actor.foe_kind=""
+			check(is_same(users.choose_foe(actor).get("node"),plain),"%s: the AI user picks it"%label)
+			for _i: int in 200:
+				if plain.hp<plain.max_hp or plain.dead:break
+				users._strike_monster(actor,plain)
+			check(plain.hp<plain.max_hp or plain.dead,"%s: and hurts it"%label)
+	for other: Variant in others:if is_instance_valid(other) and other.hp>0:other.dead=false
+	boss.hp=boss.max_hp
+	boss.ai_user_foe=null
+	users.clear_actors()
+	users.set_enabled(false)
+	world.player.global_position=home
+
 func play() -> void:
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
@@ -271,6 +340,13 @@ func play() -> void:
 	world.ai_users.set_enabled(false)
 	world.set_process(false)
 	var population: Node=world.field_population
+	# A field boss of 아덴 is the AI users' as well.
+	var fields: Array=population.slots.filter(func(row: Dictionary) -> bool:return row.region.mode=="boss")
+	var wild: TwilightMonster=null
+	for row: Dictionary in fields:
+		wild=await stand(row)
+		if wild!=null:break
+	if check(wild!=null and wild.shows_boss_marker() and wild.drop_factors.is_empty(),"a field boss stands (%d places)"%fields.size()):await beside(wild,false,"field boss "+wild.monster_name)
 	# 오만의 탑 1층: a floor boss of the 월드 던전.
 	if not await enter(22792):return
 	population=world.field_population
@@ -285,6 +361,7 @@ func play() -> void:
 	population.boss_director.state_for(str(world.field_map.data.map_id),slot.region).merge({"phase":"alive","hp":original_hp(17152)>>1},true)
 	boss=await stand(slot)
 	if not check(boss!=null and boss.hp==full and boss.max_hp==full,"an older save's HP stops at the new one"):return
+	await beside(boss,true,"왜곡의 제니스 퀸")
 	var things: Array=await reward(boss,4,"왜곡의 제니스 퀸")
 	await pick_up(things,4,"왜곡의 제니스 퀸")
 	var state: Dictionary=population.boss_director.state_for(str(world.field_map.data.map_id),slot.region)
@@ -318,6 +395,7 @@ func play() -> void:
 	boss=await stand(slot)
 	if not check(boss!=null,"웨링 stands"):return
 	check(boss.max_hp==original_hp(76782)>>1 and boss.drop_factors=={"chance":12.0,"quantity":12},"a 마스터 던전 boss keeps its HP: %d"%boss.max_hp)
+	await beside(boss,true,"웨링")
 	# Her own rows hold no gear: the dice of one that does, on the same body.
 	var own: Dictionary=boss.loot_source_identity
 	var geared: Dictionary={}
