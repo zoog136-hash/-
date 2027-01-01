@@ -1,7 +1,8 @@
 extends SceneTree
 ## The rules of data/monsters/dungeon_boss_rules.json (user decision 2026-12-31)
 ## on actual Main and the original pack: half the HP for the bosses of 오만의 탑
-## and 신념의 탑, four times the drop chance and quantity in 월드 던전, whose
+## and 신념의 탑, four times the drop chance and four drop rolls with each item once
+## (user decision 2027-01-01: no copies of one item) in 월드 던전, whose
 ## bosses return on Monday and Thursday at 05:00 Korea time, and twelve times in
 ## 마스터 던전, whose bosses return once a week.
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -38,6 +39,7 @@ func _initialize() -> void:run.call_deferred()
 func run() -> void:
 	timers()
 	chances()
+	distinct()
 	var installed: bool=PROFILE.pack_configured()
 	if installed:
 		tables()
@@ -96,6 +98,34 @@ func chances() -> void:
 		one.seed=seed_value;two.seed=seed_value
 		if LOOT._roll_equipment_grade(true,one)!=LOOT._roll_equipment_grade(true,two,1.0) or one.state!=two.state:check(false,"the factor 1 changes no draw")
 
+static func identity_of(entry: Dictionary) -> String:
+	return "%d:%d"%[int(entry.source_m_drop_proof.source_item_class_id),int(entry.source_m_drop_proof.bless_raw)]
+
+## A small drop table: three potions, one of them also blessed, and two pieces of
+## gear of one grade.
+func distinct() -> void:
+	var table: Dictionary={}
+	for id: int in [11,12,13,21,22]:
+		var kind: String="potion" if id<20 else "equipment"
+		var variants: Dictionary={}
+		for bless: int in ([1,2] if id==11 else [1]):variants[str(bless)]={"source_item_class_id":id,"bless_raw":bless,"bless_state":"normal"}
+		table[str(id)]={"item_class_id":id,"kind":kind,"item":{"name":"시험 %d"%id,"grade":"영웅","slot":kind},"variants":variants}
+	var before: String=JSON.stringify(table)
+	var whole: int=0
+	for seed_value: int in 200:
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=seed_value
+		var ids: Array=LOOT.roll_distinct(table,true,rng,12.0,12).map(identity_of)
+		var once: Dictionary={}
+		for id: String in ids:once[id]=true
+		if once.size()!=ids.size():check(false,"no item comes out twice: %s"%[ids]);break
+		if ids.size()==6:whole+=1
+		elif ids.filter(func(id: String) -> bool:return int(id)<20).size()!=4:check(false,"all four potions come out, the blessed one as its own item: %s"%[ids]);break
+	check(whole>100,"and the roll ends when nothing is left: %d of 200"%whole)
+	check(JSON.stringify(table)==before,"the shared candidates stay as they were")
+	var rng:=RandomNumberGenerator.new()
+	check(LOOT.roll_distinct({},true,rng,4.0,4).is_empty(),"no candidates, no drops")
+
 func regions(land: int) -> Array:
 	var field:=StagedField.new()
 	field.data={"source_land_id":land}
@@ -107,8 +137,8 @@ func regions(land: int) -> Array:
 func npc_of(region: Dictionary) -> int:return FORMS.npc_of(str(region.source_m_key))
 
 func tables() -> void:
-	for land: int in [22792,22882,22901,47914,49324,47503,44544,49573]:check(RULES.kind(land)=="world" and RULES.drops(land)=={"chance":4.0,"quantity":4} and RULES.respawn_days(land)==0 and RULES.respawn_moments(land)==[DAY+5*3600,4*DAY+5*3600],"Land %d is of the 월드 던전"%land)
-	for land: int in [47223,47794,47824,48482]:check(RULES.kind(land)=="master" and RULES.drops(land)=={"chance":12.0,"quantity":12} and RULES.respawn_days(land)==7 and RULES.respawn_moments(land).is_empty(),"Land %d is of the 마스터 던전"%land)
+	for land: int in [22792,22882,22901,47914,49324,47503,44544,49573]:check(RULES.kind(land)=="world" and RULES.drops(land)=={"chance":4.0,"quantity":4,"rolls":4} and RULES.respawn_days(land)==0 and RULES.respawn_moments(land)==[DAY+5*3600,4*DAY+5*3600],"Land %d is of the 월드 던전"%land)
+	for land: int in [47223,47794,47824,48482]:check(RULES.kind(land)=="master" and RULES.drops(land)=={"chance":12.0,"quantity":12,"rolls":12} and RULES.respawn_days(land)==7 and RULES.respawn_moments(land).is_empty(),"Land %d is of the 마스터 던전"%land)
 	for land: int in [4,47242,47232,46411,283,48942,49242,50862]:check(RULES.kind(land)=="" and RULES.drops(land).is_empty() and not RULES.tower(land),"Land %d is neither"%land)
 	var towers: Array=[]
 	for land: Dictionary in DEF.rows("Land"):if RULES.tower(int(land.ID)):towers.append(str(land.Name))
@@ -143,20 +173,60 @@ func rolls(boss: TwilightMonster) -> int:
 		rng.seed=523
 		var kinds: Dictionary={"rare":0,"other":0,"most":0}
 		for _i: int in 1500:
-			var before: int=rng.state
 			var rolled: Array=LOOT.roll_patch523(groups,true,rng,factor)
 			kinds.most=maxi(kinds.most,rolled.size())
-			var gear: int=0
-			for entry: Dictionary in rolled:
-				kinds["rare" if DROPS.item_kind(entry.item_record)=="equipment" else "other"]+=1
-				gear+=int(DROPS.ground_metadata(entry).has("physical_item"))
-			if factor==12.0 and gear>most_gear:most_gear=gear;rich=before
+			for entry: Dictionary in rolled:kinds["rare" if DROPS.item_kind(entry.item_record)=="equipment" else "other"]+=1
 		counts[factor]=kinds
 	evidence["rolls"]=counts
 	check(counts[12.0].rare>counts[1.0].rare*8 and counts[12.0].rare<counts[1.0].rare*16 and counts[4.0].rare>counts[1.0].rare*2.5 and counts[4.0].rare<counts[1.0].rare*5.5,"rare grades come about 4 and 12 times as often: %s"%counts)
 	check(counts[1.0].most<=LOOT.MAX_BOSS_DROP_ITEMS,"an ordinary boss keeps its ten items")
+	var dice:=RandomNumberGenerator.new()
+	dice.seed=523
+	for _i: int in 300:
+		var before: int=dice.state
+		var gear: int=LOOT.roll_distinct(groups,true,dice,12.0,12).filter(func(entry: Dictionary) -> bool:return DROPS.ground_metadata(entry).has("physical_item")).size()
+		if gear>most_gear:most_gear=gear;rich=before
 	evidence["most_gear"]=most_gear
 	return rich
+
+const KILLS: int=1000
+## A boss killed a thousand times: until 2027-01-01 one roll whose items lay there
+## `units` times each, and now `units` rolls with each item once.
+func compared(identity: Dictionary,units: int,label: String) -> void:
+	var groups: Dictionary=DROPS.candidates_for_roll(identity,world.loot_catalog,true)
+	var order: Array=["일반","고급","희귀","영웅","전설","신화","유일"]
+	var gear: Dictionary={}
+	var table: int=0
+	for group: Dictionary in groups.values():
+		if group.get("retired_label",false):continue
+		table+=group.variants.size()
+		if group.kind=="equipment":
+			var grade: String=DROPS.roll_grade(group.item)
+			gear[grade]=int(gear.get(grade,0))+group.variants.size()
+	var line: Dictionary={"table":table,"rare table":gear}
+	for now: bool in [false,true]:
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=20270101
+		var kinds: int=0;var total: int=0;var most: int=0;var twice: int=0
+		var grades: Dictionary={}
+		var spent: int=0;var slowest: int=0
+		for _i: int in KILLS:
+			var started: int=Time.get_ticks_usec()
+			var rolled: Array=LOOT.roll_distinct(groups,true,rng,float(units),units) if now else LOOT.roll_patch523(groups,true,rng,float(units))
+			var usec: int=Time.get_ticks_usec()-started
+			spent+=usec;slowest=maxi(slowest,usec)
+			var once: Dictionary={}
+			var seen: Dictionary={}
+			for entry: Dictionary in rolled:
+				once[identity_of(entry)]=true
+				if DROPS.item_kind(entry.item_record)=="equipment":seen[DROPS.roll_grade(entry.item_record)]=true
+			if now and once.size()!=rolled.size():twice+=1
+			kinds+=once.size();total+=rolled.size()*(1 if now else units);most=maxi(most,rolled.size())
+			for grade: String in seen:grades[grade]=int(grades.get(grade,0))+1
+		if now:check(twice==0,"%s: no item lies there twice"%label)
+		line["after" if now else "before"]={"kinds":snappedf(float(kinds)/KILLS,0.01),"total":snappedf(float(total)/KILLS,0.01),"most":most,"kills with grade":grades,"roll_ms":snappedf(spent/1000.0/KILLS,0.01),"slowest_ms":snappedf(slowest/1000.0,0.1)}
+	check(line.after.kinds>=line.before.kinds and line.after.total==line.after.kinds and line.after.most<=table,"%s: more kinds, each once: %s"%[label,line])
+	evidence["1000 kills "+label]=line
 
 func enter(land: int) -> bool:
 	var entered: Dictionary={"ok":false,"reason":"no place"}
@@ -221,18 +291,20 @@ func reward(boss: TwilightMonster,units: int,label: String,dice: int=0) -> Array
 	var floor_items: Array=world.ground_loot.records.values().filter(func(record: Dictionary) -> bool:return not str(record.get("hunt_batch","")).is_empty())
 	var gear: Dictionary={}
 	var piles: int=0
-	var uneven: Array=[]
+	var copies: Array=[]
 	var ids: Dictionary={}
+	var kinds: Dictionary={}
 	for record: Dictionary in floor_items:
+		if int(record.quantity)!=1 and record.item_name!=LOOT_MANAGER.CURRENCY.DIAMOND:copies.append([record.item_name,record.quantity])
+		if record.item_record.has("source_m_drop_proof"):
+			var id: String=identity_of(record.item_record)
+			if kinds.has(id):copies.append([record.item_name,id])
+			kinds[id]=true
 		if record.has("physical_item"):
 			gear[record.item_name]=int(gear.get(record.item_name,0))+1
 			ids[record.physical_item.id]=true
-			if int(record.quantity)!=1:uneven.append(record.item_name)
-		else:
-			piles+=1
-			if int(record.quantity)%units!=0:uneven.append([record.item_name,record.quantity])
-	for name: String in gear:if int(gear[name])%units!=0:uneven.append([name,gear[name]])
-	check(piles>0 and uneven.is_empty(),"%s: everything rolled lies there %d times: %s"%[label,units,uneven])
+		else:piles+=1
+	check(piles>0 and copies.is_empty(),"%s: each item lies there once: %s"%[label,copies])
 	check(ids.size()==gear.values().reduce(func(sum: int,count: int) -> int:return sum+count,0),"%s: each piece of gear is its own"%label)
 	check(world.ground_loot.records.keys().all(func(id: String) -> bool:return world.ground_loot.views.has(id)),"%s: all of it is shown"%label)
 	check((world.gold-gold)%units==0,"%s: the 아데나 is paid %d times: %d"%[label,units,world.gold-gold])
@@ -256,7 +328,7 @@ func pick_up(records: Array,units: int,label: String) -> void:
 	check(taken>0 and refused.is_empty(),"%s: all of it can be picked up: %d, %s"%[label,taken,refused])
 	var grown: int=0
 	for name: Variant in world.inventory:grown=maxi(grown,int(world.inventory[name])-int(before.get(name,0)))
-	check(grown>=units,"%s: a pile of %d goes into the bag whole: %d"%[label,units,grown])
+	check(grown>=units,"%s: it went into the bag: %d"%[label,grown])
 	evidence[label+" pickup"]={"taken":taken,"slowest_ms":snappedf(slowest,0.1)}
 
 ## An AI user beside this monster: one of the dungeons' bosses takes nothing from
@@ -355,7 +427,7 @@ func play() -> void:
 	if not check(boss!=null,"왜곡의 제니스 퀸 stands"):return
 	var full: int=int((original_hp(17152)>>1)*0.5)
 	check(boss.max_hp==full and boss.hp==full and int(boss.hp_bar.max_value)==full,"half of the HP it had: %d of %d"%[boss.max_hp,original_hp(17152)>>1])
-	check(boss.exp_reward>0 and boss.drop_factors=={"chance":4.0,"quantity":4},"its drops are the 월드 던전's")
+	check(boss.exp_reward>0 and boss.drop_factors=={"chance":4.0,"quantity":4,"rolls":4},"its drops are the 월드 던전's")
 	# A boss saved alive with more than its new HP.
 	boss.free();slot.monster=null
 	population.boss_director.state_for(str(world.field_map.data.map_id),slot.region).merge({"phase":"alive","hp":original_hp(17152)>>1},true)
@@ -363,7 +435,7 @@ func play() -> void:
 	if not check(boss!=null and boss.hp==full and boss.max_hp==full,"an older save's HP stops at the new one"):return
 	await beside(boss,true,"왜곡의 제니스 퀸")
 	var things: Array=await reward(boss,4,"왜곡의 제니스 퀸")
-	await pick_up(things,4,"왜곡의 제니스 퀸")
+	await pick_up(things,1,"왜곡의 제니스 퀸")
 	var state: Dictionary=population.boss_director.state_for(str(world.field_map.data.map_id),slot.region)
 	check(str(state.phase)=="cooldown" and float(state.ready_at)>Time.get_unix_time_from_system() and RULES.week_second(state.ready_at) in RULES.respawn_moments(22792) and float(state.ready_at)-Time.get_unix_time_from_system()<=4.0*DAY,"it returns on the next Monday or Thursday at 05:00")
 	# The floor's hidden guardian, and the 감시자 it becomes.
@@ -373,7 +445,7 @@ func play() -> void:
 		guardian.take_damage(guardian.hp+10,false,"")
 		for _i: int in 10:await process_frame
 		var keeper: TwilightMonster=await stand(slot)
-		check(keeper!=null and keeper.source_m_npc_id==17092 and keeper.max_hp==int(original_hp(17092)*0.5) and keeper.hp==keeper.max_hp and keeper.drop_factors=={"chance":4.0,"quantity":4},"감시자 리퍼 has half of its HP and the raised drops: %s"%[keeper.max_hp if keeper!=null else null])
+		check(keeper!=null and keeper.source_m_npc_id==17092 and keeper.max_hp==int(original_hp(17092)*0.5) and keeper.hp==keeper.max_hp and keeper.drop_factors=={"chance":4.0,"quantity":4,"rolls":4},"감시자 리퍼 has half of its HP and the raised drops: %s"%[keeper.max_hp if keeper!=null else null])
 		if keeper!=null:
 			await reward(keeper,4,"감시자 리퍼")
 			state=population.boss_director.state_for(str(world.field_map.data.map_id),slot.region)
@@ -394,7 +466,7 @@ func play() -> void:
 	slot=slot_of(76782)
 	boss=await stand(slot)
 	if not check(boss!=null,"웨링 stands"):return
-	check(boss.max_hp==original_hp(76782)>>1 and boss.drop_factors=={"chance":12.0,"quantity":12},"a 마스터 던전 boss keeps its HP: %d"%boss.max_hp)
+	check(boss.max_hp==original_hp(76782)>>1 and boss.drop_factors=={"chance":12.0,"quantity":12,"rolls":12},"a 마스터 던전 boss keeps its HP: %d"%boss.max_hp)
 	await beside(boss,true,"웨링")
 	# Her own rows hold no gear: the dice of one that does, on the same body.
 	var own: Dictionary=boss.loot_source_identity
@@ -411,9 +483,15 @@ func play() -> void:
 	things=await reward(boss,12,"웨링 rich",rolls(boss))
 	boss.loot_source_identity=own
 	var pieces: int=things.filter(func(record: Dictionary) -> bool:return record.has("physical_item")).size()
-	check(pieces>=12,"gear lies there twelve times, piece by piece: %d"%pieces)
-	await pick_up(things,12,"웨링 rich")
+	evidence["pieces"]=pieces
+	# Three bosses of the dungeons, by their own original rows.
+	for boss_row: Array in [[17152,4,"왜곡의 제니스 퀸 (오만 1층)"],[53703,4,"오만한 우그누스"],[67063,4,"암살군왕 슬레이브 (라스타바드)"],[70544,12,"야히 (마족들의 땅)"],[64613,12,"사신 그림 리퍼 (지배의 탑 정상)"],[76782,12,"웨링 (나그바스의 예배당)"]]:
+		compared(DROPS.substitute_identity(own,boss_row[0]),boss_row[1],boss_row[2])
+	await pick_up(things,1,"웨링 rich")
 	things=await reward(boss,12,"웨링")
+	# A pile of the earlier rule, twelve of one item, may still lie in a save.
+	var older: Array=things.filter(func(record: Dictionary) -> bool:return not record.has("physical_item") and record.item_name!=LOOT_MANAGER.CURRENCY.DIAMOND)
+	if check(not older.is_empty(),"a pile"):older[0].quantity=12
 	await pick_up(things,12,"웨링")
 	state=population.boss_director.state_for(str(world.field_map.data.map_id),slot.region)
 	check(str(state.phase)=="cooldown" and absf(float(state.ready_at)-Time.get_unix_time_from_system()-7.0*DAY)<60.0,"it returns after a week")

@@ -160,11 +160,13 @@ func spawn(item_name: String, origin: Vector2, quantity: int = 1, batch: String 
 
 ## One of many like the one just spawned (a boss with several times the drops):
 ## it is owned by the floor and saved from now on, its picture follows within the
-## next frames, LATE_VIEWS a frame. A map entry shows all of them at once.
+## next frames, LATE_VIEWS a frame, and no second one after a slow one (the first
+## picture of an item or a grade is read from the pack). A map entry shows all of them at once.
 const LATE_VIEWS: int = 2
+const LATE_VIEW_USEC: int = 5000
 var _late: Array[String] = []
-func spawn_later(item_name: String, origin: Vector2, batch: String, metadata: Dictionary) -> void:
-	var record: Dictionary = stage_spawn(item_name, origin, 1, batch, metadata)
+func spawn_later(item_name: String, origin: Vector2, batch: String, metadata: Dictionary, quantity: int = 1) -> void:
+	var record: Dictionary = stage_spawn(item_name, origin, quantity, batch, metadata)
 	if record.is_empty(): return
 	records[record.id] = record
 	_index_record(record)
@@ -173,7 +175,8 @@ func spawn_later(item_name: String, origin: Vector2, batch: String, metadata: Di
 
 func _show_late() -> void:
 	var shown: int = 0
-	while shown < LATE_VIEWS and not _late.is_empty():
+	var started: int = Time.get_ticks_usec()
+	while shown < LATE_VIEWS and not _late.is_empty() and (shown == 0 or Time.get_ticks_usec() - started < LATE_VIEW_USEC):
 		var id: String = _late.pop_front()
 		if not records.has(id) or views.has(id) or str(records[id].map_id) != current_map: continue
 		_create_view(records[id])

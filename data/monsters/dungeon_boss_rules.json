@@ -1,5 +1,5 @@
 {
-  "note": "TWILIGHT rules, not the original's (user decision 2026-12-31). Read by scripts/monsters/dungeon_boss_rules523.gd.",
+  "note": "TWILIGHT rules, not the original's (user decisions 2026-12-31 and 2027-01-01). drop_chance multiplies every chance, drop_rolls repeats the drop roll with each item once, drop_quantity multiplies only 아데나 and 다이아. Read by scripts/monsters/dungeon_boss_rules523.gd.",
   "tower": {
     "hp_share": 0.5,
     "lands": [22792, 22802, 22812, 22822, 22832, 22842, 22852, 22862, 22872, 22882, 22901, 47914, 48274, 48774, 49324]
@@ -8,6 +8,7 @@
     "category": 274,
     "more_lands": [22901],
     "drop_chance": 4,
+    "drop_rolls": 4,
     "drop_quantity": 4,
     "respawn_weekdays": ["mon", "thu"],
     "respawn_clock": "05:00",
@@ -17,6 +18,7 @@
     "category": 284,
     "more_lands": [],
     "drop_chance": 12,
+    "drop_rolls": 12,
     "drop_quantity": 12,
     "respawn_days": 7
   }

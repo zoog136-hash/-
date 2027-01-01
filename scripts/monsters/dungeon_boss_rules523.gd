@@ -58,13 +58,16 @@ static func _read_kind(land: int) -> String:
 		if int(rule.get("category", -1)) in categories or _lists(rule, "more_lands", land): return name
 	return ""
 
-## The drop factors of a boss of this Land: {"chance", "quantity"}, {} = as ever.
+## The drop factors of a boss of this Land, {} = as ever: every chance times
+## "chance", the drop roll "rolls" times with each item once (loot_drop.gd
+## roll_distinct), 아데나 and 다이아 times "quantity".
 static func drops(land: int) -> Dictionary:
 	var rule: Dictionary = rules().get(kind(land), {})
 	if rule.is_empty(): return {}
-	return {"chance":maxf(1.0, float(rule.get("drop_chance", 1))), "quantity":maxi(1, int(rule.get("drop_quantity", 1)))}
+	return {"chance":maxf(1.0, float(rule.get("drop_chance", 1))), "quantity":maxi(1, int(rule.get("drop_quantity", 1))), "rolls":maxi(1, int(rule.get("drop_rolls", 1)))}
 
-## The most units one rolled drop can hold on the floor.
+## The most units one rolled drop can hold on the floor: until 2027-01-01 a pile
+## held its item that many times, and such piles may still lie in a save.
 static func max_quantity() -> int:
 	return maxi(1, maxi(int(rules().get("world", {}).get("drop_quantity", 1)), int(rules().get("master", {}).get("drop_quantity", 1))))
 
