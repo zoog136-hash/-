@@ -149,13 +149,24 @@ func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> 
 	var start: Vector2 = _point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant")
 	var scrolls: int = int(world.inventory.get(bless, 0))
 	var before: int = window._candidates.size()
+	# The running world draws from the same rng once a second. It is held for the
+	# one frame between this seed and the roll, or that draw takes the prepared
+	# result and the scroll rolls the next one.
+	var ticking: bool = world.is_processing()
+	world.set_process(false)
 	for value: int in range(1, 100000):
 		world.rng.seed = value
 		if (world.rng.randf_range(0.0, 100.0) < float(entry.success_chance)) == want:
 			world.rng.seed = value
 			break
 	var logged: int = world.hud.log_history.size()
+	var expected := RandomNumberGenerator.new()
+	expected.seed = world.rng.seed
+	expected.randf_range(0.0, 100.0)
 	await _touch(start)
+	var rolled: int = world.rng.state
+	world.set_process(ticking)
+	check(rolled == expected.state, label + ": the scroll's roll is the only draw since the seed")
 	check(window.is_presenting() and window._presentation.get("beam", false), label + ": the original streak plays first")
 	check(world.hud.log_history.size() == logged, label + ": the log does not tell it under the streak: " + str(world.hud.log_history.slice(logged)))
 	# The others skip the streak (double_tap_skip_main_test) and press nothing.
