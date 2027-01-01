@@ -91,7 +91,8 @@ func original_values() -> void:
 	check([parts[0].element_crit_pct, parts[1].element_crit_pct, parts[0].ranged_reduction_ignore_pct, parts[1].melee_reduction_ignore_pct].map(func(value: float) -> float: return float(value)) == [crit, crit, ignore.ranged, ignore.melee], "percentages")
 	check([int(parts[0].arrow.item_class_id), int(parts[0].arrow.small_damage), int(parts[0].arrow.large_damage)] == [int(arrow.item_class_id), int(arrow.WeaponSmallDamage), int(arrow.WeaponLargeDamage)], "무형 화살 %s" % [arrow])
 	var text: String = str(record.desc)
-	for part: String in ["%d%%" % int(crit), "%d%%" % int(ignore.ranged), "선택한 속성", "무형 화살"]: check(text.contains(part), "the description names " + part)
+	for part: String in ["%d%%" % int(crit), "%d%%" % int(ignore.ranged), "선택한 속성", "무형 화살", "속성 대미지 15", "더해진 속성 대미지에만"]: check(text.contains(part), "the description names " + part)
+	check(not text.contains("속성의 공격이 됩니다"), "and no longer says that the whole attack is of the school")
 	check(TEXT.runtime_text(record).contains("원본 523 수치 · 일부 추정") and not TEXT.runtime_text(record).contains("원작 수치 아님"), "and not self-made numbers")
 	evidence["original"] = {"crit":crit, "ignore":ignore, "arrow":arrow, "types":types}
 
