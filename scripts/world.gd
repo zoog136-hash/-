@@ -176,6 +176,9 @@ const CARD_SWAP523 = preload("res://scripts/cards/card_swap523.gd")
 ## TWILIGHT 근사: 획득 후 수명(Life) 장부, 지배 부적 소지 효과.
 const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
+## 오프라인 보상: the last ten minutes of AUTO hunting pay for the time away.
+const OFFLINE_REWARD = preload("res://scripts/offline/offline_reward523.gd")
+var offline_reward = OFFLINE_REWARD.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
 var item_book523 = ITEM_BOOK523.new()
@@ -1230,6 +1233,7 @@ func _process_frame(delta: float) -> void:
 	FRAME_HITCH.add("skills", buff_started)
 	step = FRAME_HITCH.detail_next("world.skills", step)
 	item_life523.tick(delta)
+	offline_reward.tick(delta)
 	item_invoke523.tick(delta)
 	dungeon_extras523.tick()
 	var hitch_7: int = FRAME_HITCH.now()
@@ -1511,6 +1515,7 @@ func _load_data() -> void:
 	item_appellation523.configure(self)
 	card_swap523.configure(self)
 	item_life523.configure(self)
+	offline_reward.configure(self)
 	item_book523.configure(self)
 	item_invoke523.configure(self)
 	equipment_buff523.configure(self)
@@ -5499,7 +5504,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var item_adena_rate: float = 1.0 + clampf(_equipped_numeric_sum("adena_drop_pct"), 0.0, 500.0) / 100.0
 	var map_rate: float = HUNT_EXPERIENCE.map_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.hunt_base_experience()+int(source_reward.get("experience",0)))
-	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(HUNT_EXPERIENCE.gained(source_experience * map_rate, _experience_multiplier(), exp_rate, _absolute_experience_bonus()))))
+	var ordinary_rate: float = _experience_multiplier()
+	var absolute_bonus: float = _absolute_experience_bonus()
+	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(HUNT_EXPERIENCE.gained(source_experience * map_rate, ordinary_rate, exp_rate, absolute_bonus))))
 	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
 	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
@@ -5532,6 +5539,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}), gained_adena > 0)
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
+	var paid_experience: float = source_experience * map_rate if gained_experience > 0 else 0.0
+	offline_reward.add_kill(monster, gained_experience, paid_experience * ordinary_rate, paid_experience * absolute_bonus, gained_adena, float(gained_adena) / maxf(adena_rate, 1.0), blessing_spent)
 	var level_before: int = level
 	_check_level_up(false, not kill_publish_next_frame)
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
@@ -5726,6 +5735,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		mark_ownership_changed()
 		inventory[CURRENCY_DROP.DIAMOND] = int(inventory.get(CURRENCY_DROP.DIAMOND,0)) + int(claimed.quantity)
 		hud.update_currency_balances(inventory)
+		offline_reward.add_pickup(claimed)
 		_present_ground_pickup(drop, CURRENCY_DROP.DIAMOND, int(claimed.quantity))
 		return true
 	var phase: int=FRAME_HITCH.now()
@@ -5773,6 +5783,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
+	offline_reward.add_pickup(record)
 	phase=FRAME_HITCH.detail_next("loot.rec_dungeon",phase)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
 	phase=FRAME_HITCH.detail_next("loot.rec_unconfirmed",phase)
@@ -6118,6 +6129,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
 		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+	offline_reward.note_drops(monster, batch_id)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
@@ -11735,7 +11747,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			if not (alchemy_held_items.authorizes(collection_override) or quest_item_provider.authorizes_held_save(collection_override) or preload("res://scripts/loot/current523_native_stack.gd").authorizes(collection_override)) or not owner_boundary.rng_error(collection_override[key]).is_empty():return ERR_INVALID_PARAMETER
 			continue
 		if key in [SLOT_EXPANDERS.RUNE_KEY, EVA_AUTO_POTION.SAVE_KEY]: continue # Validated by the exact native owner above.
-		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
+		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state",OFFLINE_REWARD.SAVE_KEY,"equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
 		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=GENDER_CHANGE.stored_gender(source_gender_id) or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
@@ -11816,6 +11828,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
 		ITEM_LIFE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_LIFE523.SAVE_KEY,item_life523.export_state()),
+		OFFLINE_REWARD.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,OFFLINE_REWARD.SAVE_KEY,offline_reward.export_state()),
 		ITEM_BOOK523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_BOOK523.SAVE_KEY,item_book523.export_state()),
 		ITEM_INVOKE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_INVOKE523.SAVE_KEY,item_invoke523.export_state()),
 		DUNGEON_EXTRAS523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,DUNGEON_EXTRAS523.SAVE_KEY,dungeon_extras523.export_state()),
@@ -12640,6 +12653,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
 	item_life523.import_state(data.get(ITEM_LIFE523.SAVE_KEY, {}))
+	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY))
 	item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))
 	# Original 아이템 컬렉션 effects join the collection stats (no double count).
 	equipment_collections.refresh_item_book_totals()
@@ -13787,6 +13801,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
 				if candidate.get("box", false): _auto_box_wait = auto_box_delay()
+				elif not candidate.get("ain_charge", false): offline_reward.add_used(item, before - int(inventory.get(item, 0)), priority == 0)
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 			if direct:
@@ -18458,6 +18473,8 @@ func _notification(what: int) -> void:
 		# No frame counted the countdown down while the app was suspended;
 		# the 수호성 cooldown is real time.
 		growth.sync_guardian_cooldowns()
+	if what == NOTIFICATION_APPLICATION_RESUMED and _boot_loading_finished: offline_reward.resumed()
+	if what == NOTIFICATION_APPLICATION_PAUSED and _boot_loading_finished: offline_reward.suspended()
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(player):
 		# A window can now pause between initialization stages. The selected
 		# save still belongs to the loader until the complete world is ready.

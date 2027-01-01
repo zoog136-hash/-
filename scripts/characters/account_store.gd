@@ -633,10 +633,12 @@ func select_character(id: String) -> Dictionary:
 		if record.id==id: selected=record
 	if selected.is_empty(): return fail("선택한 캐릭터가 없습니다.")
 	var data: Dictionary=_project(account.shared,selected.state,true)
+	var same: bool=account.get("selected","")==id
 	account.selected=id; account.revision=int(account.revision)+1
 	data[KEY]=account
 	var result: Dictionary=_write_sealed(data)
-	if result.ok: session={"path":path,"id":id,"initialized":selected.initialized}
+	# The offline reward is for the character played last (offline_reward523.gd).
+	if result.ok: session={"path":path,"id":id,"initialized":selected.initialized,"same_as_last":same}
 	return result
 
 ## Only the once-unknown gender of a migrated character may be filled in.

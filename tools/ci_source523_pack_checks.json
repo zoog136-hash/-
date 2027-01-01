@@ -973,6 +973,9 @@
   "card_release_message_main_test": {
    "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
   },
+  "offline_reward523_main_test": {
+   "reason": "오프라인 보상을 원본 팩의 실제 Main에서 확인: 최근 10분 자동 사냥 기록(보스 제외), 보상 없음 조건, 시간·물약·축복·던전 시간 한도, 영웅 이상 드랍 확률, 강제 종료·저장 실패·가방 가득 참에서 중복·유실 없음, 원본 창과 설정"
+  },
   "floor_expiry_save_main_test": {
    "reason": "버린 원본 묶음과 일부만 쓴 기간제 아이템이 만료된 뒤 부활과 저장이 되는지 실제 Main에서 확인하므로 원본 아이템 정의가 필요하다."
   },

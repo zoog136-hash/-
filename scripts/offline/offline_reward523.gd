@@ -1,0 +1,562 @@
+extends RefCounted
+## 오프라인 보상 (사용자 요청 2027-01-01 "최근10분간 플레이 기준으로 오프라인 보상").
+## Not an original rule: every number is in data/config/offline_reward523.json.
+##
+## The save carries the last minutes of AUTO hunting (hunt_record523.gd) and
+## `mark`: when it was written and whether the character was hunting then. The
+## next start turns the time since that save into one reward (settle), which
+## waits in `pending` until the player takes it (claim).
+## - settle() changes live state only: the record is emptied, potions, arrows,
+##   blessing and dungeon time are taken and `pending` is filled. The next save
+##   has all of it or none of it, so nothing is paid or taken twice.
+## - claim() writes the goods and what is left of `pending` in one save.
+const RECORD = preload("res://scripts/offline/hunt_record523.gd")
+const RULES_PATH := "res://data/config/offline_reward523.json"
+const SAVE_KEY := "offline_reward523"
+const SCHEMA: int = 1
+const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const ACCOUNT = preload("res://scripts/characters/account_store.gd")
+const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const LOOT = preload("res://scripts/loot_drop.gd")
+const PICKUP_RULES = preload("res://scripts/loot/loot_pickup_rules.gd")
+const ZERO_BLESSING = preload("res://scripts/loot/zero_blessing_drop523.gd")
+const BLESSING_RULES = preload("res://scripts/einasad/einasad523_rules.gd")
+const NATIVE = preload("res://scripts/unconfirmed523/runtime.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const ITEM_GRADE = preload("res://scripts/loot/current523_item_grade.gd")
+const LAND_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const ROLL_BUDGET_USEC: int = 4000
+const QUEST_CONSUME = preload("res://scripts/quests/quest_reward_consumption.gd")
+const DIAMOND := "wallet:다이아"
+const WINDOW := "offline_reward"
+
+static var _rules: Dictionary = {}
+var world: Node
+var record: RefCounted = RECORD.new()
+## {at, hunting, place} as the last save wrote it; kept until settle() used it.
+var mark: Dictionary = {}
+## {seconds, place, exp, gold, items, hp, ammo, used, blessing, stopped}; {} for none.
+var pending: Dictionary = {}
+var _settled: bool = true
+## The rare drops of the time away while they are rolled over some frames.
+var _rolls: Dictionary = {}
+var _shown: bool = false
+## Of the last second of hunting: a save on a 523 Land holds the field the
+## character came from while it is written, so the map is not asked then.
+var _place: String = ""
+var _second: float = 0.0
+var _ammo: Array = ["", 0]
+var _boss_batches: Dictionary = {}
+
+static func rule(key: String) -> float:
+	if _rules.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(RULES_PATH))
+		if parsed is Dictionary: _rules = parsed
+	return float(_rules.get(key, 0))
+
+static func enabled() -> bool: return PREFS.enabled(PREFS.OFFLINE_REWARD_KEY, true)
+
+func configure(owner: Node) -> void:
+	world = owner
+	record.window = int(rule("window_minutes"))
+
+# --- while playing -----------------------------------------------------------
+
+## AUTO hunting on a field: not dead, not in a village, a siege, a raid's own
+## fight or an 오림 run.
+func hunting_now() -> bool:
+	return is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked() \
+		and world.field_map != null and not world.field_map.is_safe(world.player.global_position) \
+		and world.ai_users.battle() == null and str(world.dungeon_play.state.active.get("kind", "")) != "orim"
+
+func tick(delta: float) -> void:
+	if not _rolls.is_empty(): _roll_on(ROLL_BUDGET_USEC)
+	_second += minf(delta, 1.0)
+	if _second < 1.0: return
+	var seconds: float = _second
+	_second = 0.0
+	if not _settled or (not pending.is_empty() and not _shown): _welcome()
+	if not _settled: return # The record still is the one of the time away.
+	record.pass_time(seconds, hunting_now())
+	if record.hunting: _place = str(world.field_map.region_at(world.player.global_position).get("name", ""))
+	# Arrows leave in many places (shots, skills): what is missing since the
+	# last second was shot. New ones only raise the count.
+	var name: String = world._current_ammo_name() if record.hunting else ""
+	var held: int = int(world.inventory.get(name, 0)) if not name.is_empty() else 0
+	if not name.is_empty() and _ammo[0] == name: record.count("ammo", name, int(_ammo[1]) - held)
+	_ammo = [name, held]
+
+func add_kill(monster: TwilightMonster, experience: int, ordinary: float, absolute: float, gold: int, coin: float, blessing: int) -> void:
+	_tell(experience, gold)
+	if not record.hunting or _boss(monster): return
+	record.add("kills", 1)
+	record.add("exp", experience)
+	record.add("ord", ordinary)
+	record.add("abs", absolute)
+	record.add("gold", gold)
+	record.add("coin", coin)
+	record.add("blessing", blessing)
+	var npc: String = str(int(monster.source_m_npc_id))
+	record.count("npc", npc, 1)
+	if not record.identities.has(npc): record.identities[npc] = monster.loot_source_identity.duplicate(true)
+
+static func _boss(monster: TwilightMonster) -> bool:
+	return monster.is_boss or monster.rolls_boss_drops() or monster.shows_boss_marker() or monster.local_power or not monster.drop_factors.is_empty()
+
+## The floor items of this kill are a boss's: they are picked up, not counted.
+func note_drops(monster: TwilightMonster, batch: String) -> void:
+	if batch.is_empty() or not _boss(monster): return
+	if _boss_batches.size() > 200: _boss_batches.clear()
+	_boss_batches[batch] = true
+
+func add_pickup(drop: Dictionary) -> void:
+	if (not record.hunting and not _tallying) or drop.get("player_dropped", false) or str(drop.get("hunt_batch", "")).is_empty(): return
+	var key: String = item_key(drop.get("item_record", {}))
+	_tell(0, 0, key, int(drop.quantity))
+	if record.hunting and not _boss_batches.has(str(drop.hunt_batch)) and not key.is_empty() and not _rare(key): record.count("items", key, int(drop.quantity))
+
+# --- what was earned since a moment (the power-save screen) ------------------------
+
+var _tallying: bool = false
+var _tally: Dictionary = {}
+
+## Counts from now on what kills pay and what is picked up of them: here with
+## the bosses, the rare grades and the kills by hand. Nothing of it is saved.
+func begin_tally() -> void:
+	_tallying = true
+	_tally = {"experience":0, "gold":0, "items":{}, "revision":0}
+
+func end_tally() -> void:
+	_tallying = false
+	_tally = {}
+
+## {experience, gold, items:[{item_class_id, name, quantity}], revision}: the
+## items in the order they came, revision grows with every change. 다이아 has
+## item_class_id 0.
+func tally() -> Dictionary:
+	if not _tallying: return {"experience":0, "gold":0, "items":[], "revision":0}
+	var rows: Array = []
+	for key: String in _tally.items:
+		var id: int = 0 if key == DIAMOND else int(key.get_slice(":", 0))
+		rows.append({"item_class_id":id, "name":display_name(key), "quantity":_tally.items[key]})
+	return {"experience":_tally.experience, "gold":_tally.gold, "items":rows, "revision":_tally.revision}
+
+func _tell(experience: int, gold: int, key: String = "", quantity: int = 0) -> void:
+	if not _tallying or (experience == 0 and gold == 0 and key.is_empty()): return
+	_tally.experience += experience
+	_tally.gold += gold
+	if not key.is_empty(): _tally.items[key] = int(_tally.items.get(key, 0)) + quantity
+	_tally.revision += 1
+
+static func display_name(key: String) -> String:
+	if key == DIAMOND: return "다이아"
+	return str({2:"축복받은 ", 3:"저주받은 "}.get(int(key.get_slice(":", 1)), "")) + IDENTITY.display_name({"source_item_class_id":int(key.get_slice(":", 0))}, "")
+
+## "<ItemClass ID>:<bless>", the 다이아 wallet, or "" for a thing without an
+## original ID.
+static func item_key(item: Variant) -> String:
+	if not item is Dictionary: return ""
+	if item.get("slot") == "currency" and item.get("name") == "다이아": return DIAMOND
+	var id: int = NATIVE.native_id(item)
+	return "%d:%d" % [id, int(NATIVE_FIELDS.field(item, "source_bless_raw", 1))] if id > 0 else ""
+
+## 영웅 and up: ten minutes say nothing about them, so they are not sampled
+## (_rare_drops rolls them by the monsters' own rates).
+static func _rare(key: String) -> bool:
+	return key != DIAMOND and _grade_value(int(key.get_slice(":", 0))) >= int(rule("rare_grade_value"))
+
+static func _grade_value(id: int) -> int:
+	return int(ITEM_GRADE.row(int(LAND_ROWS.row("ItemClass", id).get("GradeID", 0))).get("GradeValue", 0))
+
+## AUTO drank or read one: an HP potion, whose end stops the hunt, or another.
+func add_used(name: String, amount: int, heals: bool) -> void:
+	record.count("hp" if heals else "used", name, amount)
+
+# --- the save ------------------------------------------------------------------
+
+func export_state() -> Dictionary:
+	# Until the time away is settled the old mark is the only proof of it.
+	if _settled and world != null: _note_mark()
+	return {"schema":SCHEMA, "record":record.export_state(), "mark":mark.duplicate(), "pending":pending.duplicate(true)}
+
+func import_state(value: Variant) -> void:
+	record.import_state(value.get("record") if value is Dictionary else null)
+	mark = value.mark.duplicate() if value is Dictionary and value.get("mark") is Dictionary else {}
+	pending = value.pending.duplicate(true) if value is Dictionary and pending_problem(value.get("pending")).is_empty() else {}
+	for key: String in pending:
+		if pending[key] is float: pending[key] = int(pending[key])
+		elif pending[key] is Dictionary:
+			for name: String in pending[key]: pending[key][name] = int(pending[key][name])
+	_settled = false
+	_rolls = {}
+	_shown = false
+	_second = 0.0
+	_ammo = ["", 0]
+	_boss_batches.clear()
+
+static func pending_problem(value: Variant) -> String:
+	if not value is Dictionary: return "형식"
+	if value.is_empty(): return ""
+	for key: String in ["seconds", "exp", "gold"]:
+		if not (value.get(key) is int or value.get(key) is float) or float(value[key]) < 0.0 or not is_finite(float(value[key])): return key
+	for key: String in ["items", "hp", "ammo", "used"]:
+		if not value.get(key) is Dictionary: return key
+		for name: Variant in value[key]:
+			if not (value[key][name] is int or value[key][name] is float) or float(value[key][name]) < 1.0: return key
+	return ""
+
+# --- back again ------------------------------------------------------------------
+
+## The app goes to the background: its time starts here, also when the save of
+## this moment fails.
+func suspended() -> void:
+	if _settled: _note_mark()
+
+func _note_mark() -> void:
+	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place}
+
+## The app was suspended, not closed: the same question with the mark in memory.
+func resumed() -> void:
+	_settled = false
+	_rolls = {}
+	_shown = false
+	record.hunting = false
+
+func _welcome() -> void:
+	if not world._boot_loading_finished or world.MAP_LOADING.busy(world) or world.death_recovery.blocked(): return
+	if not _settled:
+		if not _rolls.is_empty(): return
+		var now: int = int(Time.get_unix_time_from_system())
+		var plan: Dictionary = _plan(now)
+		if plan.is_empty(): _finish(false)
+		else: _rolls = _rare_rolls(plan, now)
+		return
+	if pending.is_empty() or _shown: return
+	_shown = true
+	open_window()
+
+func _roll_on(budget_usec: int) -> void:
+	if not _roll(_rolls, budget_usec): return
+	var done: Dictionary = _rolls
+	_rolls = {}
+	_finish(settle(int(done.now), done))
+
+func _finish(settled: bool) -> void:
+	_settled = true
+	# From here on this is the character played last.
+	ACCOUNT.session.erase("same_as_last")
+	# A failed write is tried again with the next one: the live state is whole.
+	if settled:
+		world._save_game_durable(true)
+		world.hud.refresh_inventory(world.inventory)
+		world._update_hud("offline_reward.settle")
+	# A reward paid right before the game ended: its levels come now.
+	if int(world.experience) >= int(world.exp_need): world._check_level_up()
+
+func open_window() -> bool:
+	if pending.is_empty(): return false
+	var ui: Variant = world.hud.get("original_main_ui_controller")
+	if is_instance_valid(ui) and ui.has_method("try_open_feature_window") and ui.try_open_feature_window(WINDOW, [self]).get("ok", false): return true
+	# Without the original window parts the reward is still paid.
+	var result: Dictionary = claim()
+	world.hud.show_message(str(result.message))
+	return bool(result.ok)
+
+## What the time since the mark comes to, or {} for no reward. Changes nothing.
+func _plan(now: int) -> Dictionary:
+	var away: float = float(now - int(mark.get("at", now)))
+	if not enabled() or mark.get("hunting") != true or away < rule("minimum_away_minutes") * 60.0: return {}
+	# Another character was played since: only the last one goes on hunting.
+	if ACCOUNT.session.get("same_as_last", true) == false: return {}
+	var sample: Dictionary = record.sample()
+	if float(sample.hunted) < rule("minimum_hunt_seconds"): return {}
+	var limit: float = minf(away, rule("maximum_away_hours") * 3600.0)
+	# What one second away earns and uses of what the sample earned and used:
+	# the seconds of the sample without hunting lower it.
+	var share: float = rule("efficiency_percent") / 100.0 / float(sample.played)
+	var seconds: float = limit
+	var stopped: String = ""
+	var run: Dictionary = world.dungeon_play.state.active
+	var timed: bool = str(run.get("kind", "")) == "special" and str(run.get("status", "")) == "active"
+	if timed:
+		var left: float = float(_dungeon_seconds(run))
+		if left < seconds: seconds = left; stopped = "던전 이용 시간 소진"
+	for kind: Array in [["hp", "물약 소진"], ["ammo", "화살 소진"]]:
+		var per_second: float = 0.0
+		var held: int = 0
+		for name: String in sample[kind[0]]:
+			per_second += float(sample[kind[0]][name]) * share
+			held += _held(name)
+		if per_second > 0.0 and float(held) / per_second < seconds: seconds = float(held) / per_second; stopped = str(kind[1])
+	if seconds < 1.0: return {}
+	var factor: float = share * seconds
+	var blessed: float = factor
+	var blessing: float = float(sample.blessing) * factor
+	if blessing > float(world.ain_service.blessing):
+		blessed = float(world.ain_service.blessing) / float(sample.blessing)
+		blessing = float(world.ain_service.blessing)
+	return {"sample":sample, "seconds":seconds, "stopped":stopped, "timed":timed, "run":run, "factor":factor, "blessed":blessed, "blessing":blessing}
+
+## Turns the time since the mark into `pending`. True when something was settled.
+## `rolled`: the finished _rare_rolls() of the same moment.
+func settle(now: int, rolled: Dictionary = {}) -> bool:
+	var plan: Dictionary = _plan(now)
+	if plan.is_empty(): return false
+	if rolled.is_empty():
+		rolled = _rare_rolls(plan, now)
+		_roll(rolled)
+	var sample: Dictionary = plan.sample
+	var factor: float = plan.factor
+	var blessed: float = plan.blessed
+	var dry: Array = _dry_rates()
+	var reward: Dictionary = {"seconds":int(plan.seconds), "place":str(mark.get("place", "")), "stopped":plan.stopped,
+		"exp":int(float(sample.exp) * blessed + (float(sample.ord) * float(dry[0]) + float(sample.abs)) * (factor - blessed)),
+		"gold":int(float(sample.gold) * blessed + float(sample.coin) * float(dry[1]) * (factor - blessed)),
+		"blessing":_whole(plan.blessing), "items":rolled.items, "hp":{}, "ammo":{}, "used":{}}
+	for key: String in sample.items:
+		var amount: int = _whole(float(sample.items[key]) * (factor if _drops_dry(key) else blessed))
+		if amount > 0: reward.items[key] = amount
+	# Taken here, in the same live state as `pending`.
+	for kind: String in ["hp", "ammo", "used"]: reward[kind] = _take(sample[kind], factor, kind == "hp")
+	world.ain_service.blessing = maxi(0, int(world.ain_service.blessing) - int(reward.blessing))
+	if plan.timed: _take_dungeon_time(plan.run, int(ceilf(plan.seconds)), now)
+	record.clear()
+	_join(reward)
+	return true
+
+## A reward that was not taken yet grows by the new one.
+func _join(reward: Dictionary) -> void:
+	if pending.is_empty():
+		pending = reward
+		return
+	for key: String in ["seconds", "exp", "gold", "blessing"]: pending[key] = int(pending.get(key, 0)) + int(reward[key])
+	for key: String in ["items", "hp", "ammo", "used"]:
+		for name: String in reward[key]: pending[key][name] = int(pending[key].get(name, 0)) + int(reward[key][name])
+	pending.place = reward.place
+	pending.stopped = reward.stopped
+
+func _whole(amount: float) -> int:
+	return int(amount) + int(world.rng.randf() < amount - floorf(amount))
+
+## The experience and adena rates of an empty blessing gauge.
+func _dry_rates() -> Array:
+	var stage: int = 1 if world.ain_service.orb_active() and world.ain_service.source_jade_level_override != 0 else 0
+	var rates: Array = [BLESSING_RULES.experience_multiplier(stage), BLESSING_RULES.adena_multiplier(stage)]
+	return [rates[0] if float(rates[0]) > 0.0 else [1.0, 4.0][stage], rates[1] if float(rates[1]) > 0.0 else [1.0, 1.5][stage]]
+
+static func _drops_dry(key: String) -> bool:
+	if key == DIAMOND: return true
+	var id: int = int(key.get_slice(":", 0))
+	return not ZERO_BLESSING.readable(id) or ZERO_BLESSING.drops(id)
+
+## The monsters of the sample, as many as the time away would have killed, each
+## with its own drop roll; only the rare grades of it are kept. _roll() works
+## through them, for `budget_usec` or to the end: true when all are done.
+func _rare_rolls(plan: Dictionary, now: int) -> Dictionary:
+	var queue: Array = []
+	var most: int = int(rule("rare_kills_maximum"))
+	for npc: String in plan.sample.npc:
+		if not ITEMS.native(record.identities.get(npc, {})): continue
+		var kills: int = mini(_whole(float(plan.sample.npc[npc]) * float(plan.factor)), most)
+		most -= kills
+		if kills > 0: queue.append({"identity":record.identities[npc], "kills":kills, "blessed":float(kills) * float(plan.blessed) / float(plan.factor)})
+	var filters := PICKUP_RULES.new()
+	filters.refresh()
+	return {"now":now, "queue":queue, "index":0, "groups":null, "filters":filters, "items":{}}
+
+func _roll(job: Dictionary, budget_usec: int = 0) -> bool:
+	var until: int = Time.get_ticks_usec() + budget_usec
+	while not job.queue.is_empty():
+		var row: Dictionary = job.queue[-1]
+		var provider := func() -> Dictionary:
+			if job.groups == null:
+				LOOT.LOCAL_CARDS.admit(row.identity)
+				job.groups = LOOT.ADDED_DROPS.extend(LOOT.REWARD_ROW_DROPS.candidates_for_roll(row.identity, world.loot_catalog, true), row.identity, world.loot_catalog)
+			return job.groups
+		while int(job.index) < int(row.kills):
+			for entry: Dictionary in LOOT.roll_patch523_lazy(provider, false, world.rng):
+				var key: String = item_key(entry.get("item_record", {}))
+				if key.is_empty() or not _rare(key) or not job.filters.allows(entry.item_record, true) or RETIRED.record(entry.item_record): continue
+				if float(job.index) >= float(row.blessed) and not _drops_dry(key): continue
+				job.items[key] = int(job.items.get(key, 0)) + maxi(1, int(entry.get("quantity", 1)))
+			job.index += 1
+			if budget_usec > 0 and Time.get_ticks_usec() >= until: return false
+		job.queue.pop_back()
+		job.index = 0
+		job.groups = null
+	return true
+
+# --- what the time away used ---------------------------------------------------------
+
+## What the bag can spend of one name: {stacks:[[uid, owned]], plain, total}.
+## Stacks have the receipt of a grant or of a quest reward; `plain` are units an
+## older save counts under the name only. Locked ones stay.
+func _stock(name: String) -> Dictionary:
+	var result: Dictionary = {"stacks":[], "plain":0, "total":0}
+	var count: int = int(world.inventory.get(name, 0))
+	if count <= 0 or world._item_locked(name): return result
+	var claimed: int = 0
+	for uid: String in world.item_instances:
+		var entry: Variant = world.item_instances[uid]
+		if not entry is Dictionary or entry.get("name") != name: continue
+		var owned: Dictionary = _stack().material_owned(world, uid)
+		if owned.is_empty(): owned = _stack().ammo_owned(world, uid)
+		# An entry this check cannot read leaves no nameless remainder.
+		claimed = count if owned.is_empty() else claimed + int(owned.remaining)
+		if owned.is_empty() or str(owned.inventory_key) != name or world._item_locked(name, uid): continue
+		result.stacks.append([uid, owned])
+		result.total += int(owned.remaining)
+	result.plain = maxi(0, count - claimed)
+	result.total += result.plain
+	return result
+
+func _held(name: String) -> int: return int(_stock(name).total)
+
+static func _stack() -> Script: return load("res://scripts/loot/current523_native_stack.gd")
+
+## Takes `counts` * factor from the bag and returns what was taken. HP potions
+## stand in for each other: AUTO drinks the next kind when one is gone.
+func _take(counts: Dictionary, factor: float, shared: bool) -> Dictionary:
+	var taken: Dictionary = {}
+	var short: int = 0
+	for name: String in counts:
+		var wanted: int = _whole(float(counts[name]) * factor)
+		var amount: int = mini(wanted, _held(name))
+		short += wanted - amount
+		if amount > 0: taken[name] = amount
+	if shared:
+		for name: String in counts:
+			var more: int = mini(short, _held(name) - int(taken.get(name, 0)))
+			if more <= 0: continue
+			taken[name] = int(taken.get(name, 0)) + more
+			short -= more
+	for name: String in taken.keys():
+		if not _debit(name, int(taken[name])): taken.erase(name)
+	return taken
+
+## The game's own debit of owned stacks, adopted into the live state.
+func _debit(name: String, amount: int) -> bool:
+	var stock: Dictionary = _stock(name)
+	if int(stock.total) < amount: return false
+	var requests: Array = []
+	var left: int = amount
+	for stack: Array in stock.stacks:
+		var part: int = mini(left, int(stack[1].remaining))
+		if part <= 0: break
+		requests.append({"physical_id":stack[0], "quantity":part, "expected_quantity":stack[1].remaining, "expected_remaining":int(stack[1].remaining) - part,
+			("quest_reward_receipt" if stack[1].ownership_kind == "quest" else _stack().RECEIPT):stack[1].receipt.duplicate(true)})
+		left -= part
+	if not requests.is_empty():
+		var paid: Dictionary = _stack().stage_owned_debits(world, requests)
+		if not paid.get("ok", false): return false
+		var next: Dictionary = paid.overrides
+		if not paid.quest_step.is_empty() and not QUEST_CONSUME.matches_payload(world, paid.quest_step, next): return false
+		if next.has("quest_state") and not world.quest_service.import_state(next.quest_state): return false
+		# As the last shot of a worn stack: nothing is worn any more.
+		var worn: Variant = next.consumable_state.get(_stack().AMMO_EQUIPPED, {})
+		if worn is Dictionary and not worn.is_empty() and not next.item_instances.has(str(worn.get("physical_id", ""))):
+			next.consumable_state[_stack().AMMO_EQUIPPED] = {}
+			world.equipped_ammo = ""
+			world.ammo_unequipped = true
+		world.inventory = next.inventory
+		world.item_instances = next.item_instances
+		world.consumable_service.import_state(next.consumable_state)
+	if left > 0:
+		world.mark_ownership_changed()
+		world.inventory[name] = int(world.inventory[name]) - left
+		if int(world.inventory[name]) <= 0: world.inventory.erase(name)
+	return true
+
+func _dungeon_seconds(run: Dictionary) -> int:
+	var left: int = 2147483647
+	for id: Variant in run.groups:
+		var pool: Dictionary = world.dungeon_play.state.pools[str(int(id))]
+		left = mini(left, int(pool.base) + int(pool.bonus))
+	return left
+
+## As dungeon_play.account_special takes it: the period's time first.
+func _take_dungeon_time(run: Dictionary, seconds: int, now: int) -> void:
+	var next: Dictionary = world.dungeon_play.state.duplicate()
+	next.active = run.duplicate()
+	next.active.last = maxi(now, int(run.last))
+	next.pools = next.pools.duplicate()
+	for id: Variant in run.groups:
+		var pool: Dictionary = next.pools[str(int(id))].duplicate()
+		var from_base: int = mini(seconds, int(pool.base))
+		pool.base = int(pool.base) - from_base
+		pool.bonus = maxi(0, int(pool.bonus) - (seconds - from_base))
+		next.pools[str(int(id))] = pool
+	world.dungeon_play.state = next
+	world.dungeon_play.special_last_tick = now
+	world.dungeon_play.special_skip = 0
+
+# --- taking the reward -----------------------------------------------------------------
+
+## Pays what fits into the bag and keeps the rest of the items. {ok, message, left}
+func claim() -> Dictionary:
+	if pending.is_empty(): return {"ok":false, "message":"받을 오프라인 보상이 없습니다", "left":0}
+	if world.death_recovery.blocked(): return {"ok":false, "message":"지금은 받을 수 없습니다. 잠시 뒤 다시 눌러 주세요.", "left":pending.items.size()}
+	var room: int = world._pickup_weight_room()
+	var slots: int = world._merchant_free_slots()
+	var grants: Array = []
+	var diamonds: int = 0
+	var left: Dictionary = {}
+	for key: String in pending.items:
+		var amount: int = int(pending.items[key])
+		if key == DIAMOND:
+			diamonds = amount
+			continue
+		var grant: Dictionary = {"item_class_id":int(key.get_slice(":", 0)), "amount":amount, "bless_raw":int(key.get_slice(":", 1)), "enchant":0}
+		# An item this version no longer gives is dropped, not kept for ever.
+		if not INVENTORY.quote_grant(world, grant).get("ok", false): continue
+		var item: Dictionary = ITEMS.variant_item(ITEMS.definition_id(key.get_slice(":", 0)).get("native_record", {}), int(grant.bless_raw))
+		var unit: int = world.carried_weight.unit(str(item.get("name", "")), world.item_weight_index)
+		var fits: int = amount if unit <= 0 else clampi(room / unit, 0, amount)
+		var single: bool = ITEMS.equipment(item)
+		if slots >= 0:
+			if single: fits = mini(fits, slots)
+			elif slots == 0 and int(world.inventory.get(str(item.get("name", "")), 0)) <= 0: fits = 0
+		if fits < amount: left[key] = amount - fits
+		if fits <= 0: continue
+		grant.amount = fits
+		grants.append(grant)
+		room -= unit * fits
+		if slots > 0: slots -= fits if single else int(int(world.inventory.get(str(item.get("name", "")), 0)) <= 0)
+	var overrides: Dictionary = {}
+	var acquired: Dictionary = {}
+	if not grants.is_empty():
+		var staged: Dictionary = INVENTORY.stage(world, grants, {"kind":"twilight_offline_reward"})
+		if not staged.get("ok", false): return {"ok":false, "message":"보상을 지급하지 못했습니다. 보상은 그대로 남아 있습니다.", "left":pending.items.size()}
+		overrides = staged.overrides
+		acquired = staged.get("acquired_classes", {})
+	if diamonds > 0:
+		if not overrides.has("inventory"): overrides["inventory"] = world.inventory.duplicate(true)
+		overrides.inventory["다이아"] = int(overrides.inventory.get("다이아", 0)) + diamonds
+	overrides["gold"] = int(overrides.get("gold", world.gold)) + int(pending.gold)
+	var rest: Dictionary = {}
+	if not left.is_empty():
+		rest = pending.duplicate(true)
+		rest.merge({"items":left, "exp":0, "gold":0, "hp":{}, "ammo":{}, "used":{}, "blessing":0, "paid":true}, true)
+	var before: Dictionary = pending
+	# Experience is the character's own, as after a kill: the save takes the
+	# live value (owner_boundary523 gives the staged one to quests and items).
+	world.experience = int(world.experience) + int(before.exp)
+	overrides[SAVE_KEY] = {"schema":SCHEMA, "record":record.export_state(), "mark":{"at":int(Time.get_unix_time_from_system()), "hunting":false, "place":""}, "pending":rest}
+	if world._save_game_durable(true, overrides) != OK:
+		world.experience = int(world.experience) - int(before.exp)
+		return {"ok":false, "message":"저장하지 못해 보상을 받지 않았습니다. 보상은 그대로 남아 있습니다.", "left":pending.items.size()}
+	pending = rest
+	if overrides.has("inventory"): world.inventory = overrides.inventory
+	if overrides.has("item_instances"): world.item_instances = overrides.item_instances
+	world.gold = int(overrides.gold)
+	INVENTORY.note_committed_acquisitions(world, acquired)
+	# The levels themselves are the game's own, and have their own save.
+	world._check_level_up()
+	world._request_play_save()
+	world.hud.refresh_inventory(world.inventory)
+	world._update_hud("offline_reward.claim")
+	world.hud.append_log("오프라인 보상 · EXP %d · 아데나 %d" % [int(before.exp), int(before.gold)])
+	return {"ok":true, "message":"오프라인 보상을 받았습니다" if left.is_empty() else "가방이 가득 차 일부만 받았습니다. 비운 뒤 다시 받으세요.", "left":left.size()}
