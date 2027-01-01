@@ -21,8 +21,9 @@ The expanded branch uses Inventory_All original Project44156/Scroll43832,
 background54484 under Nd_BG_Extension43300, and Inventory_Slot_Set's original
 Nd_Slot_Extension1856. Its current state consumes Fx_Extension_On end frame70
 (source clip40..70). Normal geometry and original child coordinates are retained.
-Original Expand21648, when actually included in the selected pack, calls the
-existing bag._toggle_expanded() and refreshes through the same owner window.
+Original Expand21648 is not shown since 2027-01-01 (user request): the bag opens
+in its normal 4 columns and 상세보기 (Exchange_All Btn_ToolTip8152) stands in
+that place. bag._toggle_expanded() remains, without a caller in the game.
 The extension-lock row is not interpreted as capacity or purchase rules.
 
 `renewal_inventory.prepare_source_inventory_model()` reuses the same reference,

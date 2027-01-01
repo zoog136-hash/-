@@ -811,7 +811,7 @@ func _process_step(_delta: float) -> void:
 			if signature!=_inventory_signature:
 				# Header only -> chrome; counts/markers/selection over the same rows
 				# -> rows-only patch (it rebuilds itself when the rows changed).
-				_inventory_result=_inventory_view.refresh_chrome() if _inventory_model_signature(true,false)==_inventory_rows_signature else _inventory_view.refresh_rows()
+				_inventory_result=_inventory_view.refresh_chrome() if _inventory_model_signature(true,false)==_inventory_rows_signature else _inventory_view.refresh_rows(true)
 				if _inventory_result.get("handled",false) and not _inventory_result.get("refresh_pending",false):
 					_inventory_signature=_inventory_model_signature()
 					_inventory_structure_signature=_inventory_model_signature(false)
