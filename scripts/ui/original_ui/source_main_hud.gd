@@ -2244,6 +2244,10 @@ func storage_window_is_open() -> bool:
 func refresh_storage_window() -> Dictionary:
 	return _storage_window.refresh() if storage_window_is_open() else {"ok":true,"handled":false}
 
+## Bag items that changed outside the window; false: ask again later.
+func follow_storage_bag(seen: Dictionary) -> bool:
+	return _storage_window.follow_bag(seen) if storage_window_is_open() else true
+
 func close_storage_window() -> void:
 	if storage_window_is_open():
 		_cancel_native_buttons()
@@ -2382,6 +2386,10 @@ func production_window_is_open() -> bool:
 
 func refresh_production_window() -> Dictionary:
 	return _production_window.refresh() if production_window_is_open() else {"ok":true,"handled":false}
+
+## 메인 and an empty list show no amounts, and they are only built whole.
+func follow_production_bag() -> Dictionary:
+	return refresh_production_window() if production_window_is_open() and _production_window.tab()!="main" and not _production_window.selected().is_empty() else {"ok":true,"handled":false}
 
 func close_production_window() -> void:
 	if production_window_is_open():

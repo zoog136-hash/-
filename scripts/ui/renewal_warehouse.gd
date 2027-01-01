@@ -106,6 +106,10 @@ func _add_entry(item_name: String, count: int, instance_id: String = "", descrip
 ## warehouse rows to withdraw, one row per physical equipment instance.
 ## The original storage window (source_main_storage_window) lists the same.
 func rows_for(is_deposit: bool) -> Array[Dictionary]:
+	return rows_of(is_deposit, {})
+
+## The same rows for the item names in `only` alone, or for every name when empty.
+func rows_of(is_deposit: bool, only: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary]=[]
 	var storage: Object = world.get("warehouse")
 	var stacks: Dictionary = storage.get("stacks")
@@ -121,10 +125,11 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 		var entry: Variant = physical[id]
 		if not entry is Dictionary: continue
 		var name_value: String = str(entry.get("name", ""))
+		if not only.is_empty() and not only.has(name_value): continue
 		if not physical_ids.has(name_value): physical_ids[name_value] = []
 		(physical_ids[name_value] as Array).append(id)
 		if entry.has(STACK.RECEIPT): receipt_names[name_value] = true
-	var names: Array = amounts.keys()
+	var names: Array = amounts.keys() if only.is_empty() else amounts.keys().filter(func(each: Variant) -> bool: return only.has(each))
 	names.sort()
 	for raw_name: Variant in names:
 		var item_name: String = str(raw_name)

@@ -171,6 +171,41 @@ func refresh() -> Dictionary:
 	if _cart_ready:cart.redraw()
 	return result
 
+## The bag changed outside this window (`seen`: renewal_hud._bag_seen): only the
+## rows of the names that differ from the last reading are read again, and the
+## list keeps its place. False while a finger is on the list, so a tap never
+## meets another row than the one it was put on.
+func follow_bag(seen: Dictionary) -> bool:
+	if not is_open() or seen==_seen_bag:return true
+	if _batch_active or int(_pressed_line.bag)>=0:return false
+	for name: Variant in seen:
+		if seen[name]!=_seen_bag.get(name):_changed_names[name]=true
+	for name: Variant in _seen_bag:
+		if not seen.has(name):_changed_names[name]=true
+	var listed: Array=cart.state()
+	_update(["bag"])
+	_changed_names={}
+	if _cart_ready:
+		if cart.state()==listed:cart.redraw_weight()
+		else:cart.redraw()
+	return true
+
+## The bag as the rows were last read from it.
+var _seen_bag: Dictionary={}
+var _changed_names: Dictionary={}
+
+## `fresh` in the place of the rows of the changed names; rows are in name order.
+func _with_changed(rows_in: Array, fresh: Array) -> Array:
+	var kept: Array=rows_in.filter(func(row: Dictionary) -> bool:return not _changed_names.has(row.name))
+	var out: Array=[]
+	var at: int=0
+	for row: Dictionary in kept:
+		while at<fresh.size() and str(fresh[at].name)<str(row.name):
+			out.append(fresh[at])
+			at+=1
+		out.append(row)
+	return out+fresh.slice(at)
+
 func close() -> void:
 	calculator.close()
 	cart.reset()
@@ -226,15 +261,19 @@ static func amount_text(row: Dictionary) -> String:
 func _side_rows(side: String) -> Array:
 	var screen: Object=_screen.get_ref() if _screen!=null else null
 	if screen==null:return []
-	var all_rows: Array=screen.call("rows_for",side=="bag")
-	_whole[side]=all_rows
+	var partly: bool=side=="bag" and not _changed_names.is_empty()
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if side=="bag" and hud!=null and hud.has_method("_bag_seen"):_seen_bag=hud.call("_bag_seen")
+	var all_rows: Array=screen.call("rows_of",side=="bag",_changed_names) if partly else screen.call("rows_for",side=="bag")
+	_whole[side]=_with_changed(_whole[side],all_rows) if partly else all_rows
 	var store_tab: String=str(_tabs[side])
 	# 창고 has no 소모 tab: its 기타 holds consumables too.
 	var classify: Callable=func(row: Dictionary) -> String:
 		var kind: String=str(row.get("tab_hint",""))
 		if kind.is_empty():kind=kind_of(_record(row,side),bool(screen.call("_is_equipment",str(row.get("name","")))))
 		return "etc" if side=="store" and kind=="consume" else kind
-	return filter(all_rows,store_tab,classify)
+	var listed: Array=filter(all_rows,store_tab,classify)
+	return _with_changed(_rows[side],listed) if partly else listed
 
 func _record(row: Dictionary, side: String) -> Dictionary:
 	var screen: Object=_screen.get_ref() if _screen!=null else null

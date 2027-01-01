@@ -858,6 +858,7 @@ func set_inventory(value: Dictionary) -> void:
 	var has_acquisition_event: bool = _publish_bag_notice_events()
 	if not _inventory_notice_seeded or inventory != value or has_acquisition_event:
 		_queue_item_notice_update()
+	var shown: String = selected_item if item_tooltip_open and _owns_open_item_tooltip(selected_item) else ""
 	super.set_inventory(value)
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	_published_ownership_revision = -1
@@ -866,6 +867,11 @@ func set_inventory(value: Dictionary) -> void:
 			and is_same(character_state.get("item_instances"), host.item_instances):
 		_published_ownership_revision = host.ownership_revision
 		_published_instance_sync_key = host._instance_sync_key
+	# The last one of the shown item was used or taken from behind its detail
+	# (AUTO 물약): the detail goes with it.
+	if shown.is_empty() or _owns_bag_reference(host, shown): return
+	close_item_info()
+	if selected_item == shown: selected_item = ""
 
 ## A repeat-skill shot debited only a counted arrow stack: `before` is the
 ## owner's revision right before that debit. When this bag was published at
