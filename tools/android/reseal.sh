@@ -35,9 +35,9 @@
 #
 # An archive baked before this commit is refused, with the names of what it
 # lacks: phones would compute those products themselves at the first start.
-# A build that did not make a product the archive holds is refused too: seal
-# again, or name a product this commit no longer makes with --retired NAME.
 # --allow-older-seed seals it anyway.
+# A build that did not make a product the archive holds is always refused: seal
+# again, or name a product this commit no longer makes with --retired NAME.
 #
 # --seed-dir holds the published archive: source523_seed.json and zips/*.zip.
 # It may be a base seed that phones already have (its ZIPs unchanged, first)

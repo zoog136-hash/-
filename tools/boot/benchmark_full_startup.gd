@@ -211,6 +211,10 @@ func _run() -> void:
 		if not _check(bag_index != null, "mounted_bag_substitute_index_available"): _write();return
 		_check(store_bag_index(bag_index), "prepared_bag_substitute_index")
 		phases.build_bag_substitute_index_us = Time.get_ticks_usec() - bag_begin
+		# A product whose write failed is used from memory and would only be
+		# missing from the seed: name it here with the reason.
+		var unstored: Dictionary = (load("res://scripts/resources/current523_bake_cache.gd") as Script).store_failures
+		_check(unstored.is_empty(), "prepared_products_stored " + JSON.stringify(unstored))
 	_write()
 
 ## Opens the packs of the moving icons, which the game opens at the first such

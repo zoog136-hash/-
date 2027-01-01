@@ -235,16 +235,12 @@ def resolve_selections(values):
     return selections
 
 
-def check_archive_is_current(indexes, fresh, retired=()):
-    """Refuses an archive baked before this commit. selection_proof() leaves out
-    what differs and the ticket still verifies, so phones would compute those
-    products themselves at the first start (2026-12-25: 16 of 554). A base seed
-    with its changed products counts as what they hold together.
-
-    Also refuses when this build did not make a product the archive holds: the
+def check_build_made_the_archive(indexes, fresh, retired=()):
+    """Refuses when this build did not make a product the archive holds: the
     proof would leave it out without a word, and phones would make it again
     (2027-01-01: the icon pack, 1 of 563; the same build made it the next
-    time). `retired` names the products that this commit no longer makes."""
+    time). `retired` names the products that this commit no longer makes. An
+    older archive is no reason for it, so --allow-older-seed does not skip it."""
     old = merged_archives(indexes)
     unmade = sorted(old.keys() - fresh.keys() - set(retired))
     if unmade:
@@ -253,6 +249,14 @@ def check_archive_is_current(indexes, fresh, retired=()):
     unknown = sorted(name for name in retired if name in fresh or name not in old)
     if unknown:
         raise ValueError(f"--retired names products that are still made or are not in the archive: {unknown}")
+
+
+def check_archive_is_current(indexes, fresh):
+    """Refuses an archive baked before this commit. selection_proof() leaves out
+    what differs and the ticket still verifies, so phones would compute those
+    products themselves at the first start (2026-12-25: 16 of 554). A base seed
+    with its changed products counts as what they hold together."""
+    old = merged_archives(indexes)
     absent = sorted(fresh.keys() - old.keys())
     changed = sorted(name for name in fresh.keys() & old.keys()
                      if any(fresh[name][field] != old[name][field] for field in ("bytes", "sha256")))
@@ -320,8 +324,11 @@ def export_published(args):
                     candidate = read_verified_cache(cache, only=names, required=REQUIRED)
                     # Another selection bakes under other names; only the
                     # archive's own one can be compared as a whole.
-                    if source == json.loads(pin)["source"] and not args.allow_older_seed:
-                        check_archive_is_current(indexes, read_verified_cache(cache, required=REQUIRED), args.retired)
+                    if source == json.loads(pin)["source"]:
+                        fresh = read_verified_cache(cache, required=REQUIRED)
+                        check_build_made_the_archive(indexes, fresh, args.retired)
+                        if not args.allow_older_seed:
+                            check_archive_is_current(indexes, fresh)
                     proved = selection_proof(indexes, candidate)
                     proofs[source] = proved
                     measurements[source] = {"entries": sum(map(len, proved.values())),
