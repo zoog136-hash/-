@@ -2019,6 +2019,30 @@ func _has_recovery_effect(key: String) -> bool:
 	_refresh_equipment_effects()
 	return bool(equipment_effects.get(key,false))
 
+## ItemClass ID -> [worn record as it was read, its original recovery and drain].
+## Reading proves the record against its whole original description, and only the
+## last 64 of those are kept: once other items had been read, one change of a
+## buff described every worn item again in one frame.
+var _worn_passive_reads: Dictionary = {}
+var _worn_passive_generation: int = -1
+func _worn_passives(record: Dictionary) -> Dictionary:
+	const PASSIVE = preload("res://scripts/loot/patch523_passive_items.gd")
+	if not record.get("source_m_native_item",false): return PASSIVE.effects(record)
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _worn_passive_generation:
+		_worn_passive_generation = generation
+		_worn_passive_reads.clear()
+	var id: int = int(record.get("source_item_class_id",0))
+	var held: Variant = _worn_passive_reads.get(id)
+	if original_reads_kept and held is Array and held[0] == record: return held[1]
+	var read: Dictionary = PASSIVE.effects(record)
+	# An empty answer can also mean that the original could not be read.
+	if not read.is_empty() or not CURRENT523_DEFINITION_ROWS.verified_key().is_empty(): _worn_passive_reads[id] = [record.duplicate(true), read]
+	return read
+
+## Test switch: false reads the originals of worn items and potions again.
+var original_reads_kept: bool = true
+
 func _refresh_equipment_effects() -> void:
 	if not equipment_effects_dirty:return
 	equipment_effects_dirty=false
@@ -2029,7 +2053,7 @@ func _refresh_equipment_effects() -> void:
 	var source_mp_regeneration: int=0
 	var passive_npcs: Dictionary={}
 	for record: Dictionary in _all_equipped_records():
-		var effects: Dictionary = preload("res://scripts/loot/patch523_passive_items.gd").effects(record)
+		var effects: Dictionary = _worn_passives(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
 		var source_id: String=PATCH523_ENHANCE.item_id(record)
 		var source_mp: bool=patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id)
@@ -4324,7 +4348,9 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
-	damage = _elemental_damage_to_monster(damage, _normal_attack_element(weapon, ordinary), target)
+	# A weapon's hit has no element of its own: an element enchant, 엘리멘탈 웨폰
+	# and worn options add their own element damage, and a resistance meets only
+	# that (user decision 2027-01-01, InvokeOption type 34 "속성 대미지").
 	damage += int(consumable_service.call("weapon_element_bonus", weapon, target))
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
@@ -5907,6 +5933,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
+	var counted_before: int = _counted_bag_debit.get("before", -1)
 	if state is Dictionary:
 		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
 			"max_weight":capacity,
@@ -5926,12 +5953,15 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
 			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
+		_carry_shown_slots(counted_before)
+		if hud.has_method("_publish_active_buffs"): hud._publish_active_buffs(_combined_active_buffs()) # Their remaining time.
 		FRAME_HITCH.count("item.charge_hud_delta")
 	else:
 		if hud.has_method("set_quick_items"):
 			hud.call("set_quick_items", inventory)
 		if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
 			hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
+			_carry_shown_slots(counted_before)
 		elif hud.has_method("set_quickslot_state"):
 			# The ordinary path also publishes the bag's new inventory model.
 			hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
@@ -7972,6 +8002,7 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		physical = _instance_sync_physical_rows()
 		context = _instance_sync_context()
 	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature_of(physical, context, worn_hash)
+	if not synchronized and not context.is_empty(): synchronized = _adopt_untouched_sync(physical, context, worn_hash)
 	var before_instances: Dictionary = item_instances
 	_counted_bag_debit = {}
 	if synchronized and not name_value.is_empty() and not uid.is_empty():
@@ -7987,6 +8018,54 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		_counted_bag_debit["after_sync"] = _instance_sync_key
 		_counted_bag_debit["frame"] = Engine.get_process_frames()
 		_counted_bag_debit["equipment"] = _equipment_changes
+
+## Since the last walk only counts moved (arrows shot, say), all of names the
+## walk leaves alone: a walk now would edit nothing, so its signature is taken
+## for this state as _sync_item_instances would, and a potion drunk between two
+## shots still publishes its one row. Anything else answers false.
+func _adopt_untouched_sync(physical: Array, context: Array, worn_hash: int) -> bool:
+	if not untouched_sync_enabled or not _instance_sync_based or _instance_sync_key == 0 or physical != _instance_sync_rows: return false
+	if hud == null or hud.get("quickslots_revision") != ownership_revision: return false # A slot still shows an older count.
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
+	if not changed is Dictionary or not _walk_leaves_alone(changed): return false
+	var before: int = _instance_sync_key
+	_instance_sync_key = _instance_sync_signature_of(physical, context, worn_hash)
+	_instance_sync_bag = inventory.duplicate()
+	_instance_sync_rows = physical
+	_instance_sync_context_hash = context_hash
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	if is_instance_valid(bag) and bag.has_method("carry_sync_key"): bag.carry_sync_key(before, _instance_sync_key)
+	return true
+
+## Test switch: false lets every moved count ask for a walk.
+var untouched_sync_enabled: bool = true
+
+## The walk makes, drops and prepares no physical entry of these names: their
+## entries are receipted stacks still counted in the bag, or they have none and
+## need none (_sync_item_instance_walk).
+func _walk_leaves_alone(names: Dictionary) -> bool:
+	var receipted: Dictionary = {}
+	for entry: Dictionary in item_instances.values():
+		var owner_name: String = str(entry.get("name", ""))
+		if not names.has(owner_name): continue
+		if not entry.has("source_native_stack_receipt") or int(inventory.get(owner_name, 0)) <= 0: return false
+		receipted[owner_name] = true
+	for name_value: String in names:
+		if not receipted.has(name_value) and inventory.has(name_value) and _needs_physical_item(_find_catalog_item_record(name_value)): return false
+	return true
+
+## A cost of MP or HP alone counts as an ownership change (what was refused is
+## asked again), but the bag shown at `before` is still the bag.
+func keep_published_bag(before: int) -> void:
+	var bag: Variant = hud.get("lineage_inventory_ui") if hud != null else null
+	if not untouched_sync_enabled or not is_instance_valid(bag) or not bag.has_method("carry_revision"): return
+	bag.carry_revision(before, ownership_revision)
+	_carry_shown_slots(before)
+
+## The slots showed the counts of `before`, and what changed since is drawn.
+func _carry_shown_slots(before: int) -> void:
+	if hud.get("quickslots_revision") == before: hud.set("quickslots_revision", ownership_revision)
 
 ## Every physical entry but `uid` is the one it was, and that one keeps the
 ## fields the sync signature reads (a debit edits only its quantities).
@@ -10372,11 +10451,30 @@ func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/
 	# The physical owner only admits HP restoratives with heal_spec.
 	# A bag refresh should not resolve use profiles for every buff or scroll.
 	var healing: Variant = record.get("heal_spec")
-	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and _is_source_hp_potion(record, stack)
 	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
 	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
 	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
 	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
+
+## True when this record drinks as an original HP potion. AUTO and the HUD slot
+## asked twice a second, each time proving the potion's whole original row. A
+## yes is kept for that very record (by value) and the same original tables.
+var _hp_potion_reads: Dictionary = {}
+var _hp_potion_generation: int = -1
+func _is_source_hp_potion(record: Dictionary, stack: Script) -> bool:
+	var healing: Variant = record.get("heal_spec")
+	if not healing is Dictionary or healing.is_empty(): return false
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _hp_potion_generation:
+		_hp_potion_generation = generation
+		_hp_potion_reads.clear()
+	var id: int = int(record.get("source_item_class_id", 0))
+	var held: Variant = _hp_potion_reads.get(id)
+	if original_reads_kept and held is Dictionary and held == record: return true
+	if stack.profile(record).get("kind", "") != "hp": return false
+	_hp_potion_reads[id] = record.duplicate(true)
+	return true
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
@@ -10859,6 +10957,7 @@ func publish_arrow_shot(ammo: String, before: int) -> bool:
 	_refresh_combat_hud()
 	_refresh_ammo_counters(false)
 	hud.publish_counted_ammo(ammo, inventory)
+	_carry_shown_slots(before)
 	return true
 
 ## Test switch: false publishes the shot like any cost in materials.
@@ -10915,6 +11014,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	_stat_memo_end()
 	if debited:
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
+		_carry_shown_slots(change.before)
 	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
 	FRAME_HITCH.detail("item.buff_hud",started)
 	return true
@@ -13607,6 +13707,7 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		var original_use: Dictionary = ORIGINAL_ITEM_USES.auto_spec(record)
 		if not original_use.is_empty(): return original_use
 		var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
+		if _is_source_hp_potion(record, stack): return {"kind":"hp", "source_item_id":id}
 		var effect: Dictionary = stack.profile(record)
 		match str(effect.get("kind", "")):
 			"hp": return {"kind":"hp", "source_item_id":id}
@@ -14591,28 +14692,19 @@ func _player_element_resistance(element_name: String) -> float:
 func _elemental_weapon() -> Dictionary:
 	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
 
-## One element per hit. `ordinary`: a normal attack, which 엘리멘탈 웨폰 makes
-## one of the chosen school instead of the weapon's own element.
-func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = false) -> String:
-	if _active_skill_buff_total("element_bonus_holy") > 0:
-		return "holy"
-	if ordinary:
-		var school: String = str(_elemental_weapon().get("element", ""))
-		if not school.is_empty(): return ELEMENT_RULES.channel(school)
-	var weapon: Dictionary = resolved_weapon if resolved_weapon is Dictionary else _equipped_weapon_record()
-	var enchanted: String = str(consumable_service.call("weapon_element", weapon))
-	if enchanted != "":
-		return ELEMENT_RULES.channel(enchanted)
-	return ELEMENT_RULES.channel(str(weapon.get("element", "physical")))
-
+## The worn 조합's element damage (CombinationBonus ElementalDamage) is added to
+## every landed hit, skills too, and only its own element's resistance meets it.
 func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false) -> int:
 	if target==null:return 0
 	var settings: Dictionary=PATCH523_ENHANCE.policy()
-	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
+	var others: bool=not by_spell or settings.get("source_elemental_scope","")=="all_successful_hits"
+	var combined: bool=not combinations.stat_record().is_empty()
+	if not others and not combined:return 0
 	var result: int=0
-	var skill_stats: Dictionary=original_skills.hit_stats() if original_skills!=null else {}
+	var skill_stats: Dictionary=original_skills.hit_stats() if others and original_skills!=null else {}
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
+		var amount: float=combinations.amount("ElementalDamage",{"fire":1,"water":2,"wind":3,"earth":4}[channel]) if combined else 0.0
+		if others:amount+=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)
@@ -14627,8 +14719,6 @@ func _elemental_damage_to_monster(raw_damage: int, element_name: String, target:
 	for record: Dictionary in _all_equipped_records():
 		bonus += float(record.get("element_bonus_" + channel, 0.0))
 	var modified: int = ELEMENT_RULES.damage_with_bonus(raw_damage, bonus)
-	var source_element: int=int({"fire":1,"water":2,"wind":3,"earth":4}.get(channel,0))
-	if source_element>0:modified+=int(combinations.amount("ElementalDamage",source_element))
 	if channel == "holy" and target.is_undead():
 		modified = ELEMENT_RULES.damage_with_bonus(modified, float(_active_skill_buff_total("holy_vs_undead")))
 	return ELEMENT_RULES.damage_after_resistance(modified, target.elemental_resistance_percent(channel) - _equipped_numeric_sum("equipment523_element_pierce_" + channel))
@@ -14655,8 +14745,6 @@ func _try_extra_weapon_hit(target: TwilightMonster, initial_damage: int, attack_
 	if chance <= 0.0 or multiplier <= 0.0 or rng.randf() >= chance:
 		return
 	var damage: int = maxi(1, int(round(float(initial_damage) * multiplier)))
-	# With 엘리멘탈 웨폰 the first hit already carries the element.
-	if _elemental_weapon().is_empty(): damage = _elemental_damage_to_monster(damage, _normal_attack_element(), target)
 	_deal_successful_player_hit(target, damage, false, attack_kind, true, false, {}, false, original_skills.attack_context(attack_kind,false,true) if original_skills != null else {})
 	_try_trigger_passives("on_hit", target,attack_kind,true,false)
 	hud.append_log("%s 추가타 +%d 피해" % [target.monster_name, damage])

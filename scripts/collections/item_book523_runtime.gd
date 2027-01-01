@@ -877,16 +877,20 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	state = next
 	_bag_valid = false
 	busy = false
-	_refresh_stats()
+	# Only a complete collection gives a stat (effect_totals): any other card is
+	# a change of the bag.
+	var finished: bool = filled and complete(cid)
+	if finished: _refresh_stats()
 	if world.get("hud") != null:
 		if world.hud.has_method("refresh_inventory"): world.hud.refresh_inventory(world.inventory)
 		var step: String = "" if filled and int(started.get("progress", 0)) == 0 else " (%d/%d)" % [mini(progress, int(option.amount)), int(option.amount)]
 		if world.hud.has_method("append_log"): world.hud.append_log("아이템 컬렉션 %s · %s · %s%s" % ["등록" if filled else "일부 등록", str(source.collection(cid).name), str(offer.label), step])
 		if filled and world.hud.has_method("note_item_collection_registration"):
-			var done: bool = complete(cid)
+			var done: bool = finished
 			var lines: PackedStringArray = completion_lines(source.effects_of(cid),before,stats.totals) if done and stats != null and stats.get("totals") is Dictionary else PackedStringArray()
 			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),done,lines)
-	if world.has_method("_update_hud"): world._update_hud("item_book523_runtime.execute")
+	if not finished and world.has_method("publish_bag_change_hud"): world.publish_bag_change_hud("item_book523_runtime.execute")
+	elif world.has_method("_update_hud"): world._update_hud("item_book523_runtime.execute")
 	if not filled:
 		return {"ok":true,"completed":false,"partial":true,"progress":progress,"required":int(option.amount),
 			"message":"일부 등록 · %s (%d/%d)" % [str(source.collection(cid).name), progress, int(option.amount)]}

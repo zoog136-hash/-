@@ -86,6 +86,7 @@ func names() -> void:
 	check(sent.get("memory", {}).get("maps") == [{"at_s": 5, "names": [["a.so", 5, 6]]}], "plain names and numbers only are exported: %s" % [sent.get("memory")])
 
 func finished(path: String, at: float, counts: Dictionary) -> void:
+	if MAP._task < 0: return
 	for turn: int in 400:
 		if not MAP.heartbeat(at, path, counts).is_empty(): return
 		OS.delay_msec(5)
@@ -119,7 +120,38 @@ func heap() -> void:
 	MAP.reset_for_tests()
 	MAP._heap_reader = func() -> int: OS.delay_usec(MAP.COST_LIMIT_USEC * 2); return 0
 	for index: int in MAP.COST_CHECK_READS + 5: note.call(1, "boot")
-	check(MAP._heap_stopped and MAP._heap_cost[0] == MAP.COST_CHECK_READS and MAP._heap.is_empty(), "an expensive reading stops for the run")
+	check(MAP._heap_slow and not MAP._heap_stopped and MAP._heap_cost[0] == MAP.COST_CHECK_READS, "an expensive reading waits for the heartbeat: %s" % [MAP._heap_cost])
+	MAP._heap_reader = func() -> int: return 900 * 1024
+	MAP._heap_at = Time.get_ticks_msec() - MAP.HEAP_SLOW_MSEC
+	MAP.note_heap("play.aden_world")
+	check(MAP._heap.size() == 1 and MAP._heap[0].slice(1) == ["play.aden_world", 900], "and goes on to the end of the run: %s" % [MAP._heap])
+	MAP.reset_for_tests()
+	MAP._heap_reader = func() -> int: OS.delay_usec(MAP.HEAP_STOP_USEC + 500); return 0
+	for index: int in MAP.COST_CHECK_READS + 5: note.call(1, "boot")
+	check(MAP._heap_stopped and MAP._heap_cost[0] == MAP.COST_CHECK_READS and MAP._heap.is_empty(), "one that costs half a frame stops for the run")
+	MAP.reset_for_tests()
+
+## The character list and back: the second world is sampled like the first.
+func second_world(path: String) -> void:
+	MAP.reset_for_tests()
+	for at: float in [0.0, 5.0, 31.0]:
+		MAP.heartbeat(at, path)
+		finished(path, at + 1.0, {})
+	check(MAP._maps.map(func(row: Dictionary) -> int: return row.world) == [1, 1, 1], "the first world's samples")
+	MAP.heartbeat(2.0, path)
+	finished(path, 3.0, {})
+	MAP.heartbeat(61.0, path)
+	finished(path, 62.0, {})
+	check(MAP._maps.size() == 5 and MAP._maps.slice(3).map(func(row: Dictionary) -> Array: return [row.world, row.at_s]) == [[2, 3], [2, 62]], "the second starts its own: %s" % [MAP._maps.slice(3)])
+	check(MAP._maps.all(func(row: Dictionary) -> bool: return row.run_s is int), "with the second of the run")
+	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
+	check(cleaned.memory.maps.size() == 5 and cleaned.memory.maps[3].world == 2 and cleaned.memory.maps[3].has("run_s"), "and the exported report says which")
+	for index: int in 60:
+		MAP.heartbeat(10.0, path)
+		finished(path, 11.0, {})
+		MAP.heartbeat(0.0, path)
+		finished(path, 1.0, {})
+	check(MAP._maps.size() == MAP.MAX_MAPS and MAP._task < 0, "a bounded number of rows: %d" % MAP._maps.size())
 	MAP.reset_for_tests()
 
 ## The estimate of a kept table, whole and sampled, and what is exported.
@@ -380,6 +412,7 @@ func run() -> void:
 	sums()
 	names()
 	heap()
+	second_world("user://memory_map_test/smaps")
 	kept()
 	await closing()
 	slow_frames()

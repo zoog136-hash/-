@@ -222,6 +222,7 @@ func _run() -> void:
 		var boss_original: int = 0
 		var boss_tracked: int = tracked.size()
 		var queued: int = 0
+		var refused: int = 0
 		var landed: int = 0
 		for attempt: int in 120:
 			if boss_crits >= 3: break
@@ -229,13 +230,19 @@ func _run() -> void:
 			world.player.stun_remaining = 0.0
 			world.player.fear_remaining = 0.0
 			world.player.source_523_stunned = false
+			world.patch523_npc_spells.cleanse(["stun","hold","sleep","fear"])
 			world.auto_attack_timer = 0.0
 			world.pending_attack.clear()
 			world.selected_monster = boss
 			var count: int = boss.damage_hit_count
 			if attempt % 2 == 0: world._attack(true)
 			else: world.player.attack_requested.emit()
-			if world.pending_attack.is_empty(): continue
+			if world.pending_attack.is_empty():
+				# A refusal takes its time too: one stun used up all the
+				# attempts that were left within a single frame (2027-01-01).
+				refused += 1
+				for i: int in 6: await frame()
+				continue
 			queued += 1
 			world.player.attack_strike.emit(int(world.pending_attack.id))
 			world.player.cancel_attack()
@@ -247,7 +254,7 @@ func _run() -> void:
 			for row: Dictionary in tracked.slice(boss_tracked): row.label = "auto/attack-button melee (boss)"
 			boss_tracked = tracked.size()
 			for i: int in 6: await frame()
-		check(boss_crits >= 3,"normal attacks land criticals on the boss %s: %d (queued %d, landed %d, msg %s, blocked %s, charge %s, dist %d, los %s)" % [boss.monster_name,boss_crits,queued,landed,world.hud.message_label.text,world.death_recovery.blocked(),not world.charge_skill.is_empty(),world._weapon_cell_distance(boss),world._has_line_of_sight_world(world.player.global_position,boss.global_position)])
+		check(boss_crits >= 3,"normal attacks land criticals on the boss %s: %d (queued %d, refused %d, landed %d, msg %s, blocked %s, charge %s, dist %d, los %s)" % [boss.monster_name,boss_crits,queued,refused,landed,world.hud.message_label.text,world.death_recovery.blocked(),not world.charge_skill.is_empty(),world._weapon_cell_distance(boss),world._has_line_of_sight_world(world.player.global_position,boss.global_position)])
 		check(boss_original == boss_crits,"every boss critical reports its original effect drawn: %d/%d" % [boss_original,boss_crits])
 		# 3. Ranged and magic criticals on the boss (same hit path as their
 		# attacks: _deal_successful_player_hit -> take_damage).

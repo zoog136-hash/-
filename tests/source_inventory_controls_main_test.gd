@@ -80,6 +80,14 @@ func area(node: Node) -> Control:
 func native_button(offset: int) -> Control:
 	return area(view._inventory_scene.source_nodes.get(offset))
 
+## The player has no 펼치기 button (user 2027-01-01); the wide layout itself is
+## reached by its owner's call only.
+func resize_bag(columns: int, label: String) -> bool:
+	ck(native_button(Chrome.EXTENSION_BUTTON)==null,"no 펼치기 button: "+label)
+	view._chrome.toggle_expanded()
+	await frames()
+	return ck(view._native_capacity==columns,"%s shows %d columns: %d" % [label,columns,view._native_capacity])
+
 func popup_button(owner: RefCounted, suffix: String) -> Control:
 	var exact_node: Dictionary=TREE.locate(owner._scene,owner._out,suffix)
 	return area(exact_node.player.source_nodes.get(exact_node.offset)) if exact_node.get("ok",false) else null
@@ -388,7 +396,7 @@ func merging_detail_lock(reference: String, peer: String, item_name: String) -> 
 
 ## The magnifier sits on the selected slot, an enhanced piece shows and is
 ## deleted by its rank, 이동 says what to do next, a selection made by a long
-## press reaches the bottom row, and 펼치기 still works after another window
+## press reaches the bottom row, and the wide bag still works after another window
 ## parked the bag's panel outside the workspace.
 func slot_details(stack: String, weapon: String) -> void:
 	for reference: String in [weapon,stack]:
@@ -418,8 +426,7 @@ func slot_details(stack: String, weapon: String) -> void:
 	h._park_shared_panels();await frames()
 	if not ck(h.original_inventory_is_open() and view._native_capacity==4,"the original bag stays open while its panel is parked"):return
 	for wanted: int in [8,4]:
-		if not await tap(native_button(Chrome.EXTENSION_BUTTON),"펼치기 with a parked panel"):return
-		ck(view._native_capacity==wanted,"펼치기 shows %d columns: %d" % [wanted,view._native_capacity])
+		if not await resize_bag(wanted,"the bag with a parked panel"):return
 
 func badge(reference: String) -> String:
 	var node: Node=view._hits[reference].native_slot_scene.source_nodes.get(6880)
@@ -453,7 +460,7 @@ func box_details(reference: String) -> void:
 func expanded_search(query: String, matching: String, unmatched: String, saved_order: Array) -> void:
 	var inventory_before: Dictionary = w.inventory.duplicate()
 	var saved: String = hash_file()
-	if not await tap(native_button(Chrome.EXTENSION_BUTTON),"original bag expansion"):return
+	if not await resize_bag(8,"original bag expansion"):return
 	if not ck(h.original_inventory_is_open() and view._native_capacity==8,"original eight-column bag opens: "+str(h.original_main_ui_status.get("inventory",{}))):return
 	if not await tap(native_button(Chrome.SEARCH_BUTTON),"original expanded search"):return
 	if not ck(controller.inventory_search_is_open(),"original search uses the shared editor"):return
@@ -468,4 +475,4 @@ func expanded_search(query: String, matching: String, unmatched: String, saved_o
 	if not await tap(native_button(Chrome.CLEAR_SEARCH_BUTTON),"original search reset"):return
 	ck(bag.search_line.text.is_empty() and bag.sorted_references==saved_order and view._hits.has(unmatched),"reset restores original bag slots in their saved acquisition order")
 	ck(w.inventory==inventory_before and hash_file()==saved,"search and reset never consume inventory or write the save")
-	await tap(native_button(Chrome.EXTENSION_BUTTON),"return to the original compact bag")
+	await resize_bag(4,"return to the original compact bag")

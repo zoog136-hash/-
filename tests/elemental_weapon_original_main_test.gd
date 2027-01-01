@@ -1,6 +1,7 @@
 extends "res://tests/original_proc_main_base.gd"
 ## 요정 패시브 "엘리멘탈 웨폰" on its original rows (SpellClass 77821 -> 120632
 ## with a bow, 120642 with a WeaponGroup 321 weapon; base spell level).
+## The element enchanted on a weapon only adds its own damage.
 ## Before: 20% / 2 s / 20 extra damage, DG -5 and hit +5, all self-made.
 const ID = "lmref_46c10825f5f82a80"
 const NAME = "엘리멘탈 웨폰"
@@ -46,6 +47,8 @@ func cases() -> void:
 	# The rest is measured without the added element damage.
 	element_flat(0)
 	elements()
+	enchanted_weapon()
+	combination_element()
 	elemental_critical()
 	reduction_ignore()
 	element_flat(15)
@@ -175,42 +178,131 @@ func crit_off(off: bool) -> void:
 	for part: Dictionary in catalog.by_id[ID].weapon_effects: part["element_crit_pct"] = 0 if off else 20
 	skills.local_runtime._elemental_weapon_key = []
 
+## 속성 강화 of the worn weapon ("속성 대미지 +1" a stage): the target's resistance
+## meets those points only. Before, one stage turned the whole hit into that
+## element: 트리플 애로우 did 15% on a monster with FireResistance 100%.
+func enchanted_weapon() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
+		var target: TwilightMonster = arrange(setup[0], false)
+		var skill: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":setup[1], "source523_weapon_attack":true, "proc523":true}
+		var shots: Callable = func(resistance: Dictionary) -> Array:
+			target.element_resistance = resistance
+			world.rng.seed = 77
+			return range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(skill, target).amount))
+		var plain: Array = hits(target, setup[1])
+		var bare: Array = shots.call({})
+		held["instance_id"] = "검증 속성"
+		for school: String in SCHOOLS:
+			for stage: int in [1, 3, 5]:
+				world.item_instances["검증 속성"] = {"name":held.name, "level":0, "element":school, "element_level":stage}
+				for percent: int in [0, 50, 100, -50]:
+					var added: int = rules.damage_after_resistance(stage, percent)
+					var label: String = "%s %s %d, resistance %d%%: +%d and no more" % [setup[0], school, stage, percent, added]
+					var seen: Array = hits(target, setup[1], {school:percent}, 12)
+					# A missed shot stays a miss.
+					var wanted: Array = plain.slice(0, 12).map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(seen == wanted, "normal attack, %s: %s / %s" % [label, seen, wanted])
+					check(shots.call({school:percent}) == bare.map(func(value: int) -> int: return value + added), "weapon skill, " + label)
+		world.item_instances["검증 속성"] = {"name":held.name, "level":0, "element":"fire", "element_level":3}
+		# 속성 관통 and an element's percent still reach the added points.
+		held["equipment523_element_pierce_fire"] = 50.0
+		held["element_bonus_fire"] = 100.0
+		world._invalidate_equipment_static()
+		check(shots.call({"fire":50}) == bare.map(func(value: int) -> int: return value + 6), setup[0] + ": pierce and percent work on the three points")
+		world.item_instances.erase("검증 속성")
+
+## The weapon's damage is no element, whatever the chosen school or the weapon's
+## own word says: the resistance meets the added 15 alone. Before, the whole
+## normal attack was of the school and a resistance of 50% halved it.
 func elements() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	crit_off(true)
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
 		var target: TwilightMonster = arrange(setup[0], false)
 		var plain: Array = hits(target, setup[1])
 		check(plain.max() > 0 and hits(target, setup[1], {"fire":60, "water":60, "wind":60, "earth":60}) == plain, "%s: no element unlearned" % setup[0])
 		for school: String in SCHOOLS:
-			target = arrange(setup[0], true, school)
-			check(world.spell_group_conversion.current_group() == SCHOOLS[school], "chosen school " + school)
-			check(hits(target, setup[1]) == plain, "%s %s: a neutral target takes the same" % [setup[0], school])
-			for percent: int in [50, -50]:
-				var seen: Array = hits(target, setup[1], {school:percent})
-				var ok: bool = true
-				for index: int in seen.size(): ok = ok and absi(int(seen[index]) - roundi(plain[index] * (1.0 - percent / 100.0))) <= 1
-				check(ok, "%s %s: %d%% resistance of its own element" % [setup[0], school, percent])
-			var others: Dictionary = {}
-			for other: String in SCHOOLS:
-				if other != school: others[other] = 70
-			check(hits(target, setup[1], others) == plain, "%s %s: the other three do not matter" % [setup[0], school])
-			# The weapon's own element is replaced, not added.
-			world.equipped_items.weapon["element"] = "fire" if school != "fire" else "wind"
-			check(hits(target, setup[1], others) == plain, "%s %s: one element per hit" % [setup[0], school])
+			for flat: int in [0, 15]:
+				element_flat(flat)
+				target = arrange(setup[0], true, school)
+				check(world.spell_group_conversion.current_group() == SCHOOLS[school], "chosen school " + school)
+				for percent: int in [0, 50, 100, -50]:
+					var added: int = rules.damage_after_resistance(flat, percent) if flat > 0 else 0
+					var wanted: Array = plain.map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(hits(target, setup[1], {school:percent}) == wanted, "%s %s: %d%% resistance of its own element: +%d and no more" % [setup[0], school, percent, added])
+				var whole: Array = plain.map(func(value: int) -> int: return value + flat if value > 0 else 0)
+				var others: Dictionary = {}
+				for other: String in SCHOOLS:
+					if other != school: others[other] = 70
+				check(hits(target, setup[1], others) == whole, "%s %s: the other three do not matter" % [setup[0], school])
+				# An old record's own element word changes nothing either.
+				world.equipped_items.weapon["element"] = "fire" if school != "fire" else "wind"
+				check(hits(target, setup[1], others) == whole, "%s %s: nor the weapon's own word" % [setup[0], school])
+		element_flat(15)
 		# The school changes on the worn weapon, within one frame.
 		target = arrange(setup[0], true, "water")
 		var water: Array = hits(target, setup[1], {"water":50})
+		var free: Array = hits(target, setup[1])
 		catalog.schools["요정"] = "wind"
-		check(water != plain and hits(target, setup[1], {"water":50}) == plain and hits(target, setup[1], {"wind":50}) == water, setup[0] + ": changed to wind")
-	# Another strike of the same hit does not resist a second time.
+		check(water != free and hits(target, setup[1], {"water":50}) == free and hits(target, setup[1], {"wind":50}) == water, setup[0] + ": changed to wind")
+		element_flat(0)
+	crit_off(false)
+	# Another strike of the same hit is not resisted at all.
 	var again: TwilightMonster = arrange("한손검", true, "water")
 	again.element_resistance = {"water":50}
 	world.equipped_items.weapon["element"] = "water"
 	world.active_skill_buffs["검증"] = {"double_chance":1.0, "double_multiplier":1.0}
 	world.skills_db.append({"name":"검증"})
-	var extra: int = lost([again], world._try_extra_weapon_hit.bind(again, 100, "melee"))[0]
+	for learned: bool in [true, false]:
+		if not learned: catalog.learned.erase(ID)
+		var extra: int = lost([again], world._try_extra_weapon_hit.bind(again, 100, "melee"))[0]
+		check(extra == 100, "the extra strike of a hit is not resisted: %d" % extra)
 	world.skills_db.pop_back()
 	world.active_skill_buffs.clear()
-	check(extra == 100, "the extra strike of a hit is not resisted twice: %d" % extra)
+
+## 조합 583 / 593 / 603 / 613 (ElementalDamage 1 of 불 / 물 / 바람 / 땅): each hit
+## gets it once whatever its own element, and resists it by that element. Before,
+## only a hit of the same element had it.
+func combination_element() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	var runtime: Object = world.combinations
+	var held_state: Array = [runtime._active, runtime._record, runtime._dirty]
+	var target: TwilightMonster = arrange("활", false)
+	held["instance_id"] = "검증 조합"
+	var spell: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"magic", "mode":"attack", "power":40, "element":"fire"}
+	var shot: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+	var cast: Callable = func(skill: Dictionary) -> Array:
+		return range(12).map(func(index: int) -> int:
+			world.rng.seed = 900 + index
+			world.skill_cooldowns.clear()
+			return lost([target], func() -> void: skills.deal_damage(skill.duplicate(true), target))[0])
+	var combos: Dictionary = {"fire":583, "water":593, "wind":603, "earth":613}
+	for school: String in combos:
+		var effect: Dictionary = {}
+		for row: Dictionary in runtime.rows[combos[school]].effects:
+			if row.type == "ElementalDamage": effect = row
+		check(int(effect.get("value", 0)) == 1 and preload("res://scripts/combinations/effects.gd").ELEMENTS[int(effect.target)] == school, "combination %d: 1 of %s" % [combos[school], school])
+		for stage: int in [0, 3]:
+			world.item_instances["검증 조합"] = {"name":held.name, "level":0, "element":school, "element_level":stage}
+			for given: Array in [[1, 0], [20, 0], [20, 50], [20, 100], [20, -50]]:
+				var seen: Array = []
+				for on: bool in [false, true]:
+					var more: Dictionary = effect.duplicate()
+					more["value"] = given[0]
+					runtime._active = {"id":combos[school], "effects":[more]} if on else {}
+					runtime._record = {"_combination_bonus":true} if on else {}
+					runtime._dirty = false
+					var resistance: Dictionary = {school:given[1]}
+					seen.append([hits(target, "ranged", resistance, 12), cast.call(shot), cast.call(spell)])
+				var added: int = rules.damage_after_resistance(given[0], given[1])
+				for kind: int in 3:
+					var wanted: Array = seen[0][kind].map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(seen[0][kind].max() > 0 and seen[1][kind] == wanted, "combination %s %d, enchant %d, resistance %d: %s has +%d once: %s / %s" % [school, given[0], stage, given[1], ["a normal attack", "a weapon skill", "a fire spell"][kind], added, seen[1][kind], wanted])
+	world.item_instances.erase("검증 조합")
+	runtime._active = held_state[0]
+	runtime._record = held_state[1]
+	runtime._dirty = held_state[2]
 
 func elemental_critical() -> void:
 	const FLAT: int = 100000
@@ -412,8 +504,14 @@ func arrow_skills() -> void:
 	few_arrows()
 	arrange("활", false)
 	check(not str(skills.material_plan(cost).reason).is_empty(), "not learned: arrows needed")
-	arrange("활", true, "wind")
-	check(world._normal_attack_element() == "physical" and world._normal_attack_element(null, true) == "wind", "skills made of weapon hits keep the weapon's element")
+	var target: TwilightMonster = arrange("활", true, "wind")
+	var shot: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+	var dealt: Array = []
+	for percent: int in [0, 85]:
+		target.element_resistance = {"wind":percent}
+		world.rng.seed = 5
+		dealt.append(range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(shot, target).amount)))
+	check(dealt[0] == dealt[1], "skills made of weapon hits have no element of the school")
 
 ## One or two arrows left: 트리플 애로우 shoots 무형 화살 only, with its damage,
 ## and leaves them; normal attacks still use them.

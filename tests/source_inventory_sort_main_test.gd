@@ -94,7 +94,7 @@ func _check_sort() -> void:
 	if not ck(footer[0].contains("/") and footer[1].contains("%"), "original count and HUD weight mounted"):return
 	for columns: int in [4, 8]:
 		if columns == 8:
-			if not await tap(native_button(Chrome.EXTENSION_BUTTON), "expand the bag"): return
+			if not await resize_bag(8, "expand the bag"): return
 			await frames()
 		if not ck(view._native_capacity == columns and await _scroll_bag_down(), "scrolled in the %d-column bag" % columns): return
 		if not await tap(native_button(Chrome.SORT_BUTTON), "sort menu"): return
