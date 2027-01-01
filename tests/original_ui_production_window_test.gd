@@ -169,8 +169,8 @@ func _ready_rows() -> void:
 	game.crafting.recipes["r1"]["result"]["source_id"]="77"
 	var ready: Dictionary=window._item_row(game,"r1")
 	check(not ready.spec.Btn_Disabled.visible and ready.spec.Btn_Disabled.exclude and ready.spec.Label_Production.visible and ready.ok,"a craftable row does not instantiate the dim layer")
-	check(ready.spec["Panel/Btn_Pressed"].exclude and not ready.spec["Panel/Btn_Normal"].get("exclude",false) and ready.spec["Panel/Btn_CheckBox/Btn_Enable"].exclude,
-		"a default row mounts only the active button and bookmark variants")
+	check(ready.spec["Panel/Btn_Pressed"].exclude and not ready.spec["Panel/Btn_Normal"].get("exclude",false) and not ready.spec["Panel/Btn_CheckBox/Btn_Enable"].visible and ready.spec["Panel/Btn_CheckBox/Btn_Normal"].visible,
+		"a default row mounts only the active button and shows one bookmark variant")
 	game.ok=false
 	var blocked: Dictionary=window._item_row(game,"r1")
 	check(blocked.spec.Btn_Disabled.visible and not blocked.spec["Btn_Disabled/Nd_SoldOut"].visible and not blocked.spec.Label_Production.visible and not blocked.ok,"a recipe that cannot be made shows the original dim layer, not 품절")
@@ -194,9 +194,9 @@ func _hidden_states() -> void:
 		"chance recipe keeps the original probability action")
 	var materials: Array[Dictionary]=[{"item":"sample","source_id":"1","available":2,"required":3}]
 	var listed: Array=window._material_set_rows(world,materials)
-	check(listed[0].spec["Production_List_Material_R"].exclude and listed[0].spec["Production_List_Material_L/Btn_Pressed"].exclude
+	check(not listed[0].spec["Production_List_Material_R"].visible and listed[0].spec["Production_List_Material_L"].visible and listed[0].spec["Production_List_Material_L/Btn_Pressed"].exclude
 		and listed[0].spec["Production_List_Material_L/Btn_Normal"].activate.is_valid(),
-		"only the populated material side and its actual button are built")
+		"only the populated material side and its actual button are shown")
 	world.free()
 
 ## A bag whose quote, as patch523_rules.quote does, lets a choice it cannot pay

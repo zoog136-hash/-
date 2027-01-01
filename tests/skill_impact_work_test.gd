@@ -20,9 +20,15 @@ class BuffVisualCatalog extends TwilightOriginalSkillCatalog:
 	func enabled(_record: Dictionary) -> bool:
 		return true
 
+class BuffVisualPlayer extends Node2D:
+	var skill_speed: float = 0.0
+
+	func set_skill_speed_multiplier(value: float) -> void:
+		skill_speed = value
+
 class BuffVisualWorld extends Node:
 	var active_skill_buffs: Dictionary = {}
-	var player := Node2D.new()
+	var player := BuffVisualPlayer.new()
 	var visible_source_phases: Array[String] = []
 
 	func _refresh_skill_stealth_visual() -> void:
@@ -31,6 +37,9 @@ class BuffVisualWorld extends Node:
 	func _refresh_speed_modifiers() -> void:
 		# A pending character body may be rebound, clearing attached overlays.
 		visible_source_phases.clear()
+
+	func _active_skill_speed_multiplier() -> float:
+		return 1.5
 
 class BuffVisualService extends TwilightOriginalSkillService:
 	func _emit_verified_source_effect(_skill: Dictionary, phase: String, _point: Vector2, _direct_damage_landed: bool = false) -> void:
@@ -46,6 +55,7 @@ func _self_buff_survives_body_rebind() -> void:
 	service.apply_buff({"id":"shield","name":"실드","mode":"buff","duration":8.0})
 	check(owner.active_skill_buffs["실드"].remaining == 8.0 and owner.visible_source_phases == ["effect","success"],
 		"a body rebind during self-buff stat publication leaves both original event requests available")
+	check(owner.player.skill_speed == 1.5, "the buff's speed reaches the body")
 	service.vfx.free()
 	owner.free()
 
@@ -69,14 +79,14 @@ func _retained_buff_visuals() -> void:
 	service.refresh_buff_visuals()
 	check(catalog.reads == 1 and visuals.persistent.fixture.remaining == 6.0,
 		"an existing persistent visual retains its original reconciliation")
-	# The previous policy's visuals are retired by the renderer. Verify that
-	# a subsequent fallback build can still restore a retained aura.
+	# Original effects only (user rule 2026-12-08): no policy setting brings a
+	# self-made aura back, and the buff itself goes on.
 	visuals.persistent.clear()
 	visuals.source_only_policy = func() -> bool: return false
 	world.player = TwilightPlayer.new()
 	service.refresh_buff_visuals()
-	check(visuals.persistent.fixture.target.get_ref() == world.player,
-		"fallback can restore a retained buff after presentation policy changes")
+	check(visuals.persistent.is_empty() and world.active_skill_buffs.fixture.remaining == 6.0,
+		"no presentation policy restores a self-made aura of a retained buff")
 	world.player.free()
 	player.free()
 	visuals.free()
@@ -168,6 +178,7 @@ func _ties_and_idle_cast() -> void:
 
 func _cooldowns() -> void:
 	var world := WORLD.new()
+	world.consumable_service = WORLD.CONSUMABLE_SERVICE.new()
 	world.skill_global_cooldown = 0.15
 	world._tick_skill_cooldowns(0.25)
 	check(world.skill_global_cooldown == 0.0 and world.skill_cooldowns.is_empty(), "global skill cooldown advances with no individual cooldowns")
@@ -175,6 +186,7 @@ func _cooldowns() -> void:
 	check(not world._tick_item_buffs(0.25, false) and world.item_use_cooldowns == {"scroll":0.5}, "item cooldowns still expire with no active item buffs")
 	world.active_skill_buffs = {"speed":{"remaining":1.0}}
 	check(not world._tick_skill_buffs(0.25, false) and world.active_skill_buffs.speed.remaining == 0.75, "live skill buff time is updated in its existing record")
+	world.consumable_service.free()
 	world.free()
 
 func _spell_binding_reads() -> Dictionary:

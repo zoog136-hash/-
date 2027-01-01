@@ -306,6 +306,10 @@
   "relic_spell_effects_main_test": {
    "reason": "relic spell levels: damage, passives, MP, status chance and save bytes on actual Main"
   },
+  "power_saving_mode_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 원본 절전 화면(SleepMode)을 실제 Main에서 터치로 열고 닫으며, 표시 값·알림·터치 차단·자동 진입과 월드 그리기 중지를 확인한다. 팩이 없으면 프레임 규칙과 글자만 돈다."
+  },
   "window_text_details_main_test": {
    "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
   },
@@ -1159,6 +1163,10 @@
    "env": {
     "TWILIGHT_EXACT_ICON_SAMPLE_PACK": "{pack}/images"
    }
+  },
+  "production_in_place_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main의 제작 창에서 탭·분류·제작법·수량·가방을 바꿀 때마다 그려진 것과 누를 곳이 새로 만든 창과 같은지, 창을 다시 만들지 않는지, 제작 가능 표시가 전체 견적과 같은지 확인한다."
   },
   "craft_progress_presentation_main_test": {
    "reason": "Compares drawn frames, which a headless run never has.",

@@ -609,6 +609,7 @@ static func _publish_counted_arrows(world: Node,skill: Dictionary,payment: Dicti
 	# Nothing but this arrow debit moved the ownership since the last publish.
 	var bag: Variant=world.hud.get("lineage_inventory_ui")
 	var hold: bool=is_instance_valid(bag) and bag.has_method("hold_bag_digest") and int(payment.get("revision_paid",-1))==int(world.get("ownership_revision")) and int(payment.revision_paid)==int(payment.get("revision_before",-1))+1
+	if hold and world.has_method("publish_arrow_shot") and world.publish_arrow_shot(ammo,int(payment.revision_before)):return true
 	if hold:bag.hold_bag_digest(int(payment.revision_before))
 	var published: bool=world._try_publish_skill_material_hud()
 	if hold:bag.release_bag_digest()

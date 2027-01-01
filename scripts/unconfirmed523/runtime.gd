@@ -247,6 +247,10 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 	ctx.merge({"now":ctx.nowUnix,"class_id":int(world.BASE508.source_class_id(str(world.job_class))),"region":"KR","service_region":"KR","world_no":1,"owned":{},"instances":{},"time_policy":_time_policy()})
 	var selected: Dictionary = {}
 	var names: Dictionary = {}
+	if arrows_before >= 0 and arrows_before == _no_grail_revision:
+		_no_grail_revision = int(world.ownership_revision)
+		return ctx
+	_no_grail_revision = -1
 	for uid: String in world.item_instances:
 		var raw: Dictionary = world.item_instances[uid]
 		var sid: int = _bag_native_id(uid,raw.get("record",{}))
@@ -256,7 +260,14 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 		# that copy is expired or is a different original item.
 		names[str(raw.get("name",""))] = true
 	if not selected.is_empty(): _append_owned_instances(ctx,selected,names)
+	elif "ownership_revision" in world: _no_grail_revision = int(world.ownership_revision)
 	return ctx
+
+## Set for the rebuild of a shot that only took counted arrows: the ownership
+## revision right before it. A bag without a grail then has none after it, and
+## is not walked again for every shot.
+var arrows_before: int = -1
+var _no_grail_revision: int = -1
 
 ## physical ID -> [locked record, its native ID]. A locked record changes only
 ## by replacement (save_provenance_trim.lock_records), so its ID text is

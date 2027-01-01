@@ -180,8 +180,16 @@ static func layout_branch(source_pack: RefCounted, member: String, sha: String, 
 	var tree=new(source_pack,{member:[offsets[0]]},true)
 	return tree.scene_of(member,spec,{},reads)
 
-## The first child panel of a row scene: {size, position, anchor}.
+## The first child panel of a row scene: {size, position, anchor}. Kept: the
+## member never changes, and every row placed in a list asks for it.
+var _row_panels: Dictionary={}
 func row_panel(member: String, reads: Dictionary={}) -> Dictionary:
+	if _row_panels.has(member):return _row_panels[member]
+	var panel: Dictionary=_row_panel_now(member,reads)
+	if float(panel.size[1])>0.0:_row_panels[member]=panel
+	return panel
+
+func _row_panel_now(member: String, reads: Dictionary) -> Dictionary:
 	var tree: Dictionary=StageReads.node_tree(pack,member,reads)
 	var panel: Dictionary=(tree.get("children",[]) as Array)[0] if not (tree.get("children",[]) as Array).is_empty() else {}
 	var widget: Dictionary=panel.get("options",{}).get("widgetOptions",{})
@@ -199,6 +207,9 @@ func add_row(content: Node2D, member: String, row: Node2D, index: int, list_size
 	var x: float=(list_size.x-float(size[0]))*0.5-(float(position[0])-float(anchor[0])*float(size[0]))
 	var y: float=bottom-(float(position[1])-float(anchor[1])*float(size[1]))
 	row.position=Vector2(x,-y)
+	# A row that stays in this list, or comes from the previous tree's one.
+	if row.get_parent()==content:return height+gap
+	if row.get_parent()!=null:row.get_parent().remove_child(row)
 	content.add_child(row)
 	return height+gap
 

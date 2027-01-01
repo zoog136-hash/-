@@ -895,6 +895,28 @@ func publish_counted_item_debit(entries: Array, inventory: Dictionary, self_enab
 	lineage_inventory_ui._refresh_weight()
 	_refresh_open_production()
 
+## A window that shows the bag or the sheet follows every publish.
+func shows_bag_or_sheet() -> bool:
+	if active_section != "" or (workspace != null and workspace.visible): return true
+	if not is_instance_valid(original_main_ui_controller): return false
+	return ["inventory_is_open", "character_is_open", "stat_detail_window_is_open", "production_window_is_open", "storage_window_is_open", "item_tooltip_is_open"].any(
+		func(asked: String) -> bool: return original_main_ui_controller.has_method(asked) and original_main_ui_controller.call(asked))
+
+## The arrows of a shot: the item slots of that stack and, on the original
+## slots, the skills that show how many are left.
+func publish_counted_ammo(ammo: String, inventory: Dictionary) -> void:
+	_counted_quickslot_name = ammo
+	_render_quickslots(inventory, {})
+	_counted_quickslot_name = ""
+	if not is_instance_valid(original_main_ui_controller): return
+	var host: Node = get_parent()
+	var affected: Array[int] = []
+	for index: int in quickslot_captions.size():
+		var absolute: int = quickslot_index(index)
+		var entry: Variant = quickslot_entries[absolute] if absolute < quickslot_entries.size() else null
+		if entry is Dictionary and entry.get("kind") == "skill" and host._quickslot_ammo_source(entry).has("ammo_count"): affected.append(index)
+	if not affected.is_empty(): original_main_ui_controller.refresh_quickslots(affected)
+
 func publish_speed_buff_state(buffs: Dictionary, updates: Dictionary) -> void:
 	if is_instance_valid(lineage_side_ui):
 		lineage_side_ui.character_state.merge(updates, true)
@@ -1066,6 +1088,9 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 			var entry: Dictionary = quickslot_entries[absolute]
 			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
 			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(_counted_quickslot_name,0))
+			# The next ordinary publish compares with what is shown now.
+			var drawn: Variant = _quickslot_slot_signatures.get(index)
+			if drawn is Array and drawn.size() == 4: drawn[3] = count
 			if quickslot_captions[index].text == str(count): continue
 			quickslot_captions[index].text=str(count)
 			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)

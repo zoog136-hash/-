@@ -4219,7 +4219,11 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
 		return
 	stage = FRAME_HITCH.detail_next("attack.target", stage)
-	if original_skills!=null and original_skills.progression.try_repeat(target):
+	# One shot asks for the worn items and the learned skills in many places.
+	_worn_hold_begin(true)
+	var repeated: bool = original_skills!=null and original_skills.progression.try_repeat(target)
+	_worn_hold_end(true)
+	if repeated:
 		FRAME_HITCH.detail("attack.repeat", stage)
 		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
 		auto_attack_timer=original_skills.progression.last_repeat_interval
@@ -9386,6 +9390,7 @@ func _patch523_craft_items_for_ids(source_ids: Array) -> Dictionary:
 ## Every "source_id" a recipe (all material choices, outcomes and bonuses) names.
 func _patch523_craft_items_for_recipe(recipe_id: String) -> Dictionary:
 	if not patch523_craft_item_cache.is_empty():return patch523_craft_item_cache
+	if not _preview_item_ids.is_empty():return _patch523_craft_items_for_ids(_preview_item_ids)
 	# All choices come from material_slots in the definition. Binding its
 	# IDs requires no quote or validation of the selected subset.
 	if not is_same(_recipe_ids_owner,patch523_equipment.recipes):
@@ -10003,9 +10008,29 @@ func production_recipe_craftable(recipe_id: String, preview_quote: Callable) -> 
 		var issued: Variant = null
 		if not patch523_owned_material_choices.has(recipe_id):
 			issued = expedition_local.state.get("issued", {})
-		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued): return false
+		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued) or not _production_holds_equipment(recipe): return false
+		_preview_item_ids = _production_needed_ids(recipe, issued)
 	var result: Dictionary = preview_quote.call(recipe_id, 1) if preview_quote.is_valid() else _craft_quote(recipe_id, 1)
+	_preview_item_ids = []
 	return bool(result.get("ok", false))
+
+## Item IDs whose definitions a yes/no preview of one recipe reads ([] = all).
+## A substitute the bag does not hold counts as zero with or without its
+## definition; 각성서 조각 takes ~120 of them, and binding them all was most of
+## the first 제작 open. The shown recipe's own quote still reads every one.
+var _preview_item_ids: Array = []
+
+func _production_needed_ids(recipe: Dictionary, issued: Variant) -> Array:
+	var slots: Array = recipe.get("material_slots", [])
+	if not slots.any(func(slot: Dictionary) -> bool: return slot.candidates.size() > 8): return []
+	var rest: Dictionary = recipe.duplicate()
+	rest.erase("material_slots")
+	var ids: Array = []
+	_collect_source_ids(rest, ids)
+	for slot: Dictionary in slots:
+		for index: int in slot.candidates.size():
+			if index == 0 or not _production_lacks_material(slot.candidates[index], inventory, issued): ids.append(str(slot.candidates[index].source_id))
+	return ids
 
 ## A list preview may rule out insufficient fixed inputs before resolving any
 ## definitions. The optional issued ledger permits an upper bound for ordinary
@@ -10025,6 +10050,16 @@ static func _production_can_meet_required_inputs(recipe: Dictionary, bag: Dictio
 				possible = true
 				break
 		if not possible: return false
+	return true
+
+## A slot of equipment needs pieces of the asked level and blessing, not only
+## its name: counted as the quote counts them (patch523_rules.available_material).
+## A slot that takes any of 200 weapons had all 200 definitions bound first.
+func _production_holds_equipment(recipe: Dictionary) -> bool:
+	var smelt: bool = int(recipe.get("popup_text_id", 0)) != 0
+	for slot: Dictionary in recipe.get("material_slots", []):
+		if not slot.candidates.any(func(material: Dictionary) -> bool:
+			return not material.physical or material.has("inventory_key") or int(material.quantity) <= patch523_equipment.available_material(material, inventory, {}, item_instances, equipped_items, ui_preferences.get("item_locks", {}), smelt)): return false
 	return true
 
 static func _production_lacks_material(material: Dictionary, bag: Dictionary, issued: Variant) -> bool:
@@ -10798,6 +10833,36 @@ func _try_publish_skill_material_hud() -> bool:
 	else:
 		_publish_skill_material_hud(state)
 	return true
+
+## A shot of a repeat skill that took only `ammo`, arrows kept as a count: its
+## owner counted `before` right before. The bars, the arrows, their weight and the
+## slots that show their number change; the gear, the other rows of the bag, the
+## potion, the blessing and the switches do not. False: the caller publishes as
+## after any other cost.
+func publish_arrow_shot(ammo: String, before: int) -> bool:
+	if not arrow_shot_publish or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes or combinations.active_now() != _published_combination: return false
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	var state: Dictionary = hud.character_state
+	if not is_instance_valid(bag) or not bag.has_method("take_counted_arrows") or not hud.has_method("publish_counted_ammo") or hud.shows_bag_or_sheet(): return false
+	if state.get("weapon_ammo") != ammo or not state.has("carried_points") or not state.has("weapon_ammo_count"): return false
+	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
+	unconfirmed523.arrows_before = before
+	unconfirmed523.rebuild()
+	unconfirmed523.arrows_before = -1
+	if old_bonuses != unconfirmed523.totals:
+		unconfirmed523.totals = old_bonuses # For the caller's publish to see the change.
+		return false
+	if not bag.take_counted_arrows(ammo, before): return false
+	state.hp = hp
+	state.mp = mp
+	hud_publish_counts.items += 1
+	_refresh_combat_hud()
+	_refresh_ammo_counters(false)
+	hud.publish_counted_ammo(ammo, inventory)
+	return true
+
+## Test switch: false publishes the shot like any cost in materials.
+var arrow_shot_publish: bool = true
 
 func _publish_skill_material_hud(state: Dictionary) -> void:
 	_refresh_combat_hud()
@@ -16742,7 +16807,7 @@ func _consume_weapon_ammo() -> bool:
 	_refresh_ammo_counters()
 	return true
 
-func _refresh_ammo_counters() -> void:
+func _refresh_ammo_counters(potions: bool = true) -> void:
 	# Ordinary shots can alternate with skill casts. Keep the already
 	# displayed ammo key current without rebuilding the character sheet.
 	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
@@ -16759,6 +16824,7 @@ func _refresh_ammo_counters() -> void:
 			hud.character_state["inventory_weight"]=hud.character_state.current_weight
 			var bag: Variant=hud.get("lineage_inventory_ui")
 			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
+	if not potions: return
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:

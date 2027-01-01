@@ -880,6 +880,19 @@ func hold_bag_digest(before: int) -> void:
 	_bag_digest_held = is_instance_valid(host) and before >= 0 and _published_ownership_revision == before \
 		and _published_instance_sync_key == host._instance_sync_key and is_same(character_state.get("item_instances"), host.item_instances)
 
+## The same debit without a publish of the bag: only its count moves. An open
+## bag draws its rows, so it takes the ordinary way.
+func take_counted_arrows(ammo: String, before: int) -> bool:
+	hold_bag_digest(before)
+	var held: bool = _bag_digest_held
+	_bag_digest_held = false
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	if not held or inventory_panel.is_visible_in_tree() or not inventory.has(ammo): return false
+	inventory[ammo] = int(host.inventory.get(ammo, 0))
+	_published_ownership_revision = host.ownership_revision
+	_request_state_view_refresh()
+	return true
+
 func release_bag_digest() -> void:
 	_bag_digest_held = false
 
