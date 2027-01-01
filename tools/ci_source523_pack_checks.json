@@ -1193,6 +1193,9 @@
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
+  "travel_item_publish_main_test": {
+   "reason": "원본 이동 아이템과 원본 지역이 필요합니다: 이동 아이템을 쓴 뒤 가방만 다시 보여 주어도 화면이 가진 값이 전체 갱신과 같고, 도착한 층에서 켜지는 지배 부적을 지니면 능력치를 다시 계산하는지 봅니다. 저장하므로 자기만의 프로필에서 돕니다."
+  },
   "item_scroll_arrival_waive523_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
