@@ -755,7 +755,9 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		return true
 	world.mp -= final_mp
 	world.hp -= int(skill.get("hp", 0))
+	var owned_before: int = int(world.get("ownership_revision")) if "ownership_revision" in world else -1
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
+	if plan.spent.is_empty() and owned_before >= 0 and world.has_method("keep_published_bag"): world.keep_published_bag(owned_before)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
 	if plan.spent.has(shot): world.offline_reward.add_shot(shot, int(plan.spent[shot]))
 	# Only this branch paid ordinary inventory counts. Never report a native

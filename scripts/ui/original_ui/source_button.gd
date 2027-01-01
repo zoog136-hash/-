@@ -282,3 +282,21 @@ func set_source_display(color: Color) -> void:
 ## Pack JSON numbers arrive as floats: an original integer field equals 0.
 static func _whole_zero(value: Variant) -> bool:
 	return (typeof(value)==TYPE_INT or (typeof(value)==TYPE_FLOAT and value==floorf(value))) and int(value)==0
+
+## Shows this button `width` wide, its centre and the pictures on it kept: the
+## nine-patch corners keep their size and only the middle column changes, as
+## another authored scale9Size would draw it. Scale9 buttons without flip only.
+func fit_width(width: float) -> void:
+	var change: float=width-_extent.x
+	if change==0.0:return
+	for picture: Control in states.values():
+		for part: Node in picture.get_children():
+			if not part is Sprite2D:continue
+			if str(part.name).begins_with("SourceSlice_1_"):part.scale.x+=change/part.region_rect.size.x
+			elif str(part.name).begins_with("SourceSlice_2_"):part.position.x+=change
+		picture.position.x-=change*0.5
+		picture.size.x=width
+	if _input_area!=null:
+		_input_area.position.x-=change*0.5
+		_input_area.size.x=width
+	_extent.x=width

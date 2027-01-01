@@ -347,7 +347,8 @@ func refresh_chrome() -> Dictionary:
 ## order, item records and layout did not: patch the built slots' amount
 ## text and markers in place (no icon is re-applied, the scroll and every
 ## scene stay). Anything else (or a failed patch) rebuilds via refresh().
-func refresh_rows() -> Dictionary:
+## `brief`: for the HUD's own refresh, which reads no scene or control back.
+func refresh_rows(brief: bool=false) -> Dictionary:
 	if _refreshing:return {"ok":true,"handled":is_open(),"refresh_pending":true}
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if _chrome==null or _slots==null or not is_instance_valid(_inventory_scene) or _layout==0 or _source_asset_key()!=_bound_asset_key:return refresh()
@@ -374,7 +375,7 @@ func refresh_rows() -> Dictionary:
 	stats.rows_only+=1
 	stats.slot_patches+=patched
 	FRAME_HITCH.detail("ui.inventory_rows",started)
-	var shown: Dictionary=presentation()
+	var shown: Dictionary={} if brief else presentation()
 	shown["ok"]=true
 	shown["handled"]=true
 	shown["rows_only"]=true

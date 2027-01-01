@@ -142,7 +142,7 @@ func _trial_source() -> void:
 	await frames()
 	view=controller._inventory_view
 	if not view._hits.has(reference):
-		if view._native_capacity!=8 and not await tap(native_button(Chrome.EXTENSION_BUTTON),"open the expanded original bag"):return
+		if view._native_capacity!=8 and not await resize_bag(8,"open the expanded original bag"):return
 		if not await tap(native_button(Chrome.SEARCH_BUTTON),"authored bag search for the currency"):return
 		var search: RefCounted=view._search
 		var label: String=bag._display_item_name(bag._find_item_record(reference),reference)
