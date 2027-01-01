@@ -40,12 +40,13 @@ static func picture_of(node: Sprite2D) -> String:
 	var texture: Texture2D=node.texture
 	return str(texture.get_rid().get_id()) if texture is ImageTexture else texture.resource_path
 
-func fresh_of(shown: Object,kept_order: bool) -> Object:
+func fresh_of(shown: Object,kept_order: bool,item_y: float=NAN) -> Object:
 	var fresh: Object=WINDOW.new()
 	fresh.configure(shown._pack,h)
 	for field: String in ["_tab","_category","_sub2","_pinned","_selected","_count","_ready_first","_source_ids","_query","_detail_choices_for","_picked"]:fresh.set(field,shown.get(field))
 	fresh._parent=shown._parent;fresh._world=shown._world
 	for name: String in shown._scrolls:fresh._scrolls[name].y=shown._scrolls[name].y
+	if not is_nan(item_y):fresh._scrolls.items.y=item_y
 	if kept_order:
 		fresh._order_key=fresh._order_inputs(w);fresh._order_ids.assign(shown._item_ids)
 	fresh._stage()
@@ -131,4 +132,33 @@ func exact(_archive: String) -> void:
 	# The closed window comes back with the bag of now.
 	controller.close_production_window();w.gold=2000000000
 	controller.try_open_production_window(w);same("opened again",false)
+	scrolled_away(payable[0])
 	print("PRODUCTION_IN_PLACE_EVIDENCE ",JSON.stringify(evidence))
+
+## A finger moved the chosen recipe out of the list, then the bag changes (a
+## potion used, a pickup, the materials gone): held counts, marks, selection and
+## the list's place are those of a window built new from the same state.
+func scrolled_away(id: String) -> void:
+	var x: Object=controller.production_window()
+	x._order_key=[];x._set_category("");x.select_recipe(id)
+	var recipe: Dictionary=w.crafting.recipes[id]
+	var all: Array=recipe.materials.map(func(row: Dictionary) -> Dictionary:return {"item_class_id":int(row.source_id),"amount":int(row.quantity)*3,"bless_raw":int(row.bless_code),"enchant":0})
+	for change: String in ["more","another item","all gone","back"]:
+		built=x._scene
+		var row: float=x._item_height()
+		var at: int=x._item_ids.find(id)
+		var far: float=-row*float(at+30 if at+50<x._item_ids.size() else at-30)
+		x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
+		if not ck(not x._item_rows.has(at),change+": the chosen row is out of the list"):return
+		match change:
+			"more","back":SUPPLY.commit(w,all,{"kind":"qa_shop"})
+			"another item":w.inventory["체력 회복제"]=int(w.inventory.get("체력 회복제",0))+1
+			"all gone":w.inventory={};w.item_instances={}
+		w._sync_item_instances();w.mark_ownership_changed()
+		h.refresh_inventory(w.inventory)
+		x.refresh()
+		var new_one: Object=fresh_of(x,true,far)
+		ck(is_equal_approx(new_one._scrolls.items.y,x._scrolls.items.y) and new_one._item_content.position==x._item_content.position,"%s: the list stands where a new window puts it: %s / %s" % [change,x._scrolls.items.y,new_one._scrolls.items.y])
+		ck(x.selected()==id and new_one.selected()==id and x.last_result.quote_ok==new_one.last_result.quote_ok and x.last_result.quote_ok==(change!="all gone"),change+": the same recipe and answer")
+		new_one.close(false);new_one.discard_parked()
+		same("out of the list, "+change,true,true)
