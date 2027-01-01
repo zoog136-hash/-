@@ -264,7 +264,7 @@ func _side_rows(side: String) -> Array:
 	var partly: bool=side=="bag" and not _changed_names.is_empty()
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if side=="bag" and hud!=null and hud.has_method("_bag_seen"):_seen_bag=hud.call("_bag_seen")
-	var all_rows: Array=screen.call("rows_for",side=="bag",_changed_names if partly else {})
+	var all_rows: Array=screen.call("rows_of",side=="bag",_changed_names) if partly else screen.call("rows_for",side=="bag")
 	_whole[side]=_with_changed(_whole[side],all_rows) if partly else all_rows
 	var store_tab: String=str(_tabs[side])
 	# 창고 has no 소모 tab: its 기타 holds consumables too.

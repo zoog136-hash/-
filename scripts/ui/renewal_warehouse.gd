@@ -105,8 +105,11 @@ func _add_entry(item_name: String, count: int, instance_id: String = "", descrip
 ## The rows the transfer list shows: bag rows to deposit (deposit) or
 ## warehouse rows to withdraw, one row per physical equipment instance.
 ## The original storage window (source_main_storage_window) lists the same.
-## `only`: the item names to list, or none for all.
-func rows_for(is_deposit: bool, only: Dictionary = {}) -> Array[Dictionary]:
+func rows_for(is_deposit: bool) -> Array[Dictionary]:
+	return rows_of(is_deposit, {})
+
+## The same rows for the item names in `only` alone, or for every name when empty.
+func rows_of(is_deposit: bool, only: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary]=[]
 	var storage: Object = world.get("warehouse")
 	var stacks: Dictionary = storage.get("stacks")
