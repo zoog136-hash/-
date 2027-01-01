@@ -173,11 +173,11 @@ func reaches(target: Node2D) -> bool:
 
 ## The chosen target behind an obstacle: the dash finds its own way there
 ## (PathBasedCastRange) and refuses one that is too long.
-func path_target(reach: float) -> TwilightMonster:
+func path_target(cells: int) -> TwilightMonster:
 	var locked: TwilightMonster = world._equipment523_locked_target()
 	var target: TwilightMonster = locked if locked != null else world.selected_monster
 	if not is_instance_valid(target) or target.dead or target.concealed523 or world._source_combat_targets_hidden() or not world.equipment523_can_detect(target): return null
-	return target if world.player.global_position.distance_to(target.global_position) <= reach else null
+	return target if world._weapon_cell_distance(target) <= cells else null
 
 func dancing() -> bool: return not _waltz.is_empty()
 
@@ -201,7 +201,7 @@ func _tick_waltz(delta: float) -> void:
 	var rule: Dictionary = ELF.data()[PHOENIX].waltz
 	var target: TwilightMonster = _alive(_waltz)
 	if target == null or world.hp <= 0 or not rule.weapons.has(float(service.catalog.source_weapon_type_id())) \
-			or world.player.global_position.distance_to(target.global_position) > float(rule.cells) * service.spell_move.cell_length():
+			or world._weapon_cell_distance(target) > int(rule.cells):
 		_end_waltz()
 		return
 	_waltz.wait -= delta

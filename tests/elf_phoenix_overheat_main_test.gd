@@ -359,7 +359,7 @@ func blade_ends() -> void:
 		check(not fire.dancing() and not world.patch523_npc_spells.blocks("Invulnerable"), "the target dies")
 	target = spawn(Vector2(40, 0))
 	if dance(target):
-		target.global_position += Vector2(300, 0)
+		target.global_position += Vector2(500, 0) # 10 cells sideways
 		pass_time(0.1)
 		check(not fire.dancing(), "the target is more than 8 cells off")
 	target = spawn(Vector2(40, 0))
@@ -410,7 +410,7 @@ func refusals() -> void:
 	check(not cast(PHOENIX, target) and not said.is_empty() and world.mp == mp, "a staff: " + said)
 	for type: String in ["한손검", "활"]:
 		arrange([PHOENIX], type)
-		target = spawn(Vector2(330 if type == "활" else 270, 0))
+		target = spawn(Vector2(600 if type == "활" else 500, 0))
 		mp = world.mp
 		check(not cast(PHOENIX, target) and not said.is_empty() and world.mp == mp, "%s, out of range: %s" % [type, said])
 		target.global_position = place + Vector2(40, 0)

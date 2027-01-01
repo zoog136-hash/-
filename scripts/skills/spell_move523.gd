@@ -34,6 +34,20 @@ static func cell_length() -> float:
 		_cell = float(parsed.get("cast_range_to_host_length", 32.0)) if parsed is Dictionary and bool(parsed.get("enabled", false)) else 32.0
 	return _cell
 
+## Map cells between two points, the larger axis like the weapon's range. A test
+## host without a map counts its cell length.
+func cells_between(from: Vector2, to: Vector2) -> int:
+	if not world.has_method("_world_to_cell"): return ceili((from.distance_to(to) - 0.5) / cell_length())
+	var apart: Vector2i = world._world_to_cell(to) - world._world_to_cell(from)
+	return maxi(absi(apart.x), absi(apart.y))
+
+func _route_cells(route: PackedVector2Array, from: Vector2) -> int:
+	var total: int = 0
+	for point: Vector2 in route:
+		total += cells_between(from, point)
+		from = point
+	return total
+
 ## Plan from the held original archive. {} when the spell has no move set.
 static func plan(spell_id: int) -> Dictionary:
 	if DEF.identity().is_empty(): return {}
@@ -186,13 +200,13 @@ func prepare(move: Dictionary, target: Node2D, weapon_type_id: int = -1) -> Dict
 	var caster: Vector2 = world.player.global_position
 	var start: Vector2 = target.global_position
 	var distance: float = caster.distance_to(start)
-	if distance > float(move.cast_range_cells) * cell + 0.5: return {"ok":false, "reason":"대상이 사거리 %d칸 밖에 있습니다" % int(move.cast_range_cells)}
+	if cells_between(caster, start) > int(move.cast_range_cells): return {"ok":false, "reason":"대상이 사거리 %d칸 밖에 있습니다" % int(move.cast_range_cells)}
 	var event: Dictionary = {"spell_id":int(move.spell_id), "kind":str(move.kind), "caster_before":caster, "target_before":start, "cell":cell}
 	match str(move.kind):
 		"caster_dash":
 			var stop: float = float(move.stop_cells) * cell
-			var limit: float = float(move.move_cells) * cell
-			if int(move.path_limit_cells) > 0: limit = minf(limit, float(move.path_limit_cells) * cell)
+			var limit: int = int(move.move_cells)
+			if int(move.path_limit_cells) > 0: limit = mini(limit, int(move.path_limit_cells))
 			if distance <= stop + 0.5:
 				event["moved"] = 0.0; event["caster_after"] = caster
 				return {"ok":true, "apply":"none", "event":event}
@@ -210,7 +224,8 @@ func prepare(move: Dictionary, target: Node2D, weapon_type_id: int = -1) -> Dict
 					route.append(point)
 			if route.is_empty(): return {"ok":false, "reason":"돌진 경로가 막혀 있습니다"}
 			var length: float = _route_length(route, caster)
-			if length > limit + 0.5: return {"ok":false, "reason":"돌진 거리 %d칸 초과 (필요 %.1f칸)" % [int(limit / cell), length / cell]}
+			var needed: int = _route_cells(route, caster)
+			if needed > limit: return {"ok":false, "reason":"돌진 거리 %d칸 초과 (필요 %d칸)" % [limit, needed]}
 			var base_speed: float = float(world.player.get("move_speed"))
 			for factor: String in ["equipment_move_speed_multiplier", "skill_speed_multiplier"]:
 				if world.player.get(factor) != null: base_speed *= float(world.player.get(factor))
