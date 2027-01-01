@@ -62,6 +62,18 @@ class PublishedStartupTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, r"0 absent \[\], 1 changed \['optional_fixture'\]; .*--allow-older-seed"):
             published.check_archive_is_current(indexes, fresh)
 
+    def test_a_product_this_build_did_not_make_is_refused_with_its_name(self):
+        _, indexes = published.published_archives(self.raw, self.root, "startup-523.1187")
+        fresh = {name: {**row, "key": "c" * 64} for name, row in self.rows.items() if name != "optional_fixture"}
+        # selection_proof() leaves it out without a word.
+        self.assertNotIn("optional_fixture", published.selection_proof(indexes, fresh)[self.index["index_sha256"]])
+        with self.assertRaisesRegex(ValueError, r"did not make 1 products .*\['optional_fixture'\]; seal again"):
+            published.check_archive_is_current(indexes, fresh)
+        published.check_archive_is_current(indexes, fresh, ["optional_fixture"])
+        for wrong in ("native_item_templates", "no_such_product"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "still made or are not in the archive"):
+                published.check_archive_is_current(indexes, fresh, ["optional_fixture", wrong])
+
     def with_changed(self, payloads, *, base=True):
         """The seed of a base archive and one with only `payloads`; its receipt."""
         entries = {}

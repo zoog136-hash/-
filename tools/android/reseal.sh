@@ -22,7 +22,7 @@
 #   tools/android/reseal.sh --godot <godot> --seed-dir <dir> --release-tag startup-523.N \
 #       --selection <source key>=<dir> --selection <source key>=<dir> --out <dir> \
 #       --apk-code <N> --candidate-code <N> [--addon-name aN --addon-report <addon_pack_report.json>] \
-#       [--allow-older-seed]
+#       [--retired NAME] [--allow-older-seed]
 #
 # --addon-name and --addon-report name the add-on that carries the archive, so
 # the loading screen can say which file to install while it is missing. Without
@@ -35,6 +35,8 @@
 #
 # An archive baked before this commit is refused, with the names of what it
 # lacks: phones would compute those products themselves at the first start.
+# A build that did not make a product the archive holds is refused too: seal
+# again, or name a product this commit no longer makes with --retired NAME.
 # --allow-older-seed seals it anyway.
 #
 # --seed-dir holds the published archive: source523_seed.json and zips/*.zip.
@@ -62,7 +64,8 @@ while [[ $# -gt 0 ]]; do
     --candidate-code) CANDIDATE_CODE=$2; shift 2 ;;
     --addon-name) ADDON_NAME=$2; shift 2 ;;
     --addon-report) ADDON_REPORT=$2; shift 2 ;;
-    --allow-older-seed) OLDER=(--allow-older-seed); shift ;;
+    --allow-older-seed) OLDER+=(--allow-older-seed); shift ;;
+    --retired) OLDER+=(--retired "$2"); shift 2 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
@@ -176,6 +179,8 @@ python3 - "$OUT/res/status.json" <<'PY'
 import json, sys
 status = json.load(open(sys.argv[1]))
 if status["status"] != "included": sys.exit(f"not sealed: {status.get('reason')}")
+for source, row in status["selections"].items():
+    print(f"{source[:8]}: {row['entries']} products proved, left out {len(row['left_out'])} {row['left_out']}")
 PY
 log "published_startup done"
 

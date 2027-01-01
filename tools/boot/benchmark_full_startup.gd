@@ -151,6 +151,7 @@ func _run() -> void:
 				hud.call("_close_workspace")
 				await process_frame
 				opened.append(section)
+		_check(stored_icon_scene_packs(),"prepared_icon_scene_packs")
 		phases.build_window_bakes_us=Time.get_ticks_usec()-windows_begin
 		_check(opened.size()==PREPARED_WINDOWS.size(),"prepared_feature_windows")
 		# The boot loading indicator reads only its small scope and never the
@@ -211,6 +212,22 @@ func _run() -> void:
 		_check(store_bag_index(bag_index), "prepared_bag_substitute_index")
 		phases.build_bag_substitute_index_us = Time.get_ticks_usec() - bag_begin
 	_write()
+
+## Opens the packs of the moving icons, which the game opens at the first such
+## icon on the screen. True when each one is stored, or none is selected. One
+## seal of 2027-01-01 lacked the 10.7 MB pack for a reason not found; the same
+## build had it the next time.
+static func stored_icon_scene_packs() -> bool:
+	var assets := load("res://scripts/ui/source523_image_assets.gd") as Script
+	var packs := load("res://scripts/ui/original_ui/source_pack.gd") as Script
+	if assets == null or packs == null: return false
+	assets._ensure_original_ui_selection()
+	var status: Dictionary = assets.original_ui_selection_status()
+	if not status.selected: return true
+	if not status.registered or not str(status.error).is_empty(): return false
+	for manifest_sha: String in assets.ORIGINAL_UI_ICONS.packs_by_manifest:
+		if not packs.BAKE.present(packs.bake_name_for(manifest_sha), packs.bake_key_for(manifest_sha)): return false
+	return not assets.ORIGINAL_UI_ICONS.packs_by_manifest.is_empty()
 
 ## Leaves the current index in the bake store; true only when it is there.
 static func store_bag_index(index: Script) -> bool:
