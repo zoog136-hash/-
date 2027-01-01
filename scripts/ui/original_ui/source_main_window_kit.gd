@@ -324,6 +324,21 @@ func bind_lazy_project(root: Node2D, out: Dictionary, suffix: String, spec: Dict
 		binding["source_node_offsets"]=child.scope
 		binding["bindings"]=child.bindings
 		entry.erase("lazy")
+		entry["was_lazy"]=lazy
+		return true
+	return false
+
+## Takes a page shown by bind_lazy_project out of the window again.
+func drop_lazy_project(root: Node2D, out: Dictionary, suffix: String) -> bool:
+	for key: String in out:
+		if not key.ends_with("/"+suffix):continue
+		var entry: Dictionary=out[key]
+		var located: Dictionary=_locate(root,out,suffix)
+		if not entry.has("was_lazy") or not located.get("ok",false) or not located.player.unmount_deferred_project(located.offset).get("ok",false):return false
+		for inner: String in out.keys():
+			if inner.begins_with(key+"/"):out.erase(inner)
+		entry["lazy"]=entry.was_lazy
+		entry.erase("was_lazy")
 		return true
 	return false
 
