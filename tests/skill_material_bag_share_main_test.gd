@@ -4,7 +4,9 @@ extends SceneTree
 ## twice and each check and the save compared all of them again. Actual Main
 ## with the original pack: the untouched entries stay the live ones, the file is
 ## the one the whole-bag copy wrote, a refused write gives nothing up, and an
-## edit nobody announced is still found.
+## edit nobody announced is still found. AUTO's questions between two casts read
+## the bag once, and every change of it or of a lock gives the answer of a full
+## reading at once.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -153,3 +155,67 @@ func play() -> void:
 		world.mp = 1000
 		if not check(world.original_skills.spend(skill), "paid again"): break
 	check(not world.item_instances.has(stone) and not saved().item_instances.has(stone) and saved().item_instances.size() == entries.size() - 1, "the last unit takes the stack with it")
+	remembered()
+
+## The kept answer, a full reading of the bag and the reason wanted.
+func answers(label: String, payable: bool, scans: int = 1, words: String = "") -> void:
+	var skills: Object = world.original_skills
+	var before: int = skills.material_scans
+	var kept: String = ""
+	for i: int in 50: kept = skills.cost_reason(skill)
+	var read: int = skills.material_scans - before
+	var plan: Dictionary = skills.material_plan(skill)
+	skills.material_answers_kept = false
+	var full: Dictionary = skills.material_plan(skill)
+	var asked: String = skills.cost_reason(skill)
+	skills.material_answers_kept = true
+	check(kept == asked and plan == full and kept.is_empty() == payable and (words.is_empty() or kept.contains(words)), "%s: %s / %s" % [label, kept, asked])
+	check(read <= scans, "%s: %d readings for 50 questions" % [label, read])
+
+func remembered() -> void:
+	world.mp = 1000
+	world.hp = 1000
+	var skills: Object = world.original_skills
+	var item: String = str(skill.items.keys()[0])
+	var locks: Dictionary = world.ui_preferences.get_or_add("item_locks", {})
+	answers("no material", false)
+	answers("still none", false, 0)
+	# Edited in place, as a pickup and a payment do it, with nothing announced.
+	world.inventory[item] = 1
+	answers("one picked up", true)
+	locks[item] = true
+	answers("locked", false, 1, "아이템이 잠겨있어")
+	locks[item] = false
+	answers("unlocked", true)
+	check(skills.spend(skill) and int(world.inventory.get(item, 0)) == 0, "the last one is paid")
+	answers("the last one is gone", false)
+	world.inventory.erase(item)
+	check(INV.commit(world, [{"item_class_id":MATERIAL, "amount":2, "bless_raw":1, "enchant":0}], {"kind":"skill_material_share"}), "an original stack is picked up")
+	answers("an original stack", true)
+	var uid: String = uid_of(MATERIAL)
+	var lock: String = str(world.item_instances[uid].name) + "@@@" + uid
+	locks[lock] = true
+	answers("the original stack is locked", false, 1, "아이템이 잠겨있어")
+	locks.erase(lock)
+	answers("the original stack is free", true)
+	# A remembered yes pays nothing by itself: the stack is proven at the payment.
+	var units: Variant = world.item_instances[uid][STACK.QUANTITY]
+	world.item_instances[uid][STACK.QUANTITY] = 99
+	var mp: int = world.mp
+	check(skills.cost_reason(skill).is_empty() and not skills.spend(skill) and world.mp == mp, "a forged stack is not paid with")
+	world.item_instances[uid][STACK.QUANTITY] = units
+	world.mark_ownership_changed()
+	for left: int in [1, 0]:
+		check(skills.spend(skill) and held(uid) == left, "paid down to %d" % left)
+		answers("%d left" % left, left > 0)
+	# Another amount of the same material is another question.
+	world.inventory[item] = 3
+	var more: Dictionary = skill.duplicate(true)
+	more.items[item] = 4
+	check(skills.cost_reason(skill).is_empty() and not skills.cost_reason(more).is_empty(), "three pay one but not four")
+	more.items[item] = 3
+	check(skills.cost_reason(more).is_empty(), "three pay three")
+	# Another bag object (a load, a character change).
+	world.inventory = world.inventory.duplicate()
+	world.inventory.erase(item)
+	answers("another bag", false)
