@@ -570,7 +570,11 @@ var _building: bool = false
 func _stage(quantity_only: bool=false) -> Dictionary:
 	# Another action (tab, recipe, count) during 제작 중 ends it first: the
 	# result is already saved and the rebuild would drop the playing bar.
-	if progress_active():_end_progress()
+	if progress_active():
+		# The deferred bag refresh inside is a stage of its own.
+		var keeps: bool=_keeps_place
+		_end_progress()
+		_keeps_place=keeps
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	var world: Node=_world.get_ref() if _world!=null else null

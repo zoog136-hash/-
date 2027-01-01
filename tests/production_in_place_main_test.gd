@@ -190,3 +190,27 @@ func scrolled_away(id: String) -> void:
 	x._scrolls.items.y=far;x._item_content.position.y=far;x._sync_item_rows()
 	controller.close_production_window();controller.try_open_production_window(w)
 	ck(x.selected()!=id or seen.call(),"opening the window shows it")
+	# A recipe chosen right after a stage that kept the place is shown: after a
+	# bag change, an amount, a star, and with the materials gone.
+	var away: Callable=func(from: String) -> void:
+		var at: int=x._item_ids.find(from)
+		var y: float=-row*float(at+30 if at+50<x._item_ids.size() else at-30)
+		x._scrolls.items.y=y;x._item_content.position.y=y;x._sync_item_rows()
+	for change: String in ["refresh","amount","star","empty bag"]:
+		x.select_recipe(id);away.call(id)
+		match change:
+			"refresh":x.refresh()
+			"amount":x._add_count(1)
+			"star":x._toggle_favorite(starred);x._toggle_favorite(starred)
+			"empty bag":w.inventory={};w.item_instances={};w._sync_item_instances();x.refresh()
+		ck(not seen.call() and not x._keeps_place,change+": kept its place, and only that stage")
+		x.select_recipe(id);ck(seen.call(),change+": then choosing the recipe shows it")
+	# An amount pressed during 제작 중 ends it first (its own refresh included).
+	SUPPLY.commit(w,all,{"kind":"qa_shop"});w._sync_item_instances();x.refresh()
+	x._craft_confirmed(1,id,1)
+	if ck(x.progress_active(),"제작 중"):
+		x.refresh();away.call(id)
+		var kept_y: float=x._scrolls.items.y
+		x._add_count(1)
+		ck(not x.progress_active() and x._scrolls.items.y==kept_y and x._item_content.position.y==kept_y,"an amount during 제작 중 leaves the list: %s -> %s" % [kept_y,x._scrolls.items.y])
+		x.select_recipe(id);ck(seen.call(),"and choosing the recipe then shows it")
