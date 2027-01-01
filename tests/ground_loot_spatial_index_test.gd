@@ -16,7 +16,9 @@ class TestWorld extends Node:
 	func _is_walkable_world(point: Vector2) -> bool:
 		walkability_checks += 1
 		return walkable and point.is_finite() and point != blocked
-	func _has_line_of_sight_world(_from: Vector2, _to: Vector2) -> bool: return true
+	var wall_x: float = INF
+	var blind: bool = false
+	func _has_line_of_sight_world(from: Vector2, to: Vector2) -> bool: return not blind and (from.x < wall_x) == (to.x < wall_x)
 	func _world_to_cell(point: Vector2) -> Vector2i: return Vector2i(point)
 	func _nearest_walkable_cell(cell: Vector2i) -> Vector2i: return cell
 	func _cell_to_world(cell: Vector2i) -> Vector2: return Vector2(cell)
@@ -94,6 +96,20 @@ func run() -> void:
 			if other.map_id=="a" and manager._position(other).distance_squared_to(p)<36*36: overlaps+=1
 		check(overlaps==1,"burst drop keeps the original 36px separation")
 	check(world.walkability_checks < 50, "repeated origin skips proven occupied prefix")
+	# A boss with many drops dies beside a wall: all of them lie on its side.
+	var corpse := Vector2(-3000,-3000)
+	world.wall_x = corpse.x + 20.0
+	for _index: int in range(20):
+		var view: Button = manager.spawn("물약",corpse)
+		check(view != null and manager._position(manager.records[view.get_meta("id")]).x < world.wall_x,"a drop beside a wall lies on the corpse's side")
+	# In a hole nothing around is in sight: the nearest free place as before.
+	corpse = Vector2(-5000,-5000)
+	world.blind = true
+	for _index: int in range(4):
+		var view: Button = manager.spawn("물약",corpse)
+		check(view != null and manager._position(manager.records[view.get_meta("id")]).distance_to(corpse) < 39.0,"without a place in sight a drop still lies near")
+	world.blind = false
+	world.wall_x = INF
 	var first: Button = dropped[0]
 	var id: String = str(first.get_meta("id"))
 	var position_value: Vector2 = manager._position(manager.records[id])

@@ -13,6 +13,7 @@ const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const DEATH_STATS = preload("res://scripts/progression/stat_effects523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const ALBINO_LAB = preload("res://scripts/dungeons/albino_lab523.gd")
+const SUMMONED_BOSS = preload("res://scripts/dungeons/summoned_boss523.gd")
 const DUNGEON_BOSS = preload("res://scripts/monsters/dungeon_boss_rules523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
@@ -837,6 +838,11 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 	if not monster.has_meta("ai_user_killing_blow"): return false
 	var id: String = str(monster.get_meta("ai_user_killing_blow"))
 	monster.remove_meta("ai_user_killing_blow")
+	# The player paid an item for this boss: whoever ends it, the kill and its
+	# drops are the player's (user decision 2027-01-01).
+	if SUMMONED_BOSS.called(world.get("field_population"), monster):
+		monster.ai_user_foe = null
+		return false
 	monster.set_meta("rewarded_life_id", monster.life_id)
 	monster.ai_user_foe = null
 	var npc_alignment: int = int(monster.source_m_original.get("Alignment", 0)) if monster.source_m_original is Dictionary else 0

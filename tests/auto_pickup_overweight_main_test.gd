@@ -127,6 +127,7 @@ func _overweight(world: TwilightWorld) -> bool:
 	loot.request_nearby()
 	check(str(world.hud.message_label.text).contains("무게") and world.ground_loot.records.has(id), "the pickup button still tries it and shows the refusal")
 	loot.cancel()
+	_button_goes_on(world, light, id, origin)
 	# Room again: AUTO comes back for it.
 	world.player.auto_enabled = true
 	@warning_ignore("integer_division")
@@ -143,7 +144,79 @@ func _overweight(world: TwilightWorld) -> bool:
 	loot.map_changed()
 	check(loot.too_heavy.is_empty(), "a map change forgets the refusals")
 	_said_once(world, light, origin)
+	_blessing_named(world, light, origin, original)
+	_beside_a_wall(world, light)
 	return original
+
+## The pickup button with the heavy drop nearest: the others are collected, the
+## heavy one stays, and a press that finds nothing else says why.
+func _button_goes_on(world: TwilightWorld, light: Dictionary, heavy_id: String, at: Vector2) -> void:
+	var loot: TwilightLootPickupController = world.loot_pickup
+	var index: Dictionary = world.item_weight_index
+	# The light drop fits three times.
+	var short: int = 3 * world.carried_weight.unit(str(light.item_name), index) - world._pickup_weight_room()
+	world.inventory["무게 시험 짐"] = int(world.inventory["무게 시험 짐"]) - ceili(maxf(0.0, short) / world.carried_weight.unit("무게 시험 짐", index))
+	if not check(world._pickup_weight_room() < world.carried_weight.unit(str(world.ground_loot.records[heavy_id].item_name), index), "the heavy drop still does not fit"): return
+	for remembered: bool in [false, true]:
+		# The first time nobody has tried the heavy drop yet.
+		if not remembered: loot.too_heavy.clear()
+		var near: Array[String] = []
+		for step: int in [1, 2] if not remembered else [1]: near.append(_drop(world, light, at + Vector2(38 * step, 0)))
+		loot.tick(REFUSED_WAIT)
+		loot.request_nearby()
+		for step: int in 100:
+			if loot.mode != "manual": break
+			world.player.global_position = loot._destination(loot.target_id)
+			loot.tick(0.1)
+		check(near.all(func(id: String) -> bool: return not world.ground_loot.records.has(id)) and world.ground_loot.records.has(heavy_id), "the button collects what can be carried past the heavy drop (remembered %s)" % remembered)
+		world.player.global_position = at
+	loot.tick(REFUSED_WAIT)
+	world.hud.message_label.text = ""
+	loot.request_nearby()
+	check(str(world.hud.message_label.text).contains("무게") and loot.mode == "idle", "only the heavy drop left: the button says so")
+
+## A blessed or cursed item is named as the bag names it.
+func _blessing_named(world: TwilightWorld, light: Dictionary, at: Vector2, original: bool) -> void:
+	for row: Array in [["blessed", " · 축복", "축복받은 "], ["cursed", " · 저주", "저주받은 "]]:
+		var plain: String = "축복 시험 주문서"
+		var record: Dictionary = {"name":plain + row[1], "source_display_name":plain, "grade":"일반", "slot":"consumable", "bless_state":row[0]}
+		world._clear_drops()
+		world._event_log_lines.clear()
+		var kept: Variant = world.source_ground_acquisitions
+		world.source_ground_acquisitions = Allow.new()
+		var view: Button = world._spawn_ground_drop(record.name, at, 1, "", {"item_record":record})
+		if check(view != null, "a %s item on the floor" % row[0]):
+			view.set("visible_since", Time.get_ticks_msec() - 900)
+			world.loot_pickup.cancel()
+			world.player.auto_enabled = false
+			world.player.global_position = at
+			world.loot_pickup.tick(REFUSED_WAIT)
+			world.loot_pickup.request_nearby()
+			check(world.ground_loot.records.is_empty() and world._event_log_lines.any(func(line: String) -> bool: return line.begins_with(row[2] + plain)), "picked up as '%s': %s" % [row[2] + plain, world._event_log_lines])
+		world.source_ground_acquisitions = kept
+		if not original: continue
+		# 무기 마법 주문서, whose three kinds have one original name.
+		var scroll: Dictionary = D.variant_item(D.definition_id("137").get("native_record", {}), 2 if row[0] == "blessed" else 3)
+		var shown: String = str(world.ground_loot._source_ground_request(scroll).display_name)
+		check(shown == row[2] + "무기 마법 주문서", "floor name: " + shown)
+		check(str(world.ground_loot._source_ground_request(D.variant_item(D.definition_id("137").native_record, 1)).display_name) == "무기 마법 주문서", "the plain one keeps its name")
+	world._clear_drops()
+
+class Allow extends RefCounted:
+	var _busy: bool = false
+	func collect(_world: Node, _view: Button, _pending: Dictionary) -> Dictionary: return {"handled":false}
+
+## A monster dead beside a wall leaves its drops where it can see them.
+func _beside_a_wall(world: TwilightWorld, light: Dictionary) -> void:
+	world._clear_drops()
+	for y: int in 12: world.astar.set_point_solid(Vector2i(7, y), y != 0)
+	var corpse: Vector2 = world._cell_to_world(Vector2i(6, 6)) + Vector2(world.tile_size * 0.4, 0)
+	var behind: int = 0
+	for index: int in 12:
+		var id: String = _drop(world, light, corpse)
+		if not id.is_empty() and not world._has_line_of_sight_world(corpse, world.loot_pickup._destination(id)): behind += 1
+	check(behind == 0, "12 drops beside a wall: %d lie behind it" % behind)
+	world._clear_drops()
 
 ## Refuses every drop for `reason`.
 class Refuse extends RefCounted:
