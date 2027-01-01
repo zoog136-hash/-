@@ -40,6 +40,8 @@ const HP_MIN_KEY="control/ListView_AutoControl/Panel_Hp_Minimum"
 const MP_MIN_KEY="control/ListView_AutoControl/Panel_Mp"
 const MP_BUFF_KEY="control/ListView_AutoControl/Panel_Mp_Skill"
 const SAFE_ZONE_KEY="control/ListView_AutoControl/Panel_4"
+## 오프라인 보상, in the place of the original's 파티 참여 신청 수신 (no party here).
+const OFFLINE_REWARD_KEY="control/ListView_AutoControl/Panel_10"
 const DRAG_LOCK_KEY="control/ListView_AutoControl/Panel_Drag"
 ## 조작 > 자동 획득 (loot_pickup_rules).
 const LOOT_BUTTON_KEY="control/ListView_AutoGet/Panel_1"
@@ -81,7 +83,7 @@ const LOOT_WEIGHTS={"50%":49,"80%":82,"off":0}
 ## AUTO always collected every kind of item, at any weight, took the nearest
 ## monster first (also one an AI user fights), drank by the slider in PvP too, and a quick slot page always turned with a swipe.
 const UNTOUCHED={
-	AGGRESSIVE_FIRST_KEY:"off",MANNER_KEY:"off",PVP_POTION_KEY:"off",DRAG_LOCK_KEY:"off",WARN_ATTACK_KEY:"off",
+	AGGRESSIVE_FIRST_KEY:"off",MANNER_KEY:"off",PVP_POTION_KEY:"off",DRAG_LOCK_KEY:"off",OFFLINE_REWARD_KEY:"on",WARN_ATTACK_KEY:"off",
 	LOOT_WEIGHT_KEY:"off",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/1":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/2":"on",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/3":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/4":"on",

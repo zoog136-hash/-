@@ -65,7 +65,6 @@ const ALIASES: Dictionary={
 	"control/ListView_AutoControl/Panel_7":"game/ListView/Panel_Priority",
 	"control/ListView_AutoControl/Panel_11":"game/ListView/Panel_Maintain",
 	"control/ListView_AutoControl/Panel_9":"game/ListView/Panel_Invite",
-	"control/ListView_AutoControl/Panel_10":"game/ListView/Panel_Request",
 }
 ## Original choice names stored as one value ("on" / "off" for the switches).
 const VALUE_NAMES: Dictionary={"Active":"on","Inactive":"off","Refusal":"Reject"}
@@ -100,7 +99,8 @@ const UNSUPPORTED: Dictionary={
 	"output/ListView_1/Panel_CharacterInfo":"on","output/ListView_1/Panel_MyCharacter":"off","output/ListView_1/Panel_NpcWordBalloon":"off","output/ListView_1/Panel_Dialogue":"off",
 	"output/ListView_2/Panel_Exp":"off","output/ListView_2/Panel_Adena":"off","output/ListView_2/Panel_Kill":"off","output/ListView_2/Panel_Einhasad":"off",
 	# No other player invites, asks to join, trades or shares a party here
-	# (control Panel_9 / Panel_10 are ALIASES of the two party rows). The rows
+	# (control Panel_9 is an ALIAS of the first party row; the second one's place
+	# holds this game's 오프라인 보상, _offline_row). The rows
 	# without an Off choice keep the authored one.
 	"game/ListView/Panel_Invite":"Reject","game/ListView/Panel_Request":"Reject",
 	"control/ListView_Exchange/Panel_1":"off","control/ListView_Exchange/Panel_2":"All",
@@ -461,7 +461,26 @@ func _hunt_spec(spec: Dictionary, p: String) -> void:
 		spec[at+"Text_Volume"]={"role":"source_text","text":"%d%%" % percent}
 		spec[at+"Label_Amount"]={"role":"source_text","text":"%d/%d" % [ceili(float(maximum)*float(percent)/100.0),maximum]}
 		spec[at+"Img_Disabled"]={"visible":row_value(key,_control(key).get("default","on"))=="off"}
+	_offline_row(spec,p+"ListView_AutoControl/Panel_10/")
 	for other: String in ["Panel_PotionPvp","Panel_Mp_Skill","Panel_ItemAutoChange"]:spec[p+"ListView_AutoControl/"+other+"/Img_Disabled"]={"visible":false}
+
+## 오프라인 보상 (scripts/offline): On / Off on the 친 구 / 거 부 buttons of the
+## second party row, and 받기 on its first while a reward waits.
+func _offline_row(spec: Dictionary, at: String) -> void:
+	var on: bool=Prefs.enabled(Prefs.OFFLINE_REWARD_KEY,true)
+	var owner: Object=world()
+	var waiting: bool=owner!=null and owner.get("offline_reward")!=null and not owner.offline_reward.pending.is_empty()
+	spec[at+"Label"]={"role":"source_text","text":"오프라인 보상" if not waiting else "오프라인 보상 · 받을 보상 있음"}
+	spec[at+"Img_Disabled"]={"visible":false}
+	spec[at+"Btn_All_On"]={"visible":waiting,"title":"받기","activate":Callable(self,"_offline_reward_requested")}
+	spec[at+"Btn_All_Off"]={"visible":false}
+	for entry: Array in [["Btn_Friend","On","on",on],["Btn_Refusal","Off","off",not on]]:
+		for state: String in ["_On","_Off"]:
+			spec[at+str(entry[0])+state]={"visible":bool(entry[3])==(state=="_On"),"title":str(entry[1]),"activate":Callable(self,"choose").bind(Prefs.OFFLINE_REWARD_KEY,str(entry[2]))}
+
+func _offline_reward_requested() -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	return {"ok":world().offline_reward.open_window()}
 
 func _hunt_list() -> String:
 	for entry: Array in HUNT_PAGES:
