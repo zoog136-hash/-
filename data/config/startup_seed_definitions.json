@@ -225,6 +225,12 @@
     "AutoScheduleLandTeleport",
     "TeleportEffect"
    ]
+  },
+  {
+   "report": "523.2576 start with the cooked actors on: table_effect_sprites523.gd reads the awakened card skills' pictures (BuffCardSkillAwakenValue)",
+   "tables": [
+    "BuffCardSkillAwakenValue"
+   ]
   }
  ],
  "relations": [

@@ -50,7 +50,9 @@ const REPORTED_TABLES: Array[String] = [
 	"ClanRaidClass", "ClanBossRaidView", "ClanRaidRankReward", "ClanRaidRankGrade", "ClanRaidRankGradeReward",
 	"NagvasArtifact", "NagvasConstant",
 	# not from a report: pvp_message_source523.gd (PVP message emoticons, 조롱 prices)
-	"PVPBook", "SpriteAnimation", "SpriteAnimationAsset"]
+	"PVPBook", "SpriteAnimation", "SpriteAnimationAsset",
+	# 523.2576 start with the cooked actors on: table_effect_sprites523.gd
+	"BuffCardSkillAwakenValue"]
 const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"], ["NpcSpecialResistance", "NpcClassID"],
 	# not from a report: required_buff523.gd given_by reads it at a tap on a town NPC
 	["NpcAttribute", "Value"]]
