@@ -895,6 +895,9 @@ func schedule_buy(entry: Dictionary, quantity: int) -> Dictionary:
 		var order: Dictionary = shop.state.orders.get(str(bought.get("order_id","")),{})
 		schedule_report.purchase(_now(),schedule_report_place(),order,id)
 	if world.get("hud") != null: world.hud.append_log(str(bought.get("reason","")))
+	# The store window's publish: fold the bought units onto their stack. Left
+	# apart, the next AUTO check counts them as a slot and goes home "full".
+	if bought.get("delivered",false) and world.has_method("publish_bag_change_hud"): world.publish_bag_change_hud("schedule_buy")
 	return {"ok":true,"quantity":lots*bundle,"lots":lots}
 
 func schedule_hp_at_or_below(percent: int) -> bool:
