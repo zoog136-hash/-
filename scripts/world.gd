@@ -1589,6 +1589,10 @@ func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	if _worn_hold_depth == 0: return _checked_worn_stat_row(slot, worn)
 	var held: Variant = _worn_held.get(slot)
 	if held is Array and is_same(held[0], worn): return held[1]
+	if not _worn_held.has(KEPT_WORN):
+		_hold_kept_worn()
+		held = _worn_held.get(slot)
+		if held is Array and is_same(held[0], worn): return held[1]
 	var row: Dictionary = _checked_worn_stat_row(slot, worn)
 	_worn_held[slot] = [worn, row]
 	return row
@@ -1614,6 +1618,77 @@ func _worn_hold_end(impact: bool = false) -> void:
 	_worn_hold_depth = maxi(0, _worn_hold_depth - 1)
 	if impact: _stat_keep_depth = maxi(0, _stat_keep_depth - 1)
 	if _worn_hold_depth == 0: _worn_held.clear()
+
+## The checked rows also stay from one hit to the next. Each hit compared every
+## worn item with its inputs again, slot by slot, though nobody changes gear
+## between two arrows. Every change of the worn items is announced
+## (_invalidate_equipment_static), and every change of the physical ones counts
+## (ownership_revision): while neither happened, nothing is compared. After a
+## change of the bag alone (an arrow, a potion, a pickup) the worn entries and
+## their physical entries are compared with the contents the rows were checked
+## on; after any other, every slot is checked again as before.
+const KEPT_WORN: String = "kept_worn"
+## Test switch: false checks every slot in each hit.
+var worn_kept_between_hits: bool = true
+var _kept_worn: Dictionary = {}
+var kept_worn_checks: int = 0
+
+func _hold_kept_worn() -> void:
+	if equipment_records_dirty: return
+	_worn_held[KEPT_WORN] = true
+	if not worn_kept_between_hits: return
+	if not _kept_worn_is_current(): _keep_worn()
+	_worn_held.merge(_kept_worn.held)
+
+func _kept_worn_basis() -> Array:
+	return [_equipment_changes, CURRENT523_DEFINITION_ROWS.cache_generation(), patch523_equipment.digest]
+
+func _kept_worn_is_current() -> bool:
+	if _kept_worn.is_empty() or _kept_worn.basis != _kept_worn_basis() or not is_same(_kept_worn.source, equipped_items): return false
+	if not is_same(_kept_worn.policy, PATCH523_ENHANCE.policy()) or not is_same(_kept_worn.extra, equipment_extra_records_cache): return false
+	if _kept_worn.held.has("worn_sums") and not is_same(_kept_worn.held.worn_sums, _worn_sums): return false
+	# An item without a supplier tag reads the registered catalog row: always compared.
+	for row: Array in _kept_worn.catalog:
+		if _catalog_item_from_source_id(row[0]) != row[1]: return false
+	if _kept_worn.ownership == ownership_revision: return true
+	if _kept_worn.equipped != equipped_items: return false
+	var owned: Array = []
+	for uid: String in _kept_worn.ids: owned.append(item_instances.get(uid))
+	if _kept_worn.owned != owned: return false
+	_kept_worn.ownership = ownership_revision
+	return true
+
+func _keep_worn() -> void:
+	kept_worn_checks += 1
+	# Copied before the slots are checked. An entry's nested lists are only ever
+	# replaced (_checked_worn_stat_row); a record is kept only when it is locked.
+	var equipped: Dictionary = {}
+	var ids: Array[String] = []
+	var owned: Array = []
+	for slot: Variant in equipped_items:
+		var entry: Variant = equipped_items[slot]
+		equipped[slot] = (entry as Dictionary).duplicate(false) if entry is Dictionary else entry
+		if not entry is Dictionary or str(entry.get("instance_id", "")).is_empty(): continue
+		ids.append(str(entry.instance_id))
+		var physical: Variant = item_instances.get(ids[-1])
+		owned.append((physical as Dictionary).duplicate(false) if physical is Dictionary else physical)
+	var held: Dictionary = {}
+	var catalog: Array = []
+	var rows: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		if not worn is Dictionary or (worn as Dictionary).is_empty():
+			rows.append(null)
+			continue
+		_checked_worn_stat_row(slot, worn)
+		var checked: Variant = _worn_checked_rows.get(slot)
+		if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot)) and checked[1].locked): continue
+		held[slot] = [worn, checked[1].value]
+		rows.append(checked[1])
+		if str(worn.get("source", "")).is_empty(): catalog.append([str(worn.get("sourceId", "")), checked[1].current])
+	if worn_sums_enabled and rows.size() == EQUIPMENT_SLOT_ORDER.size(): held["worn_sums"] = _worn_sums_of(rows)
+	_kept_worn = {"basis":_kept_worn_basis(), "policy":PATCH523_ENHANCE.policy(), "extra":equipment_extra_records_cache, "source":equipped_items, "ownership":ownership_revision,
+		"equipped":equipped, "ids":ids, "owned":owned, "catalog":catalog, "held":held}
 
 ## slot -> [worn entry, its row in _worn_stat_rows] of the last full check, for
 ## values derived from exactly that content (_native_enchantment_for_stats).
@@ -1733,12 +1808,13 @@ var worn_sums_enabled: bool = true
 func _kept_worn_sums() -> Dictionary:
 	if not worn_sums_enabled or equipment_records_dirty: return {}
 	if _stat_memo_depth > 0:
-		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _held_worn_sums() if impact_shares() else _current_worn_sums()
+		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _held_worn_sums() if impact_shares() or (_worn_hold_depth > 0 and worn_kept_between_hits) else _current_worn_sums()
 		return _stat_memo["worn_sums"]
 	if _worn_hold_depth == 0: return {}
 	return _held_worn_sums()
 
 func _held_worn_sums() -> Dictionary:
+	if not _worn_held.has(KEPT_WORN): _hold_kept_worn()
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
@@ -1794,6 +1870,9 @@ func _current_worn_sums() -> Dictionary:
 		var checked: Variant = _worn_checked_rows.get(slot)
 		if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return {}
 		rows.append(checked[1])
+	return _worn_sums_of(rows)
+
+func _worn_sums_of(rows: Array) -> Dictionary:
 	# Stones of slots 2 and 3 and the weapon-type row: a new list on each rebuild.
 	rows.append(equipment_extra_records_cache)
 	var policy: Dictionary = PATCH523_ENHANCE.policy()
@@ -8179,6 +8258,7 @@ func _sync_item_instance_walk(only: Variant) -> void:
 			var pinned: Dictionary=physical.get("record",_find_catalog_item_record(name_value))
 			var prepared: Dictionary=PATCH523_ENHANCE.prepare(patch523_equipment,pinned,patch523_equipment.bless_code(physical))
 			if prepared!=pinned:
+				mark_ownership_changed()
 				physical["record"]=prepared
 				_instance_walk_edits += 1
 

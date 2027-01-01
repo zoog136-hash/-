@@ -89,21 +89,27 @@ func behavior() -> void:
 		for kind: String in ["melee", "ranged", "magic"]:
 			for seed_value: int in range(1, 5):
 				var results: Array = []
-				for kept: bool in [false, true]:
+				# The last one also keeps the checked rows from hit to hit
+				# (_kept_worn): there, as in the game, the change is counted.
+				for run: String in ["anew", "sums kept", "rows kept too"]:
 					restore(seed_value)
 					world.item_invoke523.state.rolled = {}
-					world.worn_sums_enabled = kept
+					world.worn_sums_enabled = run != "anew"
+					world.worn_kept_between_hits = run == "rows kept too"
 					world.max_hp = 9000000; world.hp = 9000000
 					world.hud.log_history.clear()
 					target.armor_class = 10
 					if kind != "magic": world._resolve_normal_attack(target, kind)
 					world._on_player_hit(target, 400, kind)
 					changes[name].call()
+					if world.worn_kept_between_hits: world.mark_ownership_changed()
 					if kind != "magic" and not world.equipped_items.get("weapon", {}).is_empty(): world._resolve_normal_attack(target, kind)
 					world._on_player_hit(target, 400, kind)
 					results.append([world.rng.state, target.hp, world.hp, world.mp, world.hud.log_history.duplicate()])
 				world.worn_sums_enabled = true
+				world.worn_kept_between_hits = true
 				ck(var_to_bytes(results[0]) == var_to_bytes(results[1]), "%s, %s, seed %d: same rolls and results\n%s" % [name, kind, seed_value, results])
+				ck(var_to_bytes(results[0]) == var_to_bytes(results[2]), "%s, %s, seed %d: and with the rows kept between hits\n%s" % [name, kind, seed_value, results])
 	# The point of it: unchanged gear is added up once.
 	restore(1)
 	world.item_invoke523.state.rolled = {}
@@ -128,8 +134,72 @@ func behavior() -> void:
 	world._stat_memo_end()
 	world.item_invoke523.state.rolled = {}
 	ck(world._kept_worn_sums().is_empty() and world.worn_lists().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
+	kept_between_hits(changes)
 	await alignment_stage()
 	target.queue_free()
+
+func hit_both_ways() -> void:
+	world.max_hp = 9000000; world.hp = 9000000
+	world._resolve_normal_attack(target, "melee")
+	world._on_player_hit(target, 1, "melee")
+
+## Between two hits nothing is compared while nobody changed gear or bag; a
+## changed bag alone is compared once and keeps the rows; any change of a worn
+## item, or of anything a row is made from, checks the slots again.
+func kept_between_hits(changes: Dictionary) -> void:
+	restore(1)
+	world.item_invoke523.state.rolled = {}
+	hit_both_ways()
+	var made: int = world.kept_worn_checks
+	var held: Dictionary = world._kept_worn.held
+	ck(held.size() == world.EQUIPMENT_SLOT_ORDER.size() + 1 and held.has("worn_sums"), "every worn slot and the sums are kept: %s" % str(held.keys()))
+	for i: int in 5: hit_both_ways()
+	ck(world.kept_worn_checks == made and is_same(world._kept_worn.held, held) and world._worn_held.is_empty(), "five more hits check nothing again")
+	# The bag: an arrow shot, a potion, a pickup.
+	world.inventory = world.inventory.duplicate()
+	world.item_instances = world.item_instances.duplicate()
+	ck(world._kept_worn.ownership != world.ownership_revision, "a bag change is counted")
+	hit_both_ways()
+	ck(world.kept_worn_checks == made and world._kept_worn.ownership == world.ownership_revision, "the same worn items stay kept after it")
+	for name: String in ["one item enhanced", "blessed", "edited in place", "a nested list replaced", "taken off", "slots exchanged", "another name", "cursed in place"]:
+		restore(1)
+		hit_both_ways()
+		made = world.kept_worn_checks
+		changes[name].call()
+		world.mark_ownership_changed()
+		hit_both_ways()
+		ck(world.kept_worn_checks == made + 1, "%s: the slots are checked again, once" % name)
+	restore(1)
+	hit_both_ways()
+	made = world.kept_worn_checks
+	world._invalidate_equipment_static()
+	hit_both_ways()
+	ck(world.kept_worn_checks == made + 1, "an announced equipment change checks the slots again")
+	made = world.kept_worn_checks
+	world.equipped_items = world.equipped_items.duplicate(true)
+	hit_both_ways()
+	ck(world.kept_worn_checks == made + 1, "another table of worn items is never taken for the kept one")
+	world._worn_sums = {}
+	made = world.kept_worn_checks
+	hit_both_ways()
+	ck(world.kept_worn_checks == made + 1, "sums begun anew elsewhere are not mixed with the kept ones")
+	# An item whose record can still be edited is read in every hit.
+	restore(1)
+	var body: String = world.equipped_items.body.instance_id
+	world.item_instances[body].record = (world.item_instances[body].record as Dictionary).duplicate(true)
+	hit_both_ways()
+	ck(not world._kept_worn.held.has("body") and world._kept_worn.held.has("helmet") and not world._kept_worn.held.has("worn_sums"), "an unlocked record is not kept, nor a sum with it")
+	# The instance walk writes a newly prepared record: it counts as a change.
+	var source: String = (world.get_script() as GDScript).source_code
+	var at: int = source.find("physical[\"record\"]=prepared")
+	ck(source.is_empty() or (at > 0 and source.substr(at - 60, 60).contains("mark_ownership_changed()")), "a record prepared by the instance walk is counted")
+	world.worn_kept_between_hits = false
+	restore(1)
+	made = world.kept_worn_checks
+	hit_both_ways()
+	ck(world.kept_worn_checks == made, "switched off, every hit checks as before")
+	world.worn_kept_between_hits = true
+	restore(1)
 
 ## The alignment stage's armour (alignment_buff523) is no part of the kept sums:
 ## a stage crossed by a kill counts at once over unchanged gear, and gear changed
