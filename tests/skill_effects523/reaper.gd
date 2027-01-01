@@ -11,6 +11,7 @@ func run(suite) -> void:
 	leaving()
 	wraith()
 	old_shape()
+	genocide()
 
 func value(spell: int, name: String) -> float: return float(t.read_value(spell, name))
 func modifier(target, name: String) -> float: return t.skills.status.modifier(target, name)
@@ -118,3 +119,35 @@ func old_shape() -> void:
 	t.skills.import_state(JSON.parse_string(JSON.stringify(t.skills.export_state())))
 	t.check(t.world.active_skill_buffs.has(SHAPE) and is_equal_approx(t.world._active_skill_speed_multiplier(), speed), "its speed is the skill's own: %s, %s" % [t.world._active_skill_speed_multiplier(), speed])
 	t.world.active_skill_buffs.clear()
+
+## 제노사이드 62624 states no CastDelay: once per normal attack interval (user
+## decision 2027-01-01), whatever shortens the reuse of other skills.
+func genocide() -> void:
+	const NAME := "제노사이드"
+	t.arrange([NAME], "사이드", 80)
+	var world = t.world
+	var enemy = at(Vector2(40, 0))
+	t.check(int(t.SOURCE.row("SpellClass", 62624).CastDelay) == 0, "62624 has no reuse of its own")
+	var seen: Array = []
+	for haste: float in [0.0, 50.0]:
+		world.active_skill_buffs.clear()
+		world.active_skill_buffs["검증 가속"] = {"remaining":60.0, "skill_id":"test", "skill_stats":{"attackSpeed":haste, "castSpeed":haste}, "speed":1.0}
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0.0
+		world.inventory["영혼석"] = 100
+		t.check(t.cast(NAME, enemy), "cast: " + world.hud.message_label.text)
+		seen.append(world._normal_attack_interval())
+		t.check(is_equal_approx(t.reuse(NAME), seen[-1]) and int(world.inventory["영혼석"]) == 99, "one stone, again after a normal attack's %.2f s: %.2f" % [seen[-1], t.reuse(NAME)])
+		world.skill_global_cooldown = 0.0
+		t.check(not t.cast(NAME, enemy, true), "not sooner by hand either")
+	t.check(seen[1] < seen[0], "attack speed shortens it: %s" % [seen])
+	t.check(is_equal_approx(float(t.resolved(NAME).cooldown) * t.skills.reuse_factor(t.resolved(NAME)), seen[1]), "the windows show the same")
+	world.active_skill_buffs.clear()
+	# Without a stone AUTO passes the slot by, without a word, and attacks on.
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0.0
+	world.inventory["영혼석"] = 0
+	world.hud.message_label.text = ""
+	for i: int in 20: t.check(not t.skills.auto_wants(t.record(NAME), enemy), "AUTO passes it by without a stone") if i == 0 else t.skills.auto_wants(t.record(NAME), enemy)
+	t.check(world.hud.message_label.text.is_empty(), "silently: " + world.hud.message_label.text)
+	enemy.free()

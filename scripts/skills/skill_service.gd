@@ -4300,6 +4300,9 @@ func changed_cast(skill: Dictionary) -> Dictionary:
 
 ## A cast's reuse delay with the cooldown options applied.
 func cooldown_seconds(skill: Dictionary) -> float:
+	# 제노사이드 62624: no CastDelay, no MP, a weapon attack that only costs its stone.
+	# Once per normal attack interval, by hand too (user decision 2027-01-01).
+	if skill.has("attack_paced"): return world._normal_attack_interval()
 	var changed: Dictionary = changed_cast(skill)
 	if not changed.is_empty() and int(changed.delay_ms) > 0: skill = skill.merged({"cooldown":float(changed.delay_ms) / 1000.0}, true)
 	if _keeps_reuse(skill): return float(skill.get("cooldown", 0))
@@ -4308,6 +4311,7 @@ func cooldown_seconds(skill: Dictionary) -> float:
 ## What the windows multiply a record's own reuse delay by.
 func reuse_factor(skill: Dictionary) -> float:
 	if _keeps_reuse(skill): return 1.0
+	if skill.has("attack_paced"): return world._normal_attack_interval() / float(skill.cooldown)
 	var changed: Dictionary = changed_cast(skill)
 	var plain: float = float(skill.get("cooldown", 0))
 	return world._skill_cooldown_factor() * (float(changed.delay_ms) / 1000.0 / plain if not changed.is_empty() and plain > 0.0 else 1.0)
