@@ -363,7 +363,7 @@ func reconcile_held_bag_stacks(world: Node) -> bool:
 			instances = world.item_instances.duplicate()
 			quest_state = world.quest_service.export_state()
 			if not quest_state.has("item_grants"): quest_state["item_grants"] = {}
-		if partly and not _book_rest(world, quest_state, uid, owned): continue
+		if partly and not _book_rest(quest_state, owned): continue
 		var name: String = str(owned.inventory_key)
 		inventory[name] = int(inventory[name]) - int(owned.quantity)
 		if inventory[name] == 0: inventory.erase(name)
@@ -397,18 +397,13 @@ func reconcile_held_bag_stacks(world: Node) -> bool:
 	world._request_deferred_save()
 	return true
 
-## The rest of a partly used reward leaves its held form: the common debit's own
-## ledger row, in the staged state.
-func _book_rest(world: Node, state: Dictionary, uid: String, owned: Dictionary) -> bool:
-	var left: int = int(owned.quantity)
-	var used: Dictionary = preload("res://scripts/quests/quest_reward_consumption.gd").stage(world, [{"physical_id":uid,"quantity":left,
-		"expected_quantity":left,"expected_remaining":0,"quest_reward_receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true)}], ORIGINAL.SOURCE_SHA)
-	if not used.get("ok", false): return false
-	if not state.item_grants.has(owned.quest_id): state.item_grants[owned.quest_id] = []
-	var rows: Array = state.item_grants[owned.quest_id]
-	for index: int in range(rows.size() - 1, -1, -1):
-		if int(rows[index].reward_id) == int(owned.reward_id): rows.remove_at(index)
-	rows.append_array(used.overrides.quest_state.item_grants[owned.quest_id].filter(func(row: Dictionary) -> bool: return int(row.reward_id) == int(owned.reward_id)))
+## The rest of a partly used reward leaves its held form: the ledger row its
+## earlier uses wrote, in the staged state, then names the whole grant as used.
+func _book_rest(state: Dictionary, owned: Dictionary) -> bool:
+	var rows: Array = state.item_grants.get(owned.quest_id, []).filter(func(row: Dictionary) -> bool: return int(row.reward_id) == int(owned.reward_id))
+	if rows.size() != 1 or rows[0].get("origin") != "held_use" or rows[0].get("source_sha256") != owned.source_sha256 or rows[0].get("inventory_key") != owned.inventory_key \
+			or int(rows[0].item_class_id) != int(owned.item_class_id) or int(rows[0].quantity) != int(owned.original_quantity) or int(rows[0].get("used_quantity", 0)) != int(owned.original_quantity) - int(owned.quantity): return false
+	rows[0].used_quantity = int(owned.original_quantity)
 	return true
 
 ## The lock of a held piece goes to the piece that replaces it.
