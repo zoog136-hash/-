@@ -36,7 +36,7 @@ func check(ok: bool, label: String) -> bool:
 func frames(count: int = 4) -> void:
 	for i: int in count: await process_frame
 
-const CASES := ["recording", "refusals", "reward", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "rare_without_blessing", "background_play", "saves", "full_bag", "screens", "cost"]
+const CASES := ["recording", "refusals", "reward", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "rare_without_blessing", "background_play", "saves", "full_bag", "gaps", "characters", "screens", "cost"]
 func run() -> void:
 	if PRESENCE.definitions():
 		root.size = Vector2i(2000, 897)
@@ -88,7 +88,6 @@ func fresh() -> void:
 	world.hp = 1000000
 	world.experience = 0
 	bless(50000)
-	ACCOUNT.session.erase("same_as_last")
 
 func bless(points: int) -> void:
 	world.ain_service.blessing = points
@@ -235,9 +234,6 @@ func refusals() -> void:
 		["dead", func() -> void:
 			hunted(120, {"exp":1000})
 			world.hp = 0, 2 * HOUR],
-		["another character was played", func() -> void:
-			hunted(120, {"exp":1000})
-			ACCOUNT.session["same_as_last"] = false, 2 * HOUR],
 		["switched off", func() -> void:
 			hunted(120, {"exp":1000})
 			Prefs.store(Prefs.OFFLINE_REWARD_KEY, "off"), 2 * HOUR],
@@ -404,11 +400,8 @@ func rare_grades() -> void:
 	hunted(600, {"exp":1}, {"npc":{str(MONSTER):600}})
 	offline.record.identities[str(MONSTER)] = identity
 	offline.export_state()
-	# In the background for eight hours, its save refused; played after another
-	# character, whose turn is over once the first question was settled.
+	# In the background for eight hours, its save refused.
 	offline.mark = {}
-	ACCOUNT.session["same_as_last"] = false
-	offline._finish(false)
 	world.source_save_blocked = true
 	world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	world.source_save_blocked = false
@@ -520,7 +513,7 @@ func full_bag() -> void:
 	reload()
 	check(offline.pending.items.get(key) == 100000000 - took and held(MATERIAL) == before + took, "also after a restart")
 	result = offline.claim()
-	check(held(MATERIAL) == before + took and not offline.pending.is_empty() and world.gold == gold + paid, "a full bag takes nothing more: %s" % [result])
+	check(not result.ok and str(result.message).contains("받지 못했습니다") and held(MATERIAL) == before + took and not offline.pending.is_empty() and world.gold == gold + paid, "a full bag takes nothing more: %s" % [result])
 	# The next reward joins it, and its experience and adena are shown.
 	var rest: Dictionary = offline.pending.duplicate(true)
 	await fresh()
@@ -542,6 +535,86 @@ func background_play() -> void:
 	world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	play(2)
 	check(offline.pending.is_empty(), "played time is not paid again: %s" % [offline.pending])
+
+## What the review of the first version found besides.
+func gaps() -> void:
+	# Locked arrows: shots ask no lock of them, so the time away does not either.
+	var arrows: String = str(world.source_shop.quote_merchant(2011).name)
+	world.inventory[arrows] = 1000
+	world.ui_preferences["item_locks"] = {arrows:true}
+	check(world._item_locked(arrows), "the arrows are locked")
+	hunted(600, {"exp":600000}, {"ammo":{arrows:60}})
+	check(settle(2 * HOUR) and offline.pending.seconds == 7200 and near(int(world.inventory[arrows]), 640), "locked arrows are shot: %s, %d" % [offline.pending, world.inventory[arrows]])
+	await fresh()
+	var potion: String = set_held(POTION, 100)
+	world.ui_preferences["item_locks"] = {potion:true}
+	hunted(600, {"exp":600000}, {"hp":{potion:60}})
+	check(settle(2 * HOUR) and held(POTION) == 100 and offline.pending.seconds == 0 and offline.pending.stopped == "물약 소진" and offline.pending.exp == 0, "locked potions stay, and the window says why nothing came: %s" % [offline.pending])
+	world.ui_preferences["item_locks"] = {}
+	check(offline.claim().ok and offline.pending.is_empty(), "and it closes")
+	# An item that cannot be given now waits.
+	await fresh()
+	offline.pending = {"seconds":60, "place":"", "stopped":"", "exp":1, "gold":1, "blessing":0, "items":{"999999999:1":5}, "hp":{}, "ammo":{}, "used":{}}
+	offline.claim()
+	check(offline.pending.get("items", {}) == {"999999999:1":5}, "nothing is thrown away: %s" % [offline.pending])
+	# Taken while hunting: the hunt's own mark is in that save.
+	await fresh()
+	hunted(120, {"exp":1000})
+	offline.pending = {"seconds":60, "place":"", "stopped":"", "exp":1, "gold":1, "blessing":0, "items":{}, "hp":{}, "ammo":{}, "used":{}}
+	check(offline.claim().ok, "taken while hunting")
+	var state: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(state[KEY].mark.hunting == true and state[KEY].pending.is_empty(), "the hunt goes on: %s" % [state[KEY].mark])
+	# The same before a new time away is settled: it is still owed after a restart.
+	offline.pending = {"seconds":60, "place":"", "stopped":"", "exp":1, "gold":1, "blessing":0, "items":{}, "hp":{}, "ammo":{}, "used":{}}
+	offline.mark.at = int(Time.get_unix_time_from_system()) - 6 * HOUR
+	offline._settled = false
+	var away: int = int(offline.mark.at)
+	check(offline.claim().ok, "the older one is taken first")
+	state = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(int(state[KEY].mark.at) == away and state[KEY].mark.hunting == true, "the new time away is kept: %s" % [state[KEY].mark])
+	offline._settled = true
+	# Another version played on with this save: its state is newer than the mark.
+	offline.import_state(state[KEY], state)
+	check(offline.mark.get("hunting") == true, "its own save is known")
+	var newer: Dictionary = state.duplicate()
+	newer.experience = float(state.experience) + 5.0
+	offline.import_state(state[KEY], newer)
+	check(offline.mark.is_empty(), "a mark of an older state is not")
+	# Damaged minutes.
+	for slot: Dictionary in [{"hunted":600, "exp":1000}, {"played":0, "hunted":600, "exp":1000}, {"played":60, "hunted":6000, "exp":1e18, "items":{"1:1":1e15}}]:
+		await fresh()
+		offline.record.import_state({"slots":[slot]})
+		offline.record.hunting = true
+		offline._note_mark()
+		offline.settle(int(offline.mark.at) + 8 * HOUR)
+		var got: int = int(offline.pending.get("exp", 0))
+		check(got >= 0 and got <= 24 * 10 * 1000000000000 and (slot.get("played", 0) > 0 or offline.pending.is_empty()), "a damaged minute is harmless: %s" % [offline.pending])
+	# Monsters that left the ten minutes leave the record too.
+	await fresh()
+	play(1)
+	offline.record.count("npc", "5", 1)
+	offline.record.identities["5"] = {"kind":"x"}
+	play(700)
+	check(offline.record.identities.is_empty(), "an old monster is forgotten: %s" % [offline.record.identities])
+
+## Two characters of one account: choosing another one ends its old mark.
+func characters() -> void:
+	var store: RefCounted = ACCOUNT.new()
+	store.path = "user://offline_reward523_accounts.json"
+	var classes: RefCounted = load("res://scripts/characters/class_catalog.gd").new()
+	if not check(classes.configure() and store.open().get("ok", false), "a new account"): return
+	var ids: Array = []
+	for name: String in ["가시험", "나시험"]: ids.append(str(store.create_character(name, 1, 1, classes).get("id", "")))
+	var session: Dictionary = ACCOUNT.session
+	var hunting: Dictionary = {"schema":1, "record":{}, "mark":{"at":5, "hunting":true, "place":""}, "pending":{}}
+	check(store.select_character(ids[0]).ok, "the first is played")
+	store._loaded[ACCOUNT.KEY].characters[1].state[KEY] = hunting.duplicate(true)
+	check(store.select_character(ids[1]).ok and store._loaded[KEY].mark.is_empty(), "the other one's old mark is gone: %s" % [store._loaded.get(KEY)])
+	store._loaded[KEY] = hunting.duplicate(true)
+	store._loaded[ACCOUNT.KEY].characters[1].state[KEY] = hunting.duplicate(true)
+	check(store.select_character(ids[1]).ok and store._loaded[KEY].mark.hunting == true, "the same one's stays")
+	ACCOUNT.session = session
+	DirAccess.remove_absolute(store.path)
 
 # --- the window and the setting ------------------------------------------------------------
 

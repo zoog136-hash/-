@@ -12,10 +12,9 @@ extends RefCounted
 ## - claim() writes the goods and what is left of `pending` in one save.
 const RECORD = preload("res://scripts/offline/hunt_record523.gd")
 const RULES_PATH := "res://data/config/offline_reward523.json"
-const SAVE_KEY := "offline_reward523"
+const SAVE_KEY: String = RECORD.SAVE_KEY
 const SCHEMA: int = 1
 const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
-const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
@@ -186,9 +185,24 @@ func export_state() -> Dictionary:
 	if _settled and world != null: _note_mark()
 	return {"schema":SCHEMA, "record":record.export_state(), "mark":mark.duplicate(), "pending":pending.duplicate(true)}
 
-func import_state(value: Variant) -> void:
+## Written into every save: the state the mark belongs to. A save that another
+## version of the game went on with has an old mark with a newer state.
+const BOUND: Array[String] = ["level", "experience", "gold", "hp", "mp"]
+
+static func bind_mark(data: Dictionary) -> void:
+	data[SAVE_KEY].mark["with"] = BOUND.map(func(key: String) -> float: return float(data[key]))
+
+static func _bound(value: Dictionary, saved: Dictionary) -> bool:
+	var with: Variant = value.get("with")
+	if not with is Array or with.size() != BOUND.size(): return false
+	for index: int in BOUND.size():
+		if not _number(with[index]) or not _number(saved.get(BOUND[index])) or float(with[index]) != float(saved[BOUND[index]]): return false
+	return true
+
+## `saved`: the whole save it is read from.
+func import_state(value: Variant, saved: Dictionary = {}) -> void:
 	record.import_state(value.get("record") if value is Dictionary else null)
-	mark = value.mark.duplicate(true) if value is Dictionary and _sound_mark(value.get("mark")) else {}
+	mark = value.mark.duplicate(true) if value is Dictionary and _sound_mark(value.get("mark")) and (saved.is_empty() or _bound(value.mark, saved)) else {}
 	pending = value.pending.duplicate(true) if value is Dictionary and pending_problem(value.get("pending")).is_empty() else {}
 	for key: String in pending:
 		if pending[key] is float: pending[key] = int(pending[key])
@@ -250,7 +264,7 @@ func _welcome() -> void:
 		if not _rolls.is_empty(): return
 		var now: int = int(Time.get_unix_time_from_system())
 		var plan: Dictionary = _plan(now)
-		if plan.is_empty(): _finish(false)
+		if not plan.has("sample"): _finish(settle(now))
 		else: _rolls = _rare_rolls(plan, now)
 		return
 	if pending.is_empty() or _shown: return
@@ -265,8 +279,6 @@ func _roll_on(budget_usec: int) -> void:
 
 func _finish(settled: bool) -> void:
 	_settled = true
-	# From here on this is the character played last.
-	ACCOUNT.session.erase("same_as_last")
 	# A failed write is tried again with the next one: the live state is whole.
 	if settled:
 		world._save_game_durable(true)
@@ -288,8 +300,6 @@ func open_window() -> bool:
 func _plan(now: int) -> Dictionary:
 	var away: float = float(now - int(mark.get("at", now)))
 	if not enabled() or mark.get("hunting") != true or away < rule("minimum_away_minutes") * 60.0: return {}
-	# Another character was played since: only the last one goes on hunting.
-	if ACCOUNT.session.get("same_as_last", true) == false: return {}
 	var sample: Dictionary = record.sample()
 	if float(sample.hunted) < rule("minimum_hunt_seconds"): return {}
 	var limit: float = minf(away, rule("maximum_away_hours") * 3600.0)
@@ -308,9 +318,10 @@ func _plan(now: int) -> Dictionary:
 		var held: int = 0
 		for name: String in sample[kind[0]]:
 			per_second += float(sample[kind[0]][name]) * share
-			held += _held(name)
+			held += _held(name, kind[0] == "ammo")
 		if per_second > 0.0 and float(held) / per_second < seconds: seconds = float(held) / per_second; stopped = str(kind[1])
-	if seconds < 1.0: return {}
+	# Nothing left to hunt with: the window says so.
+	if seconds < 1.0: return {"stopped":stopped} if stopped in ["물약 소진", "화살 소진"] else {}
 	var factor: float = share * seconds
 	var blessed: float = factor
 	var blessing: float = float(sample.blessing) * factor
@@ -324,6 +335,10 @@ func _plan(now: int) -> Dictionary:
 func settle(now: int, rolled: Dictionary = {}) -> bool:
 	var plan: Dictionary = _plan(now)
 	if plan.is_empty(): return false
+	if not plan.has("sample"):
+		record.clear()
+		_join({"seconds":0, "place":str(mark.get("place", "")), "stopped":plan.stopped, "exp":0, "gold":0, "blessing":0, "items":{}, "hp":{}, "ammo":{}, "used":{}})
+		return true
 	if rolled.is_empty():
 		rolled = _rare_rolls(plan, now)
 		_roll(rolled)
@@ -340,7 +355,7 @@ func settle(now: int, rolled: Dictionary = {}) -> bool:
 		var amount: int = _whole(float(sample.items[key]) * (factor if orb or _drops_dry(key) else blessed))
 		if amount > 0: reward.items[key] = amount
 	# Taken here, in the same live state as `pending`.
-	for kind: String in ["hp", "ammo", "used"]: reward[kind] = _take(sample[kind], factor, kind == "hp")
+	for kind: String in ["hp", "ammo", "used"]: reward[kind] = _take(sample[kind], factor, kind)
 	world.ain_service.blessing = maxi(0, int(world.ain_service.blessing) - int(reward.blessing))
 	if not plan.dungeon.is_empty(): _take_dungeon_time(plan.dungeon.periods, int(ceilf(plan.seconds)))
 	record.clear()
@@ -425,10 +440,12 @@ func _roll(job: Dictionary, budget_usec: int = 0) -> bool:
 ## What the bag can spend of one name: {stacks:[[uid, owned]], plain, total}.
 ## Stacks have the receipt of a grant or of a quest reward; `plain` are units an
 ## older save counts under the name only. Locked ones stay.
-func _stock(name: String) -> Dictionary:
+## Shots ask no lock of arrows that are only a number (world._ammo_worn).
+func _stock(name: String, shots: bool = false) -> Dictionary:
 	var result: Dictionary = {"stacks":[], "plain":0, "total":0}
 	var count: int = int(world.inventory.get(name, 0))
-	if count <= 0 or world._item_locked(name): return result
+	var locked: bool = world._item_locked(name)
+	if count <= 0 or (locked and not shots): return result
 	var claimed: int = 0
 	for uid: String in world.item_instances:
 		var entry: Variant = world.item_instances[uid]
@@ -437,40 +454,40 @@ func _stock(name: String) -> Dictionary:
 		if owned.is_empty(): owned = _stack().ammo_owned(world, uid)
 		# An entry this check cannot read leaves no nameless remainder.
 		claimed = count if owned.is_empty() else claimed + int(owned.remaining)
-		if owned.is_empty() or str(owned.inventory_key) != name or world._item_locked(name, uid): continue
+		if owned.is_empty() or str(owned.inventory_key) != name or locked or world._item_locked(name, uid): continue
 		result.stacks.append([uid, owned])
 		result.total += int(owned.remaining)
 	result.plain = maxi(0, count - claimed)
 	result.total += result.plain
 	return result
 
-func _held(name: String) -> int: return int(_stock(name).total)
+func _held(name: String, shots: bool = false) -> int: return int(_stock(name, shots).total)
 
 static func _stack() -> Script: return load("res://scripts/loot/current523_native_stack.gd")
 
 ## Takes `counts` * factor from the bag and returns what was taken. HP potions
 ## stand in for each other: AUTO drinks the next kind when one is gone.
-func _take(counts: Dictionary, factor: float, shared: bool) -> Dictionary:
+func _take(counts: Dictionary, factor: float, kind: String) -> Dictionary:
 	var taken: Dictionary = {}
 	var short: int = 0
 	for name: String in counts:
 		var wanted: int = _whole(float(counts[name]) * factor)
-		var amount: int = mini(wanted, _held(name))
+		var amount: int = mini(wanted, _held(name, kind == "ammo"))
 		short += wanted - amount
 		if amount > 0: taken[name] = amount
-	if shared:
+	if kind == "hp":
 		for name: String in counts:
 			var more: int = mini(short, _held(name) - int(taken.get(name, 0)))
 			if more <= 0: continue
 			taken[name] = int(taken.get(name, 0)) + more
 			short -= more
 	for name: String in taken.keys():
-		if not _debit(name, int(taken[name])): taken.erase(name)
+		if not _debit(name, int(taken[name]), kind == "ammo"): taken.erase(name)
 	return taken
 
 ## The game's own debit of owned stacks, adopted into the live state.
-func _debit(name: String, amount: int) -> bool:
-	var stock: Dictionary = _stock(name)
+func _debit(name: String, amount: int, shots: bool = false) -> bool:
+	var stock: Dictionary = _stock(name, shots)
 	if int(stock.total) < amount: return false
 	var requests: Array = []
 	var left: int = amount
@@ -541,9 +558,12 @@ func claim() -> Dictionary:
 			diamonds = amount
 			continue
 		var grant: Dictionary = {"item_class_id":int(key.get_slice(":", 0)), "amount":amount, "bless_raw":int(key.get_slice(":", 1)), "enchant":0}
-		# An item this version no longer gives is dropped, not kept for ever.
-		if not INVENTORY.quote_grant(world, grant).get("ok", false): continue
+		# A retired item is dropped. One that cannot be given now waits.
 		var item: Dictionary = ITEMS.variant_item(ITEMS.definition_id(key.get_slice(":", 0)).get("native_record", {}), int(grant.bless_raw))
+		if RETIRED.record(item): continue
+		if not INVENTORY.quote_grant(world, grant).get("ok", false):
+			left[key] = amount
+			continue
 		var unit: int = world.carried_weight.unit(str(item.get("name", "")), world.item_weight_index)
 		var fits: int = amount if unit <= 0 else clampi(room / unit, 0, amount)
 		var single: bool = ITEMS.equipment(item)
@@ -556,6 +576,8 @@ func claim() -> Dictionary:
 		grants.append(grant)
 		room -= unit * fits
 		if slots > 0: slots -= fits if single else int(int(world.inventory.get(str(item.get("name", "")), 0)) <= 0)
+	if grants.is_empty() and diamonds == 0 and not left.is_empty() and int(pending.exp) == 0 and int(pending.gold) == 0:
+		return {"ok":false, "message":"가방에 넣을 수 없어 받지 못했습니다. 무게와 칸을 비운 뒤 다시 받으세요.", "left":left.size()}
 	var overrides: Dictionary = {}
 	var acquired: Dictionary = {}
 	if not grants.is_empty():
@@ -575,7 +597,7 @@ func claim() -> Dictionary:
 	# Experience is the character's own, as after a kill: the save takes the
 	# live value (owner_boundary523 gives the staged one to quests and items).
 	world.experience = int(world.experience) + int(before.exp)
-	overrides[SAVE_KEY] = {"schema":SCHEMA, "record":record.export_state(), "mark":{"at":int(Time.get_unix_time_from_system()), "hunting":false, "place":"", "dungeon":{}}, "pending":rest}
+	overrides[SAVE_KEY] = export_state().merged({"pending":rest}, true)
 	if world._save_game_durable(true, overrides) != OK:
 		world.experience = int(world.experience) - int(before.exp)
 		return {"ok":false, "message":"저장하지 못해 보상을 받지 않았습니다. 보상은 그대로 남아 있습니다.", "left":pending.items.size()}

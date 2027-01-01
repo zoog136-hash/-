@@ -12030,6 +12030,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			owned_save_fields[key] = value
 	data.merge(staged_overrides, true)
 	if staged_instances: data.item_instances = collection_override.item_instances
+	OFFLINE_REWARD.bind_mark(data)
 	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
 	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
 	if observed_content.has("state"):
@@ -12743,7 +12744,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
 	item_life523.import_state(data.get(ITEM_LIFE523.SAVE_KEY, {}))
-	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY))
+	offline_reward.import_state(data.get(OFFLINE_REWARD.SAVE_KEY), data)
 	item_book523.import_state(data.get(ITEM_BOOK523.SAVE_KEY))
 	# Original 아이템 컬렉션 effects join the collection stats (no double count).
 	equipment_collections.refresh_item_book_totals()
