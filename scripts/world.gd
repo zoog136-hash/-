@@ -9384,6 +9384,7 @@ func _patch523_craft_items_for_ids(source_ids: Array) -> Dictionary:
 ## Every "source_id" a recipe (all material choices, outcomes and bonuses) names.
 func _patch523_craft_items_for_recipe(recipe_id: String) -> Dictionary:
 	if not patch523_craft_item_cache.is_empty():return patch523_craft_item_cache
+	if not _preview_item_ids.is_empty():return _patch523_craft_items_for_ids(_preview_item_ids)
 	# All choices come from material_slots in the definition. Binding its
 	# IDs requires no quote or validation of the selected subset.
 	if not is_same(_recipe_ids_owner,patch523_equipment.recipes):
@@ -10001,9 +10002,29 @@ func production_recipe_craftable(recipe_id: String, preview_quote: Callable) -> 
 		var issued: Variant = null
 		if not patch523_owned_material_choices.has(recipe_id):
 			issued = expedition_local.state.get("issued", {})
-		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued): return false
+		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued) or not _production_holds_equipment(recipe): return false
+		_preview_item_ids = _production_needed_ids(recipe, issued)
 	var result: Dictionary = preview_quote.call(recipe_id, 1) if preview_quote.is_valid() else _craft_quote(recipe_id, 1)
+	_preview_item_ids = []
 	return bool(result.get("ok", false))
+
+## Item IDs whose definitions a yes/no preview of one recipe reads ([] = all).
+## A substitute the bag does not hold counts as zero with or without its
+## definition; 각성서 조각 takes ~120 of them, and binding them all was most of
+## the first 제작 open. The shown recipe's own quote still reads every one.
+var _preview_item_ids: Array = []
+
+func _production_needed_ids(recipe: Dictionary, issued: Variant) -> Array:
+	var slots: Array = recipe.get("material_slots", [])
+	if not slots.any(func(slot: Dictionary) -> bool: return slot.candidates.size() > 8): return []
+	var rest: Dictionary = recipe.duplicate()
+	rest.erase("material_slots")
+	var ids: Array = []
+	_collect_source_ids(rest, ids)
+	for slot: Dictionary in slots:
+		for index: int in slot.candidates.size():
+			if index == 0 or not _production_lacks_material(slot.candidates[index], inventory, issued): ids.append(str(slot.candidates[index].source_id))
+	return ids
 
 ## A list preview may rule out insufficient fixed inputs before resolving any
 ## definitions. The optional issued ledger permits an upper bound for ordinary
@@ -10023,6 +10044,16 @@ static func _production_can_meet_required_inputs(recipe: Dictionary, bag: Dictio
 				possible = true
 				break
 		if not possible: return false
+	return true
+
+## A slot of equipment needs pieces of the asked level and blessing, not only
+## its name: counted as the quote counts them (patch523_rules.available_material).
+## A slot that takes any of 200 weapons had all 200 definitions bound first.
+func _production_holds_equipment(recipe: Dictionary) -> bool:
+	var smelt: bool = int(recipe.get("popup_text_id", 0)) != 0
+	for slot: Dictionary in recipe.get("material_slots", []):
+		if not slot.candidates.any(func(material: Dictionary) -> bool:
+			return not material.physical or material.has("inventory_key") or int(material.quantity) <= patch523_equipment.available_material(material, inventory, {}, item_instances, equipped_items, ui_preferences.get("item_locks", {}), smelt)): return false
 	return true
 
 static func _production_lacks_material(material: Dictionary, bag: Dictionary, issued: Variant) -> bool:
