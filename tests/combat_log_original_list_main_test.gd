@@ -10,7 +10,7 @@ const MENU = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd"
 const CHAT = "UI/FloatingUi/Chat_All.csb"
 const FILTER = "UI/FloatingUi/Chat_Popup_Menu.csb"
 ## Saved values that move with the clock between two saves of one state.
-const TIME_FIELDS: Array[String] = ["/unconfirmed523/domains/jade_grail/latest_at"]
+const TIME_FIELDS: Array[String] = ["/unconfirmed523/domains/jade_grail/latest_at", "/offline_reward523/mark/at"]
 var checks: int = 0
 var failures: Array[String] = []
 var world: Node

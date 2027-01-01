@@ -1,5 +1,6 @@
 extends "res://tests/audited_held_item_uses_main_test.gd"
 
+const SAVED_FILE = preload("res://tests/support/saved_file.gd")
 const GACHA = preload("res://scripts/crafting/patch523_gacha_craft.gd")
 const UNLOCK = preload("res://scripts/cards/native_doll_unlock_item.gd")
 const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
@@ -137,7 +138,7 @@ func _inspect_unlock() -> void:
 		and not world.option_awakening.subslot_view(false).unlocked, "level 94 cannot debit or unlock")
 	world.level = 95
 	if not check(world._save_game(true) == OK, "save before unlock failure"): return
-	var before: String = FileAccess.get_sha256(world.save_path())
+	var before: String = SAVED_FILE.text(world.save_path())
 	world._set_item_locked(reference, true)
 	await _touch_book(reference, id)
 	check(quantity(reference) == 1 and quantity(other) == 1 and not world.option_awakening.subslot_view(false).unlocked, "locked exact receipt and alternate stack are both kept")
@@ -150,7 +151,7 @@ func _inspect_unlock() -> void:
 	check(staged_write.get("card_option_awakening", {}).get(UNLOCK.FIELD) == UNLOCK.marker() \
 		and staged_write.get("consumable_state", {}).get(STACK.USES, {}).has(uid) and quantity(reference) == 1 \
 		and quantity(other) == 1 and not world.option_awakening.subslot_view(false).unlocked \
-		and FileAccess.get_sha256(world.save_path()) == before, "staged native debit and permission both roll back on write rejection")
+		and SAVED_FILE.text(world.save_path()) == before, "staged native debit and permission both roll back on write rejection")
 	await _reload()
 	await _open_clean_bag()
 	await _touch_book(reference, id)
