@@ -1,5 +1,6 @@
 extends RefCounted
 ## Stage rewards and completion together, then acknowledge only durable writes.
+const AMMO = preload("res://scripts/shop/source523_ammo.gd")
 var retry_at: float = 0.0
 var busy: bool = false
 var failures: Dictionary = {}
@@ -302,6 +303,9 @@ func complete(world: Node, ids: Array[String]) -> bool:
 				if not staged_state.item_grants.has(id): staged_state.item_grants[id]=[]
 				var receipt: Dictionary = {"schema":1,"reward_id":int(item.source_reward_id),"item_class_id":int(record.source_item_class_id),"quantity":amount,"bless_raw":int(item.source_bless_code_id),"inventory_key":name_value,"pack_sha256":str(item.pack_sha256)}
 				staged_state.item_grants[id].append(receipt)
+				if AMMO.FAMILIES.has(int(record.source_item_class_id)): # a count under its name
+					staged_inventory[name_value] = int(staged_inventory.get(name_value,0))+amount
+					continue
 				var supplier_receipt: Dictionary = receipt.duplicate(true);supplier_receipt["quest_id"]=id
 				native_receipts.append(supplier_receipt)
 				native_grants.append({"item_class_id":int(record.source_item_class_id),"amount":amount,"bless_raw":int(item.source_bless_code_id),"enchant":0})

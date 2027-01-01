@@ -31,8 +31,9 @@ var scan_time: float = 0.0
 var blocked: Dictionary = {}
 ## Drops the carrying limit refused to AUTO, with the weight each one adds.
 ## AUTO leaves them until that much room is free. Retrying every second
-## (REFUSED_RETRY) walked back to one gem 38 times in 100 s. A pickup by hand
-## does not read this: it still tries, and shows the refusal.
+## (REFUSED_RETRY) walked back to one gem 38 times in 100 s. The pickup button
+## takes the others first; when nothing else is left it still tries, and shows
+## the refusal, as a drop chosen by touch does.
 var too_heavy: Dictionary[String, int] = {}
 ## Floor drop -> the refusal AUTO said last.
 var _said: Dictionary[String, String] = {}
@@ -56,8 +57,17 @@ var selected_icon_scene: TextureRect
 var sweep: bool = false
 var sweep_picked: int = 0
 const SWEEP_LIMIT: int = 50
+## Drops refused since the last press of that button: it goes on without them.
+var _sweep_refused: Dictionary[String, bool] = {}
+## Set while that button looks for its next drop (_ranked_candidates).
+var _without_refused: bool = false
+
+## The blessing of the drop now collected, for its acquisition text
+## (ground_loot_manager.gd blessing_word).
+static var _blessing: String = ""
 
 static func acquire_text(name: String, quantity: int) -> String:
+	if not name.begins_with(_blessing): name = _blessing + name
 	if DEFINITIONS.verified_key() != PICKUP_TEXT_SOURCE or DEFINITIONS.EXCLUDED_TABLES.has("UITextData_Korean"):
 		return ITEM_IDENTITY.acquire_text(name, quantity)
 	var plain: String = ITEM_IDENTITY.plain_text(name)
@@ -206,6 +216,7 @@ func request_selected() -> void:
 ## drops around the player within SCAN_RADIUS, one after another. Returns
 ## whether a pickup started.
 func request_nearby(continuing: bool = false) -> bool:
+	if not continuing: _sweep_refused.clear()
 	if not selected_id.is_empty() and manager.views.has(selected_id):
 		# Set before the request: a drop already in reach is collected inside it.
 		sweep = true
@@ -216,7 +227,10 @@ func request_nearby(continuing: bool = false) -> bool:
 	if player.is_stunned() or player.is_feared() or player.is_held():
 		world.hud.show_message("이동 불가 상태에서는 아이템을 주울 수 없습니다")
 		return false
+	_without_refused = true
 	var candidates: Array[String] = _ranked_candidates(false, 1)
+	_without_refused = false
+	if candidates.is_empty() and not continuing: candidates = _ranked_candidates(false, 1)
 	if candidates.is_empty() or sweep_picked >= SWEEP_LIMIT:
 		sweep = false
 		return false
@@ -306,14 +320,22 @@ func _advance_target() -> bool:
 	if player.global_position.distance_to(destination) <= radius and bool(world.call("_has_line_of_sight_world", player.global_position, destination)):
 		player.clear_click_path()
 		if Time.get_ticks_msec() - view.visible_since < manager.MIN_VISIBLE_MS: return true
-		if not bool(world.call("_collect_ground_drop", view)):
+		var row: Dictionary = manager.records[target_id]
+		_blessing = TwilightGroundLootManager.blessing_word(manager.floor_item_record(row), str(row.item_name), row.get("physical_item"))
+		var collected: bool = bool(world.call("_collect_ground_drop", view))
+		_blessing = ""
+		if not collected:
 			# The item reached the ownership check. Release the route and let
 			# AUTO consider another drop or resume combat.
-			if mode == "auto":
-				blocked[target_id] = clock + REFUSED_RETRY
-				var weight: Variant = world.get("pickup_refused_weight")
-				if weight is int and weight >= 0: too_heavy[target_id] = weight
+			if mode == "auto": blocked[target_id] = clock + REFUSED_RETRY
+			var weight: Variant = world.get("pickup_refused_weight")
+			if weight is int and weight >= 0: too_heavy[target_id] = weight
+			# The pickup button goes on with the next drop, unless it was not this
+			# drop that was refused (CannotLoot: nothing can be picked up now).
+			_sweep_refused[target_id] = true
+			var next: bool = sweep and mode == "manual" and _sweep_refused.size() < SWEEP_LIMIT and not _cannot_loot()
 			cancel()
+			if next: request_nearby(true)
 			return false
 		var again: bool = sweep and mode == "manual"
 		cancel()
@@ -359,7 +381,7 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	var origin: Vector2 = player.global_position
 	var grade_count: int = TwilightDropVisual.GRADES.size()
 	var other_batch: int = roundi(SCAN_RADIUS * 10.0) + 1
-	var weighing: bool = automatic and not too_heavy.is_empty()
+	var weighing: bool = (automatic or _without_refused) and not too_heavy.is_empty()
 	var room: int = int(world._pickup_weight_room()) if weighing else 0
 	rules.refresh()
 	var filtering: bool = rules.filters(automatic)
@@ -367,6 +389,7 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	var limit_room: int = rules.weight_room(world) if limited else 0
 	for id: String in manager.nearby_view_ids(origin, SCAN_RADIUS):
 		if float(blocked.get(id, 0)) > clock: continue
+		if _without_refused and _sweep_refused.has(id): continue
 		if weighing and too_heavy.has(id) and too_heavy[id] > room: continue
 		var row: Dictionary = manager.records.get(id, {})
 		if row.is_empty() or (automatic and bool(row.get("player_dropped", false))): continue
@@ -388,6 +411,12 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 		if ranks.size() > limit: ranks.pop_back(); ids.pop_back()
 	return ids
 
+func _cannot_loot() -> bool:
+	var skills: Variant = world.get("original_skills")
+	if skills != null and skills.hit_stat("cannotLoot") > 0.0: return true
+	var spells: Variant = world.get("patch523_npc_spells")
+	return spells != null and spells.blocks("CannotLoot")
+
 ## `idle`: AUTO has nothing to attack. With 아이템 우선 획득 Off only that call
 ## walks to a floor item.
 func run_auto(idle: bool = false) -> bool:
@@ -407,8 +436,7 @@ func run_auto(idle: bool = false) -> bool:
 	seen_revision = manager.revision
 	scan_count += 1
 	# Nothing can be picked up now (CannotLoot): AUTO does not walk to it.
-	var skills: Variant = world.get("original_skills")
-	if skills != null and skills.hit_stat("cannotLoot") > 0.0: return false
+	if _cannot_loot(): return false
 	var candidates: Array[String] = _ranked_candidates(true, 8)
 	# Bound path searches even with many inaccessible drops. Rejected IDs are
 	# retried after a cooldown, allowing the existing combat AI to continue.

@@ -243,7 +243,9 @@ func run() -> void:
 	service.catalog.revision += 1
 	if bool(service.catalog.resolve(aimed).get("aimed523", false)):
 		before_mp = world.mp
+		far.global_position += Vector2(0, unit * 3) # its sixth cell is in reach
 		check(not world._cast_job_skill(str(aimed.id)) and world.pending_attack.is_empty() and world.mp == before_mp, "파이어 볼 needs its target and costs nothing without one")
+		far.global_position -= Vector2(0, unit * 3)
 	clear_cooldown(world)
 	var single: Dictionary = service.catalog.record_for("에너지 볼트")
 	service.catalog.learned[str(single.id)] = 1

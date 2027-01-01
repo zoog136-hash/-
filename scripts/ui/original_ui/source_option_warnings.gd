@@ -31,7 +31,16 @@ static func potions(left: int, now_msec: int = -1) -> String:
 	var limit: int = int(Prefs.warning(Prefs.WARN_POTION_KEY).amount)
 	return _cross(Prefs.WARN_POTION_KEY, left <= limit, "체력 회복제가 %d개 남았습니다" % maxi(0, left), now_msec)
 
+## The other player whose attack hit last during AUTO, for the 절전 모드 screen.
+static var last_attacker: String = ""
+static var last_attacker_at: int = 0
+
+static func note_attacker(by: String) -> void:
+	last_attacker = by
+	last_attacker_at = Time.get_ticks_msec()
+
 static func reset() -> void:
+	last_attacker = ""
 	_armed.clear()
 	_last_at.clear()
 	last_warning = {}
@@ -49,6 +58,7 @@ static func _cross(key: String, crossed: bool, text: String, now_msec: int) -> S
 
 ## 자동 사냥 중 다른 플레이어에게 피격시 알림: at most once per COOLDOWN_MSEC.
 static func attacked(by: String, now_msec: int = -1) -> String:
+	note_attacker(by)
 	if not bool(Prefs.warning(Prefs.WARN_ATTACK_KEY).vibrate): return ""
 	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
 	if _last_at.has(Prefs.WARN_ATTACK_KEY) and now - int(_last_at[Prefs.WARN_ATTACK_KEY]) < COOLDOWN_MSEC: return ""

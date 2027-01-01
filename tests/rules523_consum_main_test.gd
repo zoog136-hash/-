@@ -845,8 +845,14 @@ func summon_items() -> void:
 		if not await go(case[2], box): continue
 		boss = await called(npc)
 		if not check(boss != null and boss.hp == 1000, "#%d: the same boss after leaving and a save: %s" % [id, boss.hp if boss != null else -1]): continue
-		boss.take_damage(1000000)
+		# An AI user has the last blow: the drops are the player's who paid the item.
+		var earned: Array = [world.level, world.experience]
+		world.ground_loot.records.clear()
+		boss.set_meta("ai_user_killing_blow", "nobody")
+		boss.take_damage(1000000, false, "ai_user")
 		check(boss.dead and not SUMMONED.alive(population, npc), "#%d: beaten" % id)
+		evidence["drops %d" % id] = world.ground_loot.records.size()
+		check([world.level, world.experience] != earned and not world.ground_loot.records.is_empty() and not boss.has_meta("ai_user_killing_blow"), "#%d: the kill and its %d drops are the player's" % [id, world.ground_loot.records.size()])
 		for i: int in 5: await process_frame
 		check(float(SUMMONED._slot(population, npc).remaining) == INF, "#%d: and stays away" % id)
 		# The second one leaves when its six hours are over.

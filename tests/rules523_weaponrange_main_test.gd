@@ -43,6 +43,9 @@ func run() -> void:
 		for row: Array in [["투사", CHAIN_SWORD], ["투사", GAUNTLET], ["요정", BOW], ["총사", RIFLE]]:
 			for heading: int in [0, 2, 3, 5]: await walk(row[0], row[1], HEADINGS[heading])
 		await rapid_auto()
+		skill_cells()
+		for heading: Vector2i in HEADINGS: await genocide_auto(heading)
+		await genocide_auto(HEADINGS[1], 150.0)
 		await old_save()
 	print("RULES523_WEAPONRANGE_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
 	world.queue_free()
@@ -259,6 +262,98 @@ func edges() -> void:
 	check(seen.farthest_in_view == 12 and seen.off_screen > 0, "12 cells are used where the screen shows them: %s" % seen)
 
 ## Seeded pairs up to 12 cells apart next to walls: no attack without a clear line.
+func skill_cells() -> void:
+	var table: Dictionary = {}
+	var cast: int = 0
+	for heading: Vector2i in HEADINGS:
+		var ground: Vector2 = open_line(heading, 16)
+		if not check(ground.is_finite(), "open line %s" % heading): continue
+		for row: Array in FAMILIES + [["군주", 302, 1, "melee", "", "한손검"], ["요정", 302, 1, "melee", "", "한손검"], ["암흑기사", 302, 1, "melee", "", "한손검"], ["암흑기사", 318, 7, "melee", "", "양손검"],
+			["신성검사", 302, 1, "melee", "", "한손검"], ["광전사", 472, 2, "melee", "", "도끼"], ["뇌신", 329, 4, "melee", "", "창"]]:
+			if row[2] in [2, 5, 6] and row[0] == "기사": continue # the same skills
+			be(row[0], row[1])
+			for record: Dictionary in catalog.class_records():
+				if str(record.get("activation", "")) == "passive" or bool(record.get("runtime_blocked", false)) or record.has("equipment_spell523") or record.has("map_spell523"): continue
+				catalog.learned.clear()
+				catalog.learned[str(record.id)] = 1
+				catalog.revision += 1
+				var skill: Dictionary = catalog.resolve(record)
+				var spell: Dictionary = SOURCE.row("SpellClass", skills._cast_spell(skill))
+				if str(skill.get("mode", "")) not in ["attack", "status", "turn_undead"] or spell.is_empty() or not catalog.enabled(skill): continue
+				if str(skill.get("attack_type", "")) == "melee" and world._melee_blocked_by_weapon("melee"): continue
+				# A search row (파이널 데스 62794) casts the spell that has the range.
+				if int(spell.TargettingTypeID) != 2: spell = SOURCE.row("SpellClass", int(catalog.source523.cast_spell_of(int(spell.ID))))
+				if int(spell.TargettingTypeID) != 2 or int(spell.CastRange) <= 0: continue
+				var more: Dictionary = skill.get("range_by_weapon523", {})
+				var wanted: int = int(spell.CastRange) + int(more.get(row[2], 0)) + int(more.get(0, 0))
+				if spell.IsAttackRange: wanted = reach() if str(skill.get("progression523", {}).get("kind", "")) != "rapid" else wanted + int(row[2] == 34) # 104621 with a rifle
+				if skill.has("weapon_forms523") and row[2] == 3: wanted = int(SOURCE.row("SpellClass", 119732).CastRange) # 피닉스's bow form
+				var got: Array = []
+				for cells: int in [wanted, wanted + 1]:
+					place(ground)
+					skills.clear()
+					world.skill_cooldowns.clear()
+					world.skill_global_cooldown = 0.0
+					world.patch523_npc_spells.player_buffs.clear()
+					world.hp = world._effective_max_hp()
+					world.mp = 5000
+					for item: String in skill.get("items", {}): world.inventory[item] = int(skill["items"][item]) * 2
+					var foe: TwilightMonster = spawn_at(world._world_to_cell(ground) + heading * cells)
+					if str(skill.mode) == "turn_undead": foe.undead = true
+					if skill.has("reference_execute_below"): foe.hp = 1
+					world.selected_monster = foe
+					world.hud.message_label.text = ""
+					var done: bool = skills.cast(record, true)
+					var said: String = world.hud.message_label.text
+					got.append("cast" if done else said)
+					cast += int(done)
+					if is_instance_valid(foe) and not foe.is_queued_for_deletion(): foe.free()
+				var far: Callable = func(text: String) -> bool: return text.contains("거리가 멉니다") or text.contains("사거리")
+				check(not far.call(got[0]) and (got[0] == "cast") and far.call(got[1]), "%s %s %s: %d cells reach, %d do not: %s" % [row[0], record.name, heading, wanted, wanted + 1, got])
+				table[row[0] + " " + str(record.name) + " " + row[5]] = wanted
+	evidence["skill_cells"] = table
+	evidence["skill_cells_cast"] = cast
+
+## 제노사이드 62624 (IsAttackRange): AUTO casts it wherever the scythe strikes, and
+## as often as the scythe, also when that is more than twice a second.
+func genocide_auto(heading: Vector2i, haste: float = 0.0) -> void:
+	var ground: Vector2 = open_line(heading, 4)
+	if not check(ground.is_finite(), "open line %s" % heading): return
+	be("사신", 185764, ["제노사이드"])
+	place(ground)
+	if haste > 0.0: world.active_skill_buffs["검증"] = {"remaining":99.0, "skill_id":"test", "skill_stats":{"attackSpeed":haste}, "speed":1.0}
+	world._refresh_speed_modifiers()
+	var foe: TwilightMonster = spawn_at(world._world_to_cell(ground) + heading * reach())
+	foe.max_hp = 10000000
+	foe.hp = foe.max_hp
+	foe.set_physics_process(false)
+	var id: String = str(catalog.record_for("제노사이드").id)
+	for index: int in world.quickslots.size(): world.quickslots[index] = {}
+	world.quickslots[0] = {"kind":"skill", "id":"제노사이드", "skill_id":id, "auto":true}
+	world.inventory["영혼석"] = 100
+	skills.clear()
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0.0
+	world.pending_attack.clear()
+	world.selected_monster = foe
+	world.player.set_physics_process(true)
+	world.set_process(true)
+	await physics_frame
+	world.player.set_auto_enabled(true)
+	var clock: float = 0.0
+	while clock < 4.0:
+		world.hp = world._effective_max_hp()
+		await physics_frame
+		clock += 1.0 / Engine.physics_ticks_per_second
+	var used: int = 100 - int(world.inventory.get("영혼석", 0))
+	var interval: float = world._normal_attack_interval()
+	world.player.set_auto_enabled(false)
+	world.set_process(false)
+	world.player.set_physics_process(false)
+	world.active_skill_buffs.clear()
+	evidence["genocide %d %d %.2f s" % [heading.x, heading.y, interval]] = used
+	check(used >= int(4.0 / interval * 0.55) and used <= ceili(4.0 / interval) + 1, "제노사이드 AUTO at %d cells %s: %d in 4 s, an attack every %.2f s" % [reach(), heading, used, interval])
+
 func walls() -> void:
 	var field: Object = world.field_map
 	var random := RandomNumberGenerator.new()

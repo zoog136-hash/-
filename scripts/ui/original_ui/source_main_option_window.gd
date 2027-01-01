@@ -17,8 +17,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   거래 of Trade_List_Button rows): 탐색 범위 = the auto-hunt search radius;
 ##   자동 획득 = what AUTO and the 줍기 button collect (loot_pickup_rules);
 ##   물약 자동 사용 = the HP 회복제 auto-use switch and its slider the HP ratio
-##   (World consumable_auto); 자동 절전모드 = the frame cap drop during auto
-##   hunting; 버추얼 패드 사용 = the stick; 퀵 슬롯 초기화 / 개별 초기화 /
+##   (World consumable_auto); 자동 절전모드 = the 절전 모드 screen after
+##   that time without a touch (power_saving_mode.gd); 버추얼 패드 사용 = the stick; 퀵 슬롯 초기화 / 개별 초기화 /
 ##   커스텀 슬롯 초기화 = clearing the slots / their auto-use / the slot pages
 ##   (World quickslot edits, a second tap confirms).
 ## - 출력: 오브젝트 간소화 (이펙트 간소화 + 동시 이펙트 수 줄이기), 렌더링 품질

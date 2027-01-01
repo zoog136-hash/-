@@ -417,7 +417,7 @@ func _begin_charge(skill: Dictionary, seconds: float) -> bool:
 	if _learned_bullets().is_empty():
 		world.hud.show_message("매지컬 샷 계열 스킬을 먼저 습득하세요")
 		return false
-	if not is_instance_valid(world._skill_target(float(skill.range))):
+	if not is_instance_valid(world._skill_target(float(skill.range), service.range_cells(skill))):
 		world.hud.show_message(service._target_refusal(skill))
 		return false
 	var ends: Array = []

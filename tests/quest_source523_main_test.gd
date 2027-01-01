@@ -11,11 +11,18 @@ func check(ok: bool,label: String) -> void:
 	if not ok: failures.append(label);printerr("QUEST523_MAIN_FAIL: "+label)
 func normalized(value: Variant) -> Variant: return JSON.parse_string(JSON.stringify(value))
 ## Held units of each original item in native stacks.
+## One piece of gear a quest gave: its reward proof names the quest receipts.
+func quest_piece(physical: Dictionary) -> bool:
+	return not physical.has("source_native_stack_receipt") and physical.get("source_m_reward_proof",{}).get("supplier",{}).get("kind")=="quest_current523"
 func native_totals(instances: Dictionary) -> Dictionary:
 	var totals: Dictionary = {}
 	for physical: Dictionary in instances.values():
-		if not physical.get("source_native_stack_receipt") is Dictionary: continue
+		var piece: bool = quest_piece(physical)
+		if not piece and not physical.get("source_native_stack_receipt") is Dictionary: continue
 		var id: int = int(physical.record.source_item_class_id)
+		if piece:
+			totals[id] = int(totals.get(id,0))+1
+			continue
 		totals[id] = int(totals.get(id,0))+int(physical.get("source_native_stack_quantity",0))
 	return totals
 ## Everything the save holds is live again; a record may carry derived fields
@@ -131,11 +138,18 @@ func run() -> void:
 	# (quest_state.item_grants) and the stack's quantity have to agree. Any
 	# other new physical item still carries its quest receipt itself.
 	var granted: Dictionary = {}
+	var counted: Dictionary = {}
 	for id: String in world.quest_service.item_grants:
 		for receipt: Dictionary in world.quest_service.item_grants[id]:
 			granted[int(receipt.item_class_id)] = int(granted.get(int(receipt.item_class_id),0))+int(receipt.quantity)
+			counted[int(receipt.item_class_id)] = str(receipt.inventory_key)
 	var before_held: Dictionary = native_totals(prior_instances)
 	var now_held: Dictionary = native_totals(world.item_instances)
+	# Coins and ammunition are a count under their name, without a physical item.
+	for id: int in counted:
+		if now_held.has(id): continue
+		before_held[id] = int(prior_inventory.get(counted[id],0))
+		now_held[id] = int(world.inventory.get(counted[id],0))
 	var uneven: Array = []
 	for id: int in granted:
 		if int(now_held.get(id,0)) != int(before_held.get(id,0))+int(granted[id]): uneven.append([id,before_held.get(id,0),granted[id],now_held.get(id,0)])
@@ -148,6 +162,10 @@ func run() -> void:
 		receipt_count += 1
 		if physical.get("source_native_stack_receipt") is Dictionary:
 			receipts_match = receipts_match and granted.has(int(physical.record.source_item_class_id))
+			continue
+		if quest_piece(physical):
+			var id: int = int(physical.record.source_item_class_id)
+			receipts_match = receipts_match and granted.has(id) and physical.source_m_reward_proof.supplier.quest_receipts.any(func(row: Dictionary) -> bool: return int(row.item_class_id)==id and world.quest_service.claimed.has(str(row.quest_id)))
 			continue
 		var receipt: Dictionary = physical.get("quest_reward_receipt",{})
 		receipts_match = receipts_match and int(receipt.get("schema",0))==1 and world.quest_service.claimed.has(str(receipt.get("quest_id",""))) and receipt.get("source_sha256")==SOURCE.SOURCE_SHA and int(receipt.get("item_class_id",0))==int(physical.record.source_item_class_id) and int(receipt.get("quantity",0))==int(physical.get("source_reward_quantity",1))

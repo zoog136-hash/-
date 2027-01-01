@@ -766,6 +766,7 @@ const PRODUCERS := {
 			"res://scripts/save/owned_snapshot.gd",
 			"res://scripts/shop/cash_box_removed523.gd",
 			"res://scripts/shop/market_removal_policy523.gd",
+			"res://scripts/shop/source523_ammo.gd",
 			"res://scripts/shop/source523_restoration.gd",
 			"res://scripts/shop/source523_skill_books.gd",
 			"res://scripts/skills/area_bundle523.gd",
