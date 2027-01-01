@@ -138,6 +138,12 @@ func behavior() -> void:
 	await alignment_stage()
 	target.queue_free()
 
+## Rows said to be current hold exactly what is worn and owned now.
+func honest(label: String) -> void:
+	var current: bool = world._kept_worn_is_current()
+	var owned: Array = world._kept_worn.ids.map(func(uid: String) -> Variant: return world.item_instances.get(uid))
+	ck(not current or world._kept_worn.equipped == world.equipped_items and world._kept_worn.owned == owned, label + ": the kept rows are of other gear")
+
 func hit_both_ways() -> void:
 	world.max_hp = 9000000; world.hp = 9000000
 	world._resolve_normal_attack(target, "melee")
@@ -250,13 +256,19 @@ func alignment_stage() -> void:
 		world._update_hud()
 		sums()
 		var before: int = world._effective_ac()
-		for slot: String in refs: world._unequip_item_reference(refs[slot])
+		for slot: String in refs:
+			hit_both_ways()
+			world._unequip_item_reference(refs[slot])
+			honest("taken off " + slot)
 		var bare: int = world._effective_ac()
 		ck(world.equipped_items.keys().all(func(slot: String) -> bool: return not refs.has(slot)) and bare == before + refs.size(), "at %d: %d blessed items off, AC %d from %d" % [value, refs.size(), bare, before])
 		ck(sums() == anew() and int(world.hud.character_state.get("ac", 999)) == bare, "at %d: and it is shown" % value)
 		state.set_alignment("player", value + 100 if value == 0 else 0)
 		ck(world._effective_ac() == bare - (0 if value == 0 else 5), "at %d: the stage is still exactly its own amount" % value)
 		state.set_alignment("player", value)
-		for slot: String in refs: world._equip_reference_in_slot(refs[slot], slot)
+		for slot: String in refs:
+			hit_both_ways()
+			world._equip_reference_in_slot(refs[slot], slot)
+			honest("put on " + slot)
 		world._update_hud()
 		ck(world._effective_ac() == before and int(world.hud.character_state.get("ac", 999)) == before and sums() == anew(), "at %d: put on again, AC %d as before, shown %s" % [value, world._effective_ac(), str(world.hud.character_state.get("ac"))])
