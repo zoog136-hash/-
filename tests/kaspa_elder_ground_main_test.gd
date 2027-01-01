@@ -140,7 +140,20 @@ func beside() -> void:
 	world.hp=world.max_hp
 	await process_frame
 
-## AUTO from the village side and from just inside, over and over.
+## A spell holds the hunter: nobody attacks or walks then. 데스나이트 (714) of the
+## field south of here stuns for its original 3 to 5 s (spell 1352, buff 482).
+func controlled() -> bool:
+	var spells: Object=world.patch523_npc_spells
+	return spells.blocks("CannotAttack") or spells.blocks("CannotMove") or world.player.is_stunned() or world.player.is_held() or world.player.is_feared()
+
+func standing() -> String:
+	var target: Variant=world.auto_target
+	var who: String="no target"
+	if is_instance_valid(target):who="%d %s, %d px, in range %s, seen %s"%[target.source_m_npc_id,target.monster_name,roundi(target.global_position.distance_to(world.player.global_position)),world._target_in_current_weapon_range(target),world._sees_target(target)]
+	return "%s; path %d/%d; spells %s"%[who,world.player.path_index,world.player.click_path.size(),world.patch523_npc_spells.player_buffs]
+
+## AUTO from the village side and from just inside, over and over. Time under a
+## spell that forbids attacks or steps is no standing still; it is measured apart.
 func auto_over_the_edge() -> void:
 	for from: Vector2i in [Vector2i(32888,32800),Vector2i(32899,32800),Vector2i(32930,32849)]:
 		var landing: Dictionary=field.nearest_clear_point(at(from),24)
@@ -162,20 +175,34 @@ func auto_over_the_edge() -> void:
 		var crossed: int=0
 		var was: bool=field.is_safe(place)
 		var fought: int=0
+		var before: int=began
+		var spell: int=0
+		var longest_spell: int=0
+		var state: String=""
 		while Time.get_ticks_msec()-began<int(AUTO_SECONDS*1000):
 			world.hp=world.max_hp
 			await process_frame
+			var now: int=Time.get_ticks_msec()
+			if controlled():
+				since+=now-before
+				spell+=now-before
+			else:spell=0
+			longest_spell=maxi(longest_spell,spell)
+			before=now
 			var here: Vector2=world.player.global_position
 			if field.is_safe(here)!=was:
 				was=not was
 				crossed+=1
 			if world.player_attacks_landed!=hits and GROUND.has_point(cell_of(here)):fought+=1
 			if here.distance_to(place)>8.0 or world.player_attacks_landed!=hits:
-				place=here;hits=world.player_attacks_landed;since=Time.get_ticks_msec()
-			longest=maxi(longest,Time.get_ticks_msec()-since)
-		evidence["auto_%d_%d"%[from.x,from.y]]={"longest_still_ms":longest,"attacks":hits-first,"in_ground":fought,"crossed":crossed,"at":str(cell_of(world.player.global_position))}
+				place=here;hits=world.player_attacks_landed;since=now
+			if now-since>longest:
+				longest=now-since
+				if longest>=2000:state=standing()
+		evidence["auto_%d_%d"%[from.x,from.y]]={"longest_still_ms":longest,"longest_spell_ms":longest_spell,"still":state,"attacks":hits-first,"in_ground":fought,"crossed":crossed,"at":str(cell_of(world.player.global_position))}
 		check(world.player.auto_enabled and not world.death_recovery.blocked(),"AUTO stays on from %s"%from)
-		check(longest<5000 and hits>first,"AUTO goes on from %s: still %d ms, %d attacks"%[from,longest,hits-first])
+		check(longest<5000 and hits>first,"AUTO goes on from %s: still %d ms, %d attacks; %s"%[from,longest,hits-first,state])
+		check(longest_spell<10000,"no spell holds the hunter for good from %s: %d ms; %s"%[from,longest_spell,standing()])
 		world.player.set_auto_enabled(false)
 
 ## A real death in the ground wakes in a safe village.
