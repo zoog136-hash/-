@@ -17,6 +17,7 @@ const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const QUEST_DEBIT = preload("res://scripts/quests/quest_reward_consumption.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 
 const GROWTH_PREFIX := "m523-growth-item:"
@@ -35,7 +36,17 @@ const BUFFS: Array[int] = [GRANKAIN_ORACLE, 175672, 175682, 175692, 175702, AWAK
 ## weapon limit; the numbers are the scroll's own BuffBonus rows). One form at
 ## a time (BuffGroup 14), so one key.
 const FORM_KEY := "영웅 변신"
-const FORMS := {124622:11732, 138801:12211, 155931:12721, 189584:18564, 221971:19391, 221981:19361, 289212:23052, 289222:22922}
+const FORMS := {124622:11732, 138801:12211, 155931:12721, 189584:18564, 221971:19391, 221981:19361, 289212:23052, 289222:22922,
+	# Paid by quests 262~50021 only ([원본 보상]); their rows carry TestItem.
+	398:76, 789:141, 797:102, 809:143, 811:142, 822:153, 890:140, 96294:10884, 116372:11472, 122162:11492, 122172:11004, 189664:18554}
+
+## 시련의 보상상자(상): its LuckyBagClass 1841 lists six rewards, 10,000,000 in all.
+const TRIAL_BOX := 8581
+## Items marked TestItem that an original quest pays. They are used from the
+## quest's own held piece and its receipt only, as the held cards are
+## (quest_reward_ownership.held_test_card_spec); everywhere else a TestItem
+## stays refused.
+const QUEST_ONLY: Array[int] = [398, 789, 797, 809, 811, 822, 890, 96294, 116372, 122162, 122172, 189664, TRIAL_BOX]
 
 const CURE := 248218
 const CURE_BUFF := 27
@@ -106,7 +117,7 @@ static func item_id(record: Dictionary) -> int:
 	return int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0
 
 static func handles(id: int) -> bool:
-	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == GATHER_SCROLL or id == LAWFUL_SCROLL or id == ISLAND_STONE or SUMMONED_BOSS.BOSSES.has(id)
+	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == GATHER_SCROLL or id == LAWFUL_SCROLL or id == ISLAND_STONE or id == TRIAL_BOX or SUMMONED_BOSS.BOSSES.has(id)
 
 ## {"kind", ...} of an admitted item whose own rows still say what its reader
 ## expects, else {}. Read once per item and definition pack.
@@ -130,10 +141,15 @@ static func profile_id(id: int) -> Dictionary:
 static func _build(id: int) -> Dictionary:
 	var definition: Dictionary = D.definition_id(str(id))
 	var raw: Dictionary = definition.get("original_item", {})
-	if raw.is_empty() or raw.get("TestItem") != false or raw.get("TargettingTypeID") != 1 or raw.get("ServiceRegionCode") != "": return {}
+	var quest_only: bool = id in QUEST_ONLY
+	if quest_only and not ["LevelLimitMin", "LevelLimitMax", "MaxLevelLimitMin", "MaxLevelLimitMax"].all(func(field: String) -> bool: return raw.get(field) == 0): return {}
+	if raw.is_empty() or raw.get("TestItem") != quest_only or raw.get("TargettingTypeID") != 1 or raw.get("ServiceRegionCode") != "": return {}
 	var base: Dictionary = {"item_class_id":id, "can_use_when_invisible":raw.get("CanUseWhenInvisible") == true,
 		"consume_delay_ms":int(_item_value(definition, "ItemConsumeDelay")), "sprite_id":int(_item_value(definition, "ItemConsumeEffectSpriteID")),
 		"infinite":_item_value(definition, "InfiniteAmount") == 1}
+	if id == TRIAL_BOX:
+		var box: Dictionary = PROJECTION.reward_bag(definition, false)
+		return base.merged({"kind":"box", "spec":box}) if box.get("activation_status") == "unrestricted" and definition.get("class_rows", []).is_empty() else {}
 	if id == AMULET_BOX: return _amulet_box(definition, base)
 	if id in CHAPEL_AMULETS: return _amulet(definition, base)
 	if id == LAWFUL_SCROLL:
@@ -213,6 +229,8 @@ static func _buff_spec(id: int, definition: Dictionary) -> Dictionary:
 		elif direct and name == "MeleeCritical" and row.unit.get("Name") == "ValuePercent": typed["source_item_melee_critical_pct"] = value
 		elif name == "SpecialResistance" and value % 10000 == 0 and str(SOURCE.row("BonusApplicationType", int(bonus.BonusApplicationTypeID)).get("Name", "")) == "SpecialResistanceType" \
 				and str(SOURCE.row("SpecialResistanceType", int(bonus.BonusApplicationTargetID)).get("Name", "")) == "Stun": typed["stun_resistance"] = value / 10000
+		elif name == "SpellHitProbabilityBase" and FORMS.has(id) and row.unit.get("Name") == "Percentage" \
+				and str(SOURCE.row("BonusApplicationType", int(bonus.BonusApplicationTypeID)).get("Name", "")) == "SpellClass": spec["spell_hit"] = {str(int(bonus.BonusApplicationTargetID)):float(value) / 10000.0}
 		elif direct and name == "ValidLand": valid_lands.append(value)
 		elif direct and name == "ActivateBuffByLand": spec["active_land_id"] = value
 		elif name == "NpcTendencyToAggressiveByLand" and value == 1 and str(SOURCE.row("BonusApplicationType", int(bonus.BonusApplicationTypeID)).get("Name", "")) == "Land": spec["aggressive_land_id"] = int(bonus.BonusApplicationTargetID)
@@ -259,6 +277,7 @@ static func _identify(world: Node, item_name: String, uid: String, record: Dicti
 	elif item_name.begins_with(HELD_PREFIX):
 		var held: Dictionary = world.item_instances.get(uid, {})
 		id = int(held.get("quest_reward_receipt", {}).get("item_class_id", 0)) if held.get("quest_reward_receipt") is Dictionary else 0
+	if id in QUEST_ONLY and not item_name.begins_with(HELD_PREFIX): return 0
 	return id if handles(id) else 0
 
 ## The bag's use of one item. {} = not an item of this owner.
@@ -268,10 +287,12 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 	var rule: Dictionary = profile_id(id)
 	if rule.is_empty(): return {}
 	var native: Dictionary = record if item_id(record) == id else D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1)
+	if id in QUEST_ONLY: native = {"name":item_name, "source_display_name":IDENTITY.original_name(id), "source_item_class_id":id, "source_bless_raw":1}
 	var use: Dictionary = {"id":id, "name":item_name, "uid":uid, "record":native, "rule":rule}
 	var problem: String = _common_problem(world, use)
 	if not problem.is_empty(): return _refuse(problem)
 	match str(rule.kind):
+		"box": return _open_box(world, use)
 		"hideout": return _refuse(NO_HIDEOUT + " · 주문서 보존")
 		"buff": return _use_buff(world, use)
 		"form": return _use_form(world, use)
@@ -312,7 +333,8 @@ static func _debit(world: Node, use: Dictionary) -> Dictionary:
 		return STACK._stage_growth_reward_debit(world, item_name, uid, use.id, D.definition_id(str(use.id)))
 	if item_name.begins_with(HELD_PREFIX):
 		var held: Dictionary = OWN.proof(world, uid)
-		if not held.get("ok", false) or held.source_use_immediately or int(held.item_class_id) != int(use.id): return {"ok":false, "reason":"선택한 원본 보상 영수증 불일치 · 아이템 보존"}
+		if not held.get("ok", false) or held.source_use_immediately or int(held.item_class_id) != int(use.id) or int(held.bless_code_id) != 1: return {"ok":false, "reason":"선택한 원본 보상 영수증 불일치 · 아이템 보존"}
+		if use.id in QUEST_ONLY: return _quest_only_debit(world, held)
 		return QUEST_DEBIT.stage(world, [{"physical_id":uid, "quantity":1, "expected_quantity":int(held.quantity), "expected_remaining":int(held.quantity) - 1,
 			"quest_reward_receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true)}], str(SOURCE.identity().source_sha256))
 	if uid.is_empty(): uid = _first_stack(world, item_name)
@@ -322,6 +344,84 @@ static func _debit(world: Node, use: Dictionary) -> Dictionary:
 	var paid: Dictionary = STACK.stage_debit(world, [{"physical_id":uid, "quantity":1, "expected_quantity":owned.remaining, "expected_remaining":int(owned.remaining) - 1, "source_native_stack_receipt":owned.receipt}], true)
 	if paid.get("ok", false): paid["native_uid"] = uid
 	return paid
+
+## One unit of a held TestItem reward through the quest ledger; the common
+## debit (quest_reward_ownership.prepare_debit) admits only ordinary items.
+static func _quest_only_debit(world: Node, held: Dictionary) -> Dictionary:
+	var uid: String = held.physical_id
+	var key: String = held.inventory_key
+	var inventory: Dictionary = world.inventory.duplicate()
+	var instances: Dictionary = world.item_instances.duplicate()
+	var state: Dictionary = world.quest_service.export_state()
+	var problem: String = load("res://scripts/loot/inventory_item_delete.gd").quest_debit(world, state, uid, 1, "twilight_original_item_uses523")
+	if not problem.is_empty() or not world.quest_service.validate_saved_state(state).is_empty(): return {"ok":false, "reason":"선택한 원본 보상 영수증 불일치 · 아이템 보존"}
+	inventory[key] = int(inventory[key]) - 1
+	if inventory[key] == 0: inventory.erase(key)
+	if int(held.quantity) == 1: instances.erase(uid)
+	else:
+		instances[uid] = instances[uid].duplicate()
+		instances[uid].source_reward_quantity = int(held.quantity) - 1
+	return {"ok":true, "overrides":{"inventory":inventory, "item_instances":instances, "quest_state":state}}
+
+class Bag extends Node:
+	var host: Node
+	var inventory: Dictionary
+	var item_instances: Dictionary
+	var gold: int
+	func _get(key: StringName) -> Variant: return host.get(key)
+	func _catalog_item_from_source_id(id: String) -> Dictionary: return host._catalog_item_from_source_id(id)
+
+## Draws the box's one reward; box, reward and the used random state are one save.
+static func _open_box(world: Node, use: Dictionary) -> Dictionary:
+	var problem: String = STACK.bag_refusal(world, use.rule.spec)
+	if not problem.is_empty(): return _refuse(problem)
+	var generator := RandomNumberGenerator.new()
+	generator.seed = world.rng.seed
+	generator.state = world.rng.state
+	var drawn: Dictionary = USE.select_rewards(use.rule.spec, STACK.current_class(world), generator)
+	var paid: Dictionary = _debit(world, use)
+	if not drawn.ok or not paid.ok: return _refuse(str(paid.get("reason", "원본 상자 보상을 확인할 수 없습니다 · 상자 보존")))
+	var supplier: Script = load("res://scripts/loot/patch523_item_inventory.gd")
+	var bag := Bag.new()
+	bag.host = world
+	bag.inventory = paid.overrides.inventory
+	bag.item_instances = paid.overrides.item_instances
+	bag.gold = world.gold
+	var grants: Array = drawn.rewards.map(func(reward: Dictionary) -> Dictionary: return {"item_class_id":int(reward.item_class_id), "amount":int(reward.amount), "bless_raw":int(reward.bless_raw), "enchant":0 if reward.enchant == null else int(reward.enchant)})
+	var given: Dictionary = supplier.stage(bag, grants, {"kind":"current_original_native_bag", "lucky_bag_class_id":use.rule.spec.lucky_bag_class_id}, true)
+	bag.free()
+	if not given.get("ok", false): return _refuse(str(given.get("error", "원본 상자 보상을 지급할 수 없습니다")) + " · 상자 보존")
+	var payload: Dictionary = given.overrides
+	if world.carried_weight.over(world, payload.inventory): return _refuse("기존 소지 무게 한도 초과 · 상자와 전체 결과 보존")
+	payload["quest_state"] = paid.overrides.quest_state
+	payload["patch523_transaction_rng"] = {"schema":1, "seed":str(generator.seed), "state":str(generator.state)}
+	if STACK.sealed_save(world, payload) != OK: return _refuse(STACK.refused_save(world, "원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지"))
+	if not world.quest_service.import_state(payload.quest_state):
+		world.quest_service.save_blocked = true
+		return _refuse("사용 저장 후 퀘스트 장부 확인 필요 · 정상 불러오기 필요")
+	world.inventory = payload.inventory
+	world.item_instances = payload.item_instances
+	world.gold = int(payload.gold)
+	world.rng.state = generator.state
+	world.deferred_save.cancel()
+	supplier.note_committed_acquisitions(world, given.get("acquired_classes", {}))
+	return {"handled":true, "ok":true, "saved":true, "consumed":1, "effect_kind":"box", "message":STACK.acquired_message(drawn.rewards, "원본 상자 보상을 지급했습니다")}
+
+## Craft materials a quest pays as a held piece: nothing uses them by hand. The
+## one recipe of 8271 (ItemCraft 2351) has a TestItem on both sides and is closed.
+const HELD_MATERIALS: Dictionary = {
+	96014:"정상의 가호를 만드는 재료입니다 · 직접 사용할 수 없습니다",
+	8271:"직접 사용하지 않는 재료입니다 · 지금은 이 재료로 만들 수 있는 것이 없습니다"}
+
+## Why a held quest reward that no owner uses does nothing.
+static func held_note(world: Node, uid: String) -> String:
+	var receipt: Variant = world.item_instances.get(uid, {}).get("quest_reward_receipt")
+	var id: int = int(receipt.get("item_class_id", 0)) if receipt is Dictionary else 0
+	if HELD_MATERIALS.has(id): return HELD_MATERIALS[id]
+	# DeleteTime is YYYYMMDDhh; every one of these ended years ago.
+	var ended: int = int(_item_value(D.definition_id(str(id)), "DeleteTime")) if id > 0 else 0
+	if ended > 0: return "사용 기간이 끝난 아이템입니다 (%d.%02d.%02d까지)" % [ended / 1000000, ended / 10000 % 100, ended / 100 % 100]
+	return "원본 보상 보관 중 · 사용 조건 또는 연결 확인 필요"
 
 ## Pays one unit (an InfiniteAmount item pays nothing) and applies `fields`.
 ## A native stack commits in memory and joins the coalesced play save, as every
@@ -375,6 +475,7 @@ static func _with_buff(world: Node, use: Dictionary) -> Dictionary:
 	value.merge({"remaining":seconds, "duration":seconds, "source_buff_class":source.duplicate(true), "source_buff_group":spec.source_buff_group.duplicate(true), "source_item_class_id":int(use.id), "source_snapshot":"patch523"})
 	for key: String in ["valid_land_ids", "active_land_id", "aggressive_land_id"]:
 		if spec.has(key): value["source_" + key] = spec[key].duplicate() if spec[key] is Array else spec[key]
+	if spec.has("spell_hit"): value["source_spell_hit"] = spec.spell_hit.duplicate()
 	STACK.buff_runtime_fields(world, spec, value)
 	var buffs: Dictionary = world.active_item_buffs.duplicate()
 	for key: String in buffs.keys():
@@ -662,6 +763,12 @@ static func form_record(world: Node) -> Dictionary:
 	for card: Dictionary in world.catalog_db.get("변신", []):
 		if int(card.get("source_card_id", -1)) == card_id and card.get("source") in ["lineagem_base508", "lineagem_patch523"]: return card
 	return {}
+
+## The running form's own hit chance (%) for one original spell.
+static func form_spell_hit(world: Node, spell_id: int) -> float:
+	var buff: Variant = world.active_item_buffs.get(FORM_KEY)
+	var spells: Variant = buff.get("source_spell_hit") if buff is Dictionary else null
+	return float(spells.get(str(spell_id), 0.0)) if spells is Dictionary else 0.0
 
 ## MaxAttackRange of the running form's own rows in cells: 0 without one, -1
 ## when no form runs.

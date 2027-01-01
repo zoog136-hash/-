@@ -29,7 +29,7 @@ const PERIOD: int=33733
 const CARD_COIN: int=3252 ## [화폐] 마법인형 제작 코인
 ## Held quest rewards ("[원본 보상] …", quest_item, receipt): 9811 issues
 ## 은장검 (각인) to keep; 59912 issues use-immediately rewards.
-const HELD_QUEST: String="m523:quest:83343"
+const HELD_QUEST: String="m523:quest:73174"
 const IMMEDIATE_QUEST: String="m523:quest:59912"
 ## Original UITextData #31582 (the only refusal the original client shows).
 const WORN_OR_LOCKED: String="장착 중이거나 잠겨있는 아이템은 삭제할 수 없습니다."
