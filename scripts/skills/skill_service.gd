@@ -4,6 +4,7 @@ const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.g
 const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const HITCH_DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const TURN_ROWS = preload("res://scripts/crafting/equipment_proc_spell523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -600,12 +601,55 @@ func worn_shop_ammo(item: String) -> Array:
 	var record: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,worn)
 	return [worn] if str(preload("res://scripts/shop/source523_ammo.gd").definition(record).get("family","")) == item else []
 
+## The last answer for each cost: "" when it can be paid, else its refusal.
+## AUTO asks the same skills again and again, and each answer read the original
+## bindings and proved the stacks of the bag. They hold until the bag, a lock or
+## another input below differs; a count edited in place differs too. A period
+## that runs out is seen within a minute. A payment never uses a remembered
+## "yes": material_plan() proves the stacks it takes.
+var _material_answers: Dictionary = {}
+var _material_inputs: Array = []
+## Test switch: false asks the bag every time, as before.
+var material_answers_kept: bool = true
+## How often the bag was really read (tests).
+var material_scans: int = 0
+
+## "" when the answer may not be kept: a test host without a counted bag, and
+## the ammunition, whose owner also reads the worn stack and 무형 화살.
+func _material_key(skill: Dictionary) -> String:
+	if not material_answers_kept or not "ownership_revision" in world or not "ui_preferences" in world: return ""
+	var items: Dictionary = skill.items
+	var ammo: String = str(world.get("equipped_ammo"))
+	for item: String in items:
+		if item in AMMUNITION or item == ammo: return ""
+	var inputs: Array = [world.ownership_revision, world.inventory.hash(), world.item_instances.size(), world.ui_preferences.get("item_locks", {}).hash(),
+		world.get("job_class"), world.get("level"), ammo, catalog.get("revision"), world.ui_preferences.get("patch523_source_clock_offset_minutes"), int(Time.get_unix_time_from_system() / 60.0)]
+	if inputs != _material_inputs:
+		_material_inputs = inputs
+		_material_answers.clear()
+	return str(items, skill.get("source523", {}).get("applied", []).has("materials"))
+
+## Why the materials of `skill` cannot be paid now; "" when they can.
+func material_reason(skill: Dictionary) -> String:
+	if skill.get("items", {}).is_empty(): return ""
+	var key: String = _material_key(skill)
+	if not key.is_empty() and _material_answers.has(key): return str(_material_answers[key].get("reason", ""))
+	return str(material_plan(skill).reason)
+
 func material_plan(skill: Dictionary) -> Dictionary:
+	var key: String = "" if skill.get("items", {}).is_empty() else _material_key(skill)
+	if not key.is_empty() and not _material_answers.get(key, {}).is_empty(): return _material_answers[key].duplicate(true)
+	var plan: Dictionary = _read_materials(skill)
+	if not key.is_empty(): _material_answers[key] = {} if str(plan.reason).is_empty() else plan.duplicate(true)
+	return plan
+
+func _read_materials(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
 	var invisible: bool = false
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
 	var items: Dictionary = skill.get("items", {})
 	if items.is_empty(): return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	material_scans += 1
 	var original_owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	for item: String in items:
 		if item in ["화살", str(world.get("equipped_ammo"))] and world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow(int(items[item])):
@@ -672,7 +716,7 @@ func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - STAT_EFFECTS.skill_mp(world, skill) < auto_reserve_mp: return "최소 잔여 MP"
 	if auto_reserve_hp > 0 and int(skill.get("hp", 0)) > 0 and world.hp - int(skill.hp) < auto_reserve_hp: return "최소 잔여 HP"
 	if skill.get("source523", {}).get("applied", []).has("mana") and world.mp >= world._effective_max_mp(): return "MP가 이미 가득 참"
-	return str(material_plan(skill).reason) if quote_materials else ""
+	return material_reason(skill) if quote_materials else ""
 
 func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = {}) -> bool:
 	# Check admission before scanning the bag, then use this exact quote.
@@ -824,7 +868,7 @@ func _siege_refuses(id: String, stage: int = 0) -> bool:
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
 func _upkeep_problem(skill: Dictionary) -> String:
-	return str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})}).reason)
+	return material_reason({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})})
 
 ## A status that stops this cast; the skill's own rows open some of them
 ## (player_skills523._apply_cast_rules: cast_while_kinds).
@@ -887,7 +931,9 @@ const AREA_CAST_SHAPES: Array[String] = ["self_circle", "circle", "target_circle
 func is_area_quickslot(record: Dictionary) -> bool:
 	# A source profile can narrow a legacy area row to a single target. Read
 	# the resolved shape without making a mutable copy on the regular poll.
-	if not is_area_cast(record): return false
+	# One that follows the attack interval is asked each frame like a skill at a
+	# single target: the sweep of the area skills comes every 0.5 s.
+	if record.has("attack_paced") or not is_area_cast(record): return false
 	var skill: Dictionary = catalog._resolved_reference(record)
 	return is_area_cast(skill) and not bool(skill.get("spell_move523", {}).get("ok", false)) \
 		and not progression.is_toggle(skill) and not stackable.handles(skill)
@@ -981,6 +1027,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if is_instance_valid(target) and target.shows_boss_marker() and str(skill.get("approx_child", {}).get("effect", "")) == "pull" and not skill.approx_child.has("next"):
 		if manual: world.hud.show_message("보스는 끌어올 수 없습니다")
 		return false
+	# A refusal comes from the last answer; a sweep that can pay is quoted in full.
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -1192,7 +1239,7 @@ func _return_to_mark(skill: Dictionary) -> bool:
 	var refusal: String = ""
 	if stage.map != _ground(): refusal = "공허의 표식이 이 지역에 없습니다"
 	elif world.player.is_held(): refusal = "이동 불가 상태에서는 돌아갈 수 없습니다"
-	elif world.player.global_position.distance_to(stage.mark) > float(skill.range): refusal = "공허의 표식이 너무 멉니다"
+	elif spell_move.cells_between(world.player.global_position, stage.mark) > roundi(float(skill.range) / 32.0): refusal = "공허의 표식이 너무 멉니다"
 	if not refusal.is_empty():
 		world.hud.show_message(refusal)
 		return false
@@ -1283,7 +1330,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		else: toggles.erase(id)
 		world.active_skill_buffs.erase(str(skill.name))
 		world.hud.show_message(str(skill.name) + " OFF")
-		world._update_hud("skill_service._commit_held_cast")
+		_publish_other_cast(skill, mode, "effects")
 		return true
 	var area: bool = is_area_cast(skill) and not _targeted_area(skill)
 	# A cast its own rows allow in a fear or a provocation (차지(라이징)): that
@@ -1343,9 +1390,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		set_cooldown(skill, cooldown)
 	if skill.has("stages523") or skill.has("stage_spell523"): _open_combo(skill)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	var concealed_before: bool = (area or light) and world.is_player_concealed()
+	var concealed_before: bool = world.is_player_concealed()
 	light = light and not concealed_before and (not light_has_materials or spending.get("native_material_only", false))
-	var shown_before: Array = _shown_effects() if light else []
+	var shown_before: Array = _shown_effects()
 	world._break_invisibility()
 	end_buffs("break_on_cast", str(skill.name))
 	_let_go(skill)
@@ -1460,13 +1507,35 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and not skill.has("source_next523") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
 	else:
-		world._update_hud("skill_service.cast")
+		# Buffs an attack ends went before the state above was read.
+		var why: String = "buff_ended" if not kept_buffs.is_empty() else "concealed" if concealed_before else "materials" if not skill.get("items", {}).is_empty() \
+			else "effects" if shown_before != _shown_effects() else "aura" if world.has_method("aura_is_published") and not world.aura_is_published() else ""
+		_publish_other_cast(skill, mode, why)
 	FRAME_HITCH.detail("cast.hud", stage)
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	for row: Dictionary in recovery: show_row_effect(row, world.player.global_position, ["effect", "impact"])
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
+
+## Test switch: false publishes everything after these casts, as before.
+var light_casts: bool = true
+var other_casts: int = 0
+
+## The rest: switches, summons, teleports, stealth, heals and attacks that also
+## start something on the caster. No cast moves gear, cards or ownership: one
+## that changed nothing a stat reads (`why` is empty) shows its vitals, and after
+## any other the stats and the bag are read again like after a buff. The
+## session's totals of the phone log name the spell and why.
+func _publish_other_cast(skill: Dictionary, mode: String, why: String) -> void:
+	var started: int = FRAME_HITCH.now()
+	other_casts += 1
+	if not light_casts or not world.has_method("_publish_timed_buff_hud"):
+		world._update_hud("skill_service.cast")
+		return
+	if why.is_empty() and world._try_publish_skill_material_hud(): return
+	world._publish_timed_buff_hud()
+	HITCH_DRAWS.ran("hud.cast.%s.%s.%s" % [why if not why.is_empty() else "refused", mode, cast_mark(skill)], started)
 
 ## False for an attack record that does something to the caster as it is cast
 ## (reference_combat523.apply_cast_effects, temporary_buff).
@@ -3242,6 +3311,17 @@ static func after_reduction_skill_ids() -> Dictionary:
 static func invoke_after_reduction(invoke: Dictionary) -> bool:
 	return str(invoke.get("option_type","")) in AFTER_REDUCTION_INVOKE_TYPES
 
+## The learned records whose projection is not known to be something else. The
+## projections stay the same objects while catalog.resolved_clears does.
+var _amplify_records: Array[Dictionary] = []
+var _amplify_basis: Array = []
+func _may_amplify() -> Array[Dictionary]:
+	var records: Array[Dictionary] = catalog.possible_owned_records()
+	if _amplify_basis.is_empty() or not is_same(_amplify_basis[0], records) or _amplify_basis[1] != catalog.resolved_clears or _amplify_basis[2] != catalog.resolved_cache.size():
+		_amplify_basis = [records, catalog.resolved_clears, catalog.resolved_cache.size()]
+		_amplify_records = records.filter(func(record: Dictionary) -> bool: return not _hit_role(record, ROLE_NOT_AMPLIFY))
+	return _amplify_records
+
 ## The rolled damage scale of learned amplify passives and approximated
 ## invoke options, split by the original stage: before (Attack_DamageScale)
 ## or after (…AfterReduction) the target's reduction.
@@ -3260,7 +3340,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	begin_pass()
 	if _pass_amplify.is_empty():
 		var found: Array[Dictionary] = []
-		for record: Dictionary in catalog.possible_owned_records():
+		for record: Dictionary in _may_amplify():
 			if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
 			var projection: Dictionary = reference_in_pass(record)
 			_note_hit_role(record, projection)
@@ -3787,23 +3867,27 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 	if kind == "stun": return target.stun_remaining > 0.0 or target.sleep_remaining > 0.0
 	return kind in ["hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0.0
 
-## The reach of a skill counted in map cells like the weapon's, 0 for the others.
-## 래피드 샷 (104621: 9 cells, 10 with a rifle) is one: AUTO stands still where the
-## gun reaches, sideways more pixels than 32 a cell.
-static func range_cells(skill: Dictionary) -> int:
+## The reach of a skill at its target in map cells, counted like the weapon's; 0
+## for one without a target. A record holds CastRange (and what a bow or a form
+## adds) as 32 px a cell, but a map cell is about 48 px sideways and 28 px along
+## the axes. IsAttackRange (제노사이드 62624) is the worn weapon's own reach.
+const CASTER_SHAPES: Array[String] = ["self_circle", "line", "cone"]
+func range_cells(skill: Dictionary) -> int:
 	if skill.has("range_cells"): return int(skill.range_cells)
-	return roundi(float(skill.range) / 32.0) if skill.has("after_reduction_scale") and str(skill.get("progression523", {}).get("kind", "")) == "rapid" else 0
+	if str(skill.get("mode", "")) not in AREA_CAST_MODES or str(skill.get("shape", "")) in CASTER_SHAPES: return 0
+	if str(skill.get("progression523", {}).get("kind", "")) != "rapid" and not skill.has("stage_spell523") and catalog.source523 != null \
+		and catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("IsAttackRange", false) == true: return world._current_attack_range_cells()
+	return roundi(float(skill.get("range", 0)) / 32.0)
 
 ## How far AUTO casts this at its target now: the open stage, else the skill as
-## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6). A skill
-## counted in map cells like the weapon's (래피드 샷) reaches wherever AUTO stands
-## still to shoot. Cached rows only.
+## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6): any
+## distance within its map cells, none beyond. Cached rows only.
 func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
 	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
 	var cells: int = range_cells(skill)
-	if cells > 0 and is_instance_valid(world.selected_monster) and world._weapon_cell_distance(world.selected_monster) <= cells: return INF
+	if cells > 0 and is_instance_valid(world.selected_monster): return INF if world._weapon_cell_distance(world.selected_monster) <= cells else 0.0
 	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
@@ -3813,8 +3897,16 @@ func strikes_now(record: Dictionary) -> bool:
 	var stage: Dictionary = stage_skill(record, true)
 	return not stage.is_empty() and str(stage.mode) == "attack" and str(catalog.by_id[str(record.id)].mode) == "counter"
 
+var _paced_ask_ms: int = 0
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
-	if not ready(skill, false, true, true): return false
+	# Asked each frame of a fight: the cheap answers first. A refusal (no stone)
+	# has read the bag, so it holds for as long as the area sweep waits.
+	var paced: bool = skill.has("attack_paced")
+	if paced and (float(world.skill_cooldowns.get(str(skill.name), 0)) > 0.0 or not world.pending_attack.is_empty() or world.skill_global_cooldown > 0.0 or Time.get_ticks_msec() < _paced_ask_ms): return false
+	if is_instance_valid(target) and str(skill.get("mode", "")) in AREA_CAST_MODES and target == world.selected_monster and auto_range(skill) <= 0.0: return false
+	if not ready(skill, false, true, true):
+		if paced: _paced_ask_ms = Time.get_ticks_msec() + 500
+		return false
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# The strike an evasion opened on a buff's slot needs an enemy; the buff pass has none.
@@ -4217,8 +4309,8 @@ func _finish_spell_move_effect() -> void:
 
 func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	var move: Dictionary = skill.spell_move523
-	var target: TwilightMonster = world._skill_target(float(move.cast_range_cells) * spell_move.cell_length())
-	if skill.has("path_cast523") and not is_instance_valid(target): target = elf_fire.path_target(float(move.cast_range_cells) * spell_move.cell_length())
+	var target: TwilightMonster = world._skill_target(0.0, int(move.cast_range_cells))
+	if skill.has("path_cast523") and not is_instance_valid(target): target = elf_fire.path_target(int(move.cast_range_cells))
 	if manual and not is_instance_valid(target) and not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty():
 		var forward: Dictionary = _forward_cast(skill)
 		if not forward.is_empty():
@@ -4230,7 +4322,7 @@ func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	if world.player.has_method("is_held") and world.player.is_held() and str(move.kind) == "caster_dash":
 		world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
-	if not cost_reason(skill).is_empty() or not str(material_plan(skill).get("reason","")).is_empty():
+	if not cost_reason(skill).is_empty():
 		world.hud.show_message("원본 이동 스킬 비용 부족")
 		return false
 	var weapon := preload("res://scripts/cards/polymorph_weapon_limit523.gd").weapon_type_id(world._equipped_weapon_record()) if world.has_method("_equipped_weapon_record") else -1

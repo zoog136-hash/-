@@ -135,18 +135,35 @@ func _position(record: Dictionary) -> Vector2:
 # a successful probe or a staged (not yet published) position.
 var _spot_origin := Vector2.INF
 var _occupied_prefix := 0
+## A drop lies where its monster's body can see it, so nobody walks around a
+## wall for it. Past this many places (12 rings, as far as the pickup looks for
+## drops) the nearest one behind a wall is taken instead.
+const SIGHT_PLACES: int = 193
+## Places behind a wall, known for the other drops of the same frame.
+var _behind_wall: Dictionary[int, bool] = {}
+var _behind_frame: int = -1
 
 func _find_spot(origin: Vector2) -> Vector2:
+	if _spot_origin != origin or _behind_frame != Engine.get_process_frames():
+		_behind_wall.clear()
+		_behind_frame = Engine.get_process_frames()
 	if _spot_origin != origin:
 		_spot_origin = origin
 		_occupied_prefix = 0
+	var behind := Vector2.INF
 	for index: int in range(_occupied_prefix, 257):
+		if index >= SIGHT_PLACES and behind.is_finite(): return behind
 		var ring: int = (index + 15) >> 4
 		var side: int = (index - 1) & 15 if index else 0
 		var point: Vector2 = origin + Vector2.from_angle(float(side) * TAU / 16.0) * float(ring * 38)
 		if not bool(world.call("_is_walkable_world", point)): continue
-		if not _occupied(point): return point
-		if index == _occupied_prefix: _occupied_prefix += 1
+		if not _occupied(point):
+			if index == 0 or index >= SIGHT_PLACES: return point
+			if not _behind_wall.has(index):
+				if bool(world.call("_has_line_of_sight_world", origin, point)): return point
+				_behind_wall[index] = true
+			if not behind.is_finite(): behind = point
+		elif index == _occupied_prefix: _occupied_prefix += 1
 	var cell: Vector2i = world.call("_nearest_walkable_cell", world.call("_world_to_cell", origin))
 	var fallback: Vector2 = world.call("_cell_to_world", cell)
 	return fallback if bool(world.call("_is_walkable_world", fallback)) and not _occupied(fallback) else Vector2.INF
@@ -328,6 +345,19 @@ func floor_presentation_item(record: Dictionary) -> Dictionary:
 		return item.merged({"source_item_class_id":id})
 	return item
 
+## `shown` with the blessing the bag writes before a name (lineage_inventory_ui.gd
+## _display_item_name): a blessed or cursed scroll on the floor and its plain one
+## have the same original name. `physical`: the floor's own piece, or null.
+static func blessing_name(record: Dictionary, key: String, shown: String, physical: Variant = null) -> String:
+	var prefix: String = blessing_word(record, key, physical)
+	return shown if shown.begins_with(prefix) else prefix + shown
+
+static func blessing_word(record: Dictionary, key: String, physical: Variant = null) -> String:
+	var states: Array = [str(record.get("bless_state", ""))]
+	if physical is Dictionary and physical.get("data") is Dictionary: states.append(str(physical.data.get("bless_state", "")))
+	if "cursed" in states or key.ends_with(" · 저주"): return "저주받은 "
+	return "축복받은 " if "blessed" in states or key.ends_with(" · 축복") else ""
+
 # Resolution of a legacy source row has already verified its ItemClass.
 # Icon-only mappings deliberately retain the original display-name path.
 func _legacy_title(item: Dictionary, item_name: String, identity: int) -> String:
@@ -338,6 +368,7 @@ func _legacy_title(item: Dictionary, item_name: String, identity: int) -> String
 
 func _source_ground_request(item: Dictionary, ground_id: String = "") -> Dictionary:
 	var item_name: String = str(item.get("name",""))
+	var physical: Variant = records.get(ground_id, {}).get("physical_item")
 	if item.get("source_m_native_item") != true:
 		# Entries of older suppliers (legacy name rows, held quest rewards)
 		# still name one original ItemClass: its own SpriteID body is shown on
@@ -359,7 +390,7 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 		var visual_context: Dictionary = {}
 		var owner: Variant = world.get("player")
 		if is_instance_valid(owner) and owner.get("source_visual_context") is Dictionary: visual_context = owner.get("source_visual_context").duplicate(true)
-		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation,"display_name":_legacy_title(item,item_name,identity)}
+		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation,"display_name":blessing_name(item,item_name,_legacy_title(item,item_name,identity),physical)}
 	var owner_context: Dictionary = {}
 	var has_owner_context: bool = not ground_id.is_empty() and has_method("source_item_context")
 	var original: Dictionary = {}
@@ -388,7 +419,7 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 		context.merge(configured.get("source_bank_context",{}),true)
 	return {"required":true,"original_item":original,"source_bank_context":context,"source_owner_context":owner_context,
 		"source_binding":configured.get("source_binding",{}) if configured.get("original_item") == original else {},
-		"display_name":IDENTITY.display_name(item,item_name)}
+		"display_name":blessing_name(item,item_name,IDENTITY.display_name(item,item_name),physical)}
 
 func bind_source_ground_definition(original_item: Dictionary, context: Dictionary = {}, source_binding: Dictionary = {}) -> Dictionary:
 	# Accept a full current row from the image/data source reader for an existing

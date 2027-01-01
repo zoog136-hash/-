@@ -146,6 +146,12 @@ static func signature(world: Node) -> int:
 	var state: Variant = _state.get(world.get_instance_id())
 	return hash(state.buffs) if state is Dictionary else 0
 
+## The running aura self buffs and what they give, whatever time they have left.
+static func values_signature(world: Node) -> int:
+	var state: Variant = _state.get(world.get_instance_id())
+	if not state is Dictionary or state.buffs.is_empty(): return 0
+	return hash(state.buffs.keys().map(func(key: Variant) -> Array: return [key, state.buffs[key].values]))
+
 ## Sum of the running aura self buffs for one item-buff key.
 static func buff_value(world: Node, key: String) -> int:
 	var state: Variant = _state.get(world.get_instance_id())

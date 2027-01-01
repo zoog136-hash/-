@@ -9,6 +9,7 @@ const GEAR=preload("res://scripts/quests/quest_equipment523.gd")
 const DIAMOND=preload("res://scripts/exchange/hero_buyback523.gd")
 const PREPARE=preload("res://scripts/crafting/patch523_enhancement.gd")
 const TOWN=preload("res://scripts/npc/source523_town_npcs.gd")
+const FIXTURE=preload("res://tests/support/held_quest_reward523.gd")
 const HELD_UID: String="9001"
 ## Quest reward class -> the same gear without 각인, sold for diamonds.
 const PAIRS: Dictionary={9091:611,30213:602,85643:4131}
@@ -47,7 +48,8 @@ func reset() -> void:
 	w.mark_ownership_changed();w._invalidate_equipment_static()
 	w.hp=w._effective_max_hp()
 
-## The held row quest_auto_runner writes for a quest that pays class `id`.
+## The held row quest_auto_runner wrote until 2027-01-01 for a quest that pays
+## class `id`.
 func give(id: int) -> String:
 	var service: Variant=w.quest_service
 	for row: Dictionary in service.source.quests:
@@ -58,8 +60,8 @@ func give(id: int) -> String:
 			if int(reward.CharacterClassID)!=0:context["class_id"]=int(reward.CharacterClassID)
 			var plan: Dictionary=service.source.reward_plan(quest,context)
 			for item: Dictionary in plan.get("items",[]):
-				if int(item.get("source_reward_id",0))!=int(reward.ID) or not item.record.get("source_pending_use",false):continue
-				var record: Dictionary=item.record.duplicate(true)
+				if int(item.get("source_reward_id",0))!=int(reward.ID):continue
+				var record: Dictionary=FIXTURE.held_record(reward)
 				service.claimed[str(quest.id)]=true
 				w.item_instances[HELD_UID]={"name":str(record.name),"level":0,"record":record,"quest_reward_receipt":{"schema":1,"quest_id":str(quest.id),"reward_id":int(reward.ID),"item_class_id":id,"bless_code_id":int(item.get("source_bless_code_id",1)),"source_sha256":service.source.SOURCE_SHA,"quantity":int(item.quantity)},"source_reward_quantity":int(item.quantity)}
 				w.inventory[record.name]=int(item.quantity)

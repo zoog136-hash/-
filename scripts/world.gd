@@ -884,6 +884,7 @@ func _boot_step_close() -> void:
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
 	_delete_held_tj_coupons()
+	quest_item_provider.tell_added_weight(self)
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 ## The Korean font is the default before any child node is made (a scene makes its
@@ -1737,9 +1738,12 @@ var worn_sums_enabled: bool = true
 func _kept_worn_sums() -> Dictionary:
 	if not worn_sums_enabled or equipment_records_dirty: return {}
 	if _stat_memo_depth > 0:
-		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _current_worn_sums()
+		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _held_worn_sums() if impact_shares() else _current_worn_sums()
 		return _stat_memo["worn_sums"]
 	if _worn_hold_depth == 0: return {}
+	return _held_worn_sums()
+
+func _held_worn_sums() -> Dictionary:
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
@@ -2309,6 +2313,7 @@ func source_active_card_spell_bonus(spell_id: int, field: String) -> float:
 	for record: Dictionary in _all_equipped_records():
 		var spells: Variant = record.get("source_card_spell_options")
 		if spells is Dictionary and spells.has(spell_id):sum_value+=float(spells[spell_id].get(field,0.0))
+	if field=="hit":sum_value+=ORIGINAL_ITEM_USES.form_spell_hit(self,spell_id)
 	return sum_value
 
 func _transformation_skill_bonus(skill_name: String, kind: String) -> float:
@@ -4219,7 +4224,11 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
 		return
 	stage = FRAME_HITCH.detail_next("attack.target", stage)
-	if original_skills!=null and original_skills.progression.try_repeat(target):
+	# One shot asks for the worn items and the learned skills in many places.
+	_worn_hold_begin(true)
+	var repeated: bool = original_skills!=null and original_skills.progression.try_repeat(target)
+	_worn_hold_end(true)
+	if repeated:
 		FRAME_HITCH.detail("attack.repeat", stage)
 		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
 		auto_attack_timer=original_skills.progression.last_repeat_interval
@@ -5444,9 +5453,9 @@ func _on_monster_died(monster: TwilightMonster) -> void:
 	var kill_started: int = FRAME_HITCH.now()
 	var kept: int = _stat_keep_depth
 	_stat_keep_depth = 0
-	_worn_held.erase(KEPT_STATS)
+	_forget_impact()
 	_on_monster_died_timed(monster)
-	_worn_held.erase(KEPT_STATS)
+	_forget_impact()
 	_stat_keep_depth = kept
 	FRAME_HITCH.detail("kill.total", kill_started)
 
@@ -7231,7 +7240,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if item_name.begins_with("[원본 보상] "):
 		var uid: String=str(selected.get("id",""))
 		if item_instances.get(uid,{}).get("name")==item_name and quest_item_provider.try_use_held(self,uid):return
-		hud.show_message("원본 보상 보관 중 · 사용 조건 또는 연결 확인 필요")
+		hud.show_message(ORIGINAL_ITEM_USES.held_note(self,uid))
 		return
 	if str(selected.get("id","")).is_empty() and selected_source.get("type") == "문양 재료":
 		if not growth.source523.plain_recharge(self,selected_source).is_empty():
@@ -9393,6 +9402,7 @@ func _patch523_craft_items_for_ids(source_ids: Array) -> Dictionary:
 ## Every "source_id" a recipe (all material choices, outcomes and bonuses) names.
 func _patch523_craft_items_for_recipe(recipe_id: String) -> Dictionary:
 	if not patch523_craft_item_cache.is_empty():return patch523_craft_item_cache
+	if not _preview_item_ids.is_empty():return _patch523_craft_items_for_ids(_preview_item_ids)
 	# All choices come from material_slots in the definition. Binding its
 	# IDs requires no quote or validation of the selected subset.
 	if not is_same(_recipe_ids_owner,patch523_equipment.recipes):
@@ -10010,9 +10020,29 @@ func production_recipe_craftable(recipe_id: String, preview_quote: Callable) -> 
 		var issued: Variant = null
 		if not patch523_owned_material_choices.has(recipe_id):
 			issued = expedition_local.state.get("issued", {})
-		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued): return false
+		if not _production_can_meet_required_inputs(recipe, inventory, gold, issued) or not _production_holds_equipment(recipe): return false
+		_preview_item_ids = _production_needed_ids(recipe, issued)
 	var result: Dictionary = preview_quote.call(recipe_id, 1) if preview_quote.is_valid() else _craft_quote(recipe_id, 1)
+	_preview_item_ids = []
 	return bool(result.get("ok", false))
+
+## Item IDs whose definitions a yes/no preview of one recipe reads ([] = all).
+## A substitute the bag does not hold counts as zero with or without its
+## definition; 각성서 조각 takes ~120 of them, and binding them all was most of
+## the first 제작 open. The shown recipe's own quote still reads every one.
+var _preview_item_ids: Array = []
+
+func _production_needed_ids(recipe: Dictionary, issued: Variant) -> Array:
+	var slots: Array = recipe.get("material_slots", [])
+	if not slots.any(func(slot: Dictionary) -> bool: return slot.candidates.size() > 8): return []
+	var rest: Dictionary = recipe.duplicate()
+	rest.erase("material_slots")
+	var ids: Array = []
+	_collect_source_ids(rest, ids)
+	for slot: Dictionary in slots:
+		for index: int in slot.candidates.size():
+			if index == 0 or not _production_lacks_material(slot.candidates[index], inventory, issued): ids.append(str(slot.candidates[index].source_id))
+	return ids
 
 ## A list preview may rule out insufficient fixed inputs before resolving any
 ## definitions. The optional issued ledger permits an upper bound for ordinary
@@ -10032,6 +10062,16 @@ static func _production_can_meet_required_inputs(recipe: Dictionary, bag: Dictio
 				possible = true
 				break
 		if not possible: return false
+	return true
+
+## A slot of equipment needs pieces of the asked level and blessing, not only
+## its name: counted as the quote counts them (patch523_rules.available_material).
+## A slot that takes any of 200 weapons had all 200 definitions bound first.
+func _production_holds_equipment(recipe: Dictionary) -> bool:
+	var smelt: bool = int(recipe.get("popup_text_id", 0)) != 0
+	for slot: Dictionary in recipe.get("material_slots", []):
+		if not slot.candidates.any(func(material: Dictionary) -> bool:
+			return not material.physical or material.has("inventory_key") or int(material.quantity) <= patch523_equipment.available_material(material, inventory, {}, item_instances, equipped_items, ui_preferences.get("item_locks", {}), smelt)): return false
 	return true
 
 static func _production_lacks_material(material: Dictionary, bag: Dictionary, issued: Variant) -> bool:
@@ -10650,6 +10690,20 @@ var _stat_memo_inputs: Array = []
 ## Test switch: false reads every scope anew.
 var stat_keep_enabled: bool = true
 
+## Inside one impact, outside a kill: what is read from the worn items, the
+## learned skills and the owned cards is the same for all of it. It is kept in
+## _worn_held, so an equipment change or a kill drops it (_forget_impact).
+func impact_shares() -> bool:
+	return _stat_keep_depth > 0 and _worn_hold_depth > 0 and impact_shares_enabled
+
+## Test switch: false reads each of them anew.
+var impact_shares_enabled: bool = true
+
+const IMPACT_KEYS: Array[String] = ["skill_signature", "equipment_spells", "card_decks", "ammo_family"]
+func _forget_impact() -> void:
+	_worn_held.erase(KEPT_STATS)
+	for key: String in IMPACT_KEYS: _worn_held.erase(key)
+
 func _stat_inputs() -> Array:
 	return original_skills._shown_effects() + [hp, mp, level, equipment_effects_dirty, _equipment_changes, hud_publish_counts.full, ENCHANT_AURA523.signature(self)]
 
@@ -10792,6 +10846,36 @@ func _try_publish_skill_material_hud() -> bool:
 		_publish_skill_material_hud(state)
 	return true
 
+## A shot of a repeat skill that took only `ammo`, arrows kept as a count: its
+## owner counted `before` right before. The bars, the arrows, their weight and the
+## slots that show their number change; the gear, the other rows of the bag, the
+## potion, the blessing and the switches do not. False: the caller publishes as
+## after any other cost.
+func publish_arrow_shot(ammo: String, before: int) -> bool:
+	if not arrow_shot_publish or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes or combinations.active_now() != _published_combination: return false
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	var state: Dictionary = hud.character_state
+	if not is_instance_valid(bag) or not bag.has_method("take_counted_arrows") or not hud.has_method("publish_counted_ammo") or hud.shows_bag_or_sheet(): return false
+	if state.get("weapon_ammo") != ammo or not state.has("carried_points") or not state.has("weapon_ammo_count"): return false
+	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
+	unconfirmed523.arrows_before = before
+	unconfirmed523.rebuild()
+	unconfirmed523.arrows_before = -1
+	if old_bonuses != unconfirmed523.totals:
+		unconfirmed523.totals = old_bonuses # For the caller's publish to see the change.
+		return false
+	if not bag.take_counted_arrows(ammo, before): return false
+	state.hp = hp
+	state.mp = mp
+	hud_publish_counts.items += 1
+	_refresh_combat_hud()
+	_refresh_ammo_counters(false)
+	hud.publish_counted_ammo(ammo, inventory)
+	return true
+
+## Test switch: false publishes the shot like any cost in materials.
+var arrow_shot_publish: bool = true
+
 func _publish_skill_material_hud(state: Dictionary) -> void:
 	_refresh_combat_hud()
 	_update_ain_hud()
@@ -10912,6 +10996,11 @@ func _bag_stat_inputs() -> Array:
 var _published_stat_inputs: Array = []
 var _published_equipped: Dictionary = {}
 var _published_combination: int = 0
+var _published_aura: int = 0
+## An aura of the worn gear starts and ends without a publish of its own.
+func aura_is_published() -> bool:
+	return ENCHANT_AURA523.values_signature(self) == _published_aura
+
 ## Test switch: false publishes everything, as before.
 var bag_change_publish_enabled: bool = true
 
@@ -11058,6 +11147,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	character_state["card_collection_bonuses"] = card_collections.totals.duplicate(true)
 	character_state["item_locks"] = ui_preferences.get("item_locks",{})
 	_published_stat_inputs = _bag_stat_inputs()
+	_published_aura = ENCHANT_AURA523.values_signature(self)
 	_published_equipped = equipped_items.duplicate()
 	_published_equipment_changes = _equipment_changes
 	_stat_memo_end()
@@ -12775,7 +12865,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if not quiet:
 		hud.show_message("불러오기 완료")
 	# A reload after boot (불러오기, character switch) checks the loaded bag too.
-	if _boot_loading_finished: _delete_held_tj_coupons()
+	if _boot_loading_finished:
+		_delete_held_tj_coupons()
+		quest_item_provider.tell_added_weight(self)
 
 
 func _build_job_classes() -> void:
@@ -13313,7 +13405,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	if record.get("source_m_native_item") == true and PRIMARY_CARD_SCROLL.ITEMS.has(int(record.get("source_item_class_id", 0))):
 		return not PRIMARY_CARD_SCROLL.spec(int(record.source_item_class_id)).is_empty()
 	if option_awakening.quickslot_item_supported(item_name,uid,record):return true
-	if item_name.begins_with("[원본 보상] "):return not uid.is_empty() and quest_item_provider.quickslot_held_supported(self,uid)
+	if item_name.begins_with("[원본 보상] "):return not uid.is_empty() and (quest_item_provider.quickslot_held_supported(self,uid) or ORIGINAL_ITEM_USES._identify(self,item_name,uid,record)>0)
 	if quest_item_provider.handles(record):return true
 	# Storage/sale definitions have no manual owner merely because the name
 	# resembles an enhancement scroll. Preserve any verified automatic rule.
@@ -16638,6 +16730,15 @@ func _worn_arrows_gone() -> bool:
 	return _elemental_weapon().has("arrow") and int(inventory.get(equipped_ammo, 0)) <= 0
 
 func _worn_ammo_family() -> String:
+	if not impact_shares(): return _read_worn_ammo_family()
+	var basis: Array = [equipped_ammo, level, ownership_revision]
+	var held: Variant = _worn_held.get("ammo_family")
+	if held is Array and held[1] == basis: return held[0]
+	var family: String = _read_worn_ammo_family()
+	_worn_held["ammo_family"] = [family, basis]
+	return family
+
+func _read_worn_ammo_family() -> String:
 	if _current_weapon_type()=="건틀렛":
 		var chosen: Dictionary=SOURCE_AMMO.definition(load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo))
 		if not chosen.is_empty() and chosen.family=="스팅":return "스팅"
@@ -16721,7 +16822,7 @@ func _consume_weapon_ammo() -> bool:
 	_refresh_ammo_counters()
 	return true
 
-func _refresh_ammo_counters() -> void:
+func _refresh_ammo_counters(potions: bool = true) -> void:
 	# Ordinary shots can alternate with skill casts. Keep the already
 	# displayed ammo key current without rebuilding the character sheet.
 	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
@@ -16738,6 +16839,7 @@ func _refresh_ammo_counters() -> void:
 			hud.character_state["inventory_weight"]=hud.character_state.current_weight
 			var bag: Variant=hud.get("lineage_inventory_ui")
 			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
+	if not potions: return
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:

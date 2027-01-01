@@ -3110,6 +3110,7 @@ func _mount_core_controls() -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
 	refresh_potion_slot()
+	_mount_power_saving(hud)
 	var world: Node=hud.get_parent()
 	if _pack.manifest.get("scenes",{}).has(Combat.PAD):
 		_combat=Combat.new()
@@ -3154,6 +3155,18 @@ func _mount_main_project(offset: int, contract: Dictionary) -> Dictionary:
 		return configured
 	_coordinates.add_child(scene)
 	return {"ok":true,"scene":scene,"source":contract.member,"selected_source_offsets":contract.source_node_offsets.duplicate(),"partial_source_scene":true,"complete_screen_contract":false}
+
+## 절전 모드 (power_saving_mode.gd): its button on the field and its screen.
+const PowerSaving=preload("res://scripts/ui/original_ui/power_saving_mode.gd")
+var _power_saving: Node
+
+func _mount_power_saving(hud: Node) -> void:
+	if is_instance_valid(_power_saving):return
+	_power_saving=PowerSaving.create(_pack,hud,_coordinates)
+	add_child(_power_saving)
+
+func power_saving() -> Node:
+	return _power_saving if is_instance_valid(_power_saving) else null
 
 func refresh_combat() -> Dictionary:
 	_refresh_auto_message()

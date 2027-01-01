@@ -524,7 +524,7 @@ func tell(text: String) -> void:
 	hud.set("use_refusal_scope", scope)
 
 func _holds(skill: Dictionary, item: String, amount: int) -> bool:
-	return str(service.material_plan({"id":str(skill.id), "items":{item:amount}}).reason).is_empty()
+	return service.material_reason({"id":str(skill.id), "items":{item:amount}}).is_empty()
 
 ## Said once, at the change to a weapon some skill that is ON cannot use. Every
 ## way to change a weapon replaces the worn record, so a frame only compares it.
