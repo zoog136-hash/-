@@ -881,6 +881,7 @@ func _boot_step_close() -> void:
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
 	_delete_held_tj_coupons()
+	quest_item_provider.tell_added_weight(self)
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 ## The Korean font is the default before any child node is made (a scene makes its
@@ -12849,7 +12850,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if not quiet:
 		hud.show_message("불러오기 완료")
 	# A reload after boot (불러오기, character switch) checks the loaded bag too.
-	if _boot_loading_finished: _delete_held_tj_coupons()
+	if _boot_loading_finished:
+		_delete_held_tj_coupons()
+		quest_item_provider.tell_added_weight(self)
 
 
 func _build_job_classes() -> void:

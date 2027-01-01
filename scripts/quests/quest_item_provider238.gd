@@ -5,6 +5,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Reuses exact PR238 modules; quest eligibility and receipts remain quest-owned.
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
+const AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const GRANTS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const HELD_USE = preload("res://scripts/quests/quest_held_use238.gd")
@@ -14,6 +15,8 @@ const REWARD_BAKE := "quest_startup_rewards523"
 const HP233 = preload("res://scripts/loot/quest_hp233_use.gd")
 const CHOICE = preload("res://scripts/quests/quest_choice523.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
+## Most pieces of gear one reward puts in the bag (the original ones pay 1).
+const MAX_GEAR: int = 64
 const PIN = "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 const SKILL_BOOKS=preload("res://scripts/quests/quest_skillbooks523.gd")
 const REGEN=preload("res://scripts/quests/quest_regen523.gd")
@@ -253,9 +256,13 @@ func _register(world: Node, original: Dictionary, bless: int) -> void:
 	world.catalog_item_by_source_id[str(record.sourceId)]=record
 
 func resolve(reward: Dictionary) -> Dictionary:
-	if not ready or owner.get_ref()==null or bool(reward.get("UseImmediately",false)): return {}
+	if not ready or owner.get_ref()==null: return {}
+	# An original "즉시 사용" piece of gear (the starting weapons) is put on by the
+	# original client; here it is given like any other gear and worn by hand.
+	if bool(reward.get("UseImmediately",false)): return _resolve_bag_stack(owner.get_ref(),reward,true)
 	var world: Node = owner.get_ref()
 	var id: int = int(reward.get("RewardClassID",0))
+	if not GRANTS.coin_wallet(id).is_empty(): return _resolve_bag_stack(world,reward)
 	# Newly connected source rows retain actual quest-owned stacks until the
 	# player selects use. Do not mass-convert grants or expand old save schemas.
 	var shared_material: bool = id in GRANTS.SHARED_SHOP_MATERIAL_IDS
@@ -283,16 +290,33 @@ func resolve(reward: Dictionary) -> Dictionary:
 ## generic provenance, merged with the stack already owned. Only items the bag's
 ## own supplier accepts (registered row, physical stack owner) take this path;
 ## the quest/reward identity stays in the quest claim ledger, not on the item.
-## Anything else (equipment, coins, symbol materials, awakening supply, rows
-## without a stack owner) keeps its former held form.
-func _resolve_bag_stack(world: Node, reward: Dictionary) -> Dictionary:
+## Anything else (symbol materials, awakening supply, rows without a stack
+## owner) keeps its former held form.
+## 사용자 보고 2027-01-01 ("퀘스트 아이템들도 제작처럼 id가 다른듯"): gear and the
+## craft coins too. The original 컬렉션 names the 각인 classes the quests give, but
+## a held piece was refused there, at 강화, 축복 부여, 용해 and 연마. A piece of gear
+## keeps its quest in source_m_reward_proof (quest_held_trade523.from_quest): the
+## NPC buys it for adena only, as before. The warehouse takes what its original
+## row allows (IsStorable).
+func _resolve_bag_stack(world: Node, reward: Dictionary, gear_only: bool = false) -> Dictionary:
 	var id: int = int(reward.get("RewardClassID",0))
 	var bless: int = int(reward.get("ItemBlessCodeID",0))
-	if id <= 0 or bless not in [1,2,3] or id in preload("res://scripts/cards/native_awakening_supply.gd").IDS or not GRANTS.coin_wallet(id).is_empty(): return {}
+	if id <= 0 or bless not in [1,2,3]: return {}
+	var coin: String = GRANTS.coin_wallet(id)
+	if not coin.is_empty():
+		if gear_only or not GRANTS.quote_grant(world, {"item_class_id":id,"amount":reward.get("Amount"),"bless_raw":bless,"enchant":0}).get("ok", false): return {}
+		return {"record":{"name":coin,"source_item_class_id":id},"pack_sha256":str(D.pack_identity().get("sha256","")),"source_input_marker":D.pack_identity()}
+	if id in preload("res://scripts/cards/native_awakening_supply.gd").IDS: return {}
 	var definition: Dictionary = D.definition_id(str(id))
 	if definition.is_empty() or definition.get("original_item",{})!=reward.get("source_item",{}) or definition.original_item.get("TestItem",true): return {}
+	if AMMO.FAMILIES.has(id):
+		# Arrows and bullets are a count under their name, as the shop sells them.
+		var arrow: Dictionary = world._find_catalog_item_record(str(AMMO._items().get(str(id),{}).get("name","")))
+		if bless != 1 or AMMO.definition(arrow).is_empty() or int(arrow.source_item_class_id) != id or OWN.positive(reward.get("Amount")) == 0: return {}
+		return {"record":{"name":str(arrow.name),"source_item_class_id":id},"pack_sha256":str(D.pack_identity().get("sha256","")),"source_input_marker":D.pack_identity()}
 	var record: Dictionary = D.variant_item(definition.get("native_record",{}),bless)
-	if record.is_empty() or D.equipment(record) or not D.currency_identity_name(record).is_empty(): return {}
+	if record.is_empty() or not D.currency_identity_name(record).is_empty() or gear_only and not D.equipment(record): return {}
+	if D.equipment(record) and int(reward.get("Amount",0)) > MAX_GEAR: return {}
 	if not D.deadline_problem(record,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))).is_empty(): return {}
 	if world._catalog_item_from_source_id(str(definition.native_record.get("sourceId",""))).get("type") == "문양 재료": return {}
 	if not GRANTS.quote_grant(world, {"item_class_id":id,"amount":reward.get("Amount"),"bless_raw":bless,"enchant":0}).get("ok", false): return {}
@@ -300,13 +324,16 @@ func _resolve_bag_stack(world: Node, reward: Dictionary) -> Dictionary:
 
 ## Former name (6241 only); every held reward the bag supplier accepts moves.
 func reconcile_held_arc_material(world: Node) -> bool:
-	return reconcile_held_bag_stacks(world)
+	var worn: bool = reconcile_worn_gear(world)
+	return reconcile_held_bag_stacks(world) or worn
 
 ## The old quest provider stored ordinary items under a pending-reward key
 ## ("[원본 보상] …"): their own row, never merged, never a crafting material.
 ## Transfer proved, untouched rewards to the bag owner as a new claim, keeping
 ## the quest and reward identity in the claim ledger. A partly used, locked or
-## unsupported held reward stays as it is.
+## unsupported held reward stays as it is. Gear and the craft coins also move
+## when partly used (the rest leaves through the held-use receipt the earlier
+## uses wrote), and a locked piece of gear moves with its lock.
 func reconcile_held_bag_stacks(world: Node) -> bool:
 	if not ready or world.quest_service.save_blocked or world.quest_auto.busy: return false
 	var inventory: Dictionary = {}
@@ -314,46 +341,132 @@ func reconcile_held_bag_stacks(world: Node) -> bool:
 	var quest_state: Dictionary = {}
 	var grants: Array = []
 	var receipts: Array = []
+	var held: Array = [] # [held uid, held name, grant index or -1, bag name]
+	var added: Dictionary = {} # bag name -> what these rewards add to it
 	for uid: String in world.item_instances:
 		var entry: Dictionary = world.item_instances[uid]
 		if not entry.has("quest_reward_receipt") or entry.get("record", {}).get("source_pending_use") != true: continue
 		if entry.size() != 5 or not entry.has_all(["name","level","record","source_reward_quantity","quest_reward_receipt"]): continue
 		var owned: Dictionary = OWN.proof(world, uid)
-		if not owned.get("ok", false) or owned.source_use_immediately or owned.quantity != owned.original_quantity: continue
-		if world._item_locked(owned.inventory_key) or world._item_locked(owned.inventory_key, uid): continue
-		var existing: Array = world.quest_service.item_grants.get(owned.quest_id, [])
-		if existing.any(func(row: Dictionary) -> bool: return row.reward_id == owned.reward_id): continue
+		if not owned.get("ok", false): continue
 		var binding: Dictionary = resolve({"RewardClassID":owned.item_class_id,"ItemBlessCodeID":owned.bless_code_id,
-			"Amount":owned.quantity,"source_item":owned.source_item})
-		if binding.is_empty() or D.equipment(binding.record) or world._item_locked(binding.record.name): continue
-		if grants.is_empty():
+			"Amount":owned.quantity,"source_item":owned.source_item,"UseImmediately":owned.source_use_immediately})
+		if binding.is_empty() or world._item_locked(binding.record.name): continue
+		var gear: bool = D.equipment(binding.record)
+		if world._item_locked(owned.inventory_key): continue
+		if world._item_locked(owned.inventory_key, uid) and (not gear or int(owned.quantity) != 1): continue
+		var partly: bool = owned.quantity != owned.original_quantity
+		var plain: bool = AMMO.FAMILIES.has(int(owned.item_class_id))
+		if partly and not gear and not plain and GRANTS.coin_wallet(int(owned.item_class_id)).is_empty(): continue
+		var existing: Array = quest_state.get("item_grants", world.quest_service.item_grants).get(owned.quest_id, [])
+		if not partly and existing.any(func(row: Dictionary) -> bool: return row.reward_id == owned.reward_id): continue
+		# A count the save cannot hold keeps this one reward held.
+		var bag_name: String = str(binding.record.name)
+		if int(owned.quantity) > GRANTS.MAX_EXACT_JSON_INTEGER - int(world.inventory.get(bag_name, 0)) - int(added.get(bag_name, 0)): continue
+		if quest_state.is_empty():
 			inventory = world.inventory.duplicate()
 			instances = world.item_instances.duplicate()
 			quest_state = world.quest_service.export_state()
 			if not quest_state.has("item_grants"): quest_state["item_grants"] = {}
+		if partly and not _book_rest(quest_state, owned): continue
 		var name: String = str(owned.inventory_key)
 		inventory[name] = int(inventory[name]) - int(owned.quantity)
 		if inventory[name] == 0: inventory.erase(name)
 		instances.erase(uid)
+		added[bag_name] = int(added.get(bag_name, 0)) + int(owned.quantity)
 		var receipt: Dictionary = {"schema":1,"reward_id":owned.reward_id,"item_class_id":owned.item_class_id,
-			"quantity":owned.original_quantity,"bless_raw":owned.bless_code_id,"inventory_key":str(binding.record.name),"pack_sha256":binding.pack_sha256}
-		if not quest_state.item_grants.has(owned.quest_id): quest_state.item_grants[owned.quest_id] = []
-		quest_state.item_grants[owned.quest_id].append(receipt)
-		receipts.append(receipt.merged({"quest_id":owned.quest_id}))
-		grants.append({"item_class_id":owned.item_class_id,"amount":owned.quantity,"bless_raw":owned.bless_code_id,"enchant":0})
-	if grants.is_empty(): return false
-	var supplied: Dictionary = stage(world, {"inventory":inventory,"item_instances":instances,"gold":world.gold}, grants, receipts)
+			"quantity":owned.original_quantity,"bless_raw":owned.bless_code_id,"inventory_key":bag_name,"pack_sha256":binding.pack_sha256}
+		if not partly:
+			if not quest_state.item_grants.has(owned.quest_id): quest_state.item_grants[owned.quest_id] = []
+			quest_state.item_grants[owned.quest_id].append(receipt)
+		held.append([uid, name, -1 if plain else grants.size(), bag_name])
+		if plain: inventory[bag_name] = int(inventory.get(bag_name, 0)) + int(owned.quantity)
+		else:
+			receipts.append(receipt.merged({"quest_id":owned.quest_id}))
+			grants.append({"item_class_id":owned.item_class_id,"amount":owned.quantity,"bless_raw":owned.bless_code_id,"enchant":0})
+	if held.is_empty(): return false
+	var base: Dictionary = {"inventory":inventory,"item_instances":instances,"gold":world.gold}
+	var supplied: Dictionary = stage(world, base, grants, receipts) if not grants.is_empty() else {"ok":true,"overrides":base}
 	if not supplied.get("ok", false): return false
 	var staged: Dictionary = supplied.overrides
 	staged["quest_state"] = quest_state
+	var preferences: Dictionary = world.ui_preferences.duplicate(true)
+	var moved: Dictionary = {} # held uid -> the piece or count that replaces it
+	for row: Array in held:
+		var made: Array = supplied.created[row[2]] if row[2] >= 0 else []
+		moved[row[0]] = {"name":row[3],"id":str(made[0]) if not made.is_empty() else ""}
+		if world.ui_preferences.get("item_locks", {}).erase(str(row[1]) + "@@@" + str(row[0])) and not made.is_empty():
+			world.ui_preferences.item_locks[str(row[3]) + "@@@" + str(made[0])] = true
+	var weight_before: int = world._inventory_weight_units()
 	# Adopt the entire candidate only after the save boundary has accepted it.
 	# The ordinary load-time stack fold and deferred save persist it together.
-	if world._save_game(true, staged, {}, true) != OK: return false
+	if world._save_game(true, staged, {}, true) != OK:
+		world.ui_preferences.clear()
+		world.ui_preferences.merge(preferences)
+		return false
 	world.inventory = staged.inventory
 	world.item_instances = staged.item_instances
 	world.quest_service.item_grants = quest_state.item_grants
+	# A quick slot bound to a held piece now names what replaced it.
+	world.quickslots = world.PERIOD_STOCK._slot_refs(world.quickslots, moved, world.item_instances)
+	if world.ui_preferences.has("quickslot_pages"): world.ui_preferences["quickslot_pages"] = world.PERIOD_STOCK._slot_refs(world.ui_preferences.quickslot_pages, moved, world.item_instances)
+	if world._inventory_weight_units() > weight_before: weight_added = true
 	world._request_deferred_save()
 	return true
+
+## Held rewards weighed nothing. Told once, by the load that moved them.
+var weight_added: bool = false
+
+func tell_added_weight(world: Node) -> void:
+	if not weight_added: return
+	weight_added = false
+	var capacity: int = world._carrying_capacity()
+	if capacity <= 0: return
+	var percent: int = ceili(float(world._inventory_weight_units()) / world.carried_weight.scale * 100.0 / capacity - 0.000001)
+	var text: String = "보관 보상이 가방으로 옮겨져 무게가 늘었습니다 (현재 %d%%). %d%%를 넘으면 공격할 수 없습니다. 창고에 맡기면 무게가 줄어듭니다." % [percent, world.WEIGHT_PENALTY.LIMIT_PERCENT]
+	world.hud.append_log(text)
+	world.hud.show_message(text)
+	world.hud.message_time = 8.0 # longer than one line's time
+
+## The rest of a partly used reward leaves its held form: the ledger row its
+## earlier uses wrote, in the staged state, then names the whole grant as used.
+func _book_rest(state: Dictionary, owned: Dictionary) -> bool:
+	var rows: Array = state.item_grants.get(owned.quest_id, []).filter(func(row: Dictionary) -> bool: return int(row.reward_id) == int(owned.reward_id))
+	if rows.size() != 1 or rows[0].get("origin") != "held_use" or rows[0].get("source_sha256") != owned.source_sha256 or rows[0].get("inventory_key") != owned.inventory_key \
+			or int(rows[0].item_class_id) != int(owned.item_class_id) or int(rows[0].quantity) != int(owned.original_quantity) or int(rows[0].get("used_quantity", 0)) != int(owned.original_quantity) - int(owned.quantity): return false
+	rows[0].used_quantity = int(owned.original_quantity)
+	return true
+
+## Quest gear worn before 2027-01-01 (and the piece chosen from the quest's own
+## box 369002) carries the quest's receipt beside the item, and every owner that
+## takes plain gear refused it for that. The same receipt now stands in the
+## item's reward proof, where the shop, craft and drop suppliers write theirs.
+func reconcile_worn_gear(world: Node) -> bool:
+	var changed: bool = _plain_worn(world.item_instances)
+	if changed: world.mark_ownership_changed()
+	if _plain_worn(world.warehouse.instances): changed = true
+	if changed: world._request_deferred_save()
+	return changed
+
+func _plain_worn(instances: Dictionary) -> bool:
+	var changed: bool = false
+	for uid: String in instances:
+		var entry: Variant = instances[uid]
+		if not entry is Dictionary or not entry.get("quest_source_input_receipt") is Dictionary or not entry.get("source_m_reward_proof") is Dictionary: continue
+		var next: Dictionary = entry.duplicate(false)
+		var proof: Dictionary = entry.source_m_reward_proof.duplicate(true)
+		var supplier: Dictionary = proof.get("supplier", {}) if proof.get("supplier") is Dictionary else {}
+		if supplier.is_empty(): supplier["kind"] = "quest_equipment_current523"
+		for field: String in WORN_FIELDS:
+			if next.has(field): supplier[WORN_FIELDS[field]] = next[field]
+			next.erase(field)
+		proof["supplier"] = supplier
+		next["source_m_reward_proof"] = proof
+		instances[uid] = next
+		changed = true
+	return changed
+
+const WORN_FIELDS: Dictionary = {"quest_source_input_receipt":"input_receipt","quest_source_input_physical_id":"input_physical_id","quest_equipment_lineage":"lineage"}
 
 func handles(record: Dictionary) -> bool:
 	return ready and record.get("source_m_native_item",false) and _definition_ids.has(int(record.get("source_item_class_id",0)))
@@ -558,11 +671,28 @@ func try_use_held(world: Node, id: String) -> bool:
 		world.hud.refresh_inventory(world.inventory)
 	return bool(result.handled)
 
+## `receipts`: one per grant. Each new piece keeps the receipt of its own reward
+## only; with the whole batch on every piece a save grew by pieces x rewards.
+## "created": the new physical IDs of each grant.
 func stage(world: Node, base: Dictionary, grants: Array, receipts: Array) -> Dictionary:
 	if not ready or not current_input_available(): return {"ok":false,"error":"검증된 아이템 소비 팩 미설치"}
+	if grants.is_empty() or receipts.size() != grants.size(): return {"ok":false,"error":"원본 지급 출처·명세 필요"}
 	var candidate := Candidate.new()
 	candidate.inventory=base.inventory;candidate.item_instances=base.item_instances;candidate.gold=int(base.gold)
 	candidate.lookup=Callable(world,"_catalog_item_from_source_id")
-	var result: Dictionary = GRANTS.stage(candidate,grants,{"kind":"quest_current523","source_sha256":world.quest_service.source.SOURCE_SHA,"quest_receipts":receipts.duplicate(true)})
+	var result: Dictionary = {}
+	var acquired: Dictionary = {}
+	var created: Array = []
+	for index: int in grants.size():
+		var before: Dictionary = candidate.item_instances
+		# The first stage copied every entry; the later ones add to that copy.
+		result = GRANTS.stage(candidate,[grants[index]],{"kind":"quest_current523","source_sha256":world.quest_service.source.SOURCE_SHA,"quest_receipts":[(receipts[index] as Dictionary).duplicate(true)]},index > 0)
+		if not result.get("ok",false): break
+		candidate.inventory=result.overrides.inventory;candidate.item_instances=result.overrides.item_instances;candidate.gold=int(result.overrides.gold)
+		created.append(candidate.item_instances.keys().filter(func(uid: String) -> bool: return not before.has(uid)))
+		for name: String in result.get("acquired_classes",{}): (acquired.get_or_add(name,{}) as Dictionary).merge(result.acquired_classes[name])
 	candidate.free()
+	if result.get("ok",false):
+		result["acquired_classes"] = acquired
+		result["created"] = created
 	return result

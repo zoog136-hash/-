@@ -10,6 +10,8 @@ extends "res://tests/quest_gear_dispose523_main_test.gd"
 ## - automatic sale touches it only after the player registered that piece;
 ## - an older record whose grant can no longer be proven can be deleted (only
 ##   that piece, quest state untouched) and never sold.
+## - a load makes a provable held piece ordinary quest gear (사용자 보고 2027-01-01):
+##   the same class, still sold at the original price only for adena.
 ## Without the pack: SKIPPED (not a pass).
 const TOWN=preload("res://scripts/npc/source523_town_npcs.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
@@ -52,6 +54,24 @@ func sell(reference: String) -> Dictionary:return w.source_shop.sell_to_merchant
 
 func booked(id: int) -> bool:
 	return w.quest_service.item_grants.get(rewards[id].quest,[]).any(func(row: Dictionary) -> bool:return int(row.reward_id)==int(rewards[id].item.source_reward_id) and row.get("origin")=="held_use" and int(row.used_quantity)==int(row.quantity))
+
+## Save and load: each held class in `ids` is now one ordinary quest piece.
+## Their references, in order; empty when one is missing.
+func reload_moved(label: String,ids: Array) -> Array:
+	var gold: int=int(w.gold)
+	var claims: Dictionary=w.quest_service.claimed.duplicate(true)
+	ck(w._save_game(true)==OK,label+": saves")
+	w._load_game(true);await frames()
+	ck(w.patch523_owner_state_problem.is_empty() and int(w.gold)==gold and w.quest_service.claimed==claims,label+": reload keeps adena and quest completions: "+w.patch523_owner_state_problem)
+	var out: Array=[]
+	for id: int in ids:
+		var found: Array=moved(id)
+		if not ck(found.size()==1 and not w.inventory.keys().any(func(key: Variant) -> bool:return str(key).begins_with(HELD) and int(w.inventory[key])>0),label+": #%d is one ordinary piece now: %d" % [id,found.size()]):return []
+		out.append(reference_of(str(found[0])))
+	return out
+
+func moved(id: int) -> Array:
+	return w.item_instances.keys().filter(func(uid: String) -> bool:return int(w.item_instances[uid].get("source_m_reward_proof",{}).get("item_class_id",0))==id and HELD_TRADE.from_quest(w,uid))
 
 func every_class() -> void:
 	var sold: int=0
@@ -142,7 +162,9 @@ func store_touch() -> void:
 	ck(not w.item_instances.has("9001") and int(w.gold)==gold+table_price(SWORD) and booked(SWORD),"sold by touch for %d: %s" % [table_price(SWORD),str(h.message_label.text)])
 	ck(w.item_instances.has("9002"),"the other reward is untouched")
 	window.close()
-	await reload("sold by touch")
+	var plain: Array=await reload_moved("sold by touch",[NO_ROW])
+	if plain.is_empty():return
+	gauntlet=plain[0]
 	if await delete_by_touch(gauntlet,"gear without a BuyList row"):await reload("gear without a BuyList row deleted")
 
 func refusals() -> void:
@@ -185,16 +207,16 @@ func claimed_once() -> void:
 		if found==null:break
 		w.quest_service.claimed["m523:quest:"+found.get_string(1)]=true
 	if not ck(w.quest_auto.complete(w,[quest_id] as Array[String]),"the quest owner pays 9811: "+str(w.quest_auto.failures.get(quest_id,""))):return
-	var held: Callable=func() -> Array:return w.item_instances.keys().filter(func(uid: String) -> bool:return str(w.item_instances[uid].get("quest_reward_receipt",{}).get("quest_id",""))==quest_id)
-	var ids: Array=held.call()
-	if not ck(ids.size()==1,"one held piece granted"):return
+	var paid: Callable=func() -> Array:return w.item_instances.keys().filter(func(uid: String) -> bool:return HELD_TRADE.from_quest(w,uid))
+	var ids: Array=paid.call()
+	if not ck(ids.size()==1,"one piece of quest gear granted"):return
 	await reload("claimed")
-	var reference: String=reference_of(str(held.call()[0]))
+	var reference: String=reference_of(str(paid.call()[0]))
 	ck(sell(reference).get("ok",false),"the claimed and reloaded piece is sold")
 	for round: String in ["at once","after reload"]:
 		var gold: int=int(w.gold)
 		w.quest_auto.complete(w,[quest_id] as Array[String])
-		ck(held.call().is_empty() and int(w.gold)==gold and w.quest_service.done(quest_id),"a sold reward cannot be claimed again "+round)
+		ck(paid.call().is_empty() and int(w.gold)==gold and w.quest_service.done(quest_id),"a sold reward cannot be claimed again "+round)
 		await reload("sold claim "+round)
 
 func repeatable_quests() -> void:
@@ -207,7 +229,8 @@ func repeatable_quests() -> void:
 		if gear.is_empty():continue
 		var plan: Dictionary=service.source.reward_plan(quest,w.quest_auto.context)
 		evidence.repeat.append({"quest":str(quest.id),"rule":rule,"gear":gear.map(func(reward: Dictionary) -> int:return int(reward.RewardClassID)),"again":service.repeat_reward_problem(plan)})
-		ck(not plan.ok or not plan.items.any(func(item: Dictionary) -> bool:return item.record.get("source_pending_use",false)) or not service.repeat_reward_problem(plan).is_empty(),str(quest.id)+": a repeat never grants held gear again")
+		var pays: Array=gear.map(func(reward: Dictionary) -> int:return int(reward.ID))
+		ck(not plan.ok or not plan.items.any(func(item: Dictionary) -> bool:return int(item.get("source_reward_id",0)) in pays) or not service.repeat_reward_problem(plan).is_empty(),str(quest.id)+": a repeat never grants the gear again")
 
 ## --- Automatic / schedule sale -----------------------------------------------------------
 
@@ -230,7 +253,6 @@ func registered_sale() -> void:
 	ck(not automation.set_target("sell",name_value,"",true).get("ok",false),"a name alone registers nothing")
 	var chosen: Dictionary=automation.set_target("sell",name_value,"9001",true)
 	if not ck(chosen.get("ok",false),"the player registers this piece: "+str(chosen.get("reason",""))):return
-	await reload("registered")
 	var scheduled: Dictionary=automation.maintenance.preview(true,true)
 	ck(scheduled.get("ok",false) and scheduled.cart.size()==1 and str(scheduled.cart[0].id)=="9001" and int(scheduled.payment)==table_price(SWORD),"the schedule plan holds the registered piece only: "+str(scheduled.get("cart",scheduled)))
 	var gold: int=int(w.gold)
@@ -241,6 +263,23 @@ func registered_sale() -> void:
 	var done: Dictionary=automation.commit_plan(automation.maintenance.preview(true,true))
 	ck(done.get("ok",false) and not w.item_instances.has("9001") and not w.inventory.has(name_value) and w.item_instances.has("9002") and int(w.gold)==gold+table_price(SWORD) and booked(SWORD),"scheduled sale: one piece, the original price, the ledger: "+str(done.get("reason","")))
 	ck(automation.state.sell.is_empty() and automation.preview("sell").cart.is_empty(),"the used registration is gone")
+	# After a load the same gear is ordinary: registered and sold the same way.
+	reset()
+	name_value=give(SWORD,"9001").get_slice("@@@",0)
+	ck(automation.set_target("sell",name_value,"9001",true).get("ok",false),"registered before the load")
+	var plain: Array=await reload_moved("registered",[SWORD])
+	if plain.is_empty():return
+	ck(automation.maintenance.preview(true,true).cart.is_empty(),"the piece of the new record is not sold without its own registration")
+	var uid: String=str(plain[0]).get_slice("@@@",1)
+	for grade: String in ["일반","고급"]:
+		var config: Dictionary=automation.equipment_categories.fresh()
+		config.merge({"grade":grade,"slot":"weapon","marking":2},true)
+		ck(not automation.equipment_categories.candidates(config).any(func(row: Dictionary) -> bool:return row.id==uid and row.ok),"no category sells the ordinary quest gear: "+grade)
+	chosen=automation.set_target("sell",str(plain[0]).get_slice("@@@",0),uid,true)
+	ck(chosen.get("ok",false),"the player registers the ordinary piece: "+str(chosen.get("reason","")))
+	gold=int(w.gold)
+	done=automation.commit_plan(automation.maintenance.preview(true,true))
+	ck(done.get("ok",false) and not w.item_instances.has(uid) and int(w.gold)==gold+table_price(SWORD),"scheduled sale of the ordinary piece at the original price: "+str(done.get("reason","")))
 	await reload("scheduled sale")
 
 func sale_screen() -> void:
@@ -293,7 +332,9 @@ func unprovable() -> void:
 			if not ck(offered.get("ok",false) and int(offered.maximum)==1 and Delete.commit(w,offered,1).get("ok",false),what+": deleted: "+str(offered.get("message",""))):continue
 		ck(not w.item_instances.has(UID) and int(w.inventory.get(reference.get_slice("@@@",0),0))==count-1 and others.all(func(uid: String) -> bool:return w.item_instances.has(uid)),what+": exactly this piece is gone")
 		ck(JSON.parse_string(JSON.stringify(w.quest_service.export_state()))==state,what+": quest state unchanged")
-		await reload(what+" deleted")
+		# The twin left alone is provable again: the load makes it ordinary.
+		if what=="같은 지급 두 개":await reload_moved(what+" deleted",[SWORD])
+		else:await reload(what+" deleted")
 
 ## The older compact held record: a shell and the receipt, no class in the record.
 func compact_records() -> void:
@@ -307,9 +348,14 @@ func compact_records() -> void:
 		ck(OWN.proof(w,UID).get("ok",false),"compact #%d: the grant is proven" % id)
 		ck(HELD_TRADE.listed(w,{"name":name_value,"instance_id":UID})==(price>0) and sale(reference).get("ok",false)==(price>0) and auto_quote(reference).get("ok",false)==(price>0),"compact #%d: list, NPC and automatic sale agree: %s" % [id,str(sale(reference).get("reason",""))])
 		ck(Delete.quote(w,reference).get("ok",false),"compact #%d: deletable" % id)
-		await reload("compact #%d" % id)
-		if price<=0:continue
+		var copy: Dictionary=w.item_instances[UID].duplicate(true)
+		var plain: Array=await reload_moved("compact #%d" % id,[id])
+		if price<=0 or plain.is_empty():continue
 		var gold: int=int(w.gold)
+		ck(sell(plain[0]).get("ok",false) and int(w.gold)==gold+price and moved(id).is_empty(),"compact #%d: sold for %d after the load" % [id,price])
+		reset()
+		give(id);w.item_instances[UID]=copy;w.mark_ownership_changed()
+		gold=int(w.gold)
 		ck(sell(reference).get("ok",false) and int(w.gold)==gold+price and booked(id) and not w.item_instances.has(UID),"compact #%d: sold for %d with the ledger" % [id,price])
 		await reload("compact #%d sold" % id)
 
