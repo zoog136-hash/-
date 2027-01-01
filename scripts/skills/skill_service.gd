@@ -600,12 +600,55 @@ func worn_shop_ammo(item: String) -> Array:
 	var record: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,worn)
 	return [worn] if str(preload("res://scripts/shop/source523_ammo.gd").definition(record).get("family","")) == item else []
 
+## The last answer for each cost: "" when it can be paid, else its refusal.
+## AUTO asks the same skills again and again, and each answer read the original
+## bindings and proved the stacks of the bag. They hold until the bag, a lock or
+## another input below differs; a count edited in place differs too. A period
+## that runs out is seen within a minute. A payment never uses a remembered
+## "yes": material_plan() proves the stacks it takes.
+var _material_answers: Dictionary = {}
+var _material_inputs: Array = []
+## Test switch: false asks the bag every time, as before.
+var material_answers_kept: bool = true
+## How often the bag was really read (tests).
+var material_scans: int = 0
+
+## "" when the answer may not be kept: a test host without a counted bag, and
+## the ammunition, whose owner also reads the worn stack and 무형 화살.
+func _material_key(skill: Dictionary) -> String:
+	if not material_answers_kept or not "ownership_revision" in world or not "ui_preferences" in world: return ""
+	var items: Dictionary = skill.items
+	var ammo: String = str(world.get("equipped_ammo"))
+	for item: String in items:
+		if item in AMMUNITION or item == ammo: return ""
+	var inputs: Array = [world.ownership_revision, world.inventory.hash(), world.item_instances.size(), world.ui_preferences.get("item_locks", {}).hash(),
+		world.get("job_class"), world.get("level"), ammo, catalog.get("revision"), world.ui_preferences.get("patch523_source_clock_offset_minutes"), int(Time.get_unix_time_from_system() / 60.0)]
+	if inputs != _material_inputs:
+		_material_inputs = inputs
+		_material_answers.clear()
+	return str(items, skill.get("source523", {}).get("applied", []).has("materials"))
+
+## Why the materials of `skill` cannot be paid now; "" when they can.
+func material_reason(skill: Dictionary) -> String:
+	if skill.get("items", {}).is_empty(): return ""
+	var key: String = _material_key(skill)
+	if not key.is_empty() and _material_answers.has(key): return str(_material_answers[key].get("reason", ""))
+	return str(material_plan(skill).reason)
+
 func material_plan(skill: Dictionary) -> Dictionary:
+	var key: String = "" if skill.get("items", {}).is_empty() else _material_key(skill)
+	if not key.is_empty() and not _material_answers.get(key, {}).is_empty(): return _material_answers[key].duplicate(true)
+	var plan: Dictionary = _read_materials(skill)
+	if not key.is_empty(): _material_answers[key] = {} if str(plan.reason).is_empty() else plan.duplicate(true)
+	return plan
+
+func _read_materials(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
 	var invisible: bool = false
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
 	var items: Dictionary = skill.get("items", {})
 	if items.is_empty(): return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	material_scans += 1
 	var original_owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	for item: String in items:
 		if item in ["화살", str(world.get("equipped_ammo"))] and world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow(int(items[item])):
@@ -672,7 +715,7 @@ func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - STAT_EFFECTS.skill_mp(world, skill) < auto_reserve_mp: return "최소 잔여 MP"
 	if auto_reserve_hp > 0 and int(skill.get("hp", 0)) > 0 and world.hp - int(skill.hp) < auto_reserve_hp: return "최소 잔여 HP"
 	if skill.get("source523", {}).get("applied", []).has("mana") and world.mp >= world._effective_max_mp(): return "MP가 이미 가득 참"
-	return str(material_plan(skill).reason) if quote_materials else ""
+	return material_reason(skill) if quote_materials else ""
 
 func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = {}) -> bool:
 	# Check admission before scanning the bag, then use this exact quote.
@@ -824,7 +867,7 @@ func _siege_refuses(id: String, stage: int = 0) -> bool:
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
 ## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
 func _upkeep_problem(skill: Dictionary) -> String:
-	return str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})}).reason)
+	return material_reason({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})})
 
 ## A status that stops this cast; the skill's own rows open some of them
 ## (player_skills523._apply_cast_rules: cast_while_kinds).
@@ -983,6 +1026,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if is_instance_valid(target) and target.shows_boss_marker() and str(skill.get("approx_child", {}).get("effect", "")) == "pull" and not skill.approx_child.has("next"):
 		if manual: world.hud.show_message("보스는 끌어올 수 없습니다")
 		return false
+	# A refusal comes from the last answer; a sweep that can pay is quoted in full.
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -4255,7 +4299,7 @@ func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	if world.player.has_method("is_held") and world.player.is_held() and str(move.kind) == "caster_dash":
 		world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
-	if not cost_reason(skill).is_empty() or not str(material_plan(skill).get("reason","")).is_empty():
+	if not cost_reason(skill).is_empty():
 		world.hud.show_message("원본 이동 스킬 비용 부족")
 		return false
 	var weapon := preload("res://scripts/cards/polymorph_weapon_limit523.gd").weapon_type_id(world._equipped_weapon_record()) if world.has_method("_equipped_weapon_record") else -1
