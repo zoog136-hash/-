@@ -3,7 +3,6 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const SCALE=preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const ITEM_OPTIONS=preload("res://scripts/item_options.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
-const ELEMENT=preload("res://scripts/elemental_rules.gd")
 const SOURCE_AMMO=preload("res://scripts/shop/source523_ammo.gd")
 var checks:=0
 var failures:Array[String]=[]
@@ -28,11 +27,7 @@ func reference(w:Node,target:TwilightMonster,kind:String,native:int)->Dictionary
 	var chance:float=w._critical_chance(w._player_critical_rate(kind),target.critical_resistance)
 	var critical:bool=w.rng.randf()<chance
 	if critical:damage=w._player_critical_damage(damage,kind)
-	var element:String="holy"
-	if w._active_skill_buff_total("element_bonus_holy")<=0:
-		element=ELEMENT.channel(str(w._equipped_weapon_record().get("element","physical")))
-	damage=w._elemental_damage_to_monster(damage,element,target)
-	damage+=int(w.consumable_service.call("weapon_element_bonus",w._equipped_weapon_record(),target,element))
+	damage+=int(w.consumable_service.call("weapon_element_bonus",w._equipped_weapon_record(),target))
 	return {"damage":damage,"critical":critical,"chance":chance}
 func check_worn_rows(w: TwilightWorld) -> void:
 	var sid := "m523:item:987654321"

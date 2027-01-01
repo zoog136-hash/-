@@ -175,7 +175,7 @@ func run() -> void:
 	# Original rows since 2026-12-23: tests/elemental_weapon_original_main_test.gd.
 	check(service.stat("rangedHit")==0 and service.stat("meleeHit")==0,"Elemental Weapon has no made-up hit")
 	service.trigger("on_hit",enemies[0]);check(enemies[0].hp==1000000 and service.status.modifier(enemies[0],"dg")==0,"Elemental Weapon has no made-up strike")
-	check(world._normal_attack_element(null,true)==str(catalog.schools["요정"]) and world._damage_reduction_ignore_percent("ranged")==10,"Elemental Weapon element and reduction ignore")
+	check(world._elemental_weapon().get("element")==str(catalog.schools["요정"]) and world._damage_reduction_ignore_percent("ranged")==10,"Elemental Weapon element and reduction ignore")
 	reset(["엘븐 윙 슈즈"],"요정","활")
 	var wings:=row("엘븐 윙 슈즈");check(catalog.speed()>=1.12,"Wing shoes passive movement")
 	normal_hit(wings);check(world.player.global_position.distance_to(arena)>0,"Wing shoes collision-checked dash")
