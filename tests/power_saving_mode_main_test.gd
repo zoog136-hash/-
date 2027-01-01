@@ -40,9 +40,9 @@ func ck(ok: bool, label: String) -> bool:
 func frames(count: int = 3) -> void:
 	for i: int in count: await process_frame
 
-func touch(at: Vector2, pressed: bool) -> void:
+func touch(at: Vector2, pressed: bool, finger: int = 3) -> void:
 	var event := InputEventScreenTouch.new()
-	event.index = 3
+	event.index = finger
 	event.position = at
 	event.pressed = pressed
 	root.push_input(event, true)
@@ -122,6 +122,7 @@ func run() -> void:
 	var screen: WeakRef = weakref(mode._layer)
 	mode.leave(); await frames(3)
 	ck(screen.get_ref() == null and world.get_child_count() + root.get_child_count() + ui._coordinates.get_child_count() == nodes and mode._sleep_pack == null, "the screen, its records and its pictures are freed")
+	await held_stick(face._input_area)
 	await by_time()
 	await finish(true)
 
@@ -212,6 +213,22 @@ func touches() -> void:
 	ck(used == ([key] if not key.is_empty() else []) and mode.is_open(), "the slot uses the owned 귀환 주문서 as the bag does: " + str(used))
 	world.hud.inventory_item_activated.connect(world._activate_bag_input)
 	listener.queue_free()
+
+## One finger walks with the stick while another taps the 절전 button.
+func held_stick(button: Control) -> void:
+	var stick: TwilightVirtualJoystick = world.hud.joystick
+	var edge: Vector2 = stick.get_global_transform_with_canvas() * (stick.size * Vector2(0.8, 0.5))
+	touch(edge, true, 5); await frames(2)
+	ck(stick.is_held() and world.player.touch_vector.x > 0.5, "the stick walks: " + str(world.player.touch_vector))
+	await tap(button.get_global_transform_with_canvas() * (button.size * 0.5))
+	ck(mode.is_open() and not stick.is_held() and world.player.touch_vector == Vector2.ZERO, "the 절전 screen lets go of the held stick: " + str(world.player.touch_vector))
+	touch(edge, false, 5); await frames(1)
+	mode.leave(); await frames(3)
+	ck(not stick.is_held() and world.player.touch_vector == Vector2.ZERO, "and the character stands after it")
+	touch(edge, true, 5); await frames(2)
+	ck(stick.is_held() and world.player.touch_vector.x > 0.5, "the stick works again")
+	touch(edge, false, 5); await frames(1)
+	ck(not stick.is_held(), "and stops with its finger")
 
 func by_time() -> void:
 	ck(PREFS.power_save_msec() == 0, "자동 절전모드 is Off as authored")
