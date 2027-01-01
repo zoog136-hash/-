@@ -12,12 +12,16 @@ func check(value: bool, label: String) -> void:
 		failures.append(label)
 		printerr("CURRENT523_SPAWN_FRAME_BUDGET_FAIL: " + label)
 
+class Standing extends Node:
+	var dead: bool = false
+
 ## Replaces the real spawn pipeline with a fixed busy cost per call.
 class FakePopulation extends POPULATION:
 	var cost_usec: int = 0
 	var spawned: Array[int] = []
 	var ever: Dictionary = {}
 	var defer_view: bool = false
+	var stands: bool = false
 	func _zone_active(_region: Dictionary) -> bool: return true
 	func _spawn_slot_measured(slot: Dictionary) -> void:
 		if defer_view:
@@ -28,6 +32,7 @@ class FakePopulation extends POPULATION:
 		var until: int = Time.get_ticks_usec() + cost_usec
 		while Time.get_ticks_usec() < until: pass
 		spawned.append(int(slot.slot_id))
+		if stands: slot.monster = Standing.new()
 		ever[int(slot.slot_id)] = true
 
 class FakeWorld extends Node:
@@ -127,6 +132,43 @@ func _run() -> void:
 	population._spawn_tokens = 1.0
 	population._drain_retry()
 	check(population.spawned.is_empty() and population._retry.is_empty() and is_finite(float(slots[2].remaining)), "without a build token the ordinary sweep takes the slot back: %s" % [slots[2].remaining])
+	# The ordinary sweep places a deferred slot before the queue looks at it
+	# again, and the monster is beaten at once: the entry left in the queue must
+	# not bring it back past its respawn time (a beaten boss of the laboratory
+	# came back beside the last one).
+	population._fill_remaining = POPULATION.FILL_SECONDS
+	population.stands = true
+	population.cost_usec = 0
+	for again: bool in [false, true]:
+		for slot: Dictionary in population._retry: slot.erase("retry_queued")
+		population._retry.clear()
+		await process_frame
+		await process_frame
+		population.spawned.clear()
+		for index: int in [0, 1]:
+			slots[index].monster = null
+			population._spawn_slot(slots[index])
+		slots[3].monster = null
+		population._spawn_slot(slots[3])
+		check(population.spawned == [0, 1] and population._retry.size() == 1, "the third slot is deferred: %s" % [population.spawned])
+		await process_frame
+		population._spawn_slot(slots[3])
+		check(population.spawned == [0, 1, 3], "the sweep places it: %s" % [population.spawned])
+		var beaten: Node = slots[3].monster
+		slots[3].monster = null
+		slots[3].remaining = INF
+		beaten.free()
+		# A deferral of its next life still counts, once.
+		if again: population._queue_retry(slots[3])
+		await process_frame
+		population._drain_retry()
+		await process_frame
+		population._drain_retry()
+		check(population.spawned == ([0, 1, 3, 3] if again else [0, 1, 3]), ("a new deferral places it once" if again else "an old entry does not bring it back") + ": %s" % [population.spawned])
+		check(population._retry.is_empty() and not slots[3].has("retry_queued"), "the queue is empty again")
+		for slot: Dictionary in slots:
+			if is_instance_valid(slot.monster): slot.monster.free()
+			slot.monster = null
 	population.field = null
 	population._retry.clear()
 	population.free()

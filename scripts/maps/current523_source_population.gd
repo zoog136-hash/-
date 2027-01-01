@@ -102,6 +102,9 @@ func _spawn_slot(slot: Dictionary) -> void:
 		# This attempt only waits: the next one draws the same place and numbers.
 		world.rng.state = random
 	_spot_built = is_instance_valid(slot.get("monster")) or slot.has("patch523_spawn_hold")
+	# It stands: an entry that an earlier deferral left in the queue is void. It
+	# brought a monster beaten within those frames back past its respawn time.
+	if is_instance_valid(slot.get("monster")): slot.erase("retry_queued")
 	if slot.get("patch523_spawn_hold") == "current523_view_deferred":
 		# Not a hold: the next attempt continues the same bank build.
 		slot.erase("patch523_spawn_hold")
@@ -337,6 +340,7 @@ func _drain_retry() -> void:
 	SP2_LOADER.poll()
 	while not _retry.is_empty() and tried < RETRY_PER_FRAME and _budget_open(Engine.get_process_frames()):
 		var slot: Dictionary = _retry.pop_front()
+		if not slot.has("retry_queued"): continue
 		if slot.has("background_wait") and SP2_LOADER.pending(slot.background_wait) or slot.has("first_picture") and not slot.first_picture.step():
 			waiting.append(slot)
 			continue
