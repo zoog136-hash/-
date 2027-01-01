@@ -498,6 +498,7 @@ func _alarm(owner: Object, state: Dictionary, dead: bool, auto: bool, low: bool)
 	if not line.is_empty():
 		_text("Nd_Info/Text_Info",line)
 		for name: String in ["Img_Death","Img_Pvp","Img_Info"]:_visible("Nd_Info/Text_Info/"+name,name==mark)
+		_mark_beside_line(line)
 	if attacked!=_attacked:
 		_attacked=attacked
 		_visible("SleepMode/Pvp_RedBox_Info",attacked)
@@ -509,6 +510,20 @@ func _alarm(owner: Object, state: Dictionary, dead: bool, auto: bool, low: bool)
 		_visible("Nd_Quick_Slot/Fx_DummyNode",warning)
 		if warning:_scene.play("Slot_Ani",true)
 		else:_scene.stop()
+
+## The line is centred and as wide as its words (the client's Text adapts), so
+## the mark stands by its first letter and not by the authored sample's.
+func _mark_beside_line(line: String) -> void:
+	if _shown.get("mark")==line:return
+	_shown["mark"]=line
+	var label: Node=_node(_scene,_out,"Nd_Info/Text_Info")
+	if label==null or not label.has_meta("source_text"):return
+	var spare: float=_node_size(_out,"Nd_Info/Text_Info").x-(label.get_meta("source_text") as Node2D).source_block().size.x
+	for name: String in ["Img_Death","Img_Pvp","Img_Info"]:
+		var picture: Node=_node(_scene,_out,"Nd_Info/Text_Info/"+name)
+		if not picture is Node2D:continue
+		if not picture.has_meta("authored_x"):picture.set_meta("authored_x",picture.position.x)
+		picture.position.x=float(picture.get_meta("authored_x"))+spare*0.5
 
 func _release() -> Dictionary:
 	released.emit()
