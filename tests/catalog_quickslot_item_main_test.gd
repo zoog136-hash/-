@@ -264,7 +264,9 @@ func verify_cure() -> void:
 		poll()
 	check(attempted.size() == 1 and deadline > 0, "automatic retry does not attempt another write during the delay")
 	world.equipment_collections.test_save_writer = Callable()
-	await create_timer(1.1).timeout
+	# The retry is due at a real time. A timer also counts the work of the frame
+	# it starts in, so on a slow machine it ended before that.
+	while Time.get_ticks_usec() <= deadline: await process_frame
 	poll()
 	var remaining: int = quantity(reference)
 	if not check(remaining == 1 and quantity(wrong_ref) == 1 and not world.player.is_poisoned() \
