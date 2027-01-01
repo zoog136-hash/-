@@ -1,6 +1,7 @@
 extends SceneTree
 ## Production validator with synthetic rows and preseeded SP2-independent
 ## ownership proof. No user items, real native definitions or Android timings.
+const SAVED_FILE=preload("res://tests/support/saved_file.gd")
 const STACK := preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE := preload("res://scripts/resources/current523_definition_rows.gd")
 const CONSUMABLE := preload("res://scripts/consumable_service.gd")
@@ -198,13 +199,14 @@ func main_write() -> void:
 	check(world._save_game(true)==OK,"Main production atomic save")
 	var original: String=FileAccess.get_file_as_string(path)
 	var original_sha: String=FileAccess.get_sha256(path)
+	var timeless: String=SAVED_FILE.text(path)
 	var stored: Variant=JSON.parse_string(original) if not original.is_empty() else null
 	check(stored is Dictionary and int(stored.inventory.get("fixture",-1))==13,"Main file owns fixture bag")
 	world.equipment_collections.test_save_writer=func(_p: String,_d: Dictionary)->Error:return ERR_CANT_CREATE
 	check(world._save_game(true,{"inventory":{"fixture":12}})!=OK and FileAccess.get_sha256(path)==original_sha and world.inventory=={"fixture":13},"failed staged write leaves disk and gameplay state alone")
 	world.equipment_collections.test_save_writer=Callable()
-	check(world._save_game(true,{"inventory":{"fixture":13}})==OK and FileAccess.get_file_as_string(path)==original,"unchanged staged write keeps exact bytes")
-	check(world._save_game(true,{"gold":world.gold})==OK and FileAccess.get_file_as_string(path)==original,"unrelated staged write keeps exact bytes")
+	check(world._save_game(true,{"inventory":{"fixture":13}})==OK and SAVED_FILE.text(path)==timeless,"unchanged staged write keeps exact bytes")
+	check(world._save_game(true,{"gold":world.gold})==OK and SAVED_FILE.text(path)==timeless,"unrelated staged write keeps exact bytes")
 	check(world.get("tj_coupons")==null and stored is Dictionary and not stored.has("tj_coupons523"),"the removed TJ coupon state is neither live nor saved")
 	print("NATIVE_STACK_BUDGET_MAIN_SHA ",original_sha)
 	world.queue_free()

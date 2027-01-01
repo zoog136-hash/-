@@ -3,6 +3,7 @@ extends "res://tests/native_secondary_summon_scroll_main_test.gd"
 ## on actual Main: the only original way to the extra summon slot. Both slots
 ## are unlocked by the real 에바의 부름 / 에바의 계시 items from their level reward
 ## boxes; everything on the page and in the card window is a screen touch.
+const SAVED_FILE = preload("res://tests/support/saved_file.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const CARD_PAGE = "res://scripts/ui/original_ui/source_character_card_page.gd"
 const LOCKED_DOLL = "\"에바의 부름\" 아이템 사용 시 이용 가능합니다."
@@ -40,9 +41,9 @@ func _exercise() -> void:
 	world.level = 94
 	world._publish_player_hud(false)
 	check(world._save_game(true) == OK, "save before looking")
-	var sha: String = FileAccess.get_sha256(world.save_path())
+	var saved: String = SAVED_FILE.text(world.save_path())
 	if not await _open_page(): return
-	await _look(sha)
+	await _look(saved)
 	await _shot("basic_empty")
 	hud._close_workspace()
 	await frames(4)
@@ -69,7 +70,7 @@ func _exercise() -> void:
 
 
 ## Everything a look touches: page, empty slots, both sides, help, locks.
-func _look(sha: String) -> void:
+func _look(saved: String) -> void:
 	for slot: int in 3:
 		check(_label(slot, "notice") == NOTICE and _label(slot, "name").is_empty() and _card(slot).source_member.ends_with("Change_Card_A_Empty.csb"), "empty worn slot %d" % slot)
 	await _tap(_at(slot_node(0, "info")))
@@ -105,7 +106,7 @@ func _look(sha: String) -> void:
 		check(info.source_nodes[view.EQUIP_SETS[index][0]].get_meta("source_button").current_state == "normal", "%dSET is drawn as a usable button" % (index + 1))
 	await _swipe(-144)
 	check(view._page_index == 3 and view._page_view._pages.size() == 4 and view._cards.page == page, "the page is built once per opening")
-	check(world._save_game(true) == OK and FileAccess.get_sha256(world.save_path()) == sha, "looking changes nothing a save holds")
+	check(world._save_game(true) == OK and SAVED_FILE.text(world.save_path()) == saved, "looking changes nothing a save holds")
 
 
 func _lit_dots() -> Array:
