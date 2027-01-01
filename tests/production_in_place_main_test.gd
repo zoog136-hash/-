@@ -119,8 +119,15 @@ func exact(_archive: String) -> void:
 	var quote: Callable=w.production_preview_quote()
 	var unequal: Array=w.crafting.recipes.keys().filter(func(id: String) -> bool:return w.production_recipe_craftable(id,quote)!=bool(quote.call(id,1).get("ok",false)))
 	ck(w.crafting.recipes.size()>1000 and unequal.is_empty(),"%d recipes marked as quoted: %s" % [w.crafting.recipes.size(),str(unequal.slice(0,5))])
-	var asked: int=x.craftable_checks
-	x._select(x._item_ids[1]);x._set_category(categories[1]);x._set_category("")
+	# The marks are read again each minute (a period item may end): presses that
+	# ran over the change of a minute are measured once more.
+	var asked: int=0
+	for attempt: int in 2:
+		var minute: int=floori(Time.get_unix_time_from_system()/60.0)
+		x._select(x._item_ids[0])
+		asked=x.craftable_checks
+		x._select(x._item_ids[1]);x._set_category(categories[1]);x._set_category("")
+		if floori(Time.get_unix_time_from_system()/60.0)==minute:break
 	ck(x.craftable_checks==asked,"the same bag asks no mark again: %d" % (x.craftable_checks-asked))
 	same("before the bag changes")
 	w.inventory={};w.item_instances={};w._sync_item_instances()
