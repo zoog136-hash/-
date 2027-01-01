@@ -25,7 +25,8 @@ extends SceneTree
 ## drop roll); be released to its slot's respawn timer and spawn again.
 ## Without the pack the installed part reports skipped.
 ##
-## An AI user that hit a fixed boss (first boss only): in the boss's reach it is
+## An AI user that hit a fixed boss (기르타스의 분신 only: the
+## bosses of the 월드 던전 are not theirs): in the boss's reach it is
 ## the boss's foe as for any monster; out of reach the boss cannot walk to it
 ## and fights the player beside it instead of standing idle until that user
 ## dies or goes 900 px away. The player still gets the kill's reward.
@@ -244,7 +245,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	row["attacked"] = hits > 0
 	check(hits > 0, label + ": attacks the player in reach (%d frames)" % attack_frames)
 	check(actor.global_position.distance_to(spot) < 1.0, label + ": stays on its spot while fighting")
-	if boss == FIXED_BOSSES[0]: await _ai_user_foe(actor, label, row)
+	if boss == FIXED_BOSSES[2]: await _ai_user_foe(actor, label, row)
 	# Takes damage from the player's normal attack.
 	var hp_before: int = actor.hp
 	# High-AC bosses (AC -187..-350) are often missed by a starter knight:
@@ -316,7 +317,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	check(kill_sources.all(func(v: int) -> bool: return v == drop_npc), label + ": the kill's floor drops come from its boss drop table: " + str(kill_sources))
 	row["gold"] = int(world.gold) - gold_before
 	row["experience"] = int(world.experience) - exp_before
-	if boss == FIXED_BOSSES[0]:
+	if row.has("ai_user"):
 		check(actor.has_meta("rewarded_life_id") or int(row.experience) > 0, label + ": hit by an AI user before, its kill still rewards the player (%d)" % int(row.experience))
 		check(int(world.ai_users.state.member(str(row.ai_user)).get("exp", 0)) == int(row.ai_user_exp), label + ": the AI user gets no part of that kill")
 	check(not is_instance_valid(slot.monster) or slot.monster != actor or actor.dead, label + ": slot released")

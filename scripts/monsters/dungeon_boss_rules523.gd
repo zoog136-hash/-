@@ -135,6 +135,11 @@ static func back_at(region: Dictionary, at: float) -> float:
 		since = mini(since, posmod(second - ((int(window[0]) - 1) * DAY + int(window[1]) * 60), WEEK))
 	return float(floori(at) - since + days * DAY)
 
+## AI users leave these bosses to the player (user decision 2027-01-01): whoever
+## has the raised drops of `apply`, read once at its spawn.
+static func spared_by_ai_users(monster: TwilightMonster) -> bool:
+	return not monster.drop_factors.is_empty()
+
 ## On a spawned actor, before the hunt balance. `boss`: it carries the boss mark;
 ## `later`: a form a beaten hidden monster has changed into (감시자), not the
 ## 좀비된 기사 that an ordinary egg of 신념의 탑 2층 becomes.
