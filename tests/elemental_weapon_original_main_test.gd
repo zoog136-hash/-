@@ -1,6 +1,7 @@
 extends "res://tests/original_proc_main_base.gd"
 ## 요정 패시브 "엘리멘탈 웨폰" on its original rows (SpellClass 77821 -> 120632
 ## with a bow, 120642 with a WeaponGroup 321 weapon; base spell level).
+## The element enchanted on a weapon only adds its own damage.
 ## Before: 20% / 2 s / 20 extra damage, DG -5 and hit +5, all self-made.
 const ID = "lmref_46c10825f5f82a80"
 const NAME = "엘리멘탈 웨폰"
@@ -46,6 +47,7 @@ func cases() -> void:
 	# The rest is measured without the added element damage.
 	element_flat(0)
 	elements()
+	enchanted_weapon()
 	elemental_critical()
 	reduction_ignore()
 	element_flat(15)
@@ -174,6 +176,41 @@ func once_per_attack() -> void:
 func crit_off(off: bool) -> void:
 	for part: Dictionary in catalog.by_id[ID].weapon_effects: part["element_crit_pct"] = 0 if off else 20
 	skills.local_runtime._elemental_weapon_key = []
+
+## 속성 강화 of the worn weapon ("속성 대미지 +1" a stage): the target's resistance
+## meets those points only. Before, one stage turned the whole hit into that
+## element: 트리플 애로우 did 15% on a monster with FireResistance 100%.
+func enchanted_weapon() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
+		var target: TwilightMonster = arrange(setup[0], false)
+		var skill: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":setup[1], "source523_weapon_attack":true, "proc523":true}
+		var shots: Callable = func(resistance: Dictionary) -> Array:
+			target.element_resistance = resistance
+			world.rng.seed = 77
+			return range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(skill, target).amount))
+		var plain: Array = hits(target, setup[1])
+		var bare: Array = shots.call({})
+		held["instance_id"] = "검증 속성"
+		for school: String in SCHOOLS:
+			for stage: int in [1, 3, 5]:
+				world.item_instances["검증 속성"] = {"name":held.name, "level":0, "element":school, "element_level":stage}
+				for percent: int in [0, 50, 100, -50]:
+					var added: int = rules.damage_after_resistance(stage, percent)
+					var label: String = "%s %s %d, resistance %d%%: +%d and no more" % [setup[0], school, stage, percent, added]
+					var seen: Array = hits(target, setup[1], {school:percent}, 12)
+					# A missed shot stays a miss.
+					var wanted: Array = plain.slice(0, 12).map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(seen == wanted, "normal attack, %s: %s / %s" % [label, seen, wanted])
+					check(shots.call({school:percent}) == bare.map(func(value: int) -> int: return value + added), "weapon skill, " + label)
+		world.item_instances["검증 속성"] = {"name":held.name, "level":0, "element":"fire", "element_level":3}
+		check(world._normal_attack_element() == "physical", setup[0] + ": an extra weapon hit is not fire either")
+		# 속성 관통 and an element's percent still reach the added points.
+		held["equipment523_element_pierce_fire"] = 50.0
+		held["element_bonus_fire"] = 100.0
+		world._invalidate_equipment_static()
+		check(shots.call({"fire":50}) == bare.map(func(value: int) -> int: return value + 6), setup[0] + ": pierce and percent work on the three points")
+		world.item_instances.erase("검증 속성")
 
 func elements() -> void:
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:

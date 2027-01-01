@@ -4324,8 +4324,9 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
-	damage = _elemental_damage_to_monster(damage, _normal_attack_element(weapon, ordinary), target)
-	damage += int(consumable_service.call("weapon_element_bonus", weapon, target))
+	var element: String = _normal_attack_element(weapon, ordinary)
+	damage = _elemental_damage_to_monster(damage, element, target)
+	damage += int(consumable_service.call("weapon_element_bonus", weapon, target, element))
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
 
@@ -14592,7 +14593,9 @@ func _elemental_weapon() -> Dictionary:
 	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
 
 ## One element per hit. `ordinary`: a normal attack, which 엘리멘탈 웨폰 makes
-## one of the chosen school instead of the weapon's own element.
+## one of the chosen school instead of the weapon's own element. The element
+## enchanted on a weapon is none of these: it only adds its own damage
+## (weapon_element_bonus), and the weapon's damage stays as it is.
 func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = false) -> String:
 	if _active_skill_buff_total("element_bonus_holy") > 0:
 		return "holy"
@@ -14600,9 +14603,6 @@ func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = fa
 		var school: String = str(_elemental_weapon().get("element", ""))
 		if not school.is_empty(): return ELEMENT_RULES.channel(school)
 	var weapon: Dictionary = resolved_weapon if resolved_weapon is Dictionary else _equipped_weapon_record()
-	var enchanted: String = str(consumable_service.call("weapon_element", weapon))
-	if enchanted != "":
-		return ELEMENT_RULES.channel(enchanted)
 	return ELEMENT_RULES.channel(str(weapon.get("element", "physical")))
 
 func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false) -> int:
