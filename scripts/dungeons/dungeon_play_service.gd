@@ -1875,7 +1875,9 @@ func consume_own_recharger(item_id: int) -> Dictionary:
 
 func try_use_item(name: String, requested_id: String = "") -> bool:
 	var physical:=own_physical(name,231162)
-	if not requested_id.is_empty() and name=="TWILIGHT · "+str(original_item(231162).get("name","")):
+	# The stage tables are read only for a name that can be the holy water's (the
+	# first gear change of a session read them all: phone 523.2576, 0.7 s).
+	if not requested_id.is_empty() and name.begins_with("TWILIGHT · ") and name=="TWILIGHT · "+str(original_item(231162).get("name","")):
 		var chosen: Dictionary=world.item_instances.get(requested_id,{})
 		var record: Dictionary=chosen.get("record",{})
 		if chosen.get("name","")!=name or record.get("source","")!="twilight_dungeon_adaptation" or int(record.get("declared_source_item",0))!=231162 or world._item_locked(name,requested_id):
