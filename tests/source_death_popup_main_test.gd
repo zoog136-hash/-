@@ -7,12 +7,18 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
+const WindowPrewarm=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const FRESH=preload("res://tests/support/fresh_start.gd")
 ## Time the original map and main UI get to open in the background (the
 ## reference run opens both in a few seconds; a stalled boot fails instead of
 ## skipping).
 const OPEN_MSEC: int=180000
+## The pictures of the popup's three members (114 on 9 pages, 7.8 MB): what the
+## 2 second delay has to fit. More than this needs a new measurement.
+const MOST_PICTURES: int=120
+const MOST_PAGES: int=10
+const MOST_BYTES: int=8*1024*1024
 var failures: Array[String]=[]
 var checks: int=0
 var evidence: Dictionary={}
@@ -138,22 +144,44 @@ func run() -> void:
 	print("SOURCE_DEATH_POPUP_STAGE found ",danger)
 	if not check(danger.is_finite(),"real unsafe walkable foot"):await finish(world);return
 	world.player.global_position=danger
-	# --- A: PvE death, after the original delay.
+	# --- A: PvE death. Its popup's pictures are cut from the frame after the
+	# death on, a slice every frame, never in the frame that opens the popup.
+	# How long that takes is the machine's speed (a loaded CI runner needs more
+	# than the 2 seconds), so this death's own wait is held until they are ready
+	# and what must fit into the 2 seconds is checked as an amount of work.
 	world.hp=1
 	var experience_before: int=world.experience
+	service.popup_delay_override=600.0
+	WindowPrewarm.last_run={}
 	world._on_player_poison_tick(2)
 	check(service.blocked() and service.pending.is_empty(),"lethal tick saves the death")
 	check(not controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"nothing pops up at the moment of death")
-	await create_timer(1.2).timeout
-	check(not controller.death_popup_is_open(),"still hidden before 2 seconds")
-	await create_timer(1.2).timeout
-	await frames()
+	await watch_preparation(controller)
+	# The same saved death shown again, now with the original delay.
+	service.popup_delay_override=-1.0
+	var pack: RefCounted=DeathPopup.pack()
+	var cache: RefCounted=pack._texture_cache
+	var opening: Dictionary={"before":cache._cost.keys(),"made":null}
+	var sample: Callable=func() -> void:
+		if opening.made!=null:return
+		var held: Array=cache._cost.keys()
+		if controller.death_popup_is_open():opening.made=held.filter(func(key: String) -> bool:return not opening.before.has(key))
+		else:opening.before=held
+	process_frame.connect(sample)
+	service.show_death()
+	await opens_after_original_delay(controller,"PvE")
+	process_frame.disconnect(sample)
 	if not check(controller.death_popup_is_open(),"original popup opens after the 2 second delay (%s)" % str(world.hud.original_main_ui_status.get("death_popup",{}))):await finish(world);return
 	check(not is_instance_valid(service.death_overlay),"no TWILIGHT overlay over a saved death")
-	# Its pictures were cut during the delay, not in the frame that opens it.
-	var made: Dictionary=preload("res://scripts/ui/original_ui/source_window_prewarm.gd").last_run
-	evidence["prepared"]=made.duplicate()
-	check(made.get("members")==DeathPopup.REQUIRED.size() and made.get("stopped")=="done" and int(made.get("textures",0))>50,"the popup's pictures are prepared during the delay: %s" % str(made))
+	# The preparation reads the pictures the scenes name. A particle names its own
+	# picture in its file: this popup has one (128x128), made when it opens.
+	var named: Dictionary={}
+	for member: String in DeathPopup.REQUIRED:WindowPrewarm._collect(pack.scene(member),named)
+	var made: Array=opening.made if opening.made!=null else []
+	var late: Array=made.filter(func(key: String) -> bool:return named.has(key.trim_suffix(":true")))
+	evidence["made by the opening frame"]=made
+	check(named.size()>50 and opening.made!=null and late.is_empty(),"the frame that opens the popup makes none of the %d pictures of its scenes: %s" % [named.size(),late])
+	check(made.size()<=1,"and no more than the picture of its particle: %s" % [made])
 	var popup: RefCounted=controller.death_popup()
 	var m: Dictionary=popup.last_result.model
 	var entry: Dictionary=service.state.records[-1]
@@ -187,11 +215,12 @@ func run() -> void:
 	# --- B: PvP death by an AI user whose 죽음 raises the loss.
 	world.player.global_position=danger
 	world.hp=1
-	service.popup_delay_override=0.0
 	service.pvp_killer="테스트유저";service.pvp_killer_clan="테스트혈맹";service.pvp_killer_death=9
 	world._on_player_poison_tick(2)
 	service.pvp_killer="";service.pvp_killer_clan="";service.pvp_killer_death=0
-	await frames()
+	# A real death, its own original delay from start to end.
+	await opens_after_original_delay(controller,"PvP")
+	service.popup_delay_override=0.0
 	entry=service.state.records[-1]
 	check(bool(entry.get("pvp",false)) and str(entry.get("pvp_killer_clan",""))=="테스트혈맹","PvP record keeps the killer and clan")
 	if check(controller.death_popup_is_open(),"PvP death opens the popup"):
@@ -222,6 +251,37 @@ func run() -> void:
 	await frames()
 	check(service.pending.is_empty() and controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"retry success replaces the overlay with the popup")
 	await finish(world)
+
+func opens_after_original_delay(controller: Variant, label: String) -> void:
+	await create_timer(1.2).timeout
+	check(not controller.death_popup_is_open(),label+": still hidden before 2 seconds")
+	await create_timer(1.2).timeout
+	await frames()
+
+## Follows the preparation frame by frame. The run counts every frame it gives
+## back, so a run that advances by one in every frame never pauses.
+func watch_preparation(controller: Variant) -> void:
+	await process_frame
+	await process_frame
+	check(WindowPrewarm.running() and not WindowPrewarm.last_run.is_empty(),"the preparation starts with the wait")
+	var paused: int=0
+	var most: int=0
+	var early: bool=false
+	var until: int=Time.get_ticks_msec()+60000
+	while WindowPrewarm.running() and Time.get_ticks_msec()<until:
+		var run: Dictionary=WindowPrewarm.last_run
+		var before: Array=[int(run.get("frames",0)),int(run.get("textures",0))]
+		await process_frame
+		if not WindowPrewarm.running():break
+		if int(run.get("frames",0))!=before[0]+1:paused+=1
+		most=maxi(most,int(run.get("textures",0))-int(before[1]))
+		early=early or controller.death_popup_is_open()
+	var made: Dictionary=WindowPrewarm.last_run
+	evidence["prepared"]=made.merged({"paused":paused,"most_in_a_frame":most})
+	check(made.get("members")==DeathPopup.REQUIRED.size() and made.get("stopped")=="done" and int(made.get("textures",0))>50,"the popup's pictures are prepared during the delay: %s" % str(made))
+	check(paused==0 and int(made.get("frames",0))>0,"the preparation goes on in every frame (%d paused)" % paused)
+	check(not early,"the popup waits for its delay, not for the pictures")
+	check(int(made.get("textures",0))<=MOST_PICTURES and int(made.get("pages",0))<=MOST_PAGES and int(made.get("bytes",0))<=MOST_BYTES,"no more work than the 2 seconds were measured with: %s" % str(made))
 
 func finish(world: Node) -> void:
 	if is_instance_valid(world):world.queue_free()
