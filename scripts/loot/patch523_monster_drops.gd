@@ -1570,11 +1570,7 @@ static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNum
 	var selected: Dictionary = choices[rng.randi_range(0, choices.size()-1)]
 	var keys: Array = selected.variants.keys()
 	keys.sort()
-	return chosen(selected, keys[rng.randi_range(0, keys.size()-1)])
-
-## The drop entry of one variant of a candidate group; {} for a retired slot.
-static func chosen(selected: Dictionary, key: Variant) -> Dictionary:
-	var variant: Dictionary = selected.variants[key]
+	var variant: Dictionary = selected.variants[keys[rng.randi_range(0, keys.size()-1)]]
 	if selected.get("retired_label",false) or RETIRED_ITEMS.record(selected.item): return {}
 	# Caller receives an owned item DTO and proof, but a candidate list does
 	# not need copies of every unselected blessed/normal/cursed record.

@@ -492,7 +492,9 @@ static func roll_distinct(groups: Dictionary, is_boss: bool, rng: RandomNumberGe
 		var key: Variant = cell.keys[rng.randi_range(0, cell.keys.size() - 1)]
 		# Crafting materials come from their own rolls below only.
 		if name == "material" and cell.crafting: return 0
-		var entry: Dictionary = PATCH523_DROPS.chosen(cell.group, key)
+		# pick() makes the entry; this one variant is all it may choose.
+		var one: Dictionary = (cell.group as Dictionary).merged({"variants":{key:cell.group.variants[key]}}, true)
+		var entry: Dictionary = PATCH523_DROPS.pick({0:one}, str(one.kind), PATCH523_DROPS.roll_grade(one.item), rng)
 		if entry.is_empty(): return 0
 		earned.append(entry)
 		cell.keys.erase(key)
