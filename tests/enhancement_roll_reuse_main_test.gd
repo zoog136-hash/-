@@ -107,7 +107,7 @@ func refusals(scroll: String) -> void:
 		ck(again if change not in ["source_bless_code","blessed"] else again or asked is Array and asked[1]==world._enhancement_refusal_state(ring),change+": a changed item is asked again")
 		var kept: String=var_to_str(rows(scroll))
 		var memory: Array=world._enhancement_refused
-		world._enhancement_refused=[[],null,{}]
+		world._enhancement_refused=[[],null,{},{}]
 		ck(kept==var_to_str(rows(scroll)),change+": the list with remembered refusals is the list without them")
 		world._enhancement_refused=memory
 		if had:ring[change]=before
@@ -120,6 +120,66 @@ func refusals(scroll: String) -> void:
 	refused[listed[0].instance_id]=[ring.record,world._enhancement_refusal_state(ring)]
 	world._enhancement_refused[0]=["source","normal","다른 주문서",false]
 	ck(var_to_str(rows(scroll))==var_to_str(listed),"another scroll drops every refusal")
+
+## The rows of the last list are used again for the items that did not change,
+## and the list is the one made without them.
+func kept_rows(scroll: String) -> void:
+	var fresh: Callable=func() -> String:
+		world.enhancement_rows_kept=false
+		var made: String=var_to_str(rows(scroll))
+		world.enhancement_rows_kept=true
+		return made
+	var listed: Array=rows(scroll)
+	var bag: Dictionary=world.inventory.duplicate()
+	var items: Dictionary=world.item_instances.duplicate()
+	for uid: String in items:items[uid]=(items[uid] as Dictionary).duplicate()
+	var next_id: int=world.next_item_instance_id
+	var kept: Dictionary=world._enhancement_refused[3]
+	ck(kept.size()>=14 and var_to_str(rows(scroll))==fresh.call(),"the rows are kept: %d of %d" % [kept.size(),listed.size()])
+	var id: String=str(listed[0].instance_id)
+	# A kept row is what the next list shows, so a mark put on it comes back.
+	kept[id][2]["basis"]="kept"
+	ck(rows(scroll)[0].basis=="kept","an unchanged item's row is used again")
+	rows(scroll)[0]["stats_now"]["edited"]=1
+	ck(not rows(scroll)[0].stats_now.has("edited"),"a caller's edit never reaches the kept row")
+	var ring: Dictionary=world.item_instances[id]
+	for change: String in ["level","source_bless_code","bless_state","blessed","record","name"]:
+		rows(scroll)
+		kept=world._enhancement_refused[3]
+		if kept.has(id):kept[id][2]["basis"]="kept"
+		var had: bool=ring.has(change)
+		var before: Variant=ring.get(change)
+		match change:
+			"level":ring[change]=3
+			"source_bless_code":ring[change]=2
+			"bless_state":ring[change]="blessed"
+			"blessed":ring[change]=not ring.get(change,false)
+			"record":ring[change]=(before as Dictionary).duplicate(true)
+			"name":
+				ring[change]=str(before)+" 둘째"
+				world.inventory[ring[change]]=1
+				world.inventory[before]-=1
+		var now: String=var_to_str(rows(scroll))
+		ck(now==fresh.call() and not now.contains("\"kept\""),change+": a changed item gets a new row")
+		if change=="name":
+			world.inventory.erase(ring[change])
+			world.inventory[before]+=1
+		if had:ring[change]=before
+		else:ring.erase(change)
+		world._enhancement_refused=[[],null,{},{}]
+	rows(scroll)
+	var slot: String="ring1"
+	var worn: Variant=world.equipped_items[slot]
+	world.equipped_items[slot]={"name":ring.name,"instance_id":id}
+	ck(rows(scroll).filter(func(row: Dictionary) -> bool:return row.instance_id==id)[0].equipped and var_to_str(rows(scroll))==fresh.call(),"a worn item says so")
+	world.equipped_items[slot]=worn
+	ck(not rows(scroll).filter(func(row: Dictionary) -> bool:return row.instance_id==id)[0].equipped,"and no longer when it is taken off")
+	world._enhancement_refused[3][id][2]["basis"]="kept"
+	world._enhancement_rule_inputs[2]=-1
+	ck(not var_to_str(rows(scroll)).contains("\"kept\""),"other rules drop every row")
+	world.inventory=bag
+	world.item_instances=items
+	world.next_item_instance_id=next_id
 
 func state() -> Array:
 	return [var_to_bytes(world.inventory),var_to_bytes(world.item_instances),var_to_bytes(world.equipped_items),world.gold,world.hp,world.mp,world.rng.state]
@@ -137,6 +197,7 @@ func rolls() -> void:
 	pack_ran=true
 	lookups(scroll)
 	refusals(scroll)
+	kept_rows(scroll)
 	world.enhancement_series_quiet=true
 	# A refused save leaves everything as it was.
 	for seed_value: int in range(1,5):
@@ -170,7 +231,7 @@ func rolls() -> void:
 		ck(kept_records,"roll %d: no other item gets a new record" % index)
 		ck(same_entries,"roll %d: no other item changes" % index)
 		var warm: Array=rows(scroll)
-		world._enhancement_rules.clear();world._enhancement_shown_rows.clear();world._enhancement_refused=[[],null,{}]
+		world._enhancement_rules.clear();world._enhancement_shown_rows.clear();world._enhancement_refused=[[],null,{},{}]
 		ck(var_to_str(rows(scroll))==var_to_str(warm),"roll %d: the list equals one built from nothing" % index)
 		rows(scroll)
 	ck(seen.has("success") and seen.has("destroy"),"successes and losses are covered: "+str(seen))

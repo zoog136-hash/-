@@ -8220,6 +8220,8 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 	# depends on the scroll alone is looked up for the first row only.
 	var scroll_facts: Dictionary={}
 	var refused: Dictionary={} if not seal_id.is_empty() else _enhancement_refused_rows([kind,mode,scroll_name,stock.get("proof",{}).has("receipt")],physical_scroll,scroll_facts)
+	# Only a list whose refusals are kept keeps its rows (the same conditions).
+	var listed: Dictionary=_enhancement_refused[3] if enhancement_rows_kept and is_same(refused,_enhancement_refused[2]) else {}
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -8231,6 +8233,12 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		var record: Dictionary = pinned as Dictionary if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		var known: Variant=refused.get(instance_id)
 		if known is Array and is_same(known[0],record) and known[1]==_enhancement_refusal_state(item_instances[instance_id]):continue
+		var drawn: Variant=listed.get(instance_id)
+		if drawn is Array and is_same(drawn[0],record) and drawn[2].name==item_name and drawn[1]==_enhancement_refusal_state(item_instances[instance_id]):
+			var again: Dictionary=(drawn[2] as Dictionary).duplicate(true)
+			again["equipped"]=_is_instance_equipped(instance_id)
+			result.append(again)
+			continue
 		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
@@ -8281,6 +8289,11 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		# Only ordinary equipment enhancement changes these displayed stats.
 		if not elemental:
 			candidate.merge({"stats_now":shown.stats_now,"stats_next":shown.stats_next})
+		# A roll changes one item: the other rows are those of the last list. Kept
+		# like a refusal, for a locked record whose rule is settled and undated. A
+		# token's row also opens its quote, so it is made each time.
+		if seal_id.is_empty() and not token and chance.has("safe_level") and not source_rule.is_empty() and is_same(scroll_facts.get("settled"),record) and is_same(scroll_facts.get("inputs"),_enhancement_refused[1]):
+			listed[instance_id]=[record,_enhancement_refusal_state(receipt),candidate.duplicate(true)]
 		result.append(candidate)
 	return result
 
@@ -8289,13 +8302,15 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 ## of the bag (materials, boxes, other equipment) is refused each time. A refusal
 ## that came from the record and the scroll alone holds while the item's record,
 ## level and blessing are the same; another scroll or rule drops them all.
-var _enhancement_refused: Array=[[],null,{}]
+var _enhancement_refused: Array=[[],null,{},{}]
+## Test switch: false makes every row of the list again.
+var enhancement_rows_kept: bool=true
 
 func _enhancement_refused_rows(key: Array, scroll: Dictionary, scroll_facts: Dictionary) -> Dictionary:
 	if scroll.is_empty() or key[0]=="elemental":return {} # an element step has its own rules
 	var same: bool=_same_enhancement_rule_inputs(scroll,scroll_facts)
-	if not same or not is_same(_enhancement_refused[1],_enhancement_rule_inputs) or _enhancement_refused[0]!=key or _enhancement_refused[2].size()>=ENHANCEMENT_RULES_MAX:
-		_enhancement_refused=[key,_enhancement_rule_inputs,{}]
+	if not same or not is_same(_enhancement_refused[1],_enhancement_rule_inputs) or _enhancement_refused[0]!=key or _enhancement_refused[2].size()>=ENHANCEMENT_RULES_MAX or _enhancement_refused[3].size()>=ENHANCEMENT_RULES_MAX:
+		_enhancement_refused=[key,_enhancement_rule_inputs,{},{}]
 	return _enhancement_refused[2]
 
 func _enhancement_refusal_state(entry: Dictionary) -> Array:
