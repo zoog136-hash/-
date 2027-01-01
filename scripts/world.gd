@@ -2019,6 +2019,30 @@ func _has_recovery_effect(key: String) -> bool:
 	_refresh_equipment_effects()
 	return bool(equipment_effects.get(key,false))
 
+## ItemClass ID -> [worn record as it was read, its original recovery and drain].
+## Reading proves the record against its whole original description, and only the
+## last 64 of those are kept: once other items had been read, one change of a
+## buff described every worn item again in one frame.
+var _worn_passive_reads: Dictionary = {}
+var _worn_passive_generation: int = -1
+func _worn_passives(record: Dictionary) -> Dictionary:
+	const PASSIVE = preload("res://scripts/loot/patch523_passive_items.gd")
+	if not record.get("source_m_native_item",false): return PASSIVE.effects(record)
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _worn_passive_generation:
+		_worn_passive_generation = generation
+		_worn_passive_reads.clear()
+	var id: int = int(record.get("source_item_class_id",0))
+	var held: Variant = _worn_passive_reads.get(id)
+	if original_reads_kept and held is Array and held[0] == record: return held[1]
+	var read: Dictionary = PASSIVE.effects(record)
+	# An empty answer can also mean that the original could not be read.
+	if not read.is_empty() or not CURRENT523_DEFINITION_ROWS.verified_key().is_empty(): _worn_passive_reads[id] = [record.duplicate(true), read]
+	return read
+
+## Test switch: false reads the originals of worn items and potions again.
+var original_reads_kept: bool = true
+
 func _refresh_equipment_effects() -> void:
 	if not equipment_effects_dirty:return
 	equipment_effects_dirty=false
@@ -2029,7 +2053,7 @@ func _refresh_equipment_effects() -> void:
 	var source_mp_regeneration: int=0
 	var passive_npcs: Dictionary={}
 	for record: Dictionary in _all_equipped_records():
-		var effects: Dictionary = preload("res://scripts/loot/patch523_passive_items.gd").effects(record)
+		var effects: Dictionary = _worn_passives(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
 		var source_id: String=PATCH523_ENHANCE.item_id(record)
 		var source_mp: bool=patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id)
@@ -10372,11 +10396,30 @@ func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/
 	# The physical owner only admits HP restoratives with heal_spec.
 	# A bag refresh should not resolve use profiles for every buff or scroll.
 	var healing: Variant = record.get("heal_spec")
-	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and _is_source_hp_potion(record, stack)
 	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
 	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
 	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
 	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
+
+## True when this record drinks as an original HP potion. AUTO and the HUD slot
+## asked twice a second, each time proving the potion's whole original row. A
+## yes is kept for that very record (by value) and the same original tables.
+var _hp_potion_reads: Dictionary = {}
+var _hp_potion_generation: int = -1
+func _is_source_hp_potion(record: Dictionary, stack: Script) -> bool:
+	var healing: Variant = record.get("heal_spec")
+	if not healing is Dictionary or healing.is_empty(): return false
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	if generation != _hp_potion_generation:
+		_hp_potion_generation = generation
+		_hp_potion_reads.clear()
+	var id: int = int(record.get("source_item_class_id", 0))
+	var held: Variant = _hp_potion_reads.get(id)
+	if original_reads_kept and held is Dictionary and held == record: return true
+	if stack.profile(record).get("kind", "") != "hp": return false
+	_hp_potion_reads[id] = record.duplicate(true)
+	return true
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
@@ -13607,6 +13650,7 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		var original_use: Dictionary = ORIGINAL_ITEM_USES.auto_spec(record)
 		if not original_use.is_empty(): return original_use
 		var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
+		if _is_source_hp_potion(record, stack): return {"kind":"hp", "source_item_id":id}
 		var effect: Dictionary = stack.profile(record)
 		match str(effect.get("kind", "")):
 			"hp": return {"kind":"hp", "source_item_id":id}
