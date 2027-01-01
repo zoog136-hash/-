@@ -7,8 +7,12 @@ extends "res://tests/source_inventory_controls_main_test.gd"
 ##   and registers it, 강화 and 용해 offer it; coins add to their wallet, arrows to
 ##   the shop's count;
 ## - an older save's held, partly used, locked and worn pieces become the same
-##   items on load: nothing is lost, the lock stays, a second load changes nothing;
-## - unchanged: bought for adena only, never stored, a claim is paid once.
+##   items on load: nothing is lost, the lock and the quick slot follow, a second
+##   load changes nothing; every piece keeps its own reward receipt only, so the
+##   save grows by piece, not by pieces x rewards; the added weight is told once; a count that would pass
+##   the save's integer limit leaves only that reward held;
+## - the warehouse takes a piece where its original row does (IsStorable);
+## - unchanged: bought for adena only, a claim is paid once.
 const HELD=preload("res://scripts/quests/quest_held_trade523.gd")
 const QUESTS=preload("res://scripts/quests/source_quest523.gd")
 const FIXTURE=preload("res://tests/support/held_quest_reward523.gd")
@@ -16,6 +20,7 @@ const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const AMMO=preload("res://scripts/shop/source523_ammo.gd")
 const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
+const QUICK=preload("res://scripts/quickslots/item_binding.gd")
 const CLOAK: int=305 ## 마법 망토 (각인)
 const RING: int=2862 ## 항마의 반지 (각인)
 const SWORD: int=427 ## 은장검 (각인)
@@ -23,6 +28,7 @@ const ARROW: int=337
 const LONGSWORD: int=929 ## 장검 (각인)
 var rewards: Dictionary={} ## item class -> {quest, reward, class_id}
 var evidence: Dictionary={}
+var given: Array=[] ## gear classes claims() got as ordinary pieces
 
 func result_marker() -> String:return "QUEST_ITEM_EVERYWHERE_RESULT"
 func pack_part_ran(_source: String) -> bool:return installed_exact
@@ -39,7 +45,11 @@ func exact(_archive: String) -> void:
 		claims()
 		wearing()
 		registration()
+		storing()
 		older_save()
+		whole_bag()
+		batch()
+		full_count()
 	print("QUEST_ITEM_EVERYWHERE_EVIDENCE ",JSON.stringify(evidence))
 
 func collect() -> void:
@@ -93,6 +103,7 @@ func claims() -> void:
 	var closed: Dictionary={}
 	var gear: int=0
 	var registrable: Array=[]
+	var storable: Dictionary={}
 	w.item_book523.prepare()
 	for id: int in rewards:
 		reset()
@@ -114,6 +125,7 @@ func claims() -> void:
 			ck(int(w.inventory.get(name,0))==amount and not AMMO.definition(w._find_catalog_item_record(name)).is_empty() and pieces(id).is_empty(),"%d %s: %d %s as from the shop" % [id,title,amount,name])
 			continue
 		gear+=1
+		given.append(id)
 		var held: Array=pieces(id)
 		if not ck(held.size()==amount,"%d %s: in the bag" % [id,title]):continue
 		if not ck(SUPPLY.commit(w,[{"item_class_id":id,"amount":1,"bless_raw":int(rewards[id].reward.ItemBlessCodeID),"enchant":0}],{"kind":"qa_shop"}),"%d %s: the same item from a shop" % [id,title]):continue
@@ -129,7 +141,8 @@ func claims() -> void:
 		w.inventory[entry.name]=held.size();w.mark_ownership_changed()
 		ck(REFINE.plain_entry(entry),"%d %s: plain gear" % [id,title])
 		ck(HELD.from_quest(w,held[0]),"%d %s: still quest gear for the buyers" % [id,title])
-		ck(not w._warehouse_refusal(entry.name,"deposit",held[0]).is_empty(),"%d %s: not stored" % [id,title])
+		ck(w._warehouse_refusal(entry.name,"deposit",held[0]).is_empty()==bool(SOURCE.row("ItemClass",id).IsStorable),"%d %s: stored as its original row says: %s" % [id,title,w._warehouse_refusal(entry.name,"deposit",held[0])])
+		storable[bool(SOURCE.row("ItemClass",id).IsStorable)]=true
 		if not w.item_book523.source.item_rows(id).is_empty():
 			registrable.append(id)
 			ck(marked(id),"%d %s: marked for its collection slots" % [id,title])
@@ -138,6 +151,7 @@ func claims() -> void:
 			ck(quote.get("code","")!="extra_record","%d %s: 용해 reads it: %s" % [id,title,quote.get("reason","")])
 		ck(REFINE.refine_recipe(w,held[0]).get("code","")!="extra_record","%d %s: 연마 reads it" % [id,title])
 	evidence["closed"]=closed
+	evidence["storable"]=storable.keys()
 	ck(gear>=55 and registrable.size()>=40,"%d classes of gear came, %d have collection slots" % [gear,registrable.size()])
 
 ## Gear the quest just gave is put on like any other, the starting 장검 (an
@@ -190,6 +204,8 @@ func older_save() -> void:
 	held(CLOAK,"9001")
 	var locked: String=held(RING,"9002")
 	w.ui_preferences.item_locks[locked+"@@@9002"]=true
+	w.quickslots[3]=QUICK.create({"name":locked,"id":"9002"},w.item_instances["9002"])
+	w.quickslots[3]["auto"]=true
 	held(coin,"9003")
 	# 4,999 of the arrows were used through the held form.
 	held(ARROW,"9004",int(rewards[ARROW].reward.Amount)-4999)
@@ -211,6 +227,111 @@ func older_save() -> void:
 			ck(REFINE.plain_entry(w.item_instances[found[0]]) and HELD.from_quest(w,found[0]),"%s: %d is plain quest gear" % [pass_label,id])
 			ck(w._item_locked(w.item_instances[found[0]].name,found[0])==(id==RING),"%s: %d keeps its lock state" % [pass_label,id])
 			ck(marked(id)==(id==CLOAK or id==SWORD),"%s: %d collection mark" % [pass_label,id])
+			ck(one_receipt(found[0],id),"%s: %d keeps its own reward receipt" % [pass_label,id])
+		var slot: Dictionary=w.quickslots[3]
+		ck(slot.get("instance_id")==pieces(RING)[0] and slot.get("id")==w.item_instances[pieces(RING)[0]].name and slot.get("auto")==true,pass_label+": the quick slot follows the ring: "+str(slot))
 		ck(int(w.inventory.get(SUPPLY.coin_wallet(coin),0))==coins and int(w.inventory.get(str(AMMO._items()[str(ARROW)].name),0))==arrows,pass_label+": coins and arrows")
 		ck(w.quest_service.claimed.has(rewards[CLOAK].quest) and w.quest_service.validate_saved_state(w.quest_service.export_state()).is_empty(),pass_label+": the quests stay finished")
 		ck(w._save_game(true)==OK,pass_label+": saves")
+
+func one_receipt(uid: String,id: int) -> bool:
+	var supplier: Dictionary=w.item_instances[uid].source_m_reward_proof.supplier
+	if not supplier.has("quest_receipts"):return supplier.get("kind")=="quest_equipment_current523" # worn before
+	var rows: Array=supplier.quest_receipts
+	return rows.size()==1 and int(rows[0].item_class_id)==id and str(rows[0].quest_id)==rewards[id].quest
+
+## Into the warehouse and back by the game's own transfer: the same piece, still
+## bought for adena only.
+func storing() -> void:
+	reset()
+	if not ck(claim(CLOAK).is_empty(),"the cloak is paid"):return
+	var uid: String=pieces(CLOAK)[0]
+	var item: String=w.item_instances[uid].name
+	w._save_game(true)
+	w._warehouse_transfer(item,1,"deposit",uid)
+	ck(pieces(CLOAK).is_empty() and int(w.inventory.get(item,0))==0 and w.warehouse.instances.has(uid),"stored: "+str(h.message_label.text))
+	w._load_game(true)
+	w._warehouse_transfer(item,1,"withdraw",uid)
+	ck(pieces(CLOAK)==[uid] and not w.warehouse.instances.has(uid) and HELD.from_quest(w,uid) and one_receipt(uid,CLOAK),"taken out as the same quest piece: "+str(h.message_label.text))
+	var adena: Dictionary=w.inventory_automation.sale_quote(item,1,uid,w.inventory,w.item_instances,w.gold,false)
+	var price: Dictionary=w.source_shop.buy_list_price(CLOAK,1)
+	ck(adena.get("ok",false)==price.ok and (not price.ok or int(adena.payment)>0),"sold as before: "+str(adena.get("reason","")))
+
+## Every piece of gear the quests give, held by an older save, moves at once.
+func whole_bag() -> void:
+	reset()
+	w.ui_preferences["quickslot_pages"]={}
+	var uid: int=9100
+	var gear: Array=given
+	for id: int in gear:
+		uid+=1
+		held(id,str(uid))
+	var light: int=w._inventory_weight_units()
+	ck(w._save_game(true)==OK,"the older save with every held piece")
+	var before: int=FileAccess.get_file_as_bytes(w.save_path()).size()
+	w._load_game(true)
+	var told: String=h.message_label.text
+	ck(w._inventory_weight_units()>light and told.contains("무게가 늘었습니다") and told.contains("83%") and told.contains("창고"),"the added weight is told: "+told)
+	var wrong: Array=gear.filter(func(id: int) -> bool:return pieces(id).size()!=1 or not one_receipt(pieces(id)[0],id))
+	ck(wrong.is_empty(),"every piece has its one receipt: "+str(wrong))
+	ck(w._save_game(true)==OK,"saved after the move")
+	var after: int=FileAccess.get_file_as_bytes(w.save_path()).size()
+	evidence["save_bytes"]=[gear.size(),before,after]
+	# Ordinary gear is written with its options (~0.8 KB more than the held row);
+	# with every receipt on every piece it was ~12 KB more.
+	ck(after-before<gear.size()*1200,"each piece adds its own row only: %d pieces, %d -> %d bytes" % [gear.size(),before,after])
+	h.message_label.text=""
+	w._load_game(true)
+	ck(not h.message_label.text.contains("무게가 늘었습니다"),"told once")
+
+## One press that claims several quests gives each piece its own receipt.
+func batch() -> void:
+	reset()
+	w.job_class="기사"
+	var context: Dictionary=w.quest_auto.context.duplicate()
+	var ids: Array[String]=[]
+	var classes: Array=[]
+	for id: int in rewards:
+		if rewards[id].class_id!=0 or ids.has(rewards[id].quest) or not DROPS.equipment(DROPS.definition_id(str(id)).get("native_record",{})):continue
+		for condition: Dictionary in w.quest_service.full_quest(rewards[id].quest).prerequisites:
+			if condition.type_name=="Quest":w.quest_service.claimed["m523:quest:"+str(int(condition.Value))]=true
+		ids.append(rewards[id].quest)
+		classes.append(id)
+	for quest: String in ids:w.quest_service.claimed.erase(quest)
+	w.quest_auto.complete(w,ids)
+	var came: Array=classes.filter(func(id: int) -> bool:return pieces(id).size()>=1)
+	evidence["batch"]=[ids.size(),came.size()]
+	ck(came.size()>=3,"several quests paid gear at once: %d of %d: %s" % [came.size(),ids.size(),str(w.quest_auto.failures).left(300)])
+	for id: int in came:
+		for uid: String in pieces(id):
+			var rows: Array=w.item_instances[uid].source_m_reward_proof.supplier.quest_receipts
+			ck(rows.size()==1 and int(rows[0].item_class_id)==id,"%d: one receipt in a batch" % id)
+
+## A wallet near the integer limit keeps that coin held; the rest still moves.
+func full_count() -> void:
+	reset()
+	var coin: int=3242
+	var wallet: String=SUPPLY.coin_wallet(coin)
+	var amount: int=int(rewards[coin].reward.Amount)
+	w.inventory[wallet]=SUPPLY.MAX_EXACT_JSON_INTEGER-amount
+	held(coin,"9201")
+	held(CLOAK,"9202")
+	# Another quest's grant of the same coin: the two together pass the limit.
+	var other: Dictionary=w.item_instances["9201"].duplicate(true)
+	var second: bool=false
+	for row: Dictionary in w.quest_service.source.quests:
+		var quest: Dictionary=w.quest_service.full(row,false)
+		for reward: Dictionary in quest.get("source_rewards",[]):
+			if second or int(reward.get("RewardClassID",0))!=coin or str(quest.id)==rewards[coin].quest:continue
+			other["source_reward_quantity"]=int(reward.Amount)
+			other.record=FIXTURE.held_record(reward,"")
+			other.quest_reward_receipt=other.quest_reward_receipt.merged({"quest_id":str(quest.id),"reward_id":int(reward.ID),"quantity":int(reward.Amount)},true)
+			w.quest_service.claimed[str(quest.id)]=true
+			w.item_instances["9203"]=other
+			w.inventory[other.name]=int(w.inventory[other.name])+int(reward.Amount)
+			second=true
+	ck(second,"a second quest gives the coin")
+	w.mark_ownership_changed()
+	w.quest_item_provider.reconcile_held_bag_stacks(w)
+	ck(pieces(CLOAK).size()==1 and not w.item_instances.has("9202"),"the cloak moves")
+	ck(int(w.inventory[wallet])==SUPPLY.MAX_EXACT_JSON_INTEGER and not w.item_instances.has("9201") and w.item_instances.has("9203"),"only the coin that does not fit stays held: "+str(w.inventory.get(wallet)))
