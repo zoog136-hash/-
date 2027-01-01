@@ -5908,6 +5908,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
+	var counted_before: int = _counted_bag_debit.get("before", -1)
 	if state is Dictionary:
 		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
 			"max_weight":capacity,
@@ -5927,12 +5928,15 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
 			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
+		_carry_shown_slots(counted_before)
+		if hud.has_method("_publish_active_buffs"): hud._publish_active_buffs(_combined_active_buffs()) # Their remaining time.
 		FRAME_HITCH.count("item.charge_hud_delta")
 	else:
 		if hud.has_method("set_quick_items"):
 			hud.call("set_quick_items", inventory)
 		if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
 			hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
+			_carry_shown_slots(counted_before)
 		elif hud.has_method("set_quickslot_state"):
 			# The ordinary path also publishes the bag's new inventory model.
 			hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
@@ -7973,6 +7977,7 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		physical = _instance_sync_physical_rows()
 		context = _instance_sync_context()
 	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature_of(physical, context, worn_hash)
+	if not synchronized and not context.is_empty(): synchronized = _adopt_untouched_sync(physical, context, worn_hash)
 	var before_instances: Dictionary = item_instances
 	_counted_bag_debit = {}
 	if synchronized and not name_value.is_empty() and not uid.is_empty():
@@ -7988,6 +7993,54 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		_counted_bag_debit["after_sync"] = _instance_sync_key
 		_counted_bag_debit["frame"] = Engine.get_process_frames()
 		_counted_bag_debit["equipment"] = _equipment_changes
+
+## Since the last walk only counts moved (arrows shot, say), all of names the
+## walk leaves alone: a walk now would edit nothing, so its signature is taken
+## for this state as _sync_item_instances would, and a potion drunk between two
+## shots still publishes its one row. Anything else answers false.
+func _adopt_untouched_sync(physical: Array, context: Array, worn_hash: int) -> bool:
+	if not untouched_sync_enabled or not _instance_sync_based or _instance_sync_key == 0 or physical != _instance_sync_rows: return false
+	if hud == null or hud.get("quickslots_revision") != ownership_revision: return false # A slot still shows an older count.
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
+	if not changed is Dictionary or not _walk_leaves_alone(changed): return false
+	var before: int = _instance_sync_key
+	_instance_sync_key = _instance_sync_signature_of(physical, context, worn_hash)
+	_instance_sync_bag = inventory.duplicate()
+	_instance_sync_rows = physical
+	_instance_sync_context_hash = context_hash
+	var bag: Variant = hud.get("lineage_inventory_ui")
+	if is_instance_valid(bag) and bag.has_method("carry_sync_key"): bag.carry_sync_key(before, _instance_sync_key)
+	return true
+
+## Test switch: false lets every moved count ask for a walk.
+var untouched_sync_enabled: bool = true
+
+## The walk makes, drops and prepares no physical entry of these names: their
+## entries are receipted stacks still counted in the bag, or they have none and
+## need none (_sync_item_instance_walk).
+func _walk_leaves_alone(names: Dictionary) -> bool:
+	var receipted: Dictionary = {}
+	for entry: Dictionary in item_instances.values():
+		var owner_name: String = str(entry.get("name", ""))
+		if not names.has(owner_name): continue
+		if not entry.has("source_native_stack_receipt") or int(inventory.get(owner_name, 0)) <= 0: return false
+		receipted[owner_name] = true
+	for name_value: String in names:
+		if not receipted.has(name_value) and inventory.has(name_value) and _needs_physical_item(_find_catalog_item_record(name_value)): return false
+	return true
+
+## A cost of MP or HP alone counts as an ownership change (what was refused is
+## asked again), but the bag shown at `before` is still the bag.
+func keep_published_bag(before: int) -> void:
+	var bag: Variant = hud.get("lineage_inventory_ui") if hud != null else null
+	if not untouched_sync_enabled or not is_instance_valid(bag) or not bag.has_method("carry_revision"): return
+	bag.carry_revision(before, ownership_revision)
+	_carry_shown_slots(before)
+
+## The slots showed the counts of `before`, and what changed since is drawn.
+func _carry_shown_slots(before: int) -> void:
+	if hud.get("quickslots_revision") == before: hud.set("quickslots_revision", ownership_revision)
 
 ## Every physical entry but `uid` is the one it was, and that one keeps the
 ## fields the sync signature reads (a debit edits only its quantities).
@@ -10860,6 +10913,7 @@ func publish_arrow_shot(ammo: String, before: int) -> bool:
 	_refresh_combat_hud()
 	_refresh_ammo_counters(false)
 	hud.publish_counted_ammo(ammo, inventory)
+	_carry_shown_slots(before)
 	return true
 
 ## Test switch: false publishes the shot like any cost in materials.
@@ -10916,6 +10970,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	_stat_memo_end()
 	if debited:
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
+		_carry_shown_slots(change.before)
 	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
 	FRAME_HITCH.detail("item.buff_hud",started)
 	return true

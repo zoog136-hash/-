@@ -893,6 +893,15 @@ func take_counted_arrows(ammo: String, before: int) -> bool:
 	_request_state_view_refresh()
 	return true
 
+## The owner proved that the bag published under `before` is as good as walked
+## under `after` (world._adopt_untouched_sync), or that its revision moved
+## without the bag (world.keep_published_bag).
+func carry_sync_key(before: int, after: int) -> void:
+	if _published_instance_sync_key == before and before != 0: _published_instance_sync_key = after
+
+func carry_revision(before: int, after: int) -> void:
+	if _published_ownership_revision == before and before >= 0: _published_ownership_revision = after
+
 func release_bag_digest() -> void:
 	_bag_digest_held = false
 
