@@ -48,6 +48,7 @@ func cases() -> void:
 	element_flat(0)
 	elements()
 	enchanted_weapon()
+	combination_element()
 	elemental_critical()
 	reduction_ignore()
 	element_flat(15)
@@ -259,6 +260,49 @@ func elements() -> void:
 		check(extra == 100, "the extra strike of a hit is not resisted: %d" % extra)
 	world.skills_db.pop_back()
 	world.active_skill_buffs.clear()
+
+## 조합 583 / 593 / 603 / 613 (ElementalDamage 1 of 불 / 물 / 바람 / 땅): each hit
+## gets it once whatever its own element, and resists it by that element. Before,
+## only a hit of the same element had it.
+func combination_element() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	var runtime: Object = world.combinations
+	var held_state: Array = [runtime._active, runtime._record, runtime._dirty]
+	var target: TwilightMonster = arrange("활", false)
+	held["instance_id"] = "검증 조합"
+	var spell: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"magic", "mode":"attack", "power":40, "element":"fire"}
+	var shot: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+	var cast: Callable = func(skill: Dictionary) -> Array:
+		return range(12).map(func(index: int) -> int:
+			world.rng.seed = 900 + index
+			world.skill_cooldowns.clear()
+			return lost([target], func() -> void: skills.deal_damage(skill.duplicate(true), target))[0])
+	var combos: Dictionary = {"fire":583, "water":593, "wind":603, "earth":613}
+	for school: String in combos:
+		var effect: Dictionary = {}
+		for row: Dictionary in runtime.rows[combos[school]].effects:
+			if row.type == "ElementalDamage": effect = row
+		check(int(effect.get("value", 0)) == 1 and preload("res://scripts/combinations/effects.gd").ELEMENTS[int(effect.target)] == school, "combination %d: 1 of %s" % [combos[school], school])
+		for stage: int in [0, 3]:
+			world.item_instances["검증 조합"] = {"name":held.name, "level":0, "element":school, "element_level":stage}
+			for given: Array in [[1, 0], [20, 0], [20, 50], [20, 100], [20, -50]]:
+				var seen: Array = []
+				for on: bool in [false, true]:
+					var more: Dictionary = effect.duplicate()
+					more["value"] = given[0]
+					runtime._active = {"id":combos[school], "effects":[more]} if on else {}
+					runtime._record = {"_combination_bonus":true} if on else {}
+					runtime._dirty = false
+					var resistance: Dictionary = {school:given[1]}
+					seen.append([hits(target, "ranged", resistance, 12), cast.call(shot), cast.call(spell)])
+				var added: int = rules.damage_after_resistance(given[0], given[1])
+				for kind: int in 3:
+					var wanted: Array = seen[0][kind].map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(seen[0][kind].max() > 0 and seen[1][kind] == wanted, "combination %s %d, enchant %d, resistance %d: %s has +%d once: %s / %s" % [school, given[0], stage, given[1], ["a normal attack", "a weapon skill", "a fire spell"][kind], added, seen[1][kind], wanted])
+	world.item_instances.erase("검증 조합")
+	runtime._active = held_state[0]
+	runtime._record = held_state[1]
+	runtime._dirty = held_state[2]
 
 func elemental_critical() -> void:
 	const FLAT: int = 100000

@@ -14593,14 +14593,19 @@ func _player_element_resistance(element_name: String) -> float:
 func _elemental_weapon() -> Dictionary:
 	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
 
+## The worn 조합's element damage (CombinationBonus ElementalDamage) is added to
+## every landed hit, skills too, and only its own element's resistance meets it.
 func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false) -> int:
 	if target==null:return 0
 	var settings: Dictionary=PATCH523_ENHANCE.policy()
-	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
+	var others: bool=not by_spell or settings.get("source_elemental_scope","")=="all_successful_hits"
+	var combined: bool=not combinations.stat_record().is_empty()
+	if not others and not combined:return 0
 	var result: int=0
-	var skill_stats: Dictionary=original_skills.hit_stats() if original_skills!=null else {}
+	var skill_stats: Dictionary=original_skills.hit_stats() if others and original_skills!=null else {}
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
+		var amount: float=combinations.amount("ElementalDamage",{"fire":1,"water":2,"wind":3,"earth":4}[channel]) if combined else 0.0
+		if others:amount+=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(float(skill_stats.get("elementFlat_"+channel,0.0)) if not skill_stats.is_empty() else 0.0))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)
@@ -14615,8 +14620,6 @@ func _elemental_damage_to_monster(raw_damage: int, element_name: String, target:
 	for record: Dictionary in _all_equipped_records():
 		bonus += float(record.get("element_bonus_" + channel, 0.0))
 	var modified: int = ELEMENT_RULES.damage_with_bonus(raw_damage, bonus)
-	var source_element: int=int({"fire":1,"water":2,"wind":3,"earth":4}.get(channel,0))
-	if source_element>0:modified+=int(combinations.amount("ElementalDamage",source_element))
 	if channel == "holy" and target.is_undead():
 		modified = ELEMENT_RULES.damage_with_bonus(modified, float(_active_skill_buff_total("holy_vs_undead")))
 	return ELEMENT_RULES.damage_after_resistance(modified, target.elemental_resistance_percent(channel) - _equipped_numeric_sum("equipment523_element_pierce_" + channel))
