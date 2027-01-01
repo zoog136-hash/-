@@ -148,6 +148,8 @@ func _spec() -> Dictionary:
 		spec[name+"/Nd/Button"]={"activate":Callable(self,"_leave_to").bind(name)}
 		spec[name+"/Nd/Label"]={"role":"source_text","text":""}
 		spec[name+"/Nd/ListView"]={"visible":false}
+	if not _pack.has_loose():
+		for part: String in ["LoadingBar_HP/Sp_FX_HP","LoadingBar_HP/Sp_Fx_End_HP","LoadingBar_MP/Sp_FX_MP","LoadingBar_MP/Sp_Fx_End_MP","Text_Lv_Char"]:spec[INFO+part]={"exclude":true}
 	# As on the quick slots of the 스케줄 window: the slot's own extras stay out.
 	for part: String in ["Nd_Wrong","Nd_Icon","Nd_Berserker","Nd_Count","Nd_Bullet","Nd_TimeClear","Nd_Effect_Skill_Click_1","Fx_Glow_01_4","Fx_Slot_Auto_Loop","Fx_Spot","Fx_Slot_Auto_Off","Fx_Slot_Auto_Up_Off","Sp_slot_select","Nd_Edit"]:
 		spec[QUICK+part]={"exclude":true}
@@ -237,7 +239,8 @@ func update(state: Dictionary) -> void:
 	_percent(INFO+"LoadingBar_MP",float(game.get("mp"))*100.0/max_mp)
 	_text(INFO+"Text_MP","%d / %d" % [int(game.get("mp")),max_mp])
 	_text(INFO+"Text_Lv_Char",str(game.get("level")))
-	_text(INFO+"Text_Id",str(game.get("character_display_name")))
+	# Without the level's own font the name line says it.
+	_text(INFO+"Text_Id",("" if _pack.has_loose() else "Lv.%d " % int(game.get("level")))+str(game.get("character_display_name")))
 	_class_pictures(Classes.source_class_id(str(game.get("job_class"))),dead)
 	_weight(owner)
 	_slots(owner)
