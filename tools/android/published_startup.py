@@ -235,6 +235,22 @@ def resolve_selections(values):
     return selections
 
 
+def check_build_made_the_archive(indexes, fresh, retired=()):
+    """Refuses when this build did not make a product the archive holds: the
+    proof would leave it out without a word, and phones would make it again
+    (2027-01-01: the icon pack, 1 of 563; the same build made it the next
+    time). `retired` names the products that this commit no longer makes. An
+    older archive is no reason for it, so --allow-older-seed does not skip it."""
+    old = merged_archives(indexes)
+    unmade = sorted(old.keys() - fresh.keys() - set(retired))
+    if unmade:
+        raise ValueError(f"this build did not make {len(unmade)} products the published archive holds: {unmade}; "
+                         "seal again, or pass --retired NAME for each one this commit no longer makes")
+    unknown = sorted(name for name in retired if name in fresh or name not in old)
+    if unknown:
+        raise ValueError(f"--retired names products that are still made or are not in the archive: {unknown}")
+
+
 def check_archive_is_current(indexes, fresh):
     """Refuses an archive baked before this commit. selection_proof() leaves out
     what differs and the ticket still verifies, so phones would compute those
@@ -308,11 +324,15 @@ def export_published(args):
                     candidate = read_verified_cache(cache, only=names, required=REQUIRED)
                     # Another selection bakes under other names; only the
                     # archive's own one can be compared as a whole.
-                    if source == json.loads(pin)["source"] and not args.allow_older_seed:
-                        check_archive_is_current(indexes, read_verified_cache(cache, required=REQUIRED))
+                    if source == json.loads(pin)["source"]:
+                        fresh = read_verified_cache(cache, required=REQUIRED)
+                        check_build_made_the_archive(indexes, fresh, args.retired)
+                        if not args.allow_older_seed:
+                            check_archive_is_current(indexes, fresh)
                     proved = selection_proof(indexes, candidate)
                     proofs[source] = proved
                     measurements[source] = {"entries": sum(map(len, proved.values())),
+                                            "left_out": sorted(names.difference(*proved.values())),
                                             "first_move_without_seed_ms": first_move}
             proof = {"schema": SCHEMA, "pin_sha256": ota.digest(pin), "engine": engine,
                      "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO]), "sources": proofs}
@@ -363,6 +383,8 @@ def main():
     parser.add_argument("--addon-report", type=Path, help="that add-on's addon_pack_report.json")
     parser.add_argument("--allow-older-seed", action="store_true",
                         help="seal although the archive lacks or differs from products of this commit")
+    parser.add_argument("--retired", action="append", default=[], metavar="NAME",
+                        help="a product of the archive that this commit no longer makes (repeatable)")
     args = parser.parse_args()
     if bool(args.addon_name) != bool(args.addon_report):
         parser.error("give --addon-name and --addon-report together")
