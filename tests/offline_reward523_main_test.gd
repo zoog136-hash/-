@@ -333,6 +333,33 @@ func arrows_end() -> void:
 	# 0.025 a second away: forty last 1600 s.
 	check(settle(2 * HOUR) and near(offline.pending.seconds, 1600) and offline.pending.stopped == "화살 소진" and int(world.inventory.get(arrows, 0)) <= 1, "the hunt ends with the arrows: %s, %d left" % [offline.pending, int(world.inventory.get(arrows, 0))])
 	check(world._save_game(true) == OK, "and the bag is whole")
+	# A skill that pays an original stack of a material with its arrows.
+	grant(254, 5)
+	world.inventory[arrows] = 3000
+	check(world.original_skills.spend({"id":"test", "mp":0, "items":{"화살":2, "마력의 돌":1}}) and offline.record.sample().ammo == {arrows:2}, "nor does a material hide them: %s" % [offline.record.sample().ammo])
+	# 엘리멘탈 웨폰 shoots on without arrows.
+	await fresh()
+	world.inventory[arrows] = 60
+	hunted(600, {"exp":600000}, {"ammo":{arrows:600}})
+	var runtime: Object = world.original_skills.local_runtime
+	var learned: Variant = world.original_skills.catalog.learned.get(runtime.ELEMENTAL_WEAPON)
+	world.original_skills.catalog.learned[runtime.ELEMENTAL_WEAPON] = 1
+	world._elemental_weapon()
+	runtime._elemental_weapon = {"arrow":{}, "element":"water"}
+	offline.export_state()
+	check(offline.settle(int(offline.mark.at) + 2 * HOUR) and offline.pending.seconds == 7200 and offline.pending.stopped == "" and int(world.inventory.get(arrows, 0)) == 0, "the hunt goes on without arrows: %s" % [offline.pending])
+	if learned == null: world.original_skills.catalog.learned.erase(runtime.ELEMENTAL_WEAPON)
+	else: world.original_skills.catalog.learned[runtime.ELEMENTAL_WEAPON] = learned
+	runtime._elemental_weapon_key = []
+	runtime._elemental_weapon = {}
+	# One kind is gone: the other is used in its place.
+	await fresh()
+	var others: String = str(world.source_shop.quote_merchant(10161).name)
+	world.inventory[arrows] = 0
+	world.inventory[others] = 5000
+	hunted(600, {"exp":600000}, {"ammo":{arrows:70, others:50}})
+	check(settle(8 * HOUR) and near(int(world.inventory[others]), 5000 - 2880), "both kinds come from the one that is left: %d" % world.inventory[others])
+	world.inventory[others] = 0
 	# Back from the background: what the reward took is no shot of the next
 	# second, nor are arrows that leave the bag in another way.
 	await fresh()
@@ -552,6 +579,21 @@ func gaps() -> void:
 	check(settle(2 * HOUR) and held(POTION) == 100 and offline.pending.seconds == 0 and offline.pending.stopped == "물약 소진" and offline.pending.exp == 0, "locked potions stay, and the window says why nothing came: %s" % [offline.pending])
 	world.ui_preferences["item_locks"] = {}
 	check(offline.claim().ok and offline.pending.is_empty(), "and it closes")
+	# Coins of a wallet the character has need no free slot.
+	await fresh()
+	var bag: Object = world.hud.lineage_inventory_ui
+	var capacity: int = world._merchant_free_slots()
+	var fillers: Array = []
+	world.inventory["변신 제작 코인"] = 5
+	world.inventory.erase("마법인형 제작 코인")
+	while world._merchant_free_slots() > 0 and fillers.size() < 600:
+		fillers.append("시험 물건 %d" % fillers.size())
+		world.inventory[fillers[-1]] = 1
+	check(world._merchant_free_slots() == 0, "no slot is free: %d of %d, %s" % [world._merchant_free_slots(), capacity, bag != null])
+	offline.pending = {"seconds":60, "place":"", "stopped":"", "exp":1, "gold":1, "blessing":0, "items":{"3242:1":3, "3252:1":2}, "hp":{}, "ammo":{}, "used":{}}
+	offline.claim()
+	check(int(world.inventory["변신 제작 코인"]) == 8 and offline.pending.get("items", {}) == {"3252:1":2}, "the held coin comes, the new one waits: %s, %s" % [world.inventory["변신 제작 코인"], offline.pending])
+	for name: String in fillers: world.inventory.erase(name)
 	# An item that cannot be given now waits.
 	await fresh()
 	offline.pending = {"seconds":60, "place":"", "stopped":"", "exp":1, "gold":1, "blessing":0, "items":{"999999999:1":5}, "hp":{}, "ammo":{}, "used":{}}

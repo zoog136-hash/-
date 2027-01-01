@@ -219,6 +219,7 @@ static func _number(value: Variant) -> bool:
 
 static func _sound_mark(value: Variant) -> bool:
 	if not value is Dictionary or not _number(value.get("at")) or not value.get("hunting") is bool or not value.get("place") is String: return false
+	if not value.get("free_shots", false) is bool: return false
 	var dungeon: Variant = value.get("dungeon", {})
 	if not dungeon is Dictionary: return false
 	return dungeon.is_empty() or (_number(dungeon.get("left")) and dungeon.get("periods") is Dictionary and dungeon.periods.values().all(_number))
@@ -246,7 +247,7 @@ func suspended() -> void:
 	if _settled: _note_mark()
 
 func _note_mark() -> void:
-	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left()}
+	mark = {"at":int(Time.get_unix_time_from_system()), "hunting":record.hunting and is_instance_valid(world.player) and world.player.auto_enabled and int(world.hp) > 0 and not world.death_recovery.blocked(), "place":_place, "dungeon":_dungeon_left(), "free_shots":world._elemental_weapon().has("arrow")}
 
 ## The app was suspended, not closed: the same question with the mark in memory.
 func resumed() -> void:
@@ -314,6 +315,8 @@ func _plan(now: int) -> Dictionary:
 		var left: float = float(dungeon.left)
 		if left < seconds: seconds = left; stopped = "던전 이용 시간 소진"
 	for kind: Array in [["hp", "물약 소진"], ["ammo", "화살 소진"]]:
+		# 엘리멘탈 웨폰 shoots on without arrows: those that are there are used.
+		if kind[0] == "ammo" and mark.get("free_shots", false): continue
 		var per_second: float = 0.0
 		var held: int = 0
 		for name: String in sample[kind[0]]:
@@ -466,7 +469,7 @@ func _held(name: String, shots: bool = false) -> int: return int(_stock(name, sh
 static func _stack() -> Script: return load("res://scripts/loot/current523_native_stack.gd")
 
 ## Takes `counts` * factor from the bag and returns what was taken. HP potions
-## stand in for each other: AUTO drinks the next kind when one is gone.
+## stand in for each other, and so do arrows: the next kind is used when one is gone.
 func _take(counts: Dictionary, factor: float, kind: String) -> Dictionary:
 	var taken: Dictionary = {}
 	var short: int = 0
@@ -475,9 +478,9 @@ func _take(counts: Dictionary, factor: float, kind: String) -> Dictionary:
 		var amount: int = mini(wanted, _held(name, kind == "ammo"))
 		short += wanted - amount
 		if amount > 0: taken[name] = amount
-	if kind == "hp":
+	if kind in ["hp", "ammo"]:
 		for name: String in counts:
-			var more: int = mini(short, _held(name) - int(taken.get(name, 0)))
+			var more: int = mini(short, _held(name, kind == "ammo") - int(taken.get(name, 0)))
 			if more <= 0: continue
 			taken[name] = int(taken.get(name, 0)) + more
 			short -= more
@@ -567,15 +570,19 @@ func claim() -> Dictionary:
 		var unit: int = world.carried_weight.unit(str(item.get("name", "")), world.item_weight_index)
 		var fits: int = amount if unit <= 0 else clampi(room / unit, 0, amount)
 		var single: bool = ITEMS.equipment(item)
+		# A coin goes to its wallet: that name holds the slot, or needs none.
+		var wallet: String = INVENTORY.coin_wallet(INVENTORY.kept_id(int(grant.item_class_id)))
+		var held_as: String = wallet if not wallet.is_empty() else str(item.get("name", ""))
+		var takes_slot: bool = int(world.inventory.get(held_as, 0)) <= 0 and not held_as in world.inventory_automation.maintenance.WALLET_ONLY
 		if slots >= 0:
 			if single: fits = mini(fits, slots)
-			elif slots == 0 and int(world.inventory.get(str(item.get("name", "")), 0)) <= 0: fits = 0
+			elif slots == 0 and takes_slot: fits = 0
 		if fits < amount: left[key] = amount - fits
 		if fits <= 0: continue
 		grant.amount = fits
 		grants.append(grant)
 		room -= unit * fits
-		if slots > 0: slots -= fits if single else int(int(world.inventory.get(str(item.get("name", "")), 0)) <= 0)
+		if slots > 0: slots -= fits if single else int(takes_slot)
 	if grants.is_empty() and diamonds == 0 and not left.is_empty() and int(pending.exp) == 0 and int(pending.gold) == 0:
 		return {"ok":false, "message":"가방에 넣을 수 없어 받지 못했습니다. 무게와 칸을 비운 뒤 다시 받으세요.", "left":left.size()}
 	var overrides: Dictionary = {}
