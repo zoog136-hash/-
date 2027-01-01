@@ -3244,6 +3244,17 @@ static func after_reduction_skill_ids() -> Dictionary:
 static func invoke_after_reduction(invoke: Dictionary) -> bool:
 	return str(invoke.get("option_type","")) in AFTER_REDUCTION_INVOKE_TYPES
 
+## The learned records whose projection is not known to be something else. The
+## projections stay the same objects while catalog.resolved_clears does.
+var _amplify_records: Array[Dictionary] = []
+var _amplify_basis: Array = []
+func _may_amplify() -> Array[Dictionary]:
+	var records: Array[Dictionary] = catalog.possible_owned_records()
+	if _amplify_basis.is_empty() or not is_same(_amplify_basis[0], records) or _amplify_basis[1] != catalog.resolved_clears or _amplify_basis[2] != catalog.resolved_cache.size():
+		_amplify_basis = [records, catalog.resolved_clears, catalog.resolved_cache.size()]
+		_amplify_records = records.filter(func(record: Dictionary) -> bool: return not _hit_role(record, ROLE_NOT_AMPLIFY))
+	return _amplify_records
+
 ## The rolled damage scale of learned amplify passives and approximated
 ## invoke options, split by the original stage: before (Attack_DamageScale)
 ## or after (…AfterReduction) the target's reduction.
@@ -3262,7 +3273,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	begin_pass()
 	if _pass_amplify.is_empty():
 		var found: Array[Dictionary] = []
-		for record: Dictionary in catalog.possible_owned_records():
+		for record: Dictionary in _may_amplify():
 			if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
 			var projection: Dictionary = reference_in_pass(record)
 			_note_hit_role(record, projection)
