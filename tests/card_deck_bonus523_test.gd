@@ -452,6 +452,18 @@ func runtime() -> void:
 	world.card_draw_fusion.owned["변신"].erase(poly_id); world.card_deck_bonus._signature = 0
 	check(world.card_deck_bonus.active_card("변신").is_empty(), "an equipped card that is not owned gives no deck bonus")
 	world.card_draw_fusion.owned["변신"][poly_id] = true; world.card_deck_bonus._signature = 0
+	# The bonus follows the ownership of the worn card, whatever else is owned.
+	var full: Array = world.card_deck_bonus.bonus_records()
+	world.card_draw_fusion.owned["변신"]["another card"] = true
+	var untouched: int = world.card_deck_bonus._signature
+	check(world.card_deck_bonus.bonus_records() == full and world.card_deck_bonus._signature == untouched, "another owned card changes no deck bonus")
+	world.card_draw_fusion.owned["변신"].erase("another card")
+	world.card_draw_fusion.owned["변신"][poly_id] = false
+	check(not full.is_empty() and world.card_deck_bonus.bonus_records() != full, "the worn card lost takes its bonus away")
+	world.card_draw_fusion.owned["변신"].erase(poly_id)
+	check(world.card_deck_bonus.bonus_records() != full, "also when its entry is gone")
+	world.card_draw_fusion.owned["변신"][poly_id] = true
+	check(world.card_deck_bonus.bonus_records() == full, "and it is back with the card")
 	var pair: Array = with_and_without(world)
 	var off: Dictionary = pair[0]; var on: Dictionary = pair[1]
 	evidence["cards"] = {}

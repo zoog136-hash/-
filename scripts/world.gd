@@ -1732,9 +1732,12 @@ var worn_sums_enabled: bool = true
 func _kept_worn_sums() -> Dictionary:
 	if not worn_sums_enabled or equipment_records_dirty: return {}
 	if _stat_memo_depth > 0:
-		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _current_worn_sums()
+		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _held_worn_sums() if impact_shares() else _current_worn_sums()
 		return _stat_memo["worn_sums"]
 	if _worn_hold_depth == 0: return {}
+	return _held_worn_sums()
+
+func _held_worn_sums() -> Dictionary:
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
@@ -5439,9 +5442,9 @@ func _on_monster_died(monster: TwilightMonster) -> void:
 	var kill_started: int = FRAME_HITCH.now()
 	var kept: int = _stat_keep_depth
 	_stat_keep_depth = 0
-	_worn_held.erase(KEPT_STATS)
+	_forget_impact()
 	_on_monster_died_timed(monster)
-	_worn_held.erase(KEPT_STATS)
+	_forget_impact()
 	_stat_keep_depth = kept
 	FRAME_HITCH.detail("kill.total", kill_started)
 
@@ -10637,6 +10640,20 @@ var _stat_keep_depth: int = 0
 var _stat_memo_inputs: Array = []
 ## Test switch: false reads every scope anew.
 var stat_keep_enabled: bool = true
+
+## Inside one impact, outside a kill: what is read from the worn items, the
+## learned skills and the owned cards is the same for all of it. It is kept in
+## _worn_held, so an equipment change or a kill drops it (_forget_impact).
+func impact_shares() -> bool:
+	return _stat_keep_depth > 0 and _worn_hold_depth > 0 and impact_shares_enabled
+
+## Test switch: false reads each of them anew.
+var impact_shares_enabled: bool = true
+
+const IMPACT_KEYS: Array[String] = ["skill_signature", "equipment_spells", "card_decks", "ammo_family"]
+func _forget_impact() -> void:
+	_worn_held.erase(KEPT_STATS)
+	for key: String in IMPACT_KEYS: _worn_held.erase(key)
 
 func _stat_inputs() -> Array:
 	return original_skills._shown_effects() + [hp, mp, level, equipment_effects_dirty, _equipment_changes, hud_publish_counts.full, ENCHANT_AURA523.signature(self)]
@@ -16623,6 +16640,15 @@ func _worn_arrows_gone() -> bool:
 	return _elemental_weapon().has("arrow") and int(inventory.get(equipped_ammo, 0)) <= 0
 
 func _worn_ammo_family() -> String:
+	if not impact_shares(): return _read_worn_ammo_family()
+	var basis: Array = [equipped_ammo, level, ownership_revision]
+	var held: Variant = _worn_held.get("ammo_family")
+	if held is Array and held[1] == basis: return held[0]
+	var family: String = _read_worn_ammo_family()
+	_worn_held["ammo_family"] = [family, basis]
+	return family
+
+func _read_worn_ammo_family() -> String:
 	if _current_weapon_type()=="건틀렛":
 		var chosen: Dictionary=SOURCE_AMMO.definition(load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo))
 		if not chosen.is_empty() and chosen.family=="스팅":return "스팅"
