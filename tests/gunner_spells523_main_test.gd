@@ -203,7 +203,7 @@ func costs_and_ranges() -> void:
 		world._invalidate_equipment_static()
 		check(not skills.ready(catalog.by_id[id(expected[0])], true) and str(world.hud.message_label.text).contains("무기"), "%s not with a bow: %s" % [name, world.hud.message_label.text])
 		know(LEVELS.keys())
-		var target: TwilightMonster = spawn(Vector2(330, 0))
+		var target: TwilightMonster = spawn(Vector2(600, 0))
 		world.selected_monster = target
 		check(not skills.cast(catalog.by_id[id(expected[0])]) and world.mp == full_mp and world.inventory[STONE] == 100000, "%s: too far costs nothing" % name)
 		target.global_position = world.player.global_position + Vector2(200, 0)

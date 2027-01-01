@@ -510,11 +510,11 @@ func others() -> void:
 	t.check(near(replaced("사이드 그랩", 62694).status_chance, 0.7), "one 70 % hold")
 
 ## AUTO reaches as far as the learned or armed form does, not the base record,
-## and no farther. Distances in cells of 32 px.
+## and no farther. Distances in map cells sideways, like the weapon's.
 func auto_reach() -> void:
-	for entry: Array in [["요정", ["플레임 소드"], "활", 10.0], ["요정", ["플레임 소드"], "단검", 6.0], ["요정", ["엘리멘탈 스턴"], "활", 10.0], ["다크엘프", ["아머 브레이크", "아머 브레이크 (데스티니)"], "이도류", 5.0], ["다크엘프", ["아머 브레이크"], "이도류", 3.0]]:
+	for entry: Array in [["요정", ["플레임 소드"], "활", 10], ["요정", ["플레임 소드"], "단검", 6], ["요정", ["엘리멘탈 스턴"], "활", 10], ["다크엘프", ["아머 브레이크", "아머 브레이크 (데스티니)"], "이도류", 5], ["다크엘프", ["아머 브레이크"], "이도류", 3]]:
 		var got: Array = []
-		for cells: float in [entry[3] - 0.3, entry[3] + 0.3]:
+		for cells: int in [entry[3], entry[3] + 1]:
 			use(entry[0], entry[1], entry[2])
 			t.world.skill_cooldowns.clear()
 			t.world.skill_global_cooldown = 0
@@ -522,7 +522,8 @@ func auto_reach() -> void:
 			t.world.inventory["화살"] = 1000
 			var group: int = int(row(int(t.resolved(entry[1][0]).source523.spell_id)).SpellGroupID)
 			if entry[0] == "요정" and t.world.spell_group_conversion.settings.any(func(line: Dictionary) -> bool: return int(line.SpellGroupID) == group): t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
-			t.world.selected_monster = t.spawn(Vector2(cells * 32.0, 0))
+			var here: Vector2i = t.world._world_to_cell(t.ground)
+			t.world.selected_monster = t.spawn(t.world._cell_to_world(here + Vector2i(1, -1) * cells) - t.ground)
 			var id: String = str(t.record(entry[1][0]).id)
 			var kept: Variant = t.world.quickslots[0]
 			t.world.quickslots[0] = {"kind":"skill", "id":id, "skill_id":id, "auto":true}

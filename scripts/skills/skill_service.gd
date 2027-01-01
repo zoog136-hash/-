@@ -888,7 +888,9 @@ const AREA_CAST_SHAPES: Array[String] = ["self_circle", "circle", "target_circle
 func is_area_quickslot(record: Dictionary) -> bool:
 	# A source profile can narrow a legacy area row to a single target. Read
 	# the resolved shape without making a mutable copy on the regular poll.
-	if not is_area_cast(record): return false
+	# One that follows the attack interval is asked each frame like a skill at a
+	# single target: the sweep of the area skills comes every 0.5 s.
+	if record.has("attack_paced") or not is_area_cast(record): return false
 	var skill: Dictionary = catalog._resolved_reference(record)
 	return is_area_cast(skill) and not bool(skill.get("spell_move523", {}).get("ok", false)) \
 		and not progression.is_toggle(skill) and not stackable.handles(skill)
@@ -1193,7 +1195,7 @@ func _return_to_mark(skill: Dictionary) -> bool:
 	var refusal: String = ""
 	if stage.map != _ground(): refusal = "공허의 표식이 이 지역에 없습니다"
 	elif world.player.is_held(): refusal = "이동 불가 상태에서는 돌아갈 수 없습니다"
-	elif world.player.global_position.distance_to(stage.mark) > float(skill.range): refusal = "공허의 표식이 너무 멉니다"
+	elif spell_move.cells_between(world.player.global_position, stage.mark) > roundi(float(skill.range) / 32.0): refusal = "공허의 표식이 너무 멉니다"
 	if not refusal.is_empty():
 		world.hud.show_message(refusal)
 		return false
@@ -3821,23 +3823,27 @@ static func _control_held(kind: String, target: TwilightMonster) -> bool:
 	if kind == "stun": return target.stun_remaining > 0.0 or target.sleep_remaining > 0.0
 	return kind in ["hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0.0
 
-## The reach of a skill counted in map cells like the weapon's, 0 for the others.
-## 래피드 샷 (104621: 9 cells, 10 with a rifle) is one: AUTO stands still where the
-## gun reaches, sideways more pixels than 32 a cell.
-static func range_cells(skill: Dictionary) -> int:
+## The reach of a skill at its target in map cells, counted like the weapon's; 0
+## for one without a target. A record holds CastRange (and what a bow or a form
+## adds) as 32 px a cell, but a map cell is about 48 px sideways and 28 px along
+## the axes. IsAttackRange (제노사이드 62624) is the worn weapon's own reach.
+const CASTER_SHAPES: Array[String] = ["self_circle", "line", "cone"]
+func range_cells(skill: Dictionary) -> int:
 	if skill.has("range_cells"): return int(skill.range_cells)
-	return roundi(float(skill.range) / 32.0) if skill.has("after_reduction_scale") and str(skill.get("progression523", {}).get("kind", "")) == "rapid" else 0
+	if str(skill.get("mode", "")) not in AREA_CAST_MODES or str(skill.get("shape", "")) in CASTER_SHAPES: return 0
+	if str(skill.get("progression523", {}).get("kind", "")) != "rapid" and not skill.has("stage_spell523") and catalog.source523 != null \
+		and catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("IsAttackRange", false) == true: return world._current_attack_range_cells()
+	return roundi(float(skill.get("range", 0)) / 32.0)
 
 ## How far AUTO casts this at its target now: the open stage, else the skill as
-## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6). A skill
-## counted in map cells like the weapon's (래피드 샷) reaches wherever AUTO stands
-## still to shoot. Cached rows only.
+## it is learned and armed (플레임 소드 with a bow 10 cells, its record 6): any
+## distance within its map cells, none beyond. Cached rows only.
 func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
 	var stage: Dictionary = stage_skill(record, true)
 	var skill: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
 	var cells: int = range_cells(skill)
-	if cells > 0 and is_instance_valid(world.selected_monster) and world._weapon_cell_distance(world.selected_monster) <= cells: return INF
+	if cells > 0 and is_instance_valid(world.selected_monster): return INF if world._weapon_cell_distance(world.selected_monster) <= cells else 0.0
 	return float(skill.get("range", 0.0)) + runaway.farther(skill)
 
 ## Whether a buff's slot holds an open strike AUTO may use (카운터 리벤지(다크로드)
@@ -3847,8 +3853,16 @@ func strikes_now(record: Dictionary) -> bool:
 	var stage: Dictionary = stage_skill(record, true)
 	return not stage.is_empty() and str(stage.mode) == "attack" and str(catalog.by_id[str(record.id)].mode) == "counter"
 
+var _paced_ask_ms: int = 0
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
-	if not ready(skill, false, true, true): return false
+	# Asked each frame of a fight: the cheap answers first. A refusal (no stone)
+	# has read the bag, so it holds for as long as the area sweep waits.
+	var paced: bool = skill.has("attack_paced")
+	if paced and (float(world.skill_cooldowns.get(str(skill.name), 0)) > 0.0 or not world.pending_attack.is_empty() or world.skill_global_cooldown > 0.0 or Time.get_ticks_msec() < _paced_ask_ms): return false
+	if is_instance_valid(target) and str(skill.get("mode", "")) in AREA_CAST_MODES and target == world.selected_monster and auto_range(skill) <= 0.0: return false
+	if not ready(skill, false, true, true):
+		if paced: _paced_ask_ms = Time.get_ticks_msec() + 500
+		return false
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# The strike an evasion opened on a buff's slot needs an enemy; the buff pass has none.
@@ -4251,8 +4265,8 @@ func _finish_spell_move_effect() -> void:
 
 func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	var move: Dictionary = skill.spell_move523
-	var target: TwilightMonster = world._skill_target(float(move.cast_range_cells) * spell_move.cell_length())
-	if skill.has("path_cast523") and not is_instance_valid(target): target = elf_fire.path_target(float(move.cast_range_cells) * spell_move.cell_length())
+	var target: TwilightMonster = world._skill_target(0.0, int(move.cast_range_cells))
+	if skill.has("path_cast523") and not is_instance_valid(target): target = elf_fire.path_target(int(move.cast_range_cells))
 	if manual and not is_instance_valid(target) and not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty():
 		var forward: Dictionary = _forward_cast(skill)
 		if not forward.is_empty():
