@@ -2397,13 +2397,72 @@ func _catalog_stat_sum(key: String) -> int:
 	return _stat_memo[memo_key]
 
 func _catalog_stat_sum_uncached(key: String) -> int:
+	# These can change in the middle of a fight: a summon's time runs out, a hit's
+	# mastery point reaches a level, a pass reward or a monster book ends.
+	var total: int = option_awakening.catalog_bonus(key) + halphas_star.catalog_bonus(key) + weapon_mastery.catalog_bonus(key, _mastery_actual_weapon_type()) + combinations.catalog_bonus(key) + (_totem_bonus("PVEDamageReduction") if key == "pve_damage_reduction" else 0) + monsterbook523_runtime.catalog_bonus(key) + unconfirmed523.catalog_bonus(key)
+	var kept: Dictionary = _kept_card_sums()
+	if not kept.has(key): kept[key] = _owned_card_sum(key)
+	return total + int(kept[key]) + (0 if _elixir_source_known() else int(half_elixir.stat_record().get(key, 0)))
+
+## What the worn cards, the collections, the growth and the half elixir give.
+func _owned_card_sum(key: String) -> int:
 	var result: int = 0
 	for category: String in ["변신", "마법인형", "성물"]:
 		var record_value: Variant = equipped_catalog.get(category, {})
 		if record_value is Dictionary and not (record_value as Dictionary).is_empty():
 			var entry: Dictionary = _verified_catalog_record(category, record_value as Dictionary)
 			result += int(entry.get(key, 0))
-	return result + equipment_collections.catalog_bonus(key) + card_collections.catalog_bonus(key) + option_awakening.catalog_bonus(key) + growth.catalog_bonus(key) + halphas_star.catalog_bonus(key) + weapon_mastery.catalog_bonus(key, _mastery_actual_weapon_type()) + combinations.catalog_bonus(key) + int(half_elixir.stat_record().get(key, 0)) + (_totem_bonus("PVEDamageReduction") if key == "pve_damage_reduction" else 0) + monsterbook523_runtime.catalog_bonus(key) + unconfirmed523.catalog_bonus(key) + card_deck_bonus.catalog_bonus(key)
+	return result + equipment_collections.catalog_bonus(key) + card_collections.catalog_bonus(key) + growth.catalog_bonus(key) + card_deck_bonus.catalog_bonus(key) + (int(half_elixir.stat_record().get(key, 0)) if _elixir_source_known() else 0)
+
+## stat key -> _owned_card_sum, kept from hit to hit. Each hit added up the same
+## cards and collections again for every stat it asked for. A change of any of
+## them counts as an equipment change (_invalidate_equipment_static); what could
+## change without one is compared too, once in a stat scope.
+var _card_sums: Dictionary = {}
+var _card_sum_basis: Array = []
+## The collections' totals: a new table on each rebuild.
+var _card_sum_collected: Variant = null
+## [category, its worn entry, the card, whether it is owned]
+var _card_sum_cards: Array = []
+var card_sum_builds: int = 0
+## Test switch: false adds them up on each read.
+var card_sums_kept: bool = true
+const CARD_SUMS: String = "card_sums"
+
+func _kept_card_sums() -> Dictionary:
+	if not card_sums_kept: return {}
+	if _stat_memo_depth > 0 and _stat_memo.has(CARD_SUMS): return _stat_memo[CARD_SUMS]
+	if not _card_sums_are_current():
+		card_sum_builds += 1
+		_card_sums = {}
+		_card_sum_basis = _card_sum_inputs()
+		_card_sum_collected = equipment_collections.totals
+		_card_sum_cards = []
+		for category: String in ["변신", "마법인형", "성물"]:
+			var worn: Variant = equipped_catalog.get(category)
+			var card: String = CARD_DRAW_FUSION.card_id(worn) if worn is Dictionary and not (worn as Dictionary).is_empty() else ""
+			_card_sum_cards.append([category, worn, card, _owns_card(category, card)])
+	if _stat_memo_depth > 0: _stat_memo[CARD_SUMS] = _card_sums
+	return _card_sums
+
+func _owns_card(category: String, card: String) -> bool:
+	return card_draw_fusion.owned.get(category, {}).get(card, false) == true
+
+func _card_sum_inputs() -> Array:
+	# The card collections are brought up to date first: that may count a change.
+	var collected: int = card_collections.current_revision()
+	return [_equipment_changes, level, job_class, CURRENT523_DEFINITION_ROWS.cache_generation(), collected, _elixir_source_known()]
+
+func _card_sums_are_current() -> bool:
+	if _card_sum_basis != _card_sum_inputs() or not is_same(_card_sum_collected, equipment_collections.totals): return false
+	for row: Array in _card_sum_cards:
+		if not is_same(equipped_catalog.get(row[0]), row[1]) or _owns_card(row[0], row[2]) != row[3]: return false
+	return true
+
+## Until its original is found, each read looks for it (half_elixir.source_for).
+func _elixir_source_known() -> bool:
+	var sha: String = str(half_elixir.state.get("source_sha256", ""))
+	return sha.is_empty() or half_elixir.sources.has(sha)
 
 func source_active_card_spell_bonus(spell_id: int, field: String) -> float:
 	if spell_id<=0:return 0.0
