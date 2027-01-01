@@ -118,10 +118,12 @@ func held_for(deck_id: int, grade_id: int) -> Array[Dictionary]:
 	return result
 
 ## The active card of a deck: equipped, a current original card, owned.
-func active_card(category: String) -> Dictionary:
+func active_card(category: String, asked: Array = []) -> Dictionary:
 	if world == null: return {}
 	var value: Variant = world.equipped_catalog.get(category,{})
 	if not value is Dictionary or (value as Dictionary).is_empty() or not BASE508.native(value): return {}
+	# Asked first: a worn card that is not owned has no verified record.
+	asked.append([category,value])
 	var record: Dictionary = world._verified_catalog_record(category,value)
 	if record.is_empty() or record.get("source_snapshot","") != "patch523": return {}
 	var identity: String = Cards.card_id(record)
@@ -139,18 +141,25 @@ func _rebuild() -> void:
 	if world == null or not problem.is_empty():
 		_records.clear(); _totals.clear(); _signature = 0
 		return
-	# Every owned card is in the hash: once in a stat scope (world._stat_memo_begin:
+	# The worn cards are hashed: once in a stat scope (world._stat_memo_begin:
 	# one hit, one HUD publish), in which neither the cards nor the worn ones change.
 	var depth: Variant = world.get("_stat_memo_depth")
 	var scoped: bool = depth is int and depth > 0
 	if scoped and _signature != 0 and world._stat_memo.get(SCOPE_MARK) == _signature: return
+	# So are the cards of one impact (world.impact_shares).
+	var shared: bool = world.has_method("impact_shares") and world.impact_shares()
+	if shared and _signature != 0 and world._worn_held.get("card_decks") == _signature: return
 	checks += 1
-	var signature: int = hash([world.equipped_catalog,world.card_draw_fusion.owned])
-	if scoped: world._stat_memo[SCOPE_MARK] = signature
-	if signature == _signature and _signature != 0: return
-	_signature = signature; _records.clear(); _totals.clear()
+	# Of the owned cards only the worn ones count (active_card): theirs are
+	# asked by name, not all the thousands hashed.
+	var worn: int = hash(world.equipped_catalog)
+	if _signature != 0 and worn == _worn_cards and _asked_signature(worn) == _signature:
+		if scoped: world._stat_memo[SCOPE_MARK] = _signature
+		if shared: world._worn_held["card_decks"] = _signature
+		return
+	_worn_cards = worn; _asked_cards = []; _records.clear(); _totals.clear()
 	for category: String in DECKS.values():
-		var card: Dictionary = active_card(category)
+		var card: Dictionary = active_card(category,_asked_cards)
 		if card.is_empty(): continue
 		var record: Dictionary = {"_card_deck_bonus":true,"origin":"deck_bonus:"+str(card.deck_id)+":"+str(card.grade_id)+":"+str(card.identity)}
 		for effect: Dictionary in effects_for(int(card.deck_id),int(card.grade_id)):
@@ -161,6 +170,18 @@ func _rebuild() -> void:
 				"record_fraction": record[field] = float(record.get(field,0.0)) + amount / 100.0
 				"catalog": _totals[field] = float(_totals.get(field,0.0)) + amount
 		if record.size() > 2: _records.append(record)
+	_signature = _asked_signature(worn)
+	if scoped: world._stat_memo[SCOPE_MARK] = _signature
+	if shared: world._worn_held["card_decks"] = _signature
+
+## Hash of the worn cards at the last rebuild, and the [category, worn card]
+## it asked about: owned, and usable.
+var _worn_cards: int = 0
+var _asked_cards: Array = []
+func _asked_signature(worn: int) -> int:
+	return hash([worn, _asked_cards.map(_owns)])
+func _owns(card: Array) -> Array:
+	return [world.card_draw_fusion.owned.get(card[0],{}).get(Cards.card_id(card[1]),false) == true, world._patch523_card_available(card[0],card[1])]
 
 func bonus_records() -> Array[Dictionary]:
 	_rebuild()

@@ -26,6 +26,7 @@ var schools: Dictionary = {"요정":"water"}
 var world: Node
 var revision: int = 0
 var resolved_cache: Dictionary = {}
+var resolved_clears: int = 0 # Counts every time an entry was dropped.
 var resolved_signature: String = ""
 var _stat_reads_active: bool = false
 var _stat_read_signature: String = ""
@@ -94,7 +95,7 @@ func configure(owner: Node) -> void:
 	_raw = {}
 	_staged_records = {}
 	records.clear();by_id.clear();by_name.clear();source_built_ids.clear()
-	resolved_cache.clear();_resolved_until.clear();resolved_signature="";stat_signature=""
+	resolved_cache.clear();resolved_clears+=1;_resolved_until.clear();resolved_signature="";stat_signature=""
 	revision += 1
 	relations = read_json("relations.json")
 	var master: Dictionary = read_json("master.json")
@@ -442,6 +443,14 @@ func map_spells() -> Array:
 	return world.current523_land_rule("GivenSpellClassID") if world != null and world.has_method("current523_land_rule") else []
 
 func equipment_spells() -> Dictionary:
+	if world == null or not world.has_method("impact_shares") or not world.impact_shares(): return _read_equipment_spells()
+	var held: Variant = world._worn_held.get("equipment_spells")
+	if held is Dictionary: return held
+	held = _read_equipment_spells()
+	world._worn_held["equipment_spells"] = held
+	return held
+
+func _read_equipment_spells() -> Dictionary:
 	if world == null or source523.equip_spell_items.is_empty():
 		_equip_spells = {}
 		_equip_spells_items = []
@@ -625,8 +634,19 @@ func end_stat_reads() -> void:
 
 func _projection_signature() -> String:
 	if _stat_reads_active and not _stat_read_signature.is_empty(): return _stat_read_signature
-	var signature: String = _lineage_signature() + _relic_signature()
+	var signature: String = _impact_signature() if world.has_method("impact_shares") and world.impact_shares() else _lineage_signature() + _relic_signature()
 	if _stat_reads_active: _stat_read_signature = signature
+	return signature
+
+## One impact asked about eleven times whether the learned skills, the weapon,
+## the cards or the relic had changed, a hash of all of them each time.
+func _impact_signature() -> String:
+	var weapon: Variant = world.equipped_items.get("weapon")
+	var held: Variant = world._worn_held.get("skill_signature")
+	if held is Array and held[1] == int(world.level) and held[2] == revision and held[3] == _stages_seen and held[4] == str(world.job_class) \
+		and held[5] == learned.size() and is_same(held[6], weapon) and held[7] == int(world.ownership_revision): return held[0]
+	var signature: String = _lineage_signature() + _relic_signature()
+	world._worn_held["skill_signature"] = [signature, int(world.level), revision, _stages_seen, str(world.job_class), learned.size(), weapon, int(world.ownership_revision)]
 	return signature
 
 func _refresh_resolved_cache() -> String:
@@ -648,7 +668,7 @@ func _refresh_resolved_cache() -> String:
 			for id: String in _resolved_until.keys():
 				if not enabled(by_id[id]): _forget_resolved(id)
 		else:
-			resolved_cache.clear()
+			resolved_cache.clear();resolved_clears+=1
 			_resolved_until.clear()
 		_resolved_others = others
 		_resolved_level = level
@@ -669,6 +689,7 @@ var _resolved_level: int = 0
 
 func _forget_resolved(id: String) -> void:
 	resolved_cache.erase(id)
+	resolved_clears += 1
 	_resolved_until.erase(id)
 
 ## The lowest level noted since the last call.
