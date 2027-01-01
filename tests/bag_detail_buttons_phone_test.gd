@@ -197,10 +197,8 @@ func _audit() -> void:
 	await touch_control(multi_cancel)
 	row("취소 Btn_Cancel", multi_cancel, not view.multi_pending(), "leaves multi-select")
 	# --- extension / search
-	var extension: Control = native_button(Chrome.EXTENSION_BUTTON)
-	await touch_control(extension)
-	row("확장 Btn_Extension", extension, view._native_capacity == 8, "widens the bag to 8 columns")
-	_row_apart(60.0)
+	await resize_bag(8, "the wide layout")
+	_row_apart()
 	await touch_control(slot(material))
 	await touch_control(info_area())
 	row("넓은 가방 상세보기", null, controller.item_tooltip_is_open() and controller.item_tooltip().reference == material, "opens the selected item's detail")
@@ -214,8 +212,7 @@ func _audit() -> void:
 	var reset: Control = native_button(Chrome.CLEAR_SEARCH_BUTTON)
 	await touch_control(reset)
 	row("초기화 Btn_Reset_All", reset, not view.search_is_open(), "clears the search")
-	await touch_control(native_button(Chrome.EXTENSION_BUTTON))
-	ck(view._native_capacity == 4, "확장 again returns to 4 columns")
+	await resize_bag(4, "the narrow layout")
 	# --- the original bag item detail (long press)
 	await _detail(weapon, potion, box)
 	# --- close
@@ -230,7 +227,7 @@ func info_area() -> Control:
 
 ## User 2027-01-01: "가방에서 하단에 상세보기 메뉴도 만들어 돋보기 형태".
 func _info_button(material: String, weapon: String) -> void:
-	_row_apart(0.0)
+	_row_apart()
 	var info: Control = info_area()
 	bag._select_item("")
 	view.refresh_actions()
@@ -250,15 +247,18 @@ func _info_button(material: String, weapon: String) -> void:
 		controller.close_item_tooltip()
 		await frames()
 
-## The six buttons of the bottom row stand apart and inside the bag frame.
-func _row_apart(width: float) -> void:
+## The five buttons of the bottom row stand apart and inside the bag frame.
+func _row_apart() -> void:
 	var rects: Array[Rect2] = []
-	for control: Control in [native_button(Chrome.EXTENSION_BUTTON), info_area(), native_button(Chrome.MOVE_BUTTON), native_button(Chrome.LOCK_BUTTON), native_button(Chrome.DELETE_BUTTON), native_button(Chrome.SORT_BUTTON)]:
+	for control: Control in [info_area(), native_button(Chrome.MOVE_BUTTON), native_button(Chrome.LOCK_BUTTON), native_button(Chrome.DELETE_BUTTON), native_button(Chrome.SORT_BUTTON)]:
 		var rect: Rect2 = control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
 		ck((view._bounds.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, view._bounds.size)).encloses(rect), "a bottom button is inside the bag")
-		ck(width == 0.0 or control.size.x == width, "the wide bag keeps the original button width")
+		ck(control.size == Vector2(60, 40), "a bottom button keeps the original 60x40")
 		for other: Rect2 in rects: ck(not rect.intersects(other) and is_equal_approx(rect.position.y, other.position.y) and is_equal_approx(rect.size.x, other.size.x), "bottom buttons are equal and do not overlap")
 		rects.append(rect)
+	for i: int in range(1, rects.size()):
+		var gap: float = (rects[i].position.x - rects[i - 1].end.x) / rects[i].size.x * 60.0
+		ck(absf(gap - 4.25) < 0.5, "bottom buttons keep the original gap: %.2f" % gap)
 
 func _stacks_of(class_id: int) -> int:
 	var count: int = 0

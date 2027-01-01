@@ -94,7 +94,7 @@ func run() -> void:
 		expected.erase("inventory");expected.erase("rows")
 		check(no_rows.model==expected,"native header-only projection still uses exact owner values")
 		check(no_rows.source_node_offsets==old_like.source_node_offsets and no_rows.bindings==old_like.bindings and no_rows.original_root_options==old_like.original_root_options,"both paths have exact authored offsets, visibility, action bindings and root options")
-		check(no_rows.bindings.has(CHROME.EXTENSION_BUTTON) and no_rows.bindings.has(CHROME.SEARCH_BUTTON),"permitted expansion and search controls retained")
+		check(not no_rows.bindings.has(CHROME.EXTENSION_BUTTON) and no_rows.bindings.has(CHROME.SEARCH_BUTTON),"the search control is retained, 펼치기 is left out (user 2027-01-01)")
 		var scene := HEADER.HeaderScene.new()
 		scene.build_header(expected)
 		var refreshed: Dictionary=chrome.call("refresh",scene,false)

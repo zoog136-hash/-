@@ -9,10 +9,12 @@ const GOLD_TEXT=13424
 const CAPACITY_TEXT=12476
 const FooterText=preload("res://scripts/ui/original_ui/source_text.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+## Btn_Extension (펼치기) is not shown: user request 2027-01-01. Its authored
+## place in the bottom row is the 상세보기 button's.
 const EXTENSION_BUTTON=21648
+const EXTENSION_PLACE=Vector2(-128.75079345703125,191.99989318847656)
 const SEARCH_BUTTON=44780
 const CLEAR_SEARCH_BUTTON=47700
-const HAS_EXTENSION=1
 const HAS_SEARCH=2
 const HAS_SORT=4
 const HAS_DELETE=8
@@ -141,7 +143,6 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	bindings[int(frame.parent)]={"visible":true}
 	var bag: Object=_live_inventory()
 	var wants: int=0
-	if bag!=null and bag.has_method("_toggle_expanded"):wants|=HAS_EXTENSION
 	if expanded and _pack.manifest.get("scenes",{}).has("UI/FloatingUi/Inventory_Popup_Keypad.csb"):wants|=HAS_SEARCH
 	if (wants & HAS_SEARCH) != 0 and bag != null and bag.has_method("clear_inventory_search"):wants|=HAS_CLEAR_SEARCH
 	if bag.has_method("sort_inventory_source"):wants|=HAS_SORT|HAS_SORT_BUTTON
@@ -153,11 +154,6 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	# UI affordances must be admitted by the latter, never by layout alone.
 	if separate_layout and wants!=0:active=_pack.scene(MEMBER)
 	var found: int=_control_presence(active.get("nodeTree",{}),wants)
-	# Old normal-only packs keep working. Extension controls are included
-	# only when the permitted source scope actually contains their original.
-	if found & HAS_EXTENSION:
-		roots.append(EXTENSION_BUTTON)
-		bindings[EXTENSION_BUTTON]={"role":"button","activate":Callable(self,"toggle_expanded")}
 	# This entry belongs specifically to the authored extension branch.
 	if found & HAS_SEARCH:
 		roots.append(SEARCH_BUTTON)
@@ -218,7 +214,6 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 		for offset: int in [16600,16044,14768,14212]:bindings[offset]={"role":"static_source_text"}
 		bindings[DISSOLVE_NORMAL]={"visible":true}
 		bindings[DISSOLVE_DISABLED]={"visible":true}
-	if found & HAS_EXTENSION:bindings[EXTENSION_BUTTON]["visible"]=true
 	for offset: int in [LOCK_BUTTON,SORT_BUTTON,DELETE_BUTTON,MOVE_BUTTON]:
 		if bindings.has(offset):bindings[offset]["visible"]=true
 	var shown: Dictionary=_mode_visibility(str(model.selected_reference))
@@ -258,7 +253,7 @@ func bind_presented(scene: Node2D) -> Dictionary:
 ## Inventory_All.csb has no such button. The original client's other bag
 ## windows do, in the same bottom row (user request 2027-01-01): this is the
 ## Btn_ToolTip of Exchange_All.csb, whose nine-patch, 40 height and y -192 are
-## the bag's own. Its "상세" caption is left out like on the bag's five
+## the bag's own. Its "상세" caption is left out like on the bag's other
 ## icon-only buttons. It opens the selected item's existing detail.
 const INFO_MEMBER="UI/FloatingUi/Exchange_All.csb"
 const INFO_SHA256="983d95e9fbd63da71337dde3057d6e0483cad751287d5f3ee5663172238df67c"
@@ -268,43 +263,23 @@ const INFO_DISABLED=8204
 const INFO_ICONS: Array[int]=[9160,8260]
 ## UITextData_Korean 76, "먼저 이동할 아이템을 선택하시오.", for this action.
 const INFO_PICK_TEXT="먼저 상세 정보를 볼 아이템을 선택하시오."
-## The authored row: 60 wide buttons, Btn_Extension to Btn_Array.
+## Width of the bag's own bottom buttons.
 const ROW_WIDTH: float=60.0
-const ROW_BUTTONS: Array[int]=[EXTENSION_BUTTON,MOVE_BUTTON,LOCK_BUTTON,DELETE_BUTTON,DELETE_MULTI,SORT_BUTTON]
 var _info: Node2D
 
 func info_button() -> Node2D:
 	return _info.source_nodes[INFO_BUTTON] if is_instance_valid(_info) and not _info.is_queued_for_deletion() else null
 
-## Beside Btn_Extension, away from 삭제. The wide bag has room left of the row
-## at the authored size and pitch. The narrow one is full, so its buttons share
-## the same row span and gaps with a sixth; the icons keep their size.
-## A rebuilt bag takes the built button over instead of making another one.
+## In the place of 펼치기, at the other buttons' size and pitch. A rebuilt bag
+## takes the built button over instead of making another one.
 func _mount_info_button(scene: Node2D) -> void:
-	var first: Node2D=scene.source_nodes.get(EXTENSION_BUTTON)
 	var last: Node2D=scene.source_nodes.get(SORT_BUTTON)
-	if first==null or last==null or not _has_info_action() or (info_button()==null and not _build_info_button()):return
-	var button: Node2D=info_button()
-	var row: Node2D=first.get_parent()
+	if last==null or not _has_info_action() or (info_button()==null and not _build_info_button()):return
+	var row: Node2D=last.get_parent()
 	if _info.get_parent()==row:return
 	if _info.get_parent()==null:row.add_child(_info)
 	else:_info.reparent(row,false)
-	var gap: float=(last.position.x-first.position.x)/4.0-ROW_WIDTH
-	var width: float=ROW_WIDTH
-	var centre: Vector2=first.position-Vector2(ROW_WIDTH+gap,0)
-	var branch: Node=scene.source_nodes.get(FRAMES[true].parent)
-	if branch==null or not branch.visible:
-		var left: float=first.position.x-ROW_WIDTH*0.5
-		width=(last.position.x-first.position.x+ROW_WIDTH-gap*5.0)/6.0
-		centre=Vector2(left+(width+gap)+width*0.5,first.position.y)
-		for offset: int in ROW_BUTTONS:
-			var node: Node2D=scene.source_nodes.get(offset)
-			if node==null:continue
-			var place: int=[EXTENSION_BUTTON,0,MOVE_BUTTON,LOCK_BUTTON,DELETE_BUTTON,SORT_BUTTON].find(DELETE_BUTTON if offset==DELETE_MULTI else offset)
-			node.position.x=left+place*(width+gap)+width*0.5
-			node.get_meta("source_button").fit_width(width)
-	button.get_meta("source_button").fit_width(width)
-	_info.position+=centre-row.to_local(button.global_position)
+	_info.position+=EXTENSION_PLACE-row.to_local(info_button().global_position)
 	refresh_selected_controls(scene)
 
 func _has_info_action() -> bool:
@@ -324,6 +299,7 @@ func _build_info_button() -> bool:
 		return false
 	# Beside a caption the icon stands left of the centre; alone it is centred.
 	for offset: int in INFO_ICONS:built.source_nodes[offset].position.x=0.0
+	built.source_nodes[INFO_BUTTON].get_meta("source_button").fit_width(ROW_WIDTH)
 	_info=built
 	return true
 
@@ -451,7 +427,6 @@ func _mode_visibility(selected_reference: String) -> Dictionary:
 		DELETE_BUTTON:idle and (selected or not _multi_supported),
 		DELETE_MULTI:idle and not selected,
 		LOCK_BUTTON:idle,SORT_BUTTON:idle,MOVE_BUTTON:idle,
-		EXTENSION_BUTTON:not _multi,
 		MOVE_CANCEL:moving,
 		MULTI_CANCEL:_multi,DISSOLVE_BUTTON:_multi,
 		DISSOLVE_NORMAL:has_checked,DISSOLVE_DISABLED:not has_checked,
@@ -701,6 +676,7 @@ func select_category(category: String) -> Dictionary:
 	if model.get("ok",false):model_changed.emit(model.duplicate(true))
 	return model
 
+## The wide bag. No button of the game calls it any more (see EXTENSION_BUTTON).
 func toggle_expanded() -> Dictionary:
 	var bag: Object=_live_inventory()
 	if bag==null or not bag.has_method("_toggle_expanded"):return _fail("source_main_inventory_existing_expand_api_missing")
@@ -718,8 +694,7 @@ static func _control_presence(node: Dictionary, wanted: int) -> int:
 	if wanted==0:return 0
 	var offset: Variant=node.get("_offset")
 	var found: int=0
-	if offset==EXTENSION_BUTTON:found|=HAS_EXTENSION
-	elif offset==SEARCH_BUTTON:found|=HAS_SEARCH
+	if offset==SEARCH_BUTTON:found|=HAS_SEARCH
 	elif offset==CLEAR_SEARCH_BUTTON:found|=HAS_CLEAR_SEARCH
 	elif offset==SORT_OPTIONS and _has_sort_children(node):found|=HAS_SORT
 	elif offset==SORT_BUTTON:found|=HAS_SORT_BUTTON
