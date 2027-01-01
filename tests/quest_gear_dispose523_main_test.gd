@@ -13,6 +13,8 @@ const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const GEAR=preload("res://scripts/quests/quest_equipment523.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const PREPARE=preload("res://scripts/crafting/patch523_enhancement.gd")
+const FIXTURE=preload("res://tests/support/held_quest_reward523.gd")
+const BLESS=preload("res://scripts/refine523/bless_refine523_service.gd")
 const HELD: String="[원본 보상] "
 const UID: String="9001"
 var evidence: Dictionary={"worn":{},"skipped_classes":{},"effects":{}}
@@ -46,7 +48,8 @@ func parts() -> void:
 	await set_switch()
 	await locked_gear()
 
-## --- Fixture: the held row quest_auto_runner writes for one paid reward ---------
+## --- Fixture: the held row quest_auto_runner wrote until 2027-01-01 for one paid
+## reward; a save of that build still holds it, and the load makes it plain gear. ---
 
 func collect_rewards() -> void:
 	var service: Variant=w.quest_service
@@ -62,8 +65,8 @@ func collect_rewards() -> void:
 			var plan: Dictionary=service.source.reward_plan(quest,context)
 			if not plan.ok:continue
 			for item: Dictionary in plan.items:
-				if int(item.get("source_reward_id",0))==int(reward.ID) and item.record.get("source_pending_use",false):
-					rewards[id]={"quest":str(quest.id),"item":item,"immediate":bool(reward.UseImmediately)}
+				if int(item.get("source_reward_id",0))==int(reward.ID):
+					rewards[id]={"quest":str(quest.id),"item":item.merged({"record":FIXTURE.held_record(reward)},true),"immediate":bool(reward.UseImmediately)}
 
 func reset() -> void:
 	w.inventory={};w.item_instances={};w.equipped_items=w._empty_equipment_slots()
@@ -106,7 +109,7 @@ func bag_action(reference: String,marker: String) -> bool:
 
 func output() -> String:
 	for uid: String in w.item_instances:
-		if w.item_instances[uid].has("quest_equipment_lineage"):return uid
+		if w.item_instances[uid].has("quest_equipment_lineage") or w.item_instances[uid].get("source_m_reward_proof",{}).get("supplier",{}).get("kind")=="quest_equipment_current523":return uid
 	return ""
 
 func reference_of(uid: String) -> String:return str(w.item_instances[uid].name)+"@@@"+uid
@@ -174,7 +177,11 @@ func worn_classes() -> void:
 			# Wear again after taking off: the same physical piece.
 			if await take_off(uid,label+" (first)") and await bag_action(reference_of(uid),"장착"):
 				ck(w._is_instance_equipped(uid),label+": the same piece can be worn again: "+str(h.message_label.text))
-		if done%2==0:await reload(label+" worn")
+		if done%2==0:
+			await reload(label+" worn")
+			# The load makes it plain gear; its original effects still count once.
+			ck(not w.item_instances[uid].has("quest_source_input_receipt") and BLESS.plain_entry(w.item_instances[uid]),label+": plain gear after the load: "+str(w.item_instances[uid].keys()))
+			effects_once(id,uid,false)
 		if not await take_off(uid,label):continue
 		var reference: String=reference_of(uid)
 		if await delete_by_touch(reference,label):await reload(label+" deleted")
@@ -194,9 +201,9 @@ func worn_classes() -> void:
 	ck(done>=25,"quest gear classes worn, taken off, deleted and sold: %d %s" % [done,str(evidence.skipped_classes)])
 
 ## Original per-item effects count once while the gear is worn.
-func effects_once(id: int,uid: String) -> void:
+func effects_once(id: int,uid: String,quest_record: bool=true) -> void:
 	var owner: Variant=w.quest_item_provider.equipment_owner
-	ck(owner._state_matches(w,uid).get("ok",false),"#%d: worn gear is recognised" % id)
+	ck(owner._state_matches(w,uid).get("ok",false)==quest_record,"#%d: worn gear is recognised" % id)
 	var regen: Dictionary={}
 	for row: Dictionary in DROPS.definition_id(str(id)).get("item_bonus",[]):
 		if row.bonus_type.Name in ["RegenHP","RegenMP"]:regen[str(row.bonus_type.Name)]=int(row.bonus.Value)

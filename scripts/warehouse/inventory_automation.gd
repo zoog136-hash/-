@@ -309,9 +309,10 @@ func sale_refusal(name: String, id: String) -> String:
 	return "" if decision.ok else (str(decision.reason) if not str(decision.reason).is_empty() else "판매할 수 없는 아이템입니다")
 
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
-	if HELD_TRADE.is_gear(world, name, id):
+	# Quest gear, held or ordinary: the NPC's own answer (adena, BuyList, +0).
+	if HELD_TRADE.is_gear(world, name, id) or HELD_TRADE.from_quest(world, id):
 		if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
-		if not physical.has(id) or int(physical[id].get("source_reward_quantity",0)) != 1: return {"ok":false,"reason":"판매할 장비 개체를 찾지 못했습니다"}
+		if not physical.has(id) or physical[id].get("name") != name or int(physical[id].get("source_reward_quantity",1)) != 1: return {"ok":false,"reason":"판매할 장비 개체를 찾지 못했습니다"}
 		var held: Dictionary = world.source_shop.sale_quote(name,quantity,id)
 		if not held.ok: return held
 		if wallet < 0 or wallet > BUYBACK.MAX_WALLET - int(held.payment): return {"ok":false,"reason":"판매 금액이 허용 범위를 초과합니다"}
@@ -421,7 +422,7 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 			if not refusal.is_empty():
 				skipped.append(name + " · " + refusal)
 				continue
-			if not confirmed and id != "" and not world.loot_catalog.get("by_name",{}).has(name) and not HELD_TRADE.is_gear(world,name,id):
+			if not confirmed and id != "" and not world.loot_catalog.get("by_name",{}).has(name) and not HELD_TRADE.is_gear(world,name,id) and not HELD_TRADE.from_quest(world,id):
 				skipped.append(name + " · " + UNCONFIRMED)
 				continue
 		var units: Dictionary = {}

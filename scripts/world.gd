@@ -10178,6 +10178,9 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 	if direction == "deposit" and _warehouse_record_deposit_blocked(record, int(held.get("level",0))):
 		var from_level: int = STORABLE_GATE.from_level(int(record.get("source_item_class_id",0)))
 		return "창고 보관이 제한된 아이템입니다" if from_level < 0 else "+%d부터 창고에 보관할 수 있습니다" % from_level
+	if direction == "deposit":
+		var quest_gear: String = preload("res://scripts/quests/quest_held_trade523.gd").stored_problem(held)
+		if not quest_gear.is_empty(): return quest_gear
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
 	if record.get("monsterbook_source_item",false) and not record.get("storable",false):

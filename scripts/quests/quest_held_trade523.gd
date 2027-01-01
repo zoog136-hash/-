@@ -25,9 +25,12 @@ static func is_gear(world: Node, item: String, uid: String) -> bool:
 	var id: int = int(entry.record.get("source_item_class_id", _receipt(entry, item).get("item_class_id", 0)))
 	return id > 0 and DROPS.equipment(DROPS.definition_id(str(id)).get("native_record", {}))
 
-## Ordinary gear that came from a quest: a worn reward keeps its input receipt
-## and lineage, a reward converted by an older build (quest_equipment523
-## .convert_held) keeps its supplier kind. Only the piece's own marks count; the
+## Reward proof suppliers of quest gear: given by the quest, worn from the held
+## form, converted from it by an older build (quest_equipment523.convert_held).
+const QUEST_SUPPLIERS: Array[String] = ["quest_current523", "quest_equipment_current523", "held_quest_reward_gear"]
+
+## Ordinary gear that came from a quest, by its supplier kind (a worn reward
+## of an unreconciled save by its input receipt and lineage). Only the piece's own marks count; the
 ## same class can come from elsewhere.
 static func from_quest(world: Node, uid: String) -> bool:
 	var entry: Variant = world.item_instances.get(uid)
@@ -35,7 +38,15 @@ static func from_quest(world: Node, uid: String) -> bool:
 	if entry.has("quest_source_input_receipt") or entry.has("quest_equipment_lineage"): return true
 	var proof: Variant = entry.get("source_m_reward_proof")
 	var supplier: Variant = proof.get("supplier") if proof is Dictionary else null
-	return supplier is Dictionary and supplier.get("kind") == "held_quest_reward_gear"
+	return supplier is Dictionary and supplier.get("kind") in QUEST_SUPPLIERS
+
+## The warehouse never took a held reward piece; the same piece given as
+## ordinary gear stays refused, whatever its class allows (IsStorable).
+static func stored_problem(entry: Dictionary) -> String:
+	var proof: Variant = entry.get("source_m_reward_proof")
+	var supplier: Variant = proof.get("supplier") if proof is Dictionary else null
+	if not supplier is Dictionary or supplier.get("kind") != "quest_current523" or entry.has(STACK.RECEIPT): return ""
+	return "퀘스트 보상 장비는 창고에 맡길 수 없습니다"
 
 ## The one sale rule for held reward gear: the NPC store, the sale screen and
 ## registered automatic / schedule sale all ask it. The original BuyList row
