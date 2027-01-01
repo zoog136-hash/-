@@ -97,7 +97,7 @@ func _notice_flow() -> void:
 	var window := WINDOW.new()
 	window._hud = weakref(host.hud)
 	var spec: Dictionary = window._spec()
-	check(_ids(window._shown) == ["120","160","110","100","180"], "without a registrable row the original order stays: " + str(_ids(window._shown)))
+	check(_ids(window._shown) == ["110","100","180","120","160"], "without a registrable row the owned ones (the +4 투구, and its 각인 copy's collection) come first, each group in its original order: " + str(_ids(window._shown)))
 	check(spec.has("ListView_Tab/Btn_Identified/Sp_New") and not spec["ListView_Tab/Btn_Identified/Sp_New"].visible and not spec["ListView_Tab/Btn_All/Sp_RedDot"].visible, "no tab notice")
 	check(not hud.refresh_collection_menu_notice() and not hud.collection_menu_notice, "no menu notice")
 	check(tile.get_node_or_null("CollectionNotice") == null or not tile.get_node("CollectionNotice").visible, "the menu tile dot is not shown")
@@ -113,7 +113,10 @@ func _notice_flow() -> void:
 	book.any_registrable()
 	check(book.registrable_scans == 2, "and is cached again")
 	spec = window._spec()
-	check(_ids(window._shown) == ["100","120","160","110","180"], "the registrable collection is listed first, the rest keep their order: " + str(_ids(window._shown)))
+	check(_ids(window._shown) == ["110","100","180","120","160"], "a bag change moves no row of the open list: " + str(_ids(window._shown)))
+	window._forget_places() # As opening it or choosing a tab does.
+	spec = window._spec()
+	check(_ids(window._shown) == ["100","110","180","120","160"], "the registrable collection is listed first, the rest keep their order: " + str(_ids(window._shown)))
 	check(WINDOW.registrable(window._shown[0]) and not WINDOW.registrable(window._shown[1]), "the first row is registrable, the others are not")
 	check(spec["ListView_Tab/Btn_Identified/Sp_New"].visible and spec["ListView_Tab/Btn_All/Sp_New"].visible and spec["ListView_Tab/Btn_All/Sp_RedDot"].visible and not spec["ListView_Tab/Btn_Event/Sp_New"].visible and not spec["ListView_Tab/Btn_Dungeon/Sp_New"].visible, "the tabs listing it carry the notice, the others do not")
 	window._pack = NoticePack.new()
@@ -131,7 +134,7 @@ func _notice_flow() -> void:
 	# The growth96 증표 rows of the same window: a token and an open card.
 	var growth_row: Dictionary = {"id":"g1","owner":"growth96","complete":false,"cards":[{"id":"c1","registered":false}]}
 	check(WINDOW.registrable(growth_row, 1) and not WINDOW.registrable(growth_row, 0) and not WINDOW.registrable({"id":"x","complete":true,"cards":[{"possible":true}]}), "증표 rows count with a token; complete rows never")
-	check(_ids(WINDOW.registrable_first([{"id":"a","cards":[]},growth_row,{"id":"b","cards":[{"possible":true}]}], 1)) == ["g1","b","a"], "registrable rows move up in their given order")
+	check(_ids(WINDOW.ranked([{"id":"a","cards":[]},growth_row,{"id":"b","cards":[{"possible":true}]}], 1)) == ["g1","b","a"], "registrable rows move up in their given order")
 
 	# Registering the card clears every notice.
 	var offer: Dictionary = book.quote("100", "1001")
@@ -141,10 +144,13 @@ func _notice_flow() -> void:
 	check(not summary.any and summary.tabs.is_empty(), "after registering nothing is registrable")
 	_same_as_full_scan(book, "after registering")
 	spec = window._spec()
-	check(_ids(window._shown) == ["120","160","110","100","180"] and not spec["ListView_Tab/Btn_Identified/Sp_New"].visible, "the row returns to its place and the tab notice clears")
+	check(_ids(window._shown) == ["100","110","180","120","160"] and not spec["ListView_Tab/Btn_Identified/Sp_New"].visible, "the pressed row stays where it is and the tab notice clears")
 	window._pack = NoticePack.new()
-	check(not _row_dot(window, window._shown[3]), "the row's red dot clears")
+	check(not _row_dot(window, window._shown[0]), "the row's red dot clears")
 	window._pack = null
+	window._forget_places()
+	window._spec()
+	check(_ids(window._shown) == ["110","100","180","120","160"], "opened again, the row returns to its place: " + str(_ids(window._shown)))
 	check(not hud.refresh_collection_menu_notice() and not source_dot.visible, "the menu tile dot clears")
 	tile.remove_meta("source_notice")
 	hud.refresh_collection_menu_notice()

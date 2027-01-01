@@ -88,6 +88,11 @@ var _linked: bool = false
 var _own_twins: Dictionary = {}
 var _bag: Dictionary = {}
 var _bag_valid: bool = false
+## ItemClassIDs the bag holds or the character wears, whether or not a card
+## takes that copy (locked, worn, another enhancement or bless). See owned_ids.
+var _held: Dictionary = {}
+var _owned: Dictionary = {}
+var _owned_valid: bool = false
 ## Test hook: a fixture reader instead of the original archive.
 var test_reader: RefCounted
 
@@ -217,12 +222,19 @@ func _projected_row(raw: Dictionary, item_class_id: int, uid: String, registrati
 	var registered: Dictionary = state.registered.get(cid, {})
 	var linked: Dictionary = state.legacy_links.get(cid, {})
 	var partial: Dictionary = state.partial.get(cid, {}) if state.get("partial") is Dictionary else {}
+	var held: Dictionary = owned_ids()
+	var owned: bool = false
 	for card: Dictionary in raw.cards:
 		var id: String = str(card.id)
 		var done: bool = registered.has(id) or linked.has(id)
 		if done: count += 1
 		var progress: int = int(partial[id].get("progress", 0)) if not done and partial.has(id) else 0
 		if progress > 0: started += 1
+		if not done and not owned:
+			for choice: Dictionary in card.items:
+				if held.has(int(choice.item_class_id)) and _same_option(choice, partial.get(id, {})):
+					owned = true
+					break
 		var option: Dictionary = _shown_option(card, cid) if registered.has(id) or partial.has(id) else card.items[0]
 		var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
 		var possible: Dictionary = {}
@@ -233,7 +245,7 @@ func _projected_row(raw: Dictionary, item_class_id: int, uid: String, registrati
 		cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":linked.has(id),
 			"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),"progress":progress})
 	return {"matches_held":matches_held,"row":{"id":cid,"owner":"item_book523","name":str(raw.name),"tab":str(raw.tab),"level":int(raw.level),"recommend":bool(raw.recommend),
-		"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"cards":cards,"effects":[],
+		"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"owned":owned,"cards":cards,"effects":[],
 		"approximations":raw.approximations.duplicate()}}
 
 ## rows(tab_button) of the last call, kept: the same Array while nothing it
@@ -245,6 +257,7 @@ var _listed: Dictionary = {}
 var _listed_tabs: Dictionary = {}
 var _listed_state: Dictionary = {}
 var _listed_bag: Dictionary = {}
+var _listed_owned: Dictionary = {}
 var _listed_order: Array = []
 ## ItemClassID -> the collections with a card that takes it.
 var _listed_items: Dictionary = {}
@@ -284,10 +297,11 @@ func _update_listed() -> void:
 	else:
 		for cid: String in _changed_keys(_listed_state, saved):
 			if _listed.has(cid): again[cid] = source.registration(cid)
-		for id: int in _changed_keys(_listed_bag, held):
+		for id: int in _changed_keys(_listed_bag, held) + _changed_keys(_listed_owned, owned_ids()):
 			for cid: String in _listed_items.get(id, {}): again[cid] = source.registration(cid)
 	_listed_state = saved
 	_listed_bag = held
+	_listed_owned = owned_ids()
 	if not again.is_empty():
 		_listed_tabs.clear()
 		listed_projections += again.size()
@@ -524,6 +538,8 @@ func _shown_option(card: Dictionary, cid: String) -> Dictionary:
 ## re-proves the chosen entries with the owners' full checks.
 func _index_bag() -> void:
 	_bag.clear()
+	_held = {}
+	_owned_valid = false
 	_bag_valid = true
 	if world == null: return
 	var equipped: Dictionary = {}
@@ -547,6 +563,7 @@ func _index_bag() -> void:
 		if record.get("source_m_native_item") != true or not _int(record.get("source_item_class_id")): continue
 		var id: int = int(record.source_item_class_id)
 		if RETIRED_ITEMS.item(id):continue
+		_held[id] = true
 		var stack: bool = entry.has(STACK.RECEIPT)
 		var bless: int = int(record.get("source_bless_raw", 1)) if _int(record.get("source_bless_raw", 1)) else 1
 		var state_name: String = str(entry.get("bless_state", ""))
@@ -569,9 +586,40 @@ func _index_bag() -> void:
 		var amount: Variant = world.inventory[key]
 		if not _int(amount): continue
 		var plain: int = int(amount) - int(receipted.get(str(key), 0))
-		if plain < 1 or (world.has_method("_item_locked") and world._item_locked(str(key))): continue
+		if plain < 1: continue
+		_held[id] = true
+		if world.has_method("_item_locked") and world._item_locked(str(key)): continue
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":"","stack":true,"enchant":0,"bless":1,"amount":plain,"equipped":false,"plain":true})
+
+## The ItemClassIDs the character owns in the bag or worn (not the warehouse,
+## as registration), with the 각인 or plain item of the same name: a slot takes
+## just one of the two, but the list shows its collection as owned.
+func owned_ids() -> Dictionary:
+	if not _bag_valid: _index_bag()
+	if _owned_valid: return _owned
+	_owned_valid = true
+	_owned = _held.duplicate()
+	if not is_same(_named_order, source.active_order):
+		_named_order = source.active_order
+		_named.clear()
+		for cid: String in source.active_order:
+			for card: Dictionary in source.registration(cid).get("cards", []):
+				for option: Dictionary in card.items: _named.get_or_add(_name_key(int(option.item_class_id)), {})[int(option.item_class_id)] = true
+	for id: int in _held: _owned.merge(_named.get(_name_key(id), {}))
+	return _owned
+
+## match_key of an item's name -> the ItemClassIDs of that name the cards take.
+var _named: Dictionary = {}
+var _named_order: Array = []
+var _name_keys: Dictionary = {}
+
+func _name_key(item_class_id: int) -> String:
+	if not _name_keys.has(item_class_id):
+		var record: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_class_id) if world != null and world.has_method("_catalog_item_from_source_id") else {}
+		var text: String = str(record.get("name", ""))
+		_name_keys[item_class_id] = match_key(text if not text.is_empty() else source.item_name(item_class_id))
+	return _name_keys[item_class_id]
 
 ## An enhanced token that cannot be worn (쿠작의 두건) keeps its rank beside
 ## its receipt; its level stays 0.
