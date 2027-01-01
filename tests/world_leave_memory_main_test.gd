@@ -89,12 +89,63 @@ func use(world: Node) -> Array:
 	var index: Dictionary = LEGACY.name_index(world)
 	return [LOOKUP.first_by_name(items, name).duplicate(true), LOOKUP.first_by_name(items, "없는 아이템"), index.size(), items.size()]
 
+func different(a: Variant, b: Variant) -> String:
+	if not (a is Array and b is Array): return "%s / %s" % [str(a).left(80), str(b).left(80)]
+	return "%d/%d rows, only first %s, only now %s" % [a.size(), b.size(), str(a.filter(func(row: Variant) -> bool: return not b.has(row)).slice(0, 6)).left(160), str(b.filter(func(row: Variant) -> bool: return not a.has(row)).slice(0, 6)).left(160)]
+
+## Every text a window shows, in order: Labels, Buttons and the original texts.
+func texts(top: Node) -> Array:
+	var out: Array = []
+	var nodes: Array = [top]
+	while not nodes.is_empty():
+		var node: Node = nodes.pop_back()
+		if node is CanvasItem and not (node as CanvasItem).visible: continue
+		nodes.append_array(node.get_children())
+		for name: String in ["text", "source_text"]:
+			if name in node and node.get(name) is String and not str(node.get(name)).is_empty(): out.append(str(node.get(name)))
+	out.sort()
+	return out
+
+## What the bag, the craft window, the shop and a drop show from the item tables.
+func shown(world: Node) -> Dictionary:
+	var out: Dictionary = {}
+	var hud: Node = world.hud
+	var items: Array = world.catalog_db["아이템"]
+	out["names"] = range(0, items.size(), maxi(1, items.size() / 40)).map(func(at: int) -> Array: return [str(items[at].name), world._find_catalog_item_record(str(items[at].name)).hash()])
+	hud.refresh_inventory(world.inventory)
+	out["bag"] = hud.lineage_inventory_ui.source_inventory_entries_for_view().map(func(row: Dictionary) -> Array:
+		return [row.name, int(row.amount), world._find_catalog_item_record(str(row.name)).hash()])
+	out["bag"].sort()
+	var recipes: Variant = world.patch523_equipment.get("recipes")
+	if recipes is Dictionary:
+		var ids: Array = recipes.keys().slice(0, 60)
+		out["craft items"] = ids.map(func(id: Variant) -> int: return world._patch523_craft_items_for_recipe(str(id)).hash())
+	hud.open_crafting()
+	for i: int in 12: await process_frame
+	out["craft window"] = texts(hud)
+	hud._close_workspace()
+	hud.open_shop()
+	for i: int in 12: await process_frame
+	out["shop window"] = texts(hud)
+	hud._close_workspace()
+	for i: int in 4: await process_frame
+	var unique: Variant = world.loot_catalog.get("patch523_by_name")
+	if unique is Dictionary and not unique.is_empty(): out["drops"] = DROPS._catalog_index(unique, "source").size()
+	return out
+
 func run() -> void:
 	var answers: Array = []
+	var screens: Array = []
 	for turn: int in 3:
 		var world: Node = await enter()
 		answers.append(use(world))
 		check(answers[0] == answers[-1], "visit %d answers alike" % turn)
+		screens.append(await shown(world))
+		for part: String in screens[0]:
+			# Without the original pack there is no starter bag and no recipe.
+			var original: bool = not world.CURRENT523_DEFINITION_ROWS.verified_key().is_empty()
+			check(not (screens[0][part] is Array) or not screens[0][part].is_empty() or not original and part in ["bag", "craft items"], "%s has rows" % part)
+			check(screens[0][part] == screens[-1][part], "visit %d: %s as on the first: %s" % [turn, part, different(screens[0][part], screens[-1][part])])
 		check(not LOOKUP._indexed_sources.is_empty(), "the caches are in use")
 		old = [[world.catalog_db["아이템"], "catalog_db"], [world.catalog_item_by_source_id, "catalog_item_by_source_id"], [world.loot_catalog, "loot_catalog"],
 			[world.inventory, "inventory"], [world.item_instances, "item_instances"]]
@@ -111,5 +162,5 @@ func run() -> void:
 		check(kept.is_empty(), "visit %d: nothing keeps its tables (%s)" % [turn, kept])
 		check(SHARING._stack.is_empty() and SHARING._rows.is_empty() and LOOKUP._indexed_sources.is_empty(), "no index and no unfinished work is left")
 		old = []
-	print("WORLD_LEAVE_MEMORY_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	print("WORLD_LEAVE_MEMORY_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "rows":screens[0].keys().map(func(part: String) -> Array: return [part, screens[0][part].size() if screens[0][part] is Array else screens[0][part]])}))
 	quit(0 if failures.is_empty() else 1)
