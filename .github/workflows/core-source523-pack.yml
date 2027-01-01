@@ -103,6 +103,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      at_once: ${{ steps.at_once.outputs.count }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,6 +117,17 @@ jobs:
           python3 tests/test_ci_core_failure_summary.py
           python3 tests/test_ci_pack_run_gate.py
           python3 tests/test_ci_core.py
+      - name: Shards at once
+        # Free runners are shared with every pull request's required checks:
+        # four, so the pack never takes the pool. The full run before a release
+        # is started by hand while main is frozen and few other checks run.
+        id: at_once
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          count=4
+          if [ "$EVENT" = workflow_dispatch ] && [ -z "$PARTIAL_CHECKS" ]; then count=8; fi
+          echo "count=$count" | tee -a "$GITHUB_OUTPUT"
       - name: Plan shards (union must equal the full check list)
         id: plan
         run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --weights "$CORE_WEIGHTS" --fresh-profiles --only "$PARTIAL_CHECKS" --plan-only
@@ -128,9 +140,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # Free runners are shared with every pull request's required checks;
-      # at most four pack shards run at once so they never take the pool.
-      max-parallel: 4
+      max-parallel: ${{ fromJSON(needs.plan.outputs.at_once) }}
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
