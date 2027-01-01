@@ -943,8 +943,9 @@ func laboratories() -> void:
 				room = await in_room(func(found: Dictionary) -> bool: return found.size() >= 3)
 				for npc: int in room: room[npc].take_damage(1000000)
 				last = await in_room(func(found: Dictionary) -> bool: return found.keys().any(func(npc: int) -> bool: return npc in LAB.FINALS[land]))
-				if not check(last.size() == 1 and last.values()[0].hp == last.values()[0].max_hp, "the last boss too comes with full HP"): break
+				if not check(last.size() == 1 and last.keys()[0] in LAB.FINALS[land], "the last boss comes alone again: %s" % [last.keys()]): break
 				var boss: TwilightMonster = last.values()[0]
+				if not check(boss.hp == boss.max_hp, "the last boss too comes with full HP: %d of %d" % [boss.hp, boss.max_hp]): break
 				evidence["lab %d" % land] = [boss.monster_name, boss.monster_level, boss.max_hp, boss.exp_reward]
 				check(boss.monster_level == 90 and boss.source_523_base_max_hp == int(SOURCE.row("NpcClass", boss.source_m_npc_id).HP) and boss.shows_boss_marker() and boss.loot_source_identity.get("current_source_admitted") == true, "level 90 with its HP, mark and drops: %s" % [evidence["lab %d" % land]])
 				boss.take_damage(1000000)
