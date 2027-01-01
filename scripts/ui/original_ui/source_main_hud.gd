@@ -1873,6 +1873,7 @@ const FEATURE_WINDOW_PATHS={
 	"fusion_result":"res://scripts/ui/original_ui/source_main_fusion_result_window.gd",
 	"forge":"res://scripts/ui/original_ui/source_main_forge_window.gd",
 	"reward_select":"res://scripts/ui/original_ui/source_main_reward_select_window.gd",
+	"offline_reward":"res://scripts/ui/original_ui/source_main_offline_reward_window.gd",
 	"craft_result":"res://scripts/ui/original_ui/source_main_craft_result_window.gd",
 	"quick_change":"res://scripts/ui/original_ui/source_main_quick_change_window.gd",
 	"quick_summon":"res://scripts/ui/original_ui/source_main_quick_summon_window.gd",
