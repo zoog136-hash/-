@@ -4348,9 +4348,10 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
-	var element: String = _normal_attack_element(weapon, ordinary)
-	damage = _elemental_damage_to_monster(damage, element, target)
-	damage += int(consumable_service.call("weapon_element_bonus", weapon, target, element))
+	# A weapon's hit has no element of its own: an element enchant, 엘리멘탈 웨폰
+	# and worn options add their own element damage, and a resistance meets only
+	# that (user decision 2027-01-01, InvokeOption type 34 "속성 대미지").
+	damage += int(consumable_service.call("weapon_element_bonus", weapon, target))
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
 
@@ -14691,19 +14692,6 @@ func _player_element_resistance(element_name: String) -> float:
 func _elemental_weapon() -> Dictionary:
 	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
 
-## One element per hit. `ordinary`: a normal attack, which 엘리멘탈 웨폰 makes
-## one of the chosen school instead of the weapon's own element. The element
-## enchanted on a weapon is none of these: it only adds its own damage
-## (weapon_element_bonus), and the weapon's damage stays as it is.
-func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = false) -> String:
-	if _active_skill_buff_total("element_bonus_holy") > 0:
-		return "holy"
-	if ordinary:
-		var school: String = str(_elemental_weapon().get("element", ""))
-		if not school.is_empty(): return ELEMENT_RULES.channel(school)
-	var weapon: Dictionary = resolved_weapon if resolved_weapon is Dictionary else _equipped_weapon_record()
-	return ELEMENT_RULES.channel(str(weapon.get("element", "physical")))
-
 func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false) -> int:
 	if target==null:return 0
 	var settings: Dictionary=PATCH523_ENHANCE.policy()
@@ -14754,8 +14742,6 @@ func _try_extra_weapon_hit(target: TwilightMonster, initial_damage: int, attack_
 	if chance <= 0.0 or multiplier <= 0.0 or rng.randf() >= chance:
 		return
 	var damage: int = maxi(1, int(round(float(initial_damage) * multiplier)))
-	# With 엘리멘탈 웨폰 the first hit already carries the element.
-	if _elemental_weapon().is_empty(): damage = _elemental_damage_to_monster(damage, _normal_attack_element(), target)
 	_deal_successful_player_hit(target, damage, false, attack_kind, true, false, {}, false, original_skills.attack_context(attack_kind,false,true) if original_skills != null else {})
 	_try_trigger_passives("on_hit", target,attack_kind,true,false)
 	hud.append_log("%s 추가타 +%d 피해" % [target.monster_name, damage])

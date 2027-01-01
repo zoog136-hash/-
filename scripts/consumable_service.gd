@@ -342,9 +342,7 @@ func weapon_element(weapon_record: Dictionary) -> String:
 ## The damage the weapon's element enchant adds to a hit (original "속성 대미지
 ## +1", its own line of the combat log beside the weapon damage): only this
 ## amount meets the target's resistance and the bonuses of its element.
-## `carried`: the element the whole hit already has (엘리멘탈 웨폰); its bonuses
-## are in that hit and are not given twice.
-func weapon_element_bonus(weapon_record: Dictionary, target: Node, carried: String = "") -> int:
+func weapon_element_bonus(weapon_record: Dictionary, target: Node) -> int:
 	if target == null or not is_instance_valid(target):
 		return 0
 	var entry: Dictionary = _enchant_for_weapon(weapon_record)
@@ -352,7 +350,7 @@ func weapon_element_bonus(weapon_record: Dictionary, target: Node, carried: Stri
 	var channel: String = str(entry.get("element", ""))
 	if strength <= 0 or not RULES.ELEMENT_NAMES.has(channel):
 		return 0
-	if channel != carried and world.has_method("_elemental_damage_to_monster"):
+	if world.has_method("_elemental_damage_to_monster"):
 		return int(world.call("_elemental_damage_to_monster", strength, channel, target))
 	if target.has_method("elemental_resistance_percent"):
 		return ELEMENT_RULES.damage_after_resistance(strength, float(target.call("elemental_resistance_percent", channel)))

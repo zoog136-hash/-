@@ -204,7 +204,6 @@ func enchanted_weapon() -> void:
 					check(seen == wanted, "normal attack, %s: %s / %s" % [label, seen, wanted])
 					check(shots.call({school:percent}) == bare.map(func(value: int) -> int: return value + added), "weapon skill, " + label)
 		world.item_instances["검증 속성"] = {"name":held.name, "level":0, "element":"fire", "element_level":3}
-		check(world._normal_attack_element() == "physical", setup[0] + ": an extra weapon hit is not fire either")
 		# 속성 관통 and an element's percent still reach the added points.
 		held["equipment523_element_pierce_fire"] = 50.0
 		held["element_bonus_fire"] = 100.0
@@ -212,42 +211,54 @@ func enchanted_weapon() -> void:
 		check(shots.call({"fire":50}) == bare.map(func(value: int) -> int: return value + 6), setup[0] + ": pierce and percent work on the three points")
 		world.item_instances.erase("검증 속성")
 
+## The weapon's damage is no element, whatever the chosen school or the weapon's
+## own word says: the resistance meets the added 15 alone. Before, the whole
+## normal attack was of the school and a resistance of 50% halved it.
 func elements() -> void:
+	var rules: Script = preload("res://scripts/elemental_rules.gd")
+	crit_off(true)
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
 		var target: TwilightMonster = arrange(setup[0], false)
 		var plain: Array = hits(target, setup[1])
 		check(plain.max() > 0 and hits(target, setup[1], {"fire":60, "water":60, "wind":60, "earth":60}) == plain, "%s: no element unlearned" % setup[0])
 		for school: String in SCHOOLS:
-			target = arrange(setup[0], true, school)
-			check(world.spell_group_conversion.current_group() == SCHOOLS[school], "chosen school " + school)
-			check(hits(target, setup[1]) == plain, "%s %s: a neutral target takes the same" % [setup[0], school])
-			for percent: int in [50, -50]:
-				var seen: Array = hits(target, setup[1], {school:percent})
-				var ok: bool = true
-				for index: int in seen.size(): ok = ok and absi(int(seen[index]) - roundi(plain[index] * (1.0 - percent / 100.0))) <= 1
-				check(ok, "%s %s: %d%% resistance of its own element" % [setup[0], school, percent])
-			var others: Dictionary = {}
-			for other: String in SCHOOLS:
-				if other != school: others[other] = 70
-			check(hits(target, setup[1], others) == plain, "%s %s: the other three do not matter" % [setup[0], school])
-			# The weapon's own element is replaced, not added.
-			world.equipped_items.weapon["element"] = "fire" if school != "fire" else "wind"
-			check(hits(target, setup[1], others) == plain, "%s %s: one element per hit" % [setup[0], school])
+			for flat: int in [0, 15]:
+				element_flat(flat)
+				target = arrange(setup[0], true, school)
+				check(world.spell_group_conversion.current_group() == SCHOOLS[school], "chosen school " + school)
+				for percent: int in [0, 50, 100, -50]:
+					var added: int = rules.damage_after_resistance(flat, percent) if flat > 0 else 0
+					var wanted: Array = plain.map(func(value: int) -> int: return value + added if value > 0 else 0)
+					check(hits(target, setup[1], {school:percent}) == wanted, "%s %s: %d%% resistance of its own element: +%d and no more" % [setup[0], school, percent, added])
+				var whole: Array = plain.map(func(value: int) -> int: return value + flat if value > 0 else 0)
+				var others: Dictionary = {}
+				for other: String in SCHOOLS:
+					if other != school: others[other] = 70
+				check(hits(target, setup[1], others) == whole, "%s %s: the other three do not matter" % [setup[0], school])
+				# An old record's own element word changes nothing either.
+				world.equipped_items.weapon["element"] = "fire" if school != "fire" else "wind"
+				check(hits(target, setup[1], others) == whole, "%s %s: nor the weapon's own word" % [setup[0], school])
+		element_flat(15)
 		# The school changes on the worn weapon, within one frame.
 		target = arrange(setup[0], true, "water")
 		var water: Array = hits(target, setup[1], {"water":50})
+		var free: Array = hits(target, setup[1])
 		catalog.schools["요정"] = "wind"
-		check(water != plain and hits(target, setup[1], {"water":50}) == plain and hits(target, setup[1], {"wind":50}) == water, setup[0] + ": changed to wind")
-	# Another strike of the same hit does not resist a second time.
+		check(water != free and hits(target, setup[1], {"water":50}) == free and hits(target, setup[1], {"wind":50}) == water, setup[0] + ": changed to wind")
+		element_flat(0)
+	crit_off(false)
+	# Another strike of the same hit is not resisted at all.
 	var again: TwilightMonster = arrange("한손검", true, "water")
 	again.element_resistance = {"water":50}
 	world.equipped_items.weapon["element"] = "water"
 	world.active_skill_buffs["검증"] = {"double_chance":1.0, "double_multiplier":1.0}
 	world.skills_db.append({"name":"검증"})
-	var extra: int = lost([again], world._try_extra_weapon_hit.bind(again, 100, "melee"))[0]
+	for learned: bool in [true, false]:
+		if not learned: catalog.learned.erase(ID)
+		var extra: int = lost([again], world._try_extra_weapon_hit.bind(again, 100, "melee"))[0]
+		check(extra == 100, "the extra strike of a hit is not resisted: %d" % extra)
 	world.skills_db.pop_back()
 	world.active_skill_buffs.clear()
-	check(extra == 100, "the extra strike of a hit is not resisted twice: %d" % extra)
 
 func elemental_critical() -> void:
 	const FLAT: int = 100000
@@ -449,8 +460,14 @@ func arrow_skills() -> void:
 	few_arrows()
 	arrange("활", false)
 	check(not str(skills.material_plan(cost).reason).is_empty(), "not learned: arrows needed")
-	arrange("활", true, "wind")
-	check(world._normal_attack_element() == "physical" and world._normal_attack_element(null, true) == "wind", "skills made of weapon hits keep the weapon's element")
+	var target: TwilightMonster = arrange("활", true, "wind")
+	var shot: Dictionary = {"id":"검증", "name":"검증", "items":{}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+	var dealt: Array = []
+	for percent: int in [0, 85]:
+		target.element_resistance = {"wind":percent}
+		world.rng.seed = 5
+		dealt.append(range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(shot, target).amount)))
+	check(dealt[0] == dealt[1], "skills made of weapon hits have no element of the school")
 
 ## One or two arrows left: 트리플 애로우 shoots 무형 화살 only, with its damage,
 ## and leaves them; normal attacks still use them.
