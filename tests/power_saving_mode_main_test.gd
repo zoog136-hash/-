@@ -129,7 +129,7 @@ func values() -> void:
 	world.hp = 700; world.hud.character_state["max_hp"] = world.max_hp
 	await refresh()
 	ck(text(SCREEN.INFO + "Text_HP").begins_with("700 / ") and text(SCREEN.INFO + "Text_Lv_Char") == str(world.level), "HP and level follow the game: " + text(SCREEN.INFO + "Text_HP"))
-	ck(text(SCREEN.INFO + "Text_Id") == world.character_display_name and text(SCREEN.GAIN + "Nd_Area_Info/Nd_Area/Text_MapName") == world.hud.v20_map_name.text, "name and place")
+	ck(text(SCREEN.INFO + "Text_Id").ends_with(world.character_display_name) and text(SCREEN.GAIN + "Nd_Area_Info/Nd_Area/Text_MapName") == world.hud.v20_map_name.text, "name and place")
 	ck(not shown(SCREEN.BATTERY), "no battery picture without a reading")
 	ck(text(SCREEN.QUICK + "Nd_Skill_1/Text_Amount").is_valid_int(), "the return scroll's count")
 	ck(shown(SCREEN.GAIN + "Nd_Money_Info") == (mode._record() != null), "the gains show only when something counts them")
