@@ -14,6 +14,7 @@ const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const TABS=preload("res://scripts/crafting/craft_tabs523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const RING: int=656
 const SCROLL: int=226992
 var checks: int=0
@@ -155,6 +156,38 @@ func enchant() -> void:
 	await banner_ends(window,true)
 	window.close()
 	ck(window.result_screen().get("kept_trees")=={},"nothing of it is kept once the window closes")
+	world.hud._close_workspace()
+	await frames(4)
+	await pictures_again(window,scroll)
+
+func open_enchant(scroll: String) -> void:
+	world.hud.open_enhancement(scroll,world._enhancement_candidates(world._scroll_kind(scroll),world._scroll_mode(scroll),scroll))
+
+func warmed() -> bool:
+	var waited: int=0
+	while PREWARM.running() and waited<1200:
+		await process_frame
+		waited+=1
+	return str(PREWARM.last_run.get("stopped",""))=="done"
+
+## Closed windows give their pictures back after a minute (source_idle_release.gd):
+## the next opening prepares the result screen's again, a plain reopen does not.
+func pictures_again(window: Object, scroll: String) -> void:
+	open_enchant(scroll)
+	ck(window.is_open() and await warmed(),"the result screen's pictures are prepared")
+	window.close()
+	world.hud._close_workspace()
+	await frames(4)
+	PREWARM.last_run={}
+	open_enchant(scroll)
+	ck(window.is_open() and PREWARM.last_run.is_empty(),"a reopen prepares nothing twice")
+	window.close()
+	world.hud._close_workspace()
+	await frames(4)
+	controller.release_closed_windows()
+	open_enchant(scroll)
+	ck(window.is_open() and await warmed() and int(PREWARM.last_run.get("textures",0))>0,"pictures given back are prepared again: "+str(PREWARM.last_run))
+	window.close()
 	world.hud._close_workspace()
 	await frames(4)
 

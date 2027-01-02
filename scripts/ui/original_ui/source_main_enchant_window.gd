@@ -64,6 +64,7 @@ const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scene
 const Forge=preload("res://scripts/ui/renewal_forge.gd")
 const ENCHANT=preload("res://scripts/original_enhancement.gd")
 const Prewarm=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const IdleRelease=preload("res://scripts/ui/original_ui/source_idle_release.gd")
 const ResultScreen=preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd")
 const ROOT="UI/EnchantScene.csb"
 const ALL="UI/FloatingUi/Enchant_All.csb"
@@ -218,6 +219,8 @@ var last_result: Dictionary={}
 var _presents: bool=false
 ## The 강화 결과 screen (null: the pack lacks Enchant_Result or its effects).
 var _screen: RefCounted
+## IdleRelease.picture_releases when the result screen's pictures were prepared.
+var _warmed_after: int=0
 ## {kind: "success" | "fail", text, token} while the result plays.
 var _presentation: Dictionary={}
 ## The result screen's data while Fx_Enchant_Start plays before it.
@@ -337,7 +340,12 @@ func open(parent: Node, scroll: String, candidates: Array, blessing: bool=false,
 	var opened: Dictionary=update(scroll,candidates,blessing)
 	# The pictures of the 강화 결과 screen are cut while an item is picked, not in
 	# the first roll's frame.
-	if _screen!=null and opened.get("ok",false):Prewarm.warm(_pack,_screen.required_members())
+	# Closed windows give their pictures back after a minute; then again.
+	if _screen!=null and opened.get("ok",false):
+		var members: Array[String]=_screen.required_members()
+		if _warmed_after!=IdleRelease.picture_releases:Prewarm.forget(_pack,members)
+		_warmed_after=IdleRelease.picture_releases
+		Prewarm.warm(_pack,members)
 	return opened
 
 ## The native inventory chose this exact physical material. The source
