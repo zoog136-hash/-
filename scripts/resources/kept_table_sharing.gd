@@ -5,9 +5,10 @@ extends RefCounted
 ## the big tables that stay for the run become one text each, and in tables
 ## nobody writes to equal rows become one row (shared_values.gd). A Dictionary
 ## keeps its identity, its order and its values, so readers see no difference.
-## Repeated String values become one text in the same walk. The biggest tables
+## Repeated String values become one text in the same walk. The skill profiles
 ## are shared right where start-up has read them (share_now), so that their
-## repeated texts are gone before the next table is read.
+## repeated texts are gone before the next table is read: 15 MB for 0.1-0.3 s.
+## Every other table costs more loading time for less.
 ## Main thread only: no table of the list is read by a worker.
 const SHARED = preload("res://scripts/resources/shared_values.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
@@ -24,8 +25,7 @@ const SHAPES: int = 1024
 const LOOK: int = 64
 ## Longer texts stay as they are: each look-up would read them whole.
 const LONG_TEXT: int = 512
-## [path from the world, whether equal rows are shared (read-only tables), the
-## table of the loading path that holds the same rows]
+## [path from the world, whether equal rows are shared (read-only tables)]
 const TABLES: Array = [
 	["original_skills/catalog/source523/profiles", false],
 	["patch523_equipment/recipes", true],
@@ -47,7 +47,7 @@ const TABLES: Array = [
 	["equipment523/store/pack/bindings", true],
 	# A list of records that the skill catalog holds, too: each record stays the
 	# same object (spell_group_conversion compares them).
-	["hud/job_skills", true, "original_skills/catalog/records"],
+	["hud/job_skills", true],
 ]
 ## Containers still to visit, and the texts in use.
 static var _stack: Array = []
@@ -187,7 +187,7 @@ static func _start(world: Object) -> void:
 	for row: Array in TABLES:
 		var table: Variant = _table(world, row[0])
 		if not (table is Dictionary or table is Array) or table.is_empty(): continue
-		var done_early: bool = _done.get(row[2] if row.size() > 2 else row[0]) == _world
+		var done_early: bool = _done.get(row[0]) == _world
 		if row[1]: _rows.append([table, _places(table), true, not done_early])
 		elif not done_early: _stack.append(table)
 

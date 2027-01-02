@@ -1438,7 +1438,6 @@ func _load_data() -> void:
 		original_skills.configure(self)
 		# The texts a big table repeats are gone before the next one is read.
 		KEPT_TABLES.share_now(self, "original_skills/catalog/source523/profiles")
-		KEPT_TABLES.share_now(self, "original_skills/catalog/records")
 	spell_group_conversion.configure(self)
 	BOOT_LOG.end("world_original_skills", skills_started)
 	# The catalog's records are final after configure(): later reads resolve()
