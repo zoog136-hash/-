@@ -2,7 +2,7 @@ extends RefCounted
 ## Additional weapon-invoke debuffs. Source numbers stay typed and contextual.
 ## Hit checks, control mapping, boss scaling and cross-buff stacking are host policy.
 ## Caller validates the invoke roll, attack scope, main target, range and sight.
-const Common = preload("res://scripts/equipment523/common.gd")
+const Common = preload("res://scripts/equipment523/rule_rows.gd")
 const MODE: String = "source_numbers_host_controls_v1"
 const STATUS_FIELDS: Dictionary = {"ArmorClassBonus":"ac","RangeEvasion":"er","MeleeEvasion":"dg","DamageReduction":"reduction","MagicResist":"mr"}
 const RAW_FIELDS: Dictionary = {"MeleeDamage":"melee_damage","RangeDamage":"ranged_damage","MeleeHit":"melee_accuracy"}

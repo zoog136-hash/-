@@ -7,7 +7,7 @@ const SMELT_RULES = preload("res://scripts/equipment523/native_smelt_rules.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 ## World bridge. Quotes are read-only; transactions persist staged copies first.
-const Common = preload("res://scripts/equipment523/common.gd")
+const Common = preload("res://scripts/equipment523/rule_rows.gd")
 const SmithSmelt = preload("res://scripts/equipment523/smith_smelt.gd")
 const Alchemy = preload("res://scripts/equipment523/alchemy.gd")
 const SetInvoke = preload("res://scripts/equipment523/set_invoke.gd")
@@ -820,7 +820,7 @@ func _source(record: Dictionary) -> int:
 		for key: Variant in raw:
 			if not original.has(key) or original[key] != raw[key]: return 0
 		return original_id
-	var binding: Variant = store.pack.get("bindings",{}).get(host_id,{})
+	var binding: Variant = Common.binding(store.pack,host_id)
 	if binding is Dictionary and not binding.is_empty() and binding.get("name") == name: return int(binding.get("source_id",0))
 	var id: int = int(record.get("source_item_class_id",0))
 	var item: Dictionary = Common.item(store.pack,id)
@@ -832,7 +832,7 @@ func _source(record: Dictionary) -> int:
 	return id
 
 func _native_identity(record: Dictionary) -> Dictionary:
-	return NativeCatalog.resolve(store.pack,record)
+	return NativeCatalog.resolve(Common.item_view(store.pack,NativeCatalog.whole(record.get("source_item_class_id"))),record)
 
 static func _variant_key(source: int, bless: int) -> String:
 	return str(source)+":"+str(bless)
@@ -842,7 +842,7 @@ func _source_hint(record: Dictionary) -> int:
 	# exact owner validation; this must follow the same namespace precedence.
 	if bool(record.get("source_m_native_item",false)) or NATIVE_FIELDS.full(record).get("source_original_item") is Dictionary:
 		return _positive_integer(record.get("source_item_class_id",0))
-	var binding: Dictionary = store.pack.get("bindings",{}).get(str(record.get("sourceId","")),{})
+	var binding: Dictionary = Common.binding(store.pack,str(record.get("sourceId","")))
 	if binding.get("name") == record.get("name"): return int(binding.get("source_id",0))
 	return _positive_integer(record.get("source_item_class_id",0))
 
@@ -1101,7 +1101,7 @@ func _expiry_error(info: Dictionary, check_pack_schedule: bool=true) -> String:
 	for key: String in ["expires_unix","expiry_unix"]:
 		if info.has(key) and int(info[key]) > 0 and int(info[key]) <= _now(): return "이미 만료된 재료입니다."
 	if not check_pack_schedule:return ""
-	for row: Dictionary in Common.rows(store.pack,"ItemBonus"):
+	for row: Dictionary in Common.matching(store.pack,"ItemBonus",{"ItemClassID":int(info.source_id)}):
 		if int(row.get("ItemClassID",0)) != int(info.source_id): continue
 		var value: Dictionary = Common.bonus(store.pack,int(row.get("BonusID",0)))
 		if value.get("name") != "DeleteTime": continue

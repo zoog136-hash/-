@@ -31,6 +31,8 @@ var world: Node
 class Steps extends Node:
 	var ended: Dictionary = {}
 	var last: int = 0
+	## Steps of the load that held the whole dungeon model (64 MB).
+	var model_held: Dictionary = {}
 	func _init() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 		add_to_group("twilight_loading")
@@ -39,6 +41,8 @@ class Steps extends Node:
 		var step: String = str(BOOT_LOG._step_name).trim_prefix("world_")
 		if last > 0 and not step.is_empty(): ended[step] = maxi(int(ended.get(step, 0)), (now - last) / 1000)
 		last = now
+		var at: Node = get_tree().current_scene
+		if step.begins_with("load_game") and at != null and at.get("source_dungeons") != null and not at.source_dungeons._data.is_empty(): model_held[step] = true
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -167,7 +171,12 @@ func entered(id: String) -> void:
 	check(missing.is_empty(), "each stage of the load ends a frame of its own: %s missing" % str(missing))
 	evidence["frames_ms"] = recorder.ended.duplicate()
 	for step: String in recorder.ended.keys(): if not step.begins_with("load_game"): evidence.frames_ms.erase(step)
+	check(recorder.model_held.is_empty(), "the dungeon model does not stand in memory through the load: %s" % str(recorder.model_held.keys()))
 	recorder.queue_free()
+	if PRESENCE.definitions():
+		var special: int = world.source_dungeon_entries("special").size()
+		check(special > 0 and world.source_dungeons._data.is_empty(), "the dungeon page lists its entries without the model")
+		check(not world.source_dungeons.data.is_empty() and world.source_dungeon_entries("special").size() == special, "the model is read again when asked for")
 	check(world.gold == 7654321 and world.level == 80, "the character is loaded")
 	var split: Dictionary = digest()
 	var differing: Array = plain.keys().filter(func(key: String) -> bool: return split.get(key) != plain[key])

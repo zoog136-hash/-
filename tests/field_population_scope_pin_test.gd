@@ -53,6 +53,35 @@ func synthetic() -> void:
 	check(population._take_source_records(other_generation).is_empty(), "a new definition generation never reuses the kept 아덴 records")
 	population.free()
 	empty_rosters()
+	put_away()
+
+static func _source(kind: String, level: float = 1.0) -> Dictionary:
+	return {"name": kind, "lv": level, "source_m_current523_final": true, "source_m_catalog_key": kind, "source_m_runtime_host_map": "m", "source_m_allow_contextual": false, "rows": [{"ID": 7.0, "on": true}, 3]}
+
+## Kinds nobody asked for are put away as bytes and come back equal.
+func put_away() -> void:
+	var population: Node = POP.new()
+	var old_pack: Dictionary = _source("old").merged({"source_m_asset_manifest_path": "res://x"}, true)
+	population.records = {"host": {"name": "host"}, "met": _source("met"), "far": _source("far", 2.0), "old": old_pack}
+	var met: Dictionary = population.record_of("met")
+	population._fold_queue = ["met", "far"]
+	while not population._fold_queue.is_empty(): population._fold_step()
+	check(population.records.keys() == ["host", "met", "old"] and population._folded.keys() == ["far"] and is_same(population.record_of("met"), met), "a kind in use stays the same object, the other is put away")
+	var far: Dictionary = population.record_of("far")
+	check(var_to_bytes(far) == var_to_bytes(_source("far", 2.0)) and is_same(population.record_of("far"), far) and population.has_record("far") and population.record_kinds() == ["host", "met", "old", "far"], "it comes back with the same keys, order and number types")
+	check(population.record_of("none").is_empty() and not population.has_record("none") and not POP._foldable(old_pack, "old"), "an unknown kind has no record, the old pack's is never put away")
+	for index: int in POP.USED_KINDS:
+		population.records["k%d" % index] = _source("k%d" % index)
+		population.record_of("k%d" % index)
+	check(not population.records.has("far") and population._used.size() == POP.USED_KINDS and population._fold_queue == ["met"], "past the limit the longest unused kind closes: " + str(population._fold_queue))
+	# A Land left before its kinds were put away: the rest follows, and the return gets the bytes.
+	population._folded = {}
+	population._fold_queue.clear()
+	population._keep_source_records(scope(4), {"a": _source("a"), "host": {"name": "host"}})
+	population._folded = {}
+	for turn: int in 10: population._fold_step()
+	check(population._take_source_records(scope(4)).is_empty() and population._reused_folded.keys() == ["a"] and population._reused_folded["a"].slice(3) == ["m", false], "a kept Land's open records are put away, too")
+	population.free()
 
 ## A stand-in roster lookup: per key, a queue of results.
 class Lookups extends RefCounted:
@@ -129,9 +158,20 @@ func with_pack() -> void:
 	if not check(world.current523_aden_source_active() and int(world.orim_current_land().get("land_id", -1)) == 4, "starts on the original 아덴 field"):
 		world.queue_free(); return
 	var aden: Dictionary = world.orim_current_land()
-	var first_keys: Array = world.field_population.records.keys()
+	var first_keys: Array = world.field_population.record_kinds()
 	first_keys.sort()
 	var first_slots: int = world.field_population.slots.size()
+	var population: Node = world.field_population
+	for frame: int in 3000:
+		if population._fold_queue.is_empty(): break
+		await process_frame
+	evidence["open_and_put_away"] = [population.records.size(), population._folded.size()]
+	check(population._fold_queue.is_empty() and population._folded.size() > 1000, "아덴's far kinds are put away in play: %s" % str(evidence.open_and_put_away))
+	var unequal: Array = []
+	for index: int in range(0, population._folded.size(), 9):
+		var kind: String = population._folded.keys()[index]
+		if var_to_bytes(ROSTER.for_spawn_lookup(kind, str(population.field.data.map_id), bool(population._folded[kind][4])).record) != var_to_bytes(population.record_of(kind)): unequal.append(kind)
+	check(unequal.is_empty(), "a record put away equals the roster's own: " + str(unequal.slice(0, 3)))
 	var confirmed: Array = []
 	for key: String in world.field_population._source_empty_rosters: confirmed.append(key)
 	evidence["confirmed_empty"] = confirmed
@@ -169,7 +209,7 @@ func with_pack() -> void:
 	evidence["return_roster_calls"] = calls
 	check(back.get("ok", false) and int(world.orim_current_land().get("land_id", -1)) == 4, "returns to 아덴: " + str(back.get("reason", "")))
 	check(calls == 0, "the return to 아덴 after five other Lands builds no roster record: %d lookups" % calls)
-	var keys: Array = world.field_population.records.keys()
+	var keys: Array = world.field_population.record_kinds()
 	keys.sort()
 	check(keys == first_keys and world.field_population.slots.size() == first_slots, "the return populates the same records and slots as the first entry (%d slots)" % first_slots)
 	world.queue_free()

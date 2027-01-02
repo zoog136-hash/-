@@ -378,8 +378,10 @@ static func table_metadata(table: String) -> Dictionary:
 		if not index is Array: return {}
 		for entry: Variant in index:
 			if not entry is Dictionary or not entry.get("path") is String: continue
-			_metadata[entry.path] = entry
-	return _metadata.get("content/"+table+".json",{}).duplicate(true)
+			# As bytes: 1,065 entries of 14 fields were 4 MB of small blocks.
+			_metadata[entry.path] = var_to_bytes(entry)
+	var stored: Variant = _metadata.get("content/"+table+".json")
+	return bytes_to_var(stored) if stored != null else {}
 
 # Parsed original tables are kept column-packed. A JSON row dictionary costs
 # about 1.2 KB in Godot (Bonus alone, 217,916 rows, was ~255 MB), and the game

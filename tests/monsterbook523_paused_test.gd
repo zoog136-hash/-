@@ -36,7 +36,8 @@ func run() -> void:
 	# opened field instead, mapped to the same fixture book.
 	var record: Dictionary = {"name":"monsterbook-pause-check","source_m_npc_id":6681,"hp":1,"xp":10,"gold":0,"drop":[],"lv":1}
 	if world.current523_aden_source_active():
-		for candidate: Dictionary in world.field_population.records.values():
+		for kind: String in world.field_population.record_kinds():
+			var candidate: Dictionary = world.field_population.record_of(kind)
 			if int(candidate.get("source_m_npc_id", 0)) > 0 and int(candidate.get("xp", candidate.get("exp", 0))) >= 0:
 				record = candidate.duplicate(true)
 				record["hp"] = 1

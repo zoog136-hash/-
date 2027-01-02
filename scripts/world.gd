@@ -948,6 +948,9 @@ func _ready() -> void:
 	dungeon_play.configure(self,source_dungeons)
 	dungeon_play.install_items()
 	dungeon_play.changed.connect(_refresh_source_dungeon_panel)
+	# The items above were all that start-up needs of the 64 MB dungeon model:
+	# it stood in memory through the rest of the loading, where the peak is.
+	_release_idle_dungeon_model()
 	var orim_hud: PanelContainer = preload("res://scripts/orim523/orim523_hud.gd").new()
 	hud.add_child(orim_hud)
 	orim_hud.configure(self)

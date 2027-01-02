@@ -951,12 +951,12 @@ func choose_template() -> bool:
 	if not template.is_empty():return true
 	for child: Node in world.monsters_root.get_children():
 		if child is TwilightMonster and not child.dead:
-			var records: Dictionary=world.field_population.records
-			if records.has(child.monster_name):template=records[child.monster_name].duplicate(true);return true
+			if world.field_population.has_record(child.monster_name):template=world.field_population.record_of(child.monster_name).duplicate(true);return true
 	# An original Orim Land has no resident monsters: borrow the first known
 	# field record's visual (visual only; stats come from the Orim NpcClass).
-	for record: Variant in world.field_population.records.values():
-		if record is Dictionary and record.has("name"):template=record.duplicate(true);return true
+	for kind: String in world.field_population.record_kinds():
+		var record: Dictionary=world.field_population.record_of(kind)
+		if record.has("name"):template=record.duplicate(true);return true
 	for record: Dictionary in world.monster_db:
 		if not bool(record.get("catalog_only",false)) and record.has("name"):template=record.duplicate(true);return true
 	return false

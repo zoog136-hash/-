@@ -2,7 +2,7 @@ extends SceneTree
 ## Actual Main/Monster consumers with explicit source-identity ownership fixtures.
 ## Requires the verified base pack and effects supplement. No acquisition/art claim.
 const QA = preload("res://tests/qa_class_selection.gd")
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const Invoke = preload("res://scripts/equipment523/set_invoke.gd")
 const Debuff = preload("res://scripts/equipment523/invoke_debuff.gd")
 const Store = preload("res://scripts/equipment523/pack_store.gd")

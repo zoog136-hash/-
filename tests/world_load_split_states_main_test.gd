@@ -187,6 +187,11 @@ func boss_record(save: Variant) -> Dictionary:
 	var bosses: Variant = (save as Dictionary).get("original_monster_world", {}).get("bosses", {})
 	return bosses.get(PRISON_BOSS, {}) if bosses is Dictionary else {}
 
+func prison_boss(population: Node) -> Node:
+	for slot: Dictionary in population.slots:
+		if str(slot.region.get("mode", "")) == "boss" and is_instance_valid(slot.monster) and population.boss_director.key(str(population.field.data.map_id), slot.region) == PRISON_BOSS: return slot.monster
+	return null
+
 ## Waits until the dungeon's boss stands on the map, then holds the population
 ## and the boss still so that it is saved as it appeared. False after
 ## BOSS_WAIT_MSEC without it.
@@ -195,12 +200,20 @@ func boss_appears(label: String) -> bool:
 	var started: int = Time.get_ticks_msec()
 	var waited: int = 0
 	var boss: Node = null
+	# Physics steps come before the next look at the slots. A boss that appeared
+	# on the screen sees the player and walks in them (x 5952.0 was saved as
+	# 5953.17), so it is held at the end of the frame that added it.
+	var hold: Callable = func(_node: Node) -> void:
+		(func() -> void:
+			var added: Node = prison_boss(population)
+			if added != null: added.set_physics_process(false)).call_deferred()
+	node_added.connect(hold)
 	while boss == null and Time.get_ticks_msec() - started < BOSS_WAIT_MSEC:
-		for slot: Dictionary in population.slots:
-			if str(slot.region.get("mode", "")) == "boss" and is_instance_valid(slot.monster) and population.boss_director.key(str(population.field.data.map_id), slot.region) == PRISON_BOSS: boss = slot.monster
+		boss = prison_boss(population)
 		if boss == null:
 			await process_frame
 			waited += 1
+	node_added.disconnect(hold)
 	if not check(boss != null, "dungeon %s: the boss appears within %d s of the load" % [label, BOSS_WAIT_MSEC / 1000]): return false
 	population.set_process(false)
 	boss.set_physics_process(false)

@@ -786,6 +786,9 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	set_npc_names_visible(world.get("npc_names_visible") != false)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
 	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
+	# Entering a character: the spawn contexts are built, and the bodies read
+	# next would stand on top of the tables they were built from.
+	if world.get("_boot_loading_finished") == false: PORTAL_DEF.release_caches()
 	_source_population.configure(world,field)
 	spawn_summary.merge(_source_population.source_metrics(),true)
 	mark = FRAME_HITCH.detail_next("land.population", mark)

@@ -42,6 +42,8 @@ func _init() -> void:
 		for alias: String in record.historical_aliases: index[alias] = record
 	var audit: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/current_mode_audit.json"))
 	for issue: Dictionary in audit.get("official_other_issues", []): mode_audit[str(issue.our_id)] = issue
+	# The records above hold their own copies; only the relations are read later.
+	local_design = {"relations":local_design.get("relations", {})}
 
 func record_for(key: String) -> Dictionary:
 	return index.get(key, {})

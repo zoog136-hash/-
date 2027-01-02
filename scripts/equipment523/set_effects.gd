@@ -1,7 +1,7 @@
 extends RefCounted
 ## Additional set contracts. Every value comes from typed source rows; runtime
 ## clocks are owned by one equipment service, never by an individual copy.
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const CHANNELS: Array[String] = ["fire", "water", "wind", "earth"]
 const FLAGS: Dictionary = {"CanSenseInvisibility":"invisibility", "RevealDoppelPolymorphChange":"doppel", "RevealCamouflage":"camouflage"}
 var current: Dictionary = {}

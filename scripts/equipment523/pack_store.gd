@@ -1,6 +1,12 @@
 extends RefCounted
 
 const Common = preload("res://scripts/equipment523/common.gd")
+const PACKED = preload("res://scripts/equipment523/packed_rules.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const PACKED_BAKE: String = "equipment523_rules"
+const PACKED_CODE: Array[String] = ["res://scripts/equipment523/pack_store.gd", "res://scripts/equipment523/packed_rules.gd", "res://scripts/equipment523/common.gd", "res://scripts/resources/packed_rows.gd"]
+## Off: the game pack's rules stay plain Dictionaries and no bake is used.
+static var packed_enabled: bool = true
 const ROOT: String = "user://equipment523"
 const POINTER: String = ROOT + "/active.json"
 ## The game pack's equipment523 section (built at pack time from the original
@@ -65,7 +71,11 @@ func load_verified(path: String, digest: String) -> Dictionary:
 	hash_context.start(HashingContext.HASH_SHA256)
 	hash_context.update(bytes)
 	if hash_context.finish().hex_encode() != digest: return _error("규칙 팩 SHA256이 일치하지 않습니다.")
-	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	# 10 MB of bytes and 40 MB of text are not kept beside the parsed rows.
+	var text: String = bytes.get_string_from_utf8()
+	bytes = PackedByteArray()
+	var value: Variant = JSON.parse_string(text)
+	text = ""
 	if not value is Dictionary: return _error("규칙 팩 JSON이 손상되었습니다.")
 	var validation: Dictionary = validate(value)
 	if not bool(validation.get("ok",false)): return _error(str(validation.get("error","규칙 팩 오류")))
@@ -189,8 +199,12 @@ static func merge_effects(base: Dictionary, base_sha: String, extension: Diction
 	if extension.get("schema") != EFFECT_SCHEMA or extension.get("source_sha256") != Common.SOURCE_SHA or extension.get("base_sha256") != base_sha:
 		return {"ok":false,"error":"효과 보완의 원본·기존 팩 SHA256이 일치하지 않습니다."}
 	if not extension.get("tables") is Dictionary or not extension.get("bonuses") is Dictionary or not extension.get("audit") is Dictionary: return {"ok":false,"error":"효과 보완 필수 정보가 없습니다."}
-	var merged: Dictionary = base.duplicate(true)
+	# Rows are never written, so only the lists that grow are copied: `base`
+	# stays as it was, also when the extension is refused half way.
+	var merged: Dictionary = base.duplicate()
 	merged.erase("_indexes")
+	merged.tables = base.tables.duplicate()
+	merged.bonuses = base.bonuses.duplicate()
 	for table: Variant in extension.tables:
 		if table not in EFFECT_TABLES or not extension.tables[table] is Array: return {"ok":false,"error":"효과 보완 표 범위를 확인하세요: "+str(table)}
 		var existing: Dictionary = {}
@@ -205,6 +219,7 @@ static func merge_effects(base: Dictionary, base_sha: String, extension: Diction
 				if not _same_source(existing[key],value): return {"ok":false,"error":"기존 원본 행을 덮어쓰는 효과 보완은 거부합니다."}
 			else:
 				if not merged.tables.has(table): merged.tables[table] = []
+				elif is_same(merged.tables[table], base.tables.get(table)): merged.tables[table] = base.tables[table].duplicate()
 				merged.tables[table].append(value.duplicate(true))
 	for key: Variant in extension.bonuses:
 		var value: Variant = extension.bonuses[key]
@@ -255,10 +270,41 @@ func _error(message: String) -> Dictionary:
 
 
 ## Rules and effects installed by the game pack (no pointer, nothing copied).
-func load_game_pack(folder: String) -> Dictionary:
-	var loaded: Dictionary = load_verified(folder.path_join("rules.json"), GAME_PACK_RULES_SHA256)
-	if not loaded.get("ok", false): return loaded
+func load_game_pack(folder: String, rules_sha: String = GAME_PACK_RULES_SHA256, effects_digest: String = GAME_PACK_EFFECTS_SHA256) -> Dictionary:
+	var rules: String = folder.path_join("rules.json")
 	var effects: String = folder.path_join("effects.json")
+	if packed_enabled and _load_packed(rules, rules_sha, effects, effects_digest): return {"ok":true,"sha256":sha256,"effects_sha256":effects_sha256}
+	var loaded: Dictionary = load_verified(rules, rules_sha)
+	if not loaded.get("ok", false): return loaded
 	if not FileAccess.file_exists(effects): return loaded
-	var merged: Dictionary = load_effects_verified(effects, GAME_PACK_EFFECTS_SHA256)
-	return merged if merged.get("ok", false) else loaded
+	var merged: Dictionary = load_effects_verified(effects, effects_digest)
+	if not merged.get("ok", false): return loaded
+	if packed_enabled: _keep_packed()
+	return merged
+
+## The bake of exactly these two files, whose bytes are still proven at every
+## start. False (and nothing changed) when anything is missing or different:
+## the full load then reads the files and reports their errors.
+func _load_packed(rules: String, rules_sha: String, effects: String, effects_digest: String) -> bool:
+	var key: String = _packed_key(rules_sha, effects_digest)
+	if not BAKE.present(PACKED_BAKE, key) or FileAccess.get_sha256(rules) != rules_sha or FileAccess.get_sha256(effects) != effects_digest: return false
+	var kept: Dictionary = PACKED.pack_of(BAKE.read(PACKED_BAKE, key))
+	if kept.get("schema") != Common.SCHEMA or kept.get("source_sha256") != Common.SOURCE_SHA: return false
+	pack = kept
+	_base = {}
+	_base_file = rules
+	sha256 = rules_sha
+	effects_sha256 = effects_digest
+	status = "523 규칙 · 효과 보완 설치됨 · " + sha256.left(12) + " / " + effects_sha256.left(12)
+	return true
+
+## The first start also goes on with the packed rows.
+func _keep_packed() -> void:
+	var data: Dictionary = PACKED.data_of(pack)
+	var kept: Dictionary = PACKED.pack_of(data)
+	if kept.is_empty(): return
+	pack = kept
+	BAKE.write(PACKED_BAKE, _packed_key(sha256, effects_sha256), data)
+
+static func _packed_key(rules_sha: String, effects_digest: String) -> String:
+	return BAKE.key([PACKED_BAKE, rules_sha, effects_digest, BAKE.code_key(PACKED_CODE), BAKE.engine_key()])

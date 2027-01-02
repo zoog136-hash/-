@@ -18,9 +18,99 @@ const SPAWN_POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 var world: Node
 var field: PlayableField
 var slots: Array[Dictionary] = []
+## The open records by kind. A source field names up to 1,400 kinds and meets a
+## few dozen, so the others are put away as bytes after the entry (_fold_step):
+## read one with record_of().
 var records: Dictionary = {}
+## Kind -> [group, start, end, host map, allow_contextual] of its source record;
+## a group is [unpacked size, zstd bytes] of FOLD_GROUP records, which repeat
+## most of each other. Kept when the record is opened again; it never changes.
+var _folded: Dictionary = {}
+## Source kinds still to put away, and the kinds asked for, oldest first. The
+## last USED_KINDS of those stay open, so a slot's next life finds its own record.
+var _fold_queue: Array = []
+var _used: Dictionary = {}
+const USED_KINDS: int = 256
+const FOLD_BUDGET_USEC: int = 300
+const FOLD_GROUP: int = 4
+
+func record_of(kind: String) -> Dictionary:
+	var open: Variant = records.get(kind)
+	if not open is Dictionary:
+		if not _folded.has(kind): return {}
+		var held: Array = _folded[kind]
+		var group: Array = held[0]
+		open = bytes_to_var((group[1] as PackedByteArray).decompress(group[0], FileAccess.COMPRESSION_ZSTD).slice(held[1], held[2]))
+		records[kind] = open
+	_used.erase(kind)
+	_used[kind] = true
+	if _used.size() > USED_KINDS:
+		var oldest: String = _used.keys()[0]
+		_used.erase(oldest)
+		if _folded.has(oldest): records.erase(oldest)
+		elif _foldable(records.get(oldest), oldest): _fold_queue.append(oldest)
+	return open
+
+func has_record(kind: String) -> bool:
+	return records.has(kind) or _folded.has(kind)
+
+## Every kind this field knows, open or put away.
+func record_kinds() -> Array:
+	return records.keys() + _folded.keys().filter(func(kind: String) -> bool: return not records.has(kind))
+
+static func _source_record(record: Variant, kind: String) -> bool:
+	return record is Dictionary and record.get("source_m_current523_final") == true and record.get("source_m_catalog_key") == kind
+
+## The old actor pack's records stay open: current523_source_population refuses them.
+static func _foldable(record: Variant, kind: String) -> bool:
+	return _source_record(record, kind) and str(record.get("source_m_asset_manifest_path", "")).is_empty()
+
+## Puts the records of `kinds` into `into` as one group.
+static func _fold(rows: Dictionary, kinds: Array, into: Dictionary) -> void:
+	if kinds.is_empty(): return
+	var bytes := PackedByteArray()
+	var group: Array = [0, null]
+	for kind: String in kinds:
+		var record: Dictionary = rows[kind]
+		var start: int = bytes.size()
+		bytes.append_array(var_to_bytes(record))
+		into[kind] = [group, start, bytes.size(), record.get("source_m_runtime_host_map"), record.get("source_m_allow_contextual")]
+	group[0] = bytes.size()
+	# slice: compress() leaves the room of the unpacked size behind.
+	group[1] = bytes.compress(FileAccess.COMPRESSION_ZSTD).slice(0)
+
+## Puts away the kinds nothing has asked for, a group per frame; then what the
+## Lands left before still hold open.
+func _fold_step(budget_usec: int = FOLD_BUDGET_USEC) -> void:
+	var started: int = Time.get_ticks_usec()
+	while not _fold_queue.is_empty():
+		var kinds: Array = []
+		while not _fold_queue.is_empty() and kinds.size() < FOLD_GROUP:
+			var kind: String = _fold_queue.pop_back()
+			if _used.has(kind) or not records.has(kind): continue
+			if _folded.has(kind): records.erase(kind)
+			elif not kind in kinds: kinds.append(kind)
+		_fold(records, kinds, _folded)
+		for kind: String in kinds: records.erase(kind)
+		if Time.get_ticks_usec() - started >= budget_usec: return
+	for entry: Array in _source_records_by_scope:
+		var left: Dictionary = entry[1]
+		while not left.is_empty():
+			var closing: Dictionary = {}
+			while not left.is_empty() and closing.size() < FOLD_GROUP:
+				var kind: String = _any_key(left)
+				if _foldable(left[kind], kind) and not entry[3].has(kind): closing[kind] = left[kind]
+				left.erase(kind)
+			_fold(closing, closing.keys(), entry[3])
+			if Time.get_ticks_usec() - started >= budget_usec: return
+
+static func _any_key(rows: Dictionary) -> String:
+	for key: Variant in rows: return str(key)
+	return ""
+
 var _previous_source_record_scope: Dictionary = {}
-## Records of the last few source scopes ([scope, records], newest last). A
+## Records of the last few source scopes ([scope, open records, confirmed
+## empties, records put away], newest last). A
 ## land change used to rebuild every region's roster record of the map it
 ## left as soon as the player came back (land 4: 1,355 regions, ~0.3 s on a
 ## desktop and ~1.6 s on the phone per arrival). Each kept record is still
@@ -45,6 +135,7 @@ var _source_records_by_scope: Array = []
 var _source_empty_rosters: Dictionary = {}
 ## The confirmed empties kept with the scope this population reuses.
 var _reused_empty_rosters: Dictionary = {}
+var _reused_folded: Dictionary = {}
 ## Roster lookup (tests replace it); base508_source_roster.for_spawn_lookup.
 var _roster_lookup: Callable = SOURCE_M_ROSTER.for_spawn_lookup
 var boss_director: TwilightBossDirector = DIRECTOR.new()
@@ -156,7 +247,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_build_clock_usec = -1
 	set_process(field != null)
 	if field == null:
-		if controller != previous_world: _previous_source_record_scope.clear(); _source_records_by_scope.clear(); _source_empty_rosters.clear(); _reused_empty_rosters.clear()
+		if controller != previous_world: _previous_source_record_scope.clear(); _source_records_by_scope.clear(); _source_empty_rosters.clear(); _reused_empty_rosters.clear(); _folded = {}; _reused_folded = {}; _fold_queue.clear(); _used.clear()
 		return
 	var scope: Dictionary = _source_record_scope_for(field)
 	var previous_records: Dictionary = {}
@@ -164,12 +255,18 @@ func configure(controller: Node, value: PlayableField) -> void:
 	if controller != previous_world:
 		_source_records_by_scope.clear()
 		records.clear()
+		_folded = {}
 	else:
-		if not _previous_source_record_scope.is_empty() and not records.is_empty():
+		if not _previous_source_record_scope.is_empty() and not (records.is_empty() and _folded.is_empty()):
 			_keep_source_records(_previous_source_record_scope,records)
 		_reused_empty_rosters = {}
 		if not scope.is_empty(): previous_records = _take_source_records(scope)
 		records = {}
+		_folded = {}
+	var previous_folded: Dictionary = _reused_folded
+	_reused_folded = {}
+	_fold_queue.clear()
+	_used.clear()
 	_source_empty_rosters = {}
 	_previous_source_record_scope = scope
 	var reviewed:Dictionary={}
@@ -183,12 +280,21 @@ func configure(controller: Node, value: PlayableField) -> void:
 		if region.has("source_m_key"):
 			var source_key: String = str(region.source_m_key)
 			var allow_contextual: bool = bool(region.get("source_m_allow_contextual", false))
-			var native_record: Dictionary = previous_records.get(source_key, {})
-			if native_record.get("source_m_current523_final") != true or native_record.get("source_m_catalog_key") != source_key \
-				or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
-				native_record = _roster_for(source_key, next_map, allow_contextual)
-			if native_record.is_empty() or region.monster_types != [source_key]: continue
-			records[source_key] = native_record
+			if _folded.has(source_key) and region.monster_types == [source_key] and _folded[source_key][4] == allow_contextual:
+				pass # a kind put away on an earlier visit, or named by two regions
+			elif previous_folded.has(source_key) and previous_folded[source_key][3] == next_map and previous_folded[source_key][4] == allow_contextual:
+				if region.monster_types != [source_key]: continue
+				_folded[source_key] = previous_folded[source_key]
+				records.erase(source_key)
+			else:
+				var native_record: Dictionary = previous_records.get(source_key, {})
+				if not _source_record(native_record, source_key) \
+					or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
+					native_record = _roster_for(source_key, next_map, allow_contextual)
+				if native_record.is_empty() or region.monster_types != [source_key]: continue
+				records[source_key] = native_record
+				_folded.erase(source_key)
+				if _foldable(native_record, source_key): _fold_queue.append(source_key)
 		if region.has("source_game_id"):
 			var source:Dictionary=reviewed.get(str(region.source_game_id),{})
 			if source.is_empty() or str(source.get("source_npc_id",""))!=str(region.source_npc_id) or region.monster_types!=[str(source.name)]:continue
@@ -237,7 +343,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 ## existing records throughout. Slots, boss state and pre-admission rebuild.
 func _keep_source_records(scope: Dictionary, kept: Dictionary) -> void:
 	_take_source_records(scope)
-	_source_records_by_scope.append([scope,kept,_source_empty_rosters])
+	_source_records_by_scope.append([scope,kept,_source_empty_rosters,_folded])
 	var unpinned: int = _source_records_by_scope.filter(func(entry: Array) -> bool: return not _pinned_scope(entry[0])).size()
 	var index: int = 0
 	while unpinned > SOURCE_RECORD_SCOPES and index < _source_records_by_scope.size():
@@ -254,10 +360,12 @@ static func _pinned_scope(scope: Dictionary) -> bool:
 ## Also sets _reused_empty_rosters to that scope's confirmed empties.
 func _take_source_records(scope: Dictionary) -> Dictionary:
 	_reused_empty_rosters = {}
+	_reused_folded = {}
 	for index: int in range(_source_records_by_scope.size()):
 		if _source_records_by_scope[index][0] == scope:
 			var found: Dictionary = _source_records_by_scope[index][1]
 			if _source_records_by_scope[index].size() > 2: _reused_empty_rosters = _source_records_by_scope[index][2]
+			if _source_records_by_scope[index].size() > 3: _reused_folded = _source_records_by_scope[index][3]
 			_source_records_by_scope.remove_at(index)
 			return found
 	return {}
@@ -623,7 +731,7 @@ func _idle_ground_unit() -> void:
 ## projection path (records -> patch523 admission -> source port ->
 ## bindings), or {} with the reason counted in `stats`.
 func _kind_npc_record(name: String, map_id: String, host_map: String, stats: Dictionary) -> Dictionary:
-	var base: Dictionary = records.get(name, {})
+	var base: Dictionary = record_of(name)
 	if base.is_empty(): stats.no_record += 1; return {}
 	var resolved: Dictionary = _patch523_resolved_admission(base)
 	if not resolved.get("ok", false): stats.refused += 1; return {}
@@ -720,7 +828,7 @@ static var _boss_kind_cache: Dictionary = {}
 
 func _boss_kind_record(name: String, map_id: String, host_map: String, stats: Dictionary) -> Dictionary:
 	var key: String = var_to_str([map_id, host_map, name])
-	var base_hash: int = (records.get(name, {}) as Dictionary).hash()
+	var base_hash: int = record_of(name).hash()
 	var cached: Variant = _boss_kind_cache.get(key)
 	if cached is Dictionary and int(cached.base) == base_hash: return cached.bound
 	var bound: Dictionary = _kind_npc_record(name, map_id, host_map, stats)
@@ -1015,9 +1123,9 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	var record: Dictionary = _kept_admission(slot, name_value)
 	if record.is_empty():
 		# The boss hold check above resolved this kind for this very spawn.
-		var held: Dictionary = _hold_admitted if boss and _hold_admitted.get("name") == name_value and is_same(_hold_admitted.get("base"), records.get(name_value)) else {}
+		var held: Dictionary = _hold_admitted if boss and _hold_admitted.get("name") == name_value and is_same(_hold_admitted.get("base"), record_of(name_value)) else {}
 		_hold_admitted = {}
-		var resolved: Dictionary = held.resolved if not held.is_empty() else _patch523_resolved_admission(records.get(name_value,{}))
+		var resolved: Dictionary = held.resolved if not held.is_empty() else _patch523_resolved_admission(record_of(name_value))
 		if not resolved.ok:
 			if boss:
 				if had_boss: boss_director.states[boss_key] = prior_boss
@@ -1202,10 +1310,10 @@ func _admission_key(name_value: String) -> Array:
 
 func _kept_admission(slot: Dictionary, name_value: String) -> Dictionary:
 	var kept: Dictionary = slot.get("admission_kept", {})
-	return kept.record if not kept.is_empty() and is_same(kept.base, records.get(name_value)) and kept.key == _admission_key(name_value) else {}
+	return kept.record if not kept.is_empty() and is_same(kept.base, record_of(name_value)) and kept.key == _admission_key(name_value) else {}
 
 func _keep_admission(slot: Dictionary, name_value: String, record: Dictionary) -> void:
-	if slot.region.has("hotspot") or str(slot.region.get("mode","normal")) == "boss": slot.admission_kept = {"key": _admission_key(name_value), "base": records.get(name_value), "record": record}
+	if slot.region.has("hotspot") or str(slot.region.get("mode","normal")) == "boss": slot.admission_kept = {"key": _admission_key(name_value), "base": record_of(name_value), "record": record}
 
 func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
 	var map_id: String = str(field.data.map_id)
@@ -1231,12 +1339,12 @@ func _patch523_boss_hold(region: Dictionary, slot: Dictionary = {}) -> String:
 		# An earlier life of this slot passed with the same definitions, and one
 		# permitted kind is all this check asks for.
 		if not _kept_admission(slot, str(name_value)).is_empty(): return ""
-		var decision: Dictionary = _patch523_resolved_admission(records.get(str(name_value), {}))
+		var decision: Dictionary = _patch523_resolved_admission(record_of(str(name_value)))
 		if not decision.ok: reason = str(decision.reason); continue
 		if not decision.applied: return ""
 		var ported: Dictionary = SOURCE_M_PORT.apply(decision.record, str(field.data.map_id))
 		if SOURCE_M_PORT.native(ported):
-			_hold_admitted = {"name": str(name_value), "base": records.get(str(name_value)), "resolved": decision, "ported": ported}
+			_hold_admitted = {"name": str(name_value), "base": record_of(str(name_value)), "resolved": decision, "ported": ported}
 			return ""
 		reason = "patch523_original_pixels_not_ready"
 	return reason
@@ -1354,11 +1462,12 @@ static func _director_kept(region: Dictionary) -> bool:
 	return str(region.get("mode","normal")) == "boss" or region.has("hidden_monster")
 
 func _form_ready(region: Dictionary, next_key: String) -> bool:
-	if not records.has(next_key):
+	if not has_record(next_key):
 		var record: Dictionary = _roster_for(next_key, str(field.data.map_id), bool(region.get("source_m_allow_contextual", false)))
 		if record.is_empty(): return false
 		records[next_key] = record
-	return bool(_patch523_resolved_admission(records[next_key]).get("ok", false))
+		if _foldable(record, next_key): _fold_queue.append(next_key)
+	return bool(_patch523_resolved_admission(record_of(next_key)).get("ok", false))
 
 ## The kinds a region is about to spawn on a map entry.
 func _entry_kinds(region: Dictionary) -> Array:
@@ -1536,7 +1645,7 @@ func summon_for(owner: CharacterBody2D, requested: int = 2, arrived: Callable = 
 	for i: int in range(mini(clampi(requested,1,4),4-owned)):
 		var p: Vector2 = owner.global_position+Vector2.from_angle(float(i)*PI)*100.
 		if not field.walkable(p) or not field.point_clear(p) or field.is_safe(p): continue
-		var record: Dictionary = (records[str(region.monster_types[i%region.monster_types.size()])] as Dictionary).duplicate(true)
+		var record: Dictionary = record_of(str(region.monster_types[i%region.monster_types.size()])).duplicate(true)
 		record["drop"] = []
 		var monster: TwilightMonster = _place_summon(owner,record,p)
 		if monster!=null: spawned.append(monster)
@@ -1626,6 +1735,7 @@ func _process_step(delta: float) -> void:
 	if field==null: return
 	if _preadmit_in_play or not _boss_prewarm_queue.is_empty(): _entry_work_step()
 	elif idle_prewarm_pending(): _idle_prewarm_step()
+	elif pending_initial_spawns.is_empty(): _fold_step()
 	boss_director.tick(delta)
 	if not _summon_waits.is_empty(): _drain_summon_waits(delta)
 	_fill_remaining = maxf(0.0, _fill_remaining - delta)

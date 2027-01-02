@@ -112,7 +112,8 @@ func with_pack() -> void:
 	var compared: int = 0
 	var mismatched: Array = []
 	var by_tendency: Dictionary = {}
-	for value: Variant in world.field_population.records.values():
+	for kind: String in world.field_population.record_kinds():
+		var value: Variant = world.field_population.record_of(kind)
 		if compared >= 40: break
 		if not value is Dictionary or int(value.get("source_m_npc_id", 0)) <= 0: continue
 		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
