@@ -8947,6 +8947,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	FRAME_HITCH.detail("enhance.roll",started)
 
 func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
+	var phase: int=FRAME_HITCH.now()
 	if not _patch523_item_allowed(): return
 	if dungeon_play.try_enhancement(scroll_name,target_name):return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")):
@@ -9058,6 +9059,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"강화 실패 · %s 소실" % target_name if result=="destroy" else "강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
+	phase=FRAME_HITCH.detail_next("enhance.checks",phase)
 	var staged: Dictionary={}
 	var stack_use: Array=[]
 	var quest_step: Dictionary={}
@@ -9185,6 +9187,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		# debit. Restore the old bag until the atomic writer confirms it.
 		inventory=before.inventory
 		item_instances=before.instances
+	phase=FRAME_HITCH.detail_next("enhance.draw",phase)
 	var valid_quest_debit: bool=quest_step.is_empty() or PATCH523_QUEST_MATERIALS.Consume.matches_payload(self,quest_step,staged)
 	if not powder_problem.is_empty() or not valid_quest_debit or _save_game_durable(true,staged) != OK:
 		inventory = before.inventory
@@ -9200,6 +9203,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		_update_hud("attempt_enhancement_timed")
 		hud.show_message((powder_problem if not powder_problem.is_empty() else "강화 저장 실패")+" · 주문서·장비·난수 상태를 보존했습니다")
 		return
+	phase=FRAME_HITCH.detail_next("enhance.save",phase)
 	if staged.has("quest_state") and not quest_service.import_state(staged.quest_state):
 		quest_service.save_blocked=true
 		hud.show_message("강화 저장 후 퀘스트 장부 복원 필요 · 정상 저장을 다시 불러오세요")
@@ -9238,6 +9242,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		if worn: _update_hud("attempt_enhancement_timed")
 		else: publish_bag_change_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	phase=FRAME_HITCH.detail_next("enhance.publish",phase)
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
@@ -9247,6 +9252,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
 	# The log and the 가루 line must not tell the outcome before the player sees it.
 	for line: String in logs:_tell_enhancement(line)
+	phase=FRAME_HITCH.detail_next("enhance.present",phase)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -9255,6 +9261,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	else:
 		hud.call("open_enhancement", scroll_name, [])
 	_perf_log("강화 목록 갱신", phase_usec)
+	FRAME_HITCH.detail("enhance.list",phase)
 
 ## The committed roll's presentation: the full 강화 결과 screen from the group's
 ## original level on (ENHANCEMENT_SCREEN.shows_screen), below it the enchant
