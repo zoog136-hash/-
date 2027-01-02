@@ -572,6 +572,11 @@ func _schedule_tick() -> void:
 	next_schedule_step_ms = Time.get_ticks_msec()+300
 	schedule_machine.advance(schedule_settings())
 
+## The next step of the running schedule revives the dead player.
+func schedule_will_revive() -> bool:
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	return schedule.get("enabled",false) and schedule.get("phase","idle") == "dead" and not schedule_machine.paused
+
 func schedule_definitions() -> Dictionary:
 	if schedule_definitions_override is Dictionary: return schedule_definitions_override
 	if _schedule_definitions.is_empty():

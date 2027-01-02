@@ -95,6 +95,14 @@ func trim_texture_cache(target_bytes: int) -> void:
 	_texture_cache.trim_to(target_bytes)
 	_texture_cache.prune()
 
+## Lets go of the texture of `reference` (as texture(reference, true) keeps it);
+## one that is on the screen stays there and is found again.
+func release_texture(reference: Dictionary) -> void:
+	_texture_cache.release(_cocos_key(reference))
+
+static func _cocos_key(reference: Dictionary) -> String:
+	return str(reference.get("plistFile",""))+":"+str(reference.path)+":true"
+
 ## Screen/owner close: returns this instance's page leases so the pages become
 ## idle (evictable) unless another open screen still leases them. Textures
 ## already handed out stay valid; pages are re-acquired on the next decode.
@@ -638,15 +646,46 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 			original=decoded.image
 			FRAME_COOK.submit(cook[0],original,premultiplied,cook[1])
 	if original==null: return null
+	return _keep_texture(key,shared_key,original,cocos_pixels and premultiplied)
+
+func _keep_texture(key: String, shared_key: String, original: Image, premultiplied: bool) -> Texture2D:
 	# Each new UI frame texture is its own GPU upload: its time and count go
 	# to the phone record (menus open slowly on 523.691; upload cost unknown).
 	var upload_started: int=FRAME_HITCH.now()
 	var result:=ImageTexture.create_from_image(original)
 	FRAME_HITCH.detail("ui.texture_new",upload_started)
-	result.set_meta("cocos_premultiplied",cocos_pixels and premultiplied)
+	result.set_meta("cocos_premultiplied",premultiplied)
 	_texture_cache.remember(key,result,original.get_data_size())
 	if not shared_key.is_empty():PAGE_CACHE.register_frame(shared_key,result)
 	return result
+
+## Worker: the pictures texture(reference, true) cuts from `page`, one per
+## cut_spec(), null where it would refuse.
+static func cut_frames(page: Image, specs: Array) -> Array:
+	var cuts: Array=[]
+	var pma: bool=bool(page.get_meta("cocos_png_pma",false))
+	for spec: Dictionary in specs:
+		if spec.has("whole_page"):cuts.append(cocos_premultiply(page) if pma else page)
+		else:cuts.append(PIXELS.decode(page,spec,pma).get("image"))
+	return cuts
+
+## The atlas frame of `reference` for cut_frames(); {} when there is none.
+func cut_spec(reference: Dictionary) -> Dictionary:
+	var plist: String=str(reference.get("plistFile",""))
+	return {"whole_page":true} if plist.is_empty() else FRAME_ROWS.row(manifest.get("atlases",{}).get(_member(plist),{}),str(reference.get("path","")))
+
+## Takes one cut_frames() picture as texture(reference, true) would have made it.
+func adopt_cut(reference: Dictionary, original: Image, page_premultiplies: bool) -> Texture2D:
+	var plist: String=str(reference.get("plistFile",""))
+	var path: String=str(reference.path)
+	var key: String=_cocos_key(reference)
+	var cached: Texture2D=_texture_cache.lookup(key)
+	if cached!=null:return cached
+	if not plist.is_empty() or page_premultiplies:
+		var page: String=_member(path) if plist.is_empty() else str(manifest.atlases[_member(plist)].get("page",""))
+		var cook: Array=_frame_cook(page,{} if plist.is_empty() else cut_spec(reference),true)
+		FRAME_COOK.submit(cook[0],original,page_premultiplies,cook[1])
+	return _keep_texture(key,PAGE_CACHE.frame_key(manifest_sha256,root,"page" if plist.is_empty() else "atlas",plist,path,true) if PAGE_CACHE.enabled else "",original,page_premultiplies)
 
 ## [identity, original page path] of one cooked frame; ["", ""] without a pin.
 func _frame_cook(member: String, frame: Dictionary, cocos_pixels: bool) -> Array:

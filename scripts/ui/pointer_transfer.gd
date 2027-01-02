@@ -6,6 +6,7 @@ signal capture_finished
 
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const INPUT_SPAN = preload("res://scripts/boot/input_span.gd")
 const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 var hud: Node
 var pointer: int = -2
@@ -177,8 +178,14 @@ func _source_at(point: Vector2) -> Dictionary:
 				return {"from":"skill","id":str(record.get("id",record.name)),"entry":{"kind":"skill","id":str(record.get("id",record.name))},"texture":view.cards.get_item_icon(index)}
 	return {}
 
+## Taps and drags of the bag's and the quick slots (phone span "input.slots").
 func _input(event: InputEvent) -> void:
 	if hud == null: return
+	var started: int = Time.get_ticks_usec()
+	_take(event)
+	INPUT_SPAN.detail("input.slots", started)
+
+func _take(event: InputEvent) -> void:
 	# The original and fallback reward choice must get their own touch while
 	# the bag is still open, without falling through to physical drag or use.
 	if hud.has_method("reward_choice_blocks_pointer") and hud.reward_choice_blocks_pointer():

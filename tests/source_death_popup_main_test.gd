@@ -8,6 +8,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
 const WindowPrewarm=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const MEMORY_PRESSURE=preload("res://scripts/boot/memory_pressure.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const FRESH=preload("res://tests/support/fresh_start.gd")
 ## Time the original map and main UI get to open in the background (the
@@ -19,6 +20,8 @@ const OPEN_MSEC: int=180000
 const MOST_PICTURES: int=120
 const MOST_PAGES: int=10
 const MOST_BYTES: int=8*1024*1024
+## Its script state: a session that has not opened the popup yet.
+var popup_script: GDScript=DeathPopup
 var failures: Array[String]=[]
 var checks: int=0
 var evidence: Dictionary={}
@@ -153,12 +156,18 @@ func run() -> void:
 	var experience_before: int=world.experience
 	service.popup_delay_override=600.0
 	WindowPrewarm.last_run={}
+	# As on the phone: the session's first death, with little memory free.
+	popup_script.set("_opened",false)
+	popup_script.set("_scope_pack",null)
+	MEMORY_PRESSURE.observe(MEMORY_PRESSURE.LOW_KB-1)
 	world._on_player_poison_tick(2)
+	check(popup_script.get("_scope_pack")==null,"the frame of the death does not read and check the popup's pack itself")
 	check(service.blocked() and service.pending.is_empty(),"lethal tick saves the death")
 	check(not controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"nothing pops up at the moment of death")
 	await watch_preparation(controller)
 	# The same saved death shown again, now with the original delay.
 	service.popup_delay_override=-1.0
+	MEMORY_PRESSURE.reset()
 	var pack: RefCounted=DeathPopup.pack()
 	var cache: RefCounted=pack._texture_cache
 	var opening: Dictionary={"before":cache._cost.keys(),"made":null}
@@ -182,6 +191,7 @@ func run() -> void:
 	evidence["made by the opening frame"]=made
 	check(named.size()>50 and opening.made!=null and late.is_empty(),"the frame that opens the popup makes none of the %d pictures of its scenes: %s" % [named.size(),late])
 	check(made.size()<=1,"and no more than the picture of its particle: %s" % [made])
+	check(pack!=null and is_same(pack._fonts,controller._pack._fonts),"the popup writes with the main pack's fonts, not a second copy of the same files")
 	var popup: RefCounted=controller.death_popup()
 	var m: Dictionary=popup.last_result.model
 	var entry: Dictionary=service.state.records[-1]
@@ -239,6 +249,10 @@ func run() -> void:
 		evidence["pvp"]={"exp":entry.exp,"exp_base":entry.get("exp_base",null),"extra":m.extra,"clip":popup.last_result.clip}
 		await tap(button_center(popup,"Btn_Restart_Center"))
 		check(not service.blocked() and not controller.death_popup_is_open(),"PvP popup 재시작 revives")
+	await killer_message_is_prepared(world,controller,danger)
+	await revived_before_the_popup(world,controller,danger)
+	await late_scope_read(world,controller,danger)
+	service.popup_delay_override=0.0
 	# --- C: an unsaved death keeps the TWILIGHT retry overlay.
 	world.player.global_position=danger
 	world.hp=1
@@ -250,7 +264,157 @@ func run() -> void:
 	service.begin_death("저장 재시도")
 	await frames()
 	check(service.pending.is_empty() and controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"retry success replaces the overlay with the popup")
+	# --- D: the popup's files turn out unusable while the worker reads them.
+	controller.close_death_popup()
+	service.popup_delay_override=600.0
+	popup_script.set("_opened",false)
+	popup_script.set("_scope_pack",null)
+	service.show_death()
+	while popup_script.call("reading"):OS.delay_msec(5)
+	popup_script.set("_read",{"scope":{}})
+	await frames(3)
+	check(is_instance_valid(service.death_overlay) and not controller.death_popup_is_open(),"unusable popup files show the overlay without waiting for the delay")
 	await finish(world)
+
+func die(world: Node, danger: Vector2) -> void:
+	world.player.global_position=danger
+	world.hp=1
+	world._on_player_poison_tick(2)
+	check(world.death_recovery.blocked() and world.death_recovery.pending.is_empty(),"a saved death")
+
+func pictures_of(pack: RefCounted, members: Array[String]) -> Dictionary:
+	var refs: Dictionary={}
+	for member: String in members:WindowPrewarm._collect(pack.scene(member),refs)
+	return refs
+
+func held(pack: RefCounted, refs: Dictionary) -> Array:
+	return refs.keys().filter(func(key: String) -> bool:return pack._texture_cache._resident.has(key+":true"))
+
+## The preparation is over: no run starts again for some frames.
+func preparation_ends() -> void:
+	var still: int=0
+	var until: int=Time.get_ticks_msec()+60000
+	while still<4 and Time.get_ticks_msec()<until:
+		still=0 if WindowPrewarm.running() else still+1
+		await process_frame
+
+## An AI user's kill shows his message effect, from the main pack: its pictures
+## too are there before the popup opens.
+func killer_message_is_prepared(world: Node, controller: Variant, danger: Vector2) -> void:
+	var service=world.death_recovery
+	var users: Object=world.ai_users
+	if users.state.state.roster.is_empty():
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=5
+		users.state.create_member(60,rng)
+	var killer: String=str(users.state.state.roster.values()[0].name)
+	var said: Dictionary=users.messages.killer_message(killer)
+	if not check(not said.is_empty(),"an AI user with a message"):return
+	var main: RefCounted=controller._pack
+	var refs: Dictionary=pictures_of(main,[DeathPopup._effect_member(said)] as Array[String])
+	main.trim_texture_cache(0)
+	check(not refs.is_empty() and held(main,refs).is_empty(),"his effect %s is not loaded yet" % DeathPopup._effect_member(said))
+	service.popup_delay_override=600.0
+	service.pvp_killer=killer
+	die(world,danger)
+	service.pvp_killer=""
+	await preparation_ends()
+	var ready: Array=held(main,refs)
+	evidence["killer effect"]=[DeathPopup._effect_member(said),refs.size(),ready.size()]
+	check(ready.size()==refs.size(),"the %d pictures of the killer's effect are ready before the popup opens: %d" % [refs.size(),ready.size()])
+	check(not controller.death_popup_is_open(),"and the popup still waits")
+	service.popup_delay_override=0.0
+	var before: Dictionary=main._texture_cache.metrics()
+	service.show_death()
+	check(controller.death_popup_is_open() and controller.death_popup().last_result.message.effect,"the popup shows the effect")
+	evidence["killer misses"]=int(main._texture_cache.metrics().misses)-int(before.misses)
+	check(service.resurrect().get("ok",false),"revived from the killer's popup")
+
+## The popup never comes: nothing is prepared for it, and what a running
+## preparation had read is given back.
+func revived_before_the_popup(world: Node, controller: Variant, danger: Vector2) -> void:
+	var service=world.death_recovery
+	var maintenance: Object=world.inventory_automation.maintenance
+	var pack: RefCounted=DeathPopup.pack()
+	var refs: Dictionary=pictures_of(pack,DeathPopup.REQUIRED)
+	service.popup_delay_override=600.0
+	MEMORY_PRESSURE.observe(MEMORY_PRESSURE.LOW_KB-1)
+	# An AUTO schedule with 사망 시 스케줄 유지 and a free restore left.
+	var kept: Dictionary=maintenance.schedule_settings()
+	check(maintenance.schedule_save(kept.merged({"enabled":true,"phase":"idle","keep_on_death":true},true)),"an AUTO schedule that goes on after a death")
+	pack._texture_cache.clear(true)
+	WindowPrewarm.last_run={}
+	world.player.auto_enabled=true
+	die(world,danger)
+	check(maintenance.schedule_settings().phase=="dead","the schedule takes the death: %s" % [maintenance.schedule_settings()])
+	await frames(20)
+	check(WindowPrewarm.last_run.is_empty() and held(pack,refs).is_empty(),"nothing is prepared for a popup the schedule's revival comes before: %s" % [WindowPrewarm.last_run])
+	maintenance.next_schedule_step_ms=0
+	maintenance._schedule_tick()
+	check(not service.blocked() and world.hp>0,"the schedule revives")
+	check(maintenance.schedule_save(kept),"the schedule is off again")
+	world.player.auto_enabled=false
+	await preparation_ends()
+	# Its revival fails: the popup comes, so it is prepared after all.
+	check(maintenance.schedule_save(kept.merged({"enabled":true,"phase":"idle","keep_on_death":true},true)),"the schedule once more")
+	pack._texture_cache.clear(true)
+	WindowPrewarm.last_run={}
+	world.player.auto_enabled=true
+	die(world,danger)
+	world.player.auto_enabled=false
+	await frames(5)
+	check(maintenance.schedule_save(kept),"the schedule gives up")
+	await frames(3)
+	await preparation_ends()
+	check(WindowPrewarm.last_run.get("stopped")=="done" and held(pack,refs).size()>50,"a death the schedule gives up is prepared: %s" % [WindowPrewarm.last_run])
+	check(service.resurrect().get("ok",false) and held(pack,refs).is_empty(),"revived without its popup, the finished pictures go: %d" % held(pack,refs).size())
+	# Revived in the middle of the preparation.
+	WindowPrewarm.last_run={}
+	die(world,danger)
+	var until: int=Time.get_ticks_msec()+30000
+	while int(WindowPrewarm.last_run.get("textures",0))==0 and Time.get_ticks_msec()<until:await process_frame
+	var run: Dictionary=WindowPrewarm.last_run
+	check(WindowPrewarm.running() and not held(pack,refs).is_empty(),"the preparation is under way: %s" % [run])
+	check(service.resurrect().get("ok",false),"revived meanwhile")
+	await preparation_ends()
+	evidence["stopped"]=run
+	check(not WindowPrewarm.running() and run.stopped=="unwanted" and int(run.textures)<50,"the preparation ends with the death: %s" % [run])
+	check(held(pack,refs).is_empty(),"and gives back what it had read: %d" % held(pack,refs).size())
+	MEMORY_PRESSURE.reset()
+
+## The popup's files are still being read when its delay ends (a phone that
+## never hashed them): the pictures get a bounded time before it opens.
+func late_scope_read(world: Node, controller: Variant, danger: Vector2) -> void:
+	var service=world.death_recovery
+	for held_up: bool in [false,true]:
+		var delay: float=0.5 if held_up else 6.0
+		service.popup_delay_override=delay
+		popup_script.set("_opened",false)
+		popup_script.set("_scope_pack",null)
+		var into: Dictionary={}
+		popup_script.set("_read",into)
+		popup_script.set("_read_task",WorkerThreadPool.add_task(func() -> void:
+			OS.delay_msec(int(delay*1000.0)+500)
+			DeathPopup._read_scope(into)))
+		WindowPrewarm.last_run={}
+		die(world,danger)
+		var started: int=Time.get_ticks_msec()
+		var early: bool=false
+		while DeathPopup.reading() and Time.get_ticks_msec()-started<60000:
+			await process_frame
+			early=early or controller.death_popup_is_open()
+		var read: int=Time.get_ticks_msec()
+		check(not early and read-started>int(delay*1000.0),"no popup while its files are read")
+		while not controller.death_popup_is_open() and Time.get_ticks_msec()-read<60000:
+			# A preparation that never ends.
+			if held_up:popup_script.set("_preparing",true)
+			await process_frame
+		var waited: int=Time.get_ticks_msec()-read
+		evidence["late read, held up" if held_up else "late read"]={"waited_ms":waited,"run":WindowPrewarm.last_run}
+		if held_up:check(controller.death_popup_is_open() and waited>=200 and waited<5000,"a preparation that does not end holds the popup for a bounded time: %d ms" % waited)
+		else:check(controller.death_popup_is_open() and WindowPrewarm.last_run.get("stopped")=="done","after a late read the popup opens with its pictures prepared: %s" % [WindowPrewarm.last_run])
+		popup_script.set("_preparing",false)
+		check(service.resurrect().get("ok",false),"revived after the late popup")
 
 func opens_after_original_delay(controller: Variant, label: String) -> void:
 	await create_timer(1.2).timeout
@@ -261,9 +425,10 @@ func opens_after_original_delay(controller: Variant, label: String) -> void:
 ## Follows the preparation frame by frame. The run counts every frame it gives
 ## back, so a run that advances by one in every frame never pauses.
 func watch_preparation(controller: Variant) -> void:
-	await process_frame
-	await process_frame
-	check(WindowPrewarm.running() and not WindowPrewarm.last_run.is_empty(),"the preparation starts with the wait")
+	# The first death's pack is read by a worker before its pictures.
+	var begun: int=Time.get_ticks_msec()
+	while WindowPrewarm.last_run.is_empty() and Time.get_ticks_msec()-begun<30000:await process_frame
+	check(WindowPrewarm.running() and not WindowPrewarm.last_run.is_empty(),"the preparation starts with the wait, little free memory or not")
 	var paused: int=0
 	var most: int=0
 	var early: bool=false

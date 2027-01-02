@@ -1,5 +1,6 @@
 extends Node2D
 ## Original state textures only. Inspection has no input or game callbacks.
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const UI_TRACE = preload("res://scripts/ui/original_ui/source_action_timing.gd")
 var states: Dictionary={}
 var current_state: String=""
@@ -253,6 +254,15 @@ static func _control_contains(control: Control, point: Vector2) -> bool:
 	var local: Vector2=transform_value.affine_inverse()*point
 	return local.is_finite() and Rect2(Vector2.ZERO,control.size).has_point(local)
 
+## "input.button.<owner script>.<method>" of what a tap runs, for the phone log.
+func _span_name() -> String:
+	var acts: Callable=_named_callback()
+	var script: Script=acts.get_object().get_script() as Script if acts.get_object()!=null else null
+	return "input.button.%s.%s" % [script.resource_path.get_file().get_basename() if script!=null else "other",acts.get_method()]
+
+func _named_callback() -> Callable:
+	return _activation
+
 ## A window may refuse taps made before its first picture (see
 ## source_main_card_gacha_window.taps_wait_for_picture). The tap ends here.
 func _dispatch_activation() -> Dictionary:
@@ -260,7 +270,11 @@ func _dispatch_activation() -> Dictionary:
 	if target!=null and target.has_method("taps_wait_for_picture") and target.taps_wait_for_picture():
 		return {"ok":false,"code":"source_window_not_drawn_yet"}
 	var timing := UI_TRACE.button(_activation)
+	# The callback may free its owner: the name is taken before.
+	var name_of: String=_span_name()
+	var started: int=FRAME_HITCH.now()
 	var result: Variant=_activation.call()
+	FRAME_HITCH.detail(name_of,started)
 	UI_TRACE.finish(timing)
 	var response: Dictionary=result if result is Dictionary else {"ok":false,"error":"invalid_service_response"}
 	activation_result.emit(response)

@@ -3791,7 +3791,10 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "", ground_on
 					hud.show_message("왕의 길을 따라 동쪽으로: 초원 → 돌다리 → 황혼의 폐허" if str(field_map.data.get("map_id",""))=="aden_world" else str(field_map.data["map_name"])+" · 청록 이동진: 이전/다음 지역 · 아덴 귀환")
 				return
 	var destination: Vector2=target
+	# A tap behind walls or out of reach searches up to the field's node limit.
+	var route_started: int = FRAME_HITCH.now()
 	var path: PackedVector2Array = find_world_path(player.global_position,destination)
+	FRAME_HITCH.detail("player.walk_route",route_started)
 	if not path.is_empty():
 		player.set_manual_click_path(path,destination)
 	elif _native_route_pending():
@@ -6451,6 +6454,10 @@ func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee",
 
 func _respawn_player(message_text: String) -> void:
 	# 지배석 리치의 권능 (Die_TriggerSpell): the only death boundary of the player.
+	# Each part is a frame hitch detail ("death.<part>"): 523.2622 recorded one
+	# 943 ms hit that no name below npc523.hit explained.
+	var total: int = FRAME_HITCH.now()
+	var part: int = total
 	if hp <= 0 and domination_power.prevent_death():
 		_refresh_combat_hud()
 		return
@@ -6458,14 +6465,17 @@ func _respawn_player(message_text: String) -> void:
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
 	equipment523.on_death(self)
+	part = FRAME_HITCH.detail_next("death.events",part)
 	# Read before anything below can turn AUTO off. A 특수 던전 hour only ends
 	# here: the restart moves the character, no village return is tried.
 	var schedule_hunting: bool = player.auto_enabled
 	var schedule_record: Dictionary = auto_schedule_position()
+	part = FRAME_HITCH.detail_next("death.schedule_position",part)
 	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop(-1,dungeon_play.state.active.kind!="special")
 	if source_dungeon_runs.state.active.get("host_kind","") == "twilight_local" and source_dungeon_runs.state.active.get("status","") == "active":
 		local_dungeon_failure_pending = true
 		LOCAL_TOWER.tick(self)
+	part = FRAME_HITCH.detail_next("death.dungeon",part)
 	if death_recovery.blocked(): return
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 	preload("res://scripts/shop/source523_wisdom.gd").clear_on_death(self)
@@ -6479,8 +6489,11 @@ func _respawn_player(message_text: String) -> void:
 	var death_offset: Vector2 = death_sprite.position
 	# The schedule route (ReturnByDead / CancelByDead) learns where and whether
 	# AUTO hunting was on before the existing death runtime turns AUTO off.
+	part = FRAME_HITCH.now()
 	death_recovery.begin_death(message_text)
+	part = FRAME_HITCH.detail_next("death.begin",part)
 	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
+	part = FRAME_HITCH.detail_next("death.schedule",part)
 	if player.original_source_preview.current523_source_only_presentation():
 		player.original_source_preview.notify_current_source_death_pose(death_position,player.motion.facing8)
 		original_skills.status_pictures.lie_dead()
@@ -6494,6 +6507,8 @@ func _respawn_player(message_text: String) -> void:
 				death_animation = candidate
 				break
 		combat_vfx.death_pose(death_position, death_texture, death_scale, death_offset, death_sprite.sprite_frames, death_animation, death_sprite.get_meta("base_scale", Vector2.ONE))
+	FRAME_HITCH.detail("death.pose",part)
+	FRAME_HITCH.detail("death.total",total)
 
 func _on_player_poison_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0 or original_skills != null and original_skills.elf_fire.dancing():

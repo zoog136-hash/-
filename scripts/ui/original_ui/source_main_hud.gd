@@ -4,6 +4,7 @@ extends Node
 ## supplied MainScene, not from renewal_theme/reference_layout coordinates.
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const INPUT_SPAN=preload("res://scripts/boot/input_span.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Vitals=preload("res://scripts/ui/original_ui/source_main_vitals_bindings.gd")
 const Combat=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
@@ -363,7 +364,14 @@ static func _takes_touches(node: Node) -> bool:
 	if node is Control and node.mouse_filter==Control.MOUSE_FILTER_STOP:return true
 	return node.get_children().any(_takes_touches)
 
+## Finger events only; what a button then runs is "input.button.<owner>.<method>".
 func _input(event: InputEvent) -> void:
+	if not event is InputEventScreenTouch and not event is InputEventScreenDrag:return
+	var started: int=FRAME_HITCH.now()
+	_route_touch(event)
+	INPUT_SPAN.detail("input.hud_touch",started)
+
+func _route_touch(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return

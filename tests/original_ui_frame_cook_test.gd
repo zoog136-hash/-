@@ -7,6 +7,7 @@ const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const COOK = preload("res://scripts/ui/original_ui/source_frame_cook.gd")
 const PAGES = preload("res://scripts/ui/original_ui/source_page_cook.gd")
 const CACHE = preload("res://scripts/ui/original_ui/source_pack_page_cache.gd")
+const PREWARM = preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const VERIFIED = preload("res://scripts/resources/verified_file_memo.gd")
 const PAGE = "UI/Atlas.png"
 const PLIST = "UI/Atlas.plist"
@@ -72,6 +73,20 @@ func _run() -> void:
 	COOK.finish()
 	PAGES.finish()
 	check(not DirAccess.dir_exists_absolute(old.get_base_dir()), "frames of another cutting code are removed")
+	# A worker cuts the same pictures (source_window_prewarm.gd, a due scene).
+	PAGES.enabled = false
+	var borrowed: RefCounted = _open(base, sha)
+	var references: Array = [{"path":PAGE,"plistFile":"","resourceType":0}, {"path":"none","plistFile":PLIST,"resourceType":1}]
+	for name: String in FRAMES: references.append({"path":name,"plistFile":PLIST,"resourceType":1})
+	var work: Dictionary = {"path":file,"bytes":FileAccess.get_size(file),"sha":sha,"modified":FileAccess.get_modified_time(file),"cut":references.map(borrowed.cut_spec)}
+	PREWARM._load_page(work)
+	PAGES.enabled = true
+	check(work.cuts[1] == null, "a frame the atlas does not hold gives no picture")
+	var adopted: Dictionary = {}
+	for index: int in [0, 2, 3, 4]: adopted[PAGE if index == 0 else references[index].path] = _look(borrowed.adopt_cut(references[index], work.cuts[index], work.pma))
+	check(adopted[PAGE] == first["page true"] and FRAMES.keys().all(func(name: String) -> bool: return adopted[name] == first[name + " true"]), "the worker's cuts are the same pictures")
+	check(references.all(func(reference: Dictionary) -> bool: return reference.path == "none" or _look(borrowed.texture(reference, true)) == adopted[reference.path]) and borrowed._pages.is_empty(), "a window then finds them without the page")
+	COOK.finish()
 	# The whole page in straight pixels stays the page cook's own.
 	var pack: RefCounted = _open(base, sha)
 	check(_pictures(pack) == first and int(COOK.counters.get("hit", 0)) == FRAMES.size() * 2 + 1, "the same pictures come back cooked: %s" % str(COOK.counters))

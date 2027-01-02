@@ -397,7 +397,12 @@ func _fights() -> void:
 	var entry: Dictionary=world.death_recovery._entry(str(world.death_recovery.state.dead_id))
 	check(record.kind=="death" and record.detail.a[0][0]==id and record.detail.a[0][1]>=health and record.detail.a[0][1]<=health+tries and record.detail.x==roundi(1000.0*entry.exp/world.exp_need) and record.detail.x>0,"the death keeps %d hp and the lost experience: %s" % [health,str(record)])
 	check(_bubble(world.player)=="다음엔 이긴다","the player's own 패배 message: "+_bubble(world.player))
-	await _wait(0.6)
+	# The session's first death reads the popup's files meanwhile: its delay, and
+	# on a busy machine a bounded time more.
+	var fell: int=Time.get_ticks_msec()
+	while not world.hud.original_main_ui_controller.death_popup_is_open() and Time.get_ticks_msec()-fell<15000:await process_frame
+	await _wait(0.3)
+	print("PVP_MESSAGES_POPUP_OPEN_MS ",Time.get_ticks_msec()-fell-300)
 	var popup: Object=world.hud.original_main_ui_controller.death_popup()
 	if check(popup!=null and popup.is_open(),"the 사망 popup opens"):
 		var shown: Dictionary=popup.last_result

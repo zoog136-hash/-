@@ -41,6 +41,8 @@ const SLOT="UI/FloatingUi/DeathPenalty_Slot.csb"
 const COMMON_SLOT="UI/CommonUi/Common_Slot.csb"
 const PVP_SOURCE=preload("res://scripts/ai_users/pvp_message_source523.gd")
 const EFFECTS=preload("res://scripts/ai_users/pvp_message_settings.gd").EFFECTS
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const EXIT_TASKS=preload("res://scripts/boot/exit_task_drain.gd")
 const PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
 const PANEL="Restart/Panel_Effct/"
@@ -75,18 +77,102 @@ static var _opened: bool=false
 static func pack() -> RefCounted:
 	if not _opened:
 		_opened=true
-		_scope_pack=COMPLETE.open_selected(INDEX)
+		_scope_pack=COMPLETE.adopt(_finish_read()) if _read_task>=0 else COMPLETE.open_selected(INDEX)
 		if _scope_pack!=null:
 			var external: Dictionary=_scope_pack.manifest.get("externally_bound_texture_nodes",{}).duplicate()
 			external[ROOT]=external.get(ROOT,[])+EMOTICON_NODES
 			_scope_pack.manifest["externally_bound_texture_nodes"]=external
 	return _scope_pack
 
-## Reads the popup's pages on a worker and cuts its pictures a few milliseconds
-## a frame during the original delay (2 s): the frame that opens the popup
-## decoded all of them (PC 0.36 s). An earlier open finds what is ready.
-static func prepare() -> void:
-	PREWARM.warm(pack(),REQUIRED,PREWARM.MAX_BYTES)
+## Reading and checking the popup's part of the complete pack took most of the
+## frame of the session's first death (PC 46 of 75 ms, more while its files are
+## not in the file cache). A worker does it during the original delay. False:
+## nothing to read ahead (already open, or no complete pack).
+static var _read_task: int=-1
+static var _read: Dictionary={}
+static func read_ahead() -> bool:
+	if _opened:return false
+	if _read_task<0:
+		if not COMPLETE.selected():return false
+		_read={}
+		_read_task=WorkerThreadPool.add_task(_read_scope.bind(_read),false,"Original death popup")
+		if _read_task<0:return false
+		EXIT_TASKS.track(_read_task)
+	return true
+
+static func _read_scope(into: Dictionary) -> void:
+	into["scope"]=COMPLETE.read_selected(INDEX)
+
+static func reading() -> bool:
+	return _read_task>=0 and not WorkerThreadPool.is_task_completed(_read_task)
+
+static func _finish_read() -> Dictionary:
+	EXIT_TASKS.untrack(_read_task)
+	WorkerThreadPool.wait_for_task_completion(_read_task)
+	_read_task=-1
+	var scope: Dictionary=_read.get("scope",{})
+	_read={}
+	return scope
+
+## Reads and cuts the popup's pictures on a worker and uploads them a few
+## milliseconds a frame during the original delay (2 s): the frame that opens
+## the popup decoded all of them (PC 0.36 s). An earlier open finds what is ready.
+## An AI user's kill also shows his message effect, from the main pack.
+## `wanted` is true while this death still waits for its popup; false (revived,
+## opened, shown again) ends it.
+static func prepare(service: Object, wanted: Callable) -> void:
+	_preparation+=1
+	var own: int=_preparation
+	_preparing=true
+	PREWARM.warm(pack(),REQUIRED,PREWARM.MAX_BYTES,wanted)
+	await _prepare_message(service,wanted)
+	if own==_preparation:_preparing=false
+
+static var _preparation: int=0
+static var _preparing: bool=false
+static func preparing() -> bool:
+	return _preparing
+
+static func _prepared(wanted: Callable) -> bool:
+	var tree: SceneTree=Engine.get_main_loop()
+	while PREWARM.running() and PREWARM.is_wanted(wanted):await tree.process_frame
+	return PREWARM.is_wanted(wanted)
+
+static func _prepare_message(service: Object, wanted: Callable) -> void:
+	# One preparation runs at a time: the message's follows the popup's own.
+	if not await _prepared(wanted):return
+	var entry: Dictionary=service._entry(str(service.state.dead_id))
+	if not bool(entry.get("pvp",false)):return
+	var said: Dictionary=_killer_message(service.world,str(entry.get("pvp_killer","")))
+	var main: RefCounted=_main_pack(service.world.hud)
+	if said.is_empty() or main==null or not main.manifest.get("scenes",{}).has(_effect_member(said)):return
+	PREWARM.warm(main,[_effect_member(said)] as Array[String],PREWARM.MAX_BYTES,wanted)
+	await _prepared(wanted)
+
+## The popup is open: it holds its pictures itself. Without one, what was
+## prepared for it goes.
+static func settle(opened: bool) -> void:
+	if opened:PREWARM.keep_due()
+	else:PREWARM.release_due()
+
+## The main pack's fonts are the same pinned files, already read and drawn with:
+## its own copy cost the opening frame a read, a hash and every glyph again.
+static func _share_fonts(pack: RefCounted, main: RefCounted) -> void:
+	if main==null or main==pack or not main.get("_fonts") is Dictionary:return
+	var files: Dictionary=pack.manifest.get("files",{})
+	for member: String in files:
+		if member.ends_with(".ttf") and str(main.manifest.get("files",{}).get(member,{}).get("sha256",""))!=str(files[member].get("sha256","-")):return
+	pack._fonts=main._fonts
+
+static func _main_pack(hud: Object) -> RefCounted:
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	return controller.get("_pack") if is_instance_valid(controller) else null
+
+static func _effect_name(said: Dictionary) -> String:
+	return EFFECTS[clampi(int(said.effect),1,EFFECTS.size())-1]
+
+static func _effect_member(said: Dictionary) -> String:
+	return "UI/Effect/Effect_Source/%s.csb" % _effect_name(said)
 
 func configure(pack: RefCounted, hud: Node, design_size: Vector2) -> Dictionary:
 	if pack==null:return {"ok":false,"handled":false,"code":"source_death_popup_scope_unavailable"}
@@ -96,6 +182,7 @@ func configure(pack: RefCounted, hud: Node, design_size: Vector2) -> Dictionary:
 	_tree=NamedTree.new(pack,MEMBER_SCOPES)
 	_hud=weakref(hud)
 	_design_size=design_size
+	_share_fonts(pack,_main_pack(hud))
 	return {"ok":true,"configured":true}
 
 ## DeathPenaltyPopupShowDelay in seconds; -1 when the original row is absent.
@@ -177,7 +264,9 @@ static func _loss_text(amount: int, need: int) -> String:
 ## --- Stage ------------------------------------------------------------------
 
 func _stage(parent: Node) -> Dictionary:
+	var part: int=FRAME_HITCH.now()
 	var m: Dictionary=model()
+	part=FRAME_HITCH.detail_next("death.popup_model",part)
 	var spec: Dictionary={
 		# The system line: no TWILIGHT owner.
 		"Nd_SystemMessage":{"exclude":true},
@@ -222,6 +311,7 @@ func _stage(parent: Node) -> Dictionary:
 		if used:spec[slot+"/Common_Slot_Layout/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	part=FRAME_HITCH.detail_next("death.popup_tree",part)
 	if not built.get("ok",false):
 		last_result=built
 		return built
@@ -231,7 +321,9 @@ func _stage(parent: Node) -> Dictionary:
 	if has_item:
 		var source_id: String=str(m.item.get("source_id",""))
 		if source_id.is_valid_int():picture=_slot_picture(next,out,"DP_Slot01/Common_Slot_Layout/Sp_IconSample",int(source_id),str(m.item_name))
+	part=FRAME_HITCH.now()
 	var shown: Dictionary=_show_message(next,out,said)
+	part=FRAME_HITCH.detail_next("death.popup_message",part)
 	var played: String=""
 	if m.reduced or m.raised:
 		var clip: String="Fx_Loss" if m.raised else "Fx_Defense"
@@ -254,6 +346,7 @@ func _stage(parent: Node) -> Dictionary:
 	next.z_index=180
 	var previous: Node2D=_scene
 	parent.add_child(next)
+	FRAME_HITCH.detail("death.popup_attach",part)
 	_scene=next
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
@@ -270,11 +363,9 @@ func _show_message(root: Node2D, out: Dictionary, said: Dictionary) -> Dictionar
 		var located: Dictionary=NamedTree.locate(root,out,PANEL+"Panel_On/Icon_Emotion_%d" % side)
 		if files.is_empty() or not located.get("ok",false):continue
 		if Kit._show_picture(located.player,located.offset,PVP_SOURCE.picture(files[0])):shown.emoticons+=1
-	var hud: Object=_hud.get_ref()
-	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
-	var main: Variant=controller.get("_pack") if is_instance_valid(controller) else null
-	var effect: String=EFFECTS[clampi(int(said.effect),1,EFFECTS.size())-1]
-	var member: String="UI/Effect/Effect_Source/%s.csb" % effect
+	var main: RefCounted=_main_pack(_hud.get_ref())
+	var effect: String=_effect_name(said)
+	var member: String=_effect_member(said)
 	var place: Dictionary=NamedTree.locate(root,out,PANEL+"Panel_On/Nd_Effect")
 	if main==null or not main.manifest.get("scenes",{}).has(member) or not place.get("ok",false):return shown
 	var kit:=Kit.new()
