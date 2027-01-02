@@ -264,8 +264,9 @@ func contract_job(job: String) -> void:
 	# A class draw pack and its ticket deliver the same extended pool.
 	var packs: int = 0
 	var disclosed: int = 0
-	for key: String in tickets.document.get("tickets", {}):
-		var grants: Array = tickets.document.tickets[key].get("grants", [])
+	for ticket_id: int in tickets.ticket_ids():
+		var key: String = str(ticket_id)
+		var grants: Array = tickets.ticket(ticket_id).get("grants", [])
 		if grants.is_empty() or not grants.all(func(g: Dictionary) -> bool: return pools.has(int(g.pool_id))): continue
 		var definition: Dictionary = CASH.definition(int(key))
 		if definition.get("kind") != "gotcha": continue

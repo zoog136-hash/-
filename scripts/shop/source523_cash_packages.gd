@@ -42,6 +42,13 @@ static var _skill_bonus_ids: Dictionary = {}
 const LIMIT: int = 9007199254740991
 static var _definitions: Dictionary = {}
 static var _emptied: Dictionary = {}
+## Definitions put away by seal(): item id -> [unpacked size, zstd bytes]. The
+## shop reads every box while it binds its goods; afterwards one box at a time
+## is asked, when it is opened or its contents are shown.
+static var _sealed: Dictionary = {}
+## The last few sealed definitions read again, oldest first.
+static var _reopened: Dictionary = {}
+const REOPENED_LIMIT: int = 24
 static var _building: Dictionary = {}
 static var _names: Dictionary = {}
 static var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -49,6 +56,8 @@ static var busy: bool = false
 
 static func reset() -> void:
 	_definitions.clear()
+	_sealed.clear()
+	_reopened.clear()
 	_emptied.clear()
 	_building.clear()
 	_names.clear()
@@ -122,6 +131,7 @@ static func bonus_values(item_id: int) -> Dictionary:
 ## Original box rule for one ItemClass, or {} when the item is not a box.
 static func definition(item_id: int) -> Dictionary:
 	if _definitions.has(item_id): return _definitions[item_id]
+	if _sealed.has(item_id): return _reopen(item_id)
 	# A box nested in itself (directly or deeper) reads as no box while its
 	# own definition is being built.
 	if _building.has(item_id): return {}
@@ -130,6 +140,26 @@ static func definition(item_id: int) -> Dictionary:
 	_building.erase(item_id)
 	_definitions[item_id] = result
 	return result
+
+## Puts the definitions read so far away as bytes (5.6 MB of small rows).
+static func seal() -> void:
+	for item_id: int in _definitions.keys():
+		var spec: Dictionary = _definitions[item_id]
+		if spec.is_empty(): continue
+		var bytes: PackedByteArray = var_to_bytes(spec)
+		_sealed[item_id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD)]
+		_definitions.erase(item_id)
+
+static func _reopen(item_id: int) -> Dictionary:
+	if not _reopened.has(item_id):
+		var held: Array = _sealed[item_id]
+		if _reopened.size() >= REOPENED_LIMIT: _reopened.erase(_reopened.keys()[0])
+		_reopened[item_id] = bytes_to_var((held[1] as PackedByteArray).decompress(held[0], FileAccess.COMPRESSION_ZSTD))
+	return _reopened[item_id]
+
+## Items whose definition was read, boxes or not.
+static func read_items() -> Array:
+	return _definitions.keys() + _sealed.keys()
 
 static func _definition(item_id: int) -> Dictionary:
 	var result: Dictionary = {}
@@ -178,7 +208,7 @@ static func emptied_boxes() -> Dictionary:
 ## removal emptied (its own definition is read first, so a chain cascades).
 static func removed_item(item_id: int) -> bool:
 	if BOX_REMOVED.item(item_id): return true
-	definition(item_id)
+	if not _sealed.has(item_id): definition(item_id)
 	return _emptied.has(item_id)
 
 static func _bag(item_id: int, bag_id: int) -> Dictionary:
@@ -369,7 +399,7 @@ static func _card_target(world, card_id: int) -> Dictionary:
 	return {"kind":"card", "category":category, "card_id":card_id, "record":candidates[0]}
 
 static func is_package(item_id: int) -> bool:
-	return not definition(item_id).is_empty()
+	return _sealed.has(item_id) or not definition(item_id).is_empty()
 
 static func card_reference(item_id: int) -> Dictionary:
 	var cards: Array = bonus_values(item_id).get("BuffCardID", [])
@@ -517,7 +547,7 @@ static func shared_draw_pack(world: Node, item_id: int) -> Dictionary:
 	if shop == null: return {}
 	var tickets: RefCounted = shop.inventory_tickets
 	if tickets.loaded_sha.is_empty() or not tickets.problem.is_empty() or tickets.model_input_identity.get("archive") != SOURCE.identity(): return {}
-	var native: Dictionary = tickets.document.get("tickets",{}).get(str(item_id),{})
+	var native: Dictionary = tickets.ticket(item_id)
 	if native.is_empty() or native.get("source_delete_time",true) or native.get("cannot_extend_expiry",false) or native.has("original_mileage"): return {}
 	var market: int = int(native.market_id)
 	var purchase: Dictionary = SOURCE.row("MarketPurchase_Korean",market)
@@ -990,7 +1020,7 @@ static func _use_mastery(world, item_name: String, spec: Dictionary) -> String:
 
 static func supports_bag_record(record: Dictionary) -> bool:
 	var id: int=int(record.get("source_item_class_id",0))
-	if record.get("source")==TAG:return not definition(id).is_empty()
+	if record.get("source")==TAG:return is_package(id)
 	return record.get("source")==ITEM_TAG and not mastery_spec(id).is_empty()
 
 static func try_use(world, item_name: String) -> bool:

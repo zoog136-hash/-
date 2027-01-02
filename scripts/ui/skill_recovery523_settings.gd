@@ -54,7 +54,7 @@ func spin(label: String, minimum: float, maximum: float, step: float, control_na
 func refresh() -> void:
 	var id: String=ids[selector.selected]
 	var rule: Dictionary=source.recovery_rules.rules[id]
-	var spec: Dictionary=source.recovery_rules.spec_for(id,source.profiles.get(id,{})) if source.profiles.has(id) else {}
+	var spec: Dictionary=source.recovery_rules.spec_for(id,source.profile_of(id)) if source.has_profile(id) else {}
 	cooldown.set_value_no_signal(source.recovery_rules.value_for(id,"cooldown"))
 	heal_row.visible=rule.defaults.has("heal");cap_row.visible=rule.defaults.has("shield_cap_percent")
 	average.visible=rule.defaults.has("average_dice")
