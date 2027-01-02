@@ -139,8 +139,31 @@ func heavy(w,h,m) -> void:
 	away(w,m,8.0,{})
 	check(not w.offline_reward.pending.is_empty() and w.player.auto_enabled and trips.is_empty() and int(w.gold)==before[0],"AUTO alone hunts on: %s" % [trips])
 
+## The rare drops take frames to roll. The run stops before that, and one the
+## player starts meanwhile is not the one that was away.
+func rolling(w,h,m) -> void:
+	if not begin(w,h,m,"rolling",[74],[[237,20],[239,10]]):return
+	var offline: RefCounted=w.offline_reward
+	offline.pending={};offline.record.clear()
+	for second: int in 600:offline.record.pass_time(1.0,true)
+	offline.record.add("kills",100);offline.record.add("gold",30000)
+	offline.suspended()
+	offline._alive-=8*3600;offline.mark.at-=8*3600
+	offline.resumed()
+	trips=[]
+	offline.tick(1.0)
+	check(not offline._settled and not offline._rolls.is_empty() and not offline.settling(),"the drops are still rolled")
+	check(trips.size()==1 and str(trips[0][2]).begins_with("CancelByDisconnected") and not w.player.auto_enabled,"the run is stopped already: %s" % [trips])
+	if not begin(w,h,m,"new run",[84],[[237,20],[239,10]]):return
+	trips=[]
+	for frame: int in 50:
+		offline.tick(1.0)
+		if offline._settled:break
+	check(offline._settled and not offline.pending.is_empty() and trips.is_empty() and w.player.auto_enabled and m.schedule_settings().enabled and m.schedule_started,"the new run goes on: %s" % [trips])
+
 ## The game's own frames, from the notification on.
 func closing(w,h,m) -> void:
+	rolling(w,h,m)
 	if not begin(w,h,m,"frames",[64],[[236,60],[239,10]]):return
 	var key: String=str(m.schedule_settings().buy_list[0].key)
 	var offline: RefCounted=w.offline_reward

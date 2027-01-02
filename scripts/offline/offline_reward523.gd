@@ -51,7 +51,7 @@ var _second: float = 0.0
 ## the app went to the background, and that time was played, not away.
 var _alive: int = 0
 var _suspended: bool = false
-## The app came back and the time away is not settled yet.
+## The app came back and it is not known yet whether the time away is settled.
 var _returned: bool = false
 var _boss_batches: Dictionary = {}
 
@@ -264,8 +264,8 @@ func resumed() -> void:
 	_shown = false
 	record.hunting = false
 
-## A running 스케줄 waits while this is true: what the time away took is not
-## known yet, and it may stop the run (_finish). A dead player is revived first.
+## A running 스케줄 waits while this is true (a second at most): the time away may
+## stop it (_welcome). A dead player is revived first.
 func settling() -> bool:
 	return _returned and not _settled and not world.death_recovery.blocked()
 
@@ -275,6 +275,11 @@ func _welcome() -> void:
 		if not _rolls.is_empty(): return
 		var now: int = int(Time.get_unix_time_from_system())
 		var plan: Dictionary = _plan(now)
+		# 사용자 결정 2027-01-02: a 스케줄 that was away stops as soon as there is
+		# something to settle, before it goes home, buys or pays for a ground. One
+		# the player starts while the rare drops are rolled is a new one.
+		if _returned and not plan.is_empty(): world.inventory_automation.maintenance.schedule_stop_away()
+		_returned = false
 		if not plan.has("sample"): _finish(settle(now))
 		else: _rolls = _rare_rolls(plan, now)
 		return
@@ -290,10 +295,6 @@ func _roll_on(budget_usec: int) -> void:
 
 func _finish(settled: bool) -> void:
 	_settled = true
-	# 사용자 결정 2027-01-02: a run that was away stops here, before it goes home,
-	# buys or pays for a ground. Saved together with what the time away took.
-	if settled and _returned: world.inventory_automation.maintenance.schedule_stop_away()
-	_returned = false
 	# A failed write is tried again with the next one: the live state is whole.
 	if settled:
 		world._save_game_durable(true)
