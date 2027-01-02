@@ -278,7 +278,7 @@ func passive_buff_rows() -> Dictionary:
 			if (record.get("activation") != "passive" and not record.has("switch523")) or record.get("runtime_blocked", false): continue
 			var id: String = str(record.get("id", ""))
 			if int(learned.get(id, 0)) <= 0 or not source_learning_status(record).is_empty(): continue
-			var profile: Dictionary = source523.profiles.get(id, {})
+			var profile: Dictionary = source523.profile_of(id)
 			var spell: Dictionary = profile.get("row", {})
 			if int(spell.get("SpellTypeID", 0)) != 3 or spell.get("TestSpell") != false: continue
 			var ids: Array = SOURCE523.scalar_values(profile, "BuffClassID", "BuffClassID")
@@ -411,6 +411,16 @@ func level_locked(record: Dictionary) -> bool:
 	_next_level = mini(_next_level, minimum)
 	return true
 
+
+## One frame's share of source523.share_profile_values_step: what this class
+## may use is shared, the other classes' profiles are put away as bytes (17 MB).
+func share_profiles_step() -> bool:
+	if _plain523 == null: return false
+	if _plain523._share_pending.is_empty(): return false
+	if _plain523.fold_ids.is_empty() and world != null:
+		for record: Dictionary in records:
+			if not permitted(record): _plain523.fold_ids[str(record.get("id", ""))] = true
+	return _plain523.share_profile_values_step(_plain523.SHARE_BUDGET_USEC, source523)
 
 func permitted(record: Dictionary) -> bool:
 	return record.get("classes", [record.get("class")]).has(world.job_class)
@@ -919,7 +929,7 @@ func _staged_now(record: Dictionary) -> bool:
 	return SOURCE523.STAGES.touches(_spell_of(record), source523.stages, spell_swaps())
 
 func _spell_of(record: Dictionary) -> int:
-	return int(record.get("source_spell_class_id", _plain523.profiles.get(str(record.get("id", "")), {}).get("row", {}).get("ID", 0)))
+	return int(record.get("source_spell_class_id", _plain523.row_of(str(record.get("id", ""))).get("ID", 0)))
 
 func _resolve_with(record: Dictionary) -> Dictionary:
 	var result: Dictionary = record.duplicate(true)
@@ -1027,7 +1037,7 @@ const OWN_REPLACEMENT: Array[int] = [62624]
 func _replace_spell(result: Dictionary, job: String) -> void:
 	if str(result.get("activation", "")) != "active" or bool(result.get("runtime_blocked", false)) or not str(result.get("source523_block_reason", "")).is_empty(): return
 	if str(result.get("mode", "")) in ["toggle_proc", "source_toggle"] or result.has("progression523") or bool(result.get("local_design", false)) and str(result.get("local_kind", "")) != "generic": return
-	var own: int = int(source523.profiles.get(str(result.get("id", "")), {}).get("row", {}).get("ID", 0))
+	var own: int = int(source523.row_of(str(result.get("id", ""))).get("ID", 0))
 	if own <= 0 or own in OWN_REPLACEMENT: return
 	# A search row that only casts its effect spell (파이널 데스 62794 -> 62804).
 	var base: int = int(source523.cast_spell_of(own))
@@ -1329,7 +1339,7 @@ func _learning_static_uncached(record: Dictionary)->Dictionary:
 	var id: String=str(record.get("id",""))
 	# Existing canonical skill IDs only. An absent optional original profile
 	# neither invents a native ID nor changes the host's other skill contracts.
-	if not by_id.has(id) or not source523.profiles.has(id):return {}
+	if not by_id.has(id) or not source523.has_profile(id):return {}
 	var archive: Dictionary=LEARNING_SOURCE.identity()
 	if archive.get("source_sha256")!=SOURCE523.SOURCE_SHA:
 		return {"message":"원본 스킬 학습 입력이 없습니다. 기존 습득 상태는 보존됩니다."}
@@ -1341,7 +1351,7 @@ func _learning_static_uncached(record: Dictionary)->Dictionary:
 	var native_class: Variant=public.get("class_ids",{}).get(str(world.job_class))
 	if not binding is Dictionary or not SOURCE523._source_integer(binding.get("spell_id")) or not binding.get("row_sha256") is String or not SOURCE523._source_integer(native_class):
 		return {"message":"원본 스킬·현재 직업 ID 연결 확인 필요"}
-	var profile: Dictionary=source523.profiles[id]
+	var profile: Dictionary=source523.profile_of(id)
 	var spell_id: int=int(binding.spell_id)
 	var raw: Dictionary=LEARNING_SOURCE.row("SpellClass",spell_id)
 	if raw.is_empty() or raw!=profile.get("row") or SOURCE523._source_row_json(raw,str(binding.row_sha256)).is_empty() or str(profile.get("row_json","")).sha256_text()!=str(binding.row_sha256):

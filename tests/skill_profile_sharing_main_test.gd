@@ -56,7 +56,11 @@ func _runtime() -> void:
 		await process_frame
 	var service: Variant = w.get("original_skills")
 	if not check(service != null and service.catalog != null, "original skill service is configured"): return
-	var source = service.catalog.source523
+	var source = service.catalog._plain523
+	# Open what the skill tick may already have put away.
+	for id: String in source._folded.keys(): source.profile_of(id)
+	source._folded = {}
+	source.fold_ids = {}
 	var profiles: Dictionary = source.profiles
 	if not check(not profiles.is_empty(), "original profiles are adopted"): return
 	# Restart the sharing on the adopted profiles so its effect is measured here
@@ -82,6 +86,7 @@ func _runtime() -> void:
 		if not is_same(profiles[id], identities[id]): same_identity = false
 	check(same_identity, "every profile keeps its own Dictionary")
 	check(_bytes(profiles) == before, "every profile keeps exactly the same content")
+	_folding(service.catalog, source, before)
 	# Runtime paths that read the profiles must not write into shared values.
 	for record: Dictionary in service.catalog.records: service.catalog.resolve(record)
 	var cast: int = 0
@@ -93,6 +98,27 @@ func _runtime() -> void:
 	service.import_state(service.export_state())
 	for i: int in 30: await process_frame
 	evidence["casts"] = cast
+	for id: String in before: source.profile_of(id)
 	check(_bytes(profiles) == before, "no runtime path wrote into a shared profile value")
 	w.queue_free()
 	await process_frame
+
+## The other classes' profiles are put away as bytes and read back equal.
+func _folding(catalog: Object, source: Object, before: Dictionary) -> void:
+	source._share_pending = PackedStringArray(source.profiles.keys())
+	var steps: int = 0
+	while catalog.share_profiles_step(): steps += 1
+	var others: Array = catalog.records.filter(func(record: Dictionary) -> bool: return not catalog.permitted(record) and before.has(str(record.id))).map(func(record: Dictionary) -> String: return str(record.id))
+	evidence["put_away"] = [others.size(), steps + 1]
+	check(others.size() > 300 and others.all(func(id: String) -> bool: return source._folded.has(id) and not source.profiles.has(id)), "the other classes' profiles are put away")
+	check(catalog.class_records().all(func(record: Dictionary) -> bool: return not before.has(str(record.id)) or source.profiles.has(str(record.id))), "the class's own stay open")
+	check(source.profile_count() == before.size() and not source.has_profile("absent") and source.profile_of("absent").is_empty() and source.row_of("absent").is_empty() and source.glance("absent").is_empty(), "every profile is still known, an absent one is not")
+	var same: bool = true
+	for id: String in others: same = same and source.has_profile(id) and var_to_bytes(source.glance(id)) == before[id] and is_same(source.row_of(id), source.glance(id).row) and not source.profiles.has(id)
+	check(same, "a look gives the same keys, order and number types and leaves the profile put away")
+	# A stage reader opens through the plain one, with the stage's rows.
+	var stages: Dictionary = {"spell":{int(source.row_of(others[0]).ID):1}, "buff":{}}
+	var staged: Object = source.STAGES.staged(source, stages)
+	check(staged.profile_count() == before.size() and var_to_bytes(staged.profile_of(others[0])) == var_to_bytes(source.STAGES._profile(source.glance(others[0]), stages)) and is_same(staged.profile_of(others[1]), source.profile_of(others[1])), "a stage reader gives the stage's rows of a profile put away")
+	var opened: Dictionary = source.profile_of(others[0])
+	check(var_to_bytes(opened) == before[others[0]] and opened.is_read_only() and is_same(source.profile_of(others[0]), opened), "an opened profile is equal, read-only and the same one each time")

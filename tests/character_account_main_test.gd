@@ -46,7 +46,7 @@ func seed_private_skill(world: Node, label: String) -> String:
 	## It tests persistence/ownership only, not a book-acquisition shortcut.
 	for record: Dictionary in world.original_skills.catalog.records:
 		var id: String = str(record.get("id", ""))
-		var source_profile: Dictionary = world.original_skills.catalog.source523.profiles.get(id, {})
+		var source_profile: Dictionary = world.original_skills.catalog.source523.profile_of(id)
 		var source_row: Variant = source_profile.get("row", {})
 		if not id.is_empty() and str(record.get("class", "")) == world.job_class and source_row is Dictionary and int(source_row.get("ID", 0)) > 0 and not world.original_skills.catalog.learned.has(id):
 			world.original_skills.catalog.learned[id] = 1

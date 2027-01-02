@@ -279,13 +279,19 @@ func _known_bound_source_id(record:Dictionary,mastery_only:bool)->int:
  if not catalog is Object or not is_instance_valid(catalog) or not is_same(catalog.get('source523'),known.adapter):return -1
  var id:String=record.id
  var adapter:Object=known.adapter
- if not is_same(catalog.by_id.get(id),record) or adapter.revision!=known.revision or not is_same(adapter.profiles.get(id),known.profile) \
+ if not is_same(catalog.by_id.get(id),record) or adapter.revision!=known.revision or not is_same(_open_profile(adapter,id),known.profile) \
   or adapter.bindings.get('source_zip_sha256')!=SOURCE_SHA or not is_same(adapter.bindings.skills.get(id),known.binding) \
   or members.has(0) or members.has(known.id)!=known.has_member or not is_same(members.get(known.id),known.member):return -1
  if known.mastery_only:
   var row:Variant=known.profile.get('row')
   return 0 if is_same(known.binding.get('spell_id'),known.spell_id) and is_same(known.binding.get('row_sha256'),known.row_sha) and row is Dictionary and is_same(row.get('ID'),known.row_id) else -1
  return known.id if source_input_identity.hash()==known.identity and _bound_source_generation()==known.generation else -1
+
+## An adapter may keep a profile put away until it is asked for (player_skills523).
+static func _open_profile(adapter:Object,id:Variant)->Variant:
+ var open:Variant=adapter.profiles.get(id)
+ if open!=null or not adapter.has_method('has_profile') or not adapter.has_profile(str(id)):return open
+ return adapter.profile_of(str(id))
 
 func _remember_bound(record:Dictionary,catalog:Object,adapter:Object,binding:Dictionary,profile:Dictionary,id:int,mastery_only:bool)->void:
  var member:Variant=members.get(id)
@@ -337,7 +343,7 @@ func _accepted_bound_source_id(record:Dictionary,mastery_only:bool)->int:
  var profiles:Variant=adapter.get('profiles')
  if not bindings is Dictionary or not profiles is Dictionary or bindings.get('source_zip_sha256')!=SOURCE_SHA or not bindings.get('skills') is Dictionary:return 0
  var binding:Variant=bindings.skills.get(canonical_id)
- var profile:Variant=profiles.get(canonical_id)
+ var profile:Variant=_open_profile(adapter,canonical_id)
  if not binding is Dictionary or not profile is Dictionary or not profile.get('row') is Dictionary:return 0
  var bound_sha:Variant=binding.get('row_sha256')
  if not bound_sha is String or bound_sha.length()!=64 or not bound_sha.is_valid_hex_number(false):return 0
