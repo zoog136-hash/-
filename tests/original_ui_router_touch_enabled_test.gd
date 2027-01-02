@@ -6,6 +6,7 @@ extends SceneTree
 ## authored touchEnabled off.
 const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
+const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const CHECKBOX=preload("res://scripts/ui/original_ui/source_checkbox.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -27,6 +28,8 @@ func _touch(router: Object, candidates: Array, pressed: bool) -> Dictionary:
 	event.position=Vector2(25,-25)
 	return router.route(event,Vector2(25,-25),candidates)
 
+func _named_tap() -> Dictionary: return {"ok":true}
+
 func _run() -> void:
 	var holder:=Node2D.new()
 	root.add_child(holder)
@@ -45,6 +48,12 @@ func _run() -> void:
 	holder.add_child(plain)
 	plain.bind_activation(func() -> Dictionary: return {"ok":true},Vector2(50,50),false)
 	check(not ROUTER._available(plain),"touchEnabled off (input ignored): the router skips it")
+	# The phone log names what a tap ran: an input frame of 528 ms had no name.
+	plain.bind_activation(self._named_tap,Vector2(50,50),true)
+	HITCH._details.clear()
+	_touch(router,[plain],true)
+	_touch(router,[plain],false)
+	check(HITCH._details.keys().filter(func(key: String) -> bool: return key.begins_with("input."))==["input.button.original_ui_router_touch_enabled_test._named_tap"],"a tapped button's span names its owner and method, a press alone none: %s" % [HITCH._details.keys()])
 	var router_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_button_router.gd")
 	check(router_text.contains("value.call(\"_input_available\")"),"the router asks the button whether it takes input")
 	var scene_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/sprite_scene.gd")

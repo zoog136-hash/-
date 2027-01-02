@@ -363,7 +363,14 @@ static func _takes_touches(node: Node) -> bool:
 	if node is Control and node.mouse_filter==Control.MOUSE_FILTER_STOP:return true
 	return node.get_children().any(_takes_touches)
 
+## Finger events only; what a button then runs is "input.button.<owner>.<method>".
 func _input(event: InputEvent) -> void:
+	if not event is InputEventScreenTouch and not event is InputEventScreenDrag:return
+	var started: int=FRAME_HITCH.now()
+	_route_touch(event)
+	FRAME_HITCH.detail("input.hud_touch",started)
+
+func _route_touch(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return

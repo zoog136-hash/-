@@ -1,6 +1,7 @@
 extends Node
 
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
@@ -518,6 +519,7 @@ func begin(event: InputEvent) -> void:
 	if pointer != -2 or event.device == InputEvent.DEVICE_ID_EMULATION: return
 	var pressed: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed or event is InputEventScreenTouch and event.pressed and not event.canceled
 	if not pressed or world.hud.blocks_world_input(event.position): return
+	var started: int = FRAME_HITCH.now()
 	pointer = event.index if event is InputEventScreenTouch else -1
 	origin = event.position
 	previous = origin
@@ -532,6 +534,7 @@ func begin(event: InputEvent) -> void:
 	gesture_window_visible = world.hud.workspace.visible
 	gesture_section = str(world.hud.active_section)
 	get_viewport().set_input_as_handled()
+	FRAME_HITCH.detail("input.world_press", started)
 
 func _show_held_name(entry: Dictionary) -> void:
 	if not _named_target.is_empty(): _set_held_name(_named_target, false)
@@ -575,6 +578,7 @@ func _input(event: InputEvent) -> void:
 	if gesture_map != str(world.active_map_id):
 		cancel_gesture()
 		return
+	var started: int = FRAME_HITCH.now()
 	var point: Vector2 = event.position
 	if move:
 		if not dragging and point.distance_to(origin) >= 10.0:
@@ -607,6 +611,7 @@ func _input(event: InputEvent) -> void:
 			else: ground_click(point)
 		cancel_gesture()
 	get_viewport().set_input_as_handled()
+	FRAME_HITCH.detail("input.world_drag" if move else "input.world_tap", started)
 
 func _tap_target(target: Dictionary, point: Vector2) -> void:
 	cancel_attack_once()

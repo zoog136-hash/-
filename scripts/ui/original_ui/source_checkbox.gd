@@ -100,6 +100,9 @@ func bind_activation(callback: Callable, extent: Vector2, source_touch: bool) ->
 	_selection_callback=callback
 	super.bind_activation(_toggle_and_dispatch,extent,source_touch)
 
+func _named_callback() -> Callable:
+	return _selection_callback
+
 func _toggle_and_dispatch() -> Variant:
 	# A disabled-look box (displaystate is a look) keeps its state on a tap.
 	if current_state=="disabled":return _selection_callback.call(selected)

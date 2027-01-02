@@ -1,4 +1,5 @@
 extends Button
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 var finger: int = -1
 var touch_origin: Vector2
@@ -34,5 +35,7 @@ func _input(event: InputEvent) -> void:
 		_cancel_touch()
 		get_viewport().set_input_as_handled()
 		if commit:
+			var started: int = FRAME_HITCH.now()
 			if toggle_mode: set_pressed(not button_pressed)
 			pressed.emit()
+			FRAME_HITCH.detail("input.native_button", started)
