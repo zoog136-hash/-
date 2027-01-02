@@ -2398,13 +2398,14 @@ func _notification(what: int) -> void:
 
 ## A map the player has left puts down a part of what it holds with each call;
 ## true when only the node itself is left (left_land_release.gd).
-var _left_files: Dictionary = {}
 func retire_step() -> bool:
 	if _configured:
 		_configured = false
 		set_process(false)
 		_drop_chunk_jobs(true); _drop_block_jobs(true); _clear_pending_blocks()
 		_frame_commands.clear(); _frame_atlases.clear(); _visible_blocks.clear()
+		# The next map reads the same tile pack: nobody else would end our claims there.
+		_release_baked_atlases()
 		return false
 	if not _blocks.is_empty():
 		_free_block(_blocks.keys()[0])
@@ -2417,13 +2418,7 @@ func retire_step() -> bool:
 		_static_spr.free()
 		return false
 	if _raw_sources != null:
-		# The rows of this map's files are most of it: they go from a list of our
-		# own, since a discarded read or another map may still use the pack's.
-		if "_members" in _raw_sources: _left_files = (_raw_sources.get("_members") as Dictionary).duplicate(false)
 		_raw_sources = null
-		return false
-	if not _left_files.is_empty():
-		for member: Variant in _left_files.keys().slice(0, 100): _left_files.erase(member)
 		return false
 	if not _member_origins.is_empty():
 		_member_origins.clear(); _chunk_rects.clear(); _chunk_buckets.clear(); _indexed_members.clear()

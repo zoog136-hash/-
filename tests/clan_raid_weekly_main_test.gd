@@ -13,6 +13,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const CLAN=preload("res://scripts/clan523/clan523.gd")
 const RAID=preload("res://scripts/clan523/clan523_raid.gd")
 const SHARED=preload("res://scripts/clan523/clan523_raid_account.gd")
+const LEFT=preload("res://scripts/maps/left_land_release.gd")
 const KEY: int=8102
 const JAILER: int=1
 const AKMO: int=32
@@ -125,6 +126,17 @@ func play() -> void:
 	raid().tick(0.1)
 	check(raid().active().is_empty() and raid().quote(JAILER).ok,"out of time: it can be started again")
 	check(raid().start(JAILER).ok and keys()==9,"the third try")
+	# A travel leaves the boss behind (left_land_release.gd): neither a kill nor
+	# a reason to wait for its memory.
+	var left: Node=raid().target()
+	var release: Node=LEFT.new()
+	world.add_child(release)
+	release.take_actor(left)
+	release.set_process(false)
+	raid()._clock=0.0
+	raid().tick(0.1)
+	check(is_instance_valid(left) and raid().target()!=null and raid().target()!=left and not raid().active().is_empty() and not raid().record().get("clears",{}).has(str(JAILER)),"a travel: the boss returns at full HP and the raid goes on")
+	release.free()
 	await kill()
 	var clears: Dictionary=raid().record().get("clears",{})
 	check(int(clears.get(str(JAILER),0))==1 and raid().active().is_empty() and world.clan_raid_account.run.is_empty(),"cleared once")

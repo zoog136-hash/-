@@ -3,8 +3,9 @@ extends Node
 ## was freed at the end of the arrival's frame (PC 30-120 ms in no named span;
 ## phone 523.2622: 395 ms of a 930 ms frame, and 99 ms map.renderer_retire).
 ## The same objects are freed over the next frames instead, all within
-## RELEASE_SECONDS. Until then nothing can use them: an actor is out of the tree
-## and dead, the map is hidden, disabled and no longer the world's.
+## RELEASE_SECONDS. Until then nothing can use them: an actor is out of the tree,
+## dead and in a life nobody knows, the map is hidden, disabled and no longer the
+## world's.
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const RELEASE_SECONDS: float = 1.0
 const FRAME_USEC: int = 3000
@@ -27,7 +28,10 @@ func take_map(renderer: Node) -> void: _take(renderer, true)
 func take_actor(actor: Node) -> void:
 	if actor.get_parent() != null: actor.get_parent().remove_child(actor)
 	# An impact on its way, a skill or an AI user that still holds it finds it gone.
+	# It did not die, though: what was put on it belonged to another life, as
+	# after a freed one. A debuff on it would otherwise take this for its kill.
 	if "dead" in actor: actor.set("dead", true)
+	if "life_id" in actor: actor.set("life_id", int(actor.get("life_id")) + 1)
 	_take(actor)
 
 func _take(node: Node, first: bool = false) -> void:

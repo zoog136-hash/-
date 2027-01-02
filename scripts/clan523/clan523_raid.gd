@@ -525,7 +525,7 @@ func tick(delta: float) -> void:
 		return
 	# The boss is not saved: after a map change or a restart it returns at
 	# full HP while the raid time lasts.
-	if not boss_alive() and (boss == null or not is_instance_valid(boss)) and service.hunting_field():
+	if not boss_alive() and (boss == null or not is_instance_valid(boss) or boss.get_parent() == null) and service.hunting_field():
 		var w: Node = world()
 		if w != null and not w.field_map.is_safe(w.player.global_position) and spawn_boss():
 			service.call_raid_helpers(int(definition().party) - 1, boss.global_position)
