@@ -28,6 +28,9 @@ const LOOT = preload("res://scripts/loot_drop.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const BASE508_DROPS = preload("res://scripts/loot/base508_monster_drops.gd")
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RATES = preload("res://scripts/loot/hunt_drop_rates523.gd")
+const ELIXIR: int = 4141
 const HIGH: Array[String] = ["희귀", "영웅", "전설", "신화", "유일", "특수"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -133,6 +136,79 @@ func _wait_for(condition: Callable, frames: int) -> bool:
 		await process_frame
 	return condition.call()
 
+## User decision 2027-01-02: the monsters' 퓨어 엘릭서 (ItemClass 4141, one at a
+## time from the common material roll) at 0.5 x 0.3 of before. The same kills
+## are rolled; only that item is thinned afterwards, on a stream of its own.
+func elixir(world: Node, catalog: Object) -> void:
+	var before: int = 0
+	var after: int = 0
+	var kills: int = 0
+	var monsters: Dictionary = {}
+	var others: bool = true
+	var single: bool = true
+	var kept := RandomNumberGenerator.new()
+	kept.seed = 4141
+	for row: Dictionary in SOURCE.related("NpcItemDropView", "ItemClassID", ELIXIR):
+		var npc: int = int(row.NpcClassID)
+		var record: Dictionary = BASE508.npc_record(npc, {"atk":8, "speed":70.0, "drop":[]})
+		var projected: Variant = catalog.project_actor_record(record)
+		var identity: Dictionary = DROPS.identity(projected if projected is Dictionary else record, catalog)
+		if not DROPS.native(identity) or not DROPS.candidates(identity, world.loot_catalog, true).has(str(ELIXIR)): continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 41410000 + npc
+		var found: Array = [0, 0]
+		for kill: int in 4000:
+			var rolled: Array[Dictionary] = LOOT.roll_detailed([], false, world.loot_catalog, rng, "", identity)
+			var left: Array[Dictionary] = RATES.kept(rolled, kept)
+			for entry: Dictionary in rolled:
+				if int(entry.source_m_drop_proof.source_item_class_id) != ELIXIR: continue
+				found[0] += 1
+				single = single and int(entry.quantity) == 1
+			for entry: Dictionary in left: found[1] += int(int(entry.source_m_drop_proof.source_item_class_id) == ELIXIR)
+			var rest: Callable = func(entry: Dictionary) -> bool: return int(entry.source_m_drop_proof.source_item_class_id) != ELIXIR
+			others = others and rolled.filter(rest) == left.filter(rest)
+		monsters[str(npc)] = found
+		before += found[0]
+		after += found[1]
+		kills += 4000
+		if monsters.size() >= 12: break
+	check(monsters.size() == 12 and before > 1000 and single, "퓨어 엘릭서 comes one at a time: %d of %d kills" % [before, kills])
+	check(absf(float(after) / maxi(1, before) - 0.15) < 0.02 and others, "0.15 of it is left and nothing else changes: %d -> %d" % [before, after])
+	# The world's own kill: exactly the thinned roll lies on the floor.
+	var npc: int = 6941
+	var record: Dictionary = BASE508.npc_record(npc, {"atk":8, "speed":70.0, "drop":[]})
+	var projected: Variant = catalog.project_actor_record(record)
+	var actor: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(actor)
+	actor.set_physics_process(false)
+	actor.global_position = world.player.global_position
+	actor.source_m_npc_id = npc
+	actor.loot_source_identity = DROPS.identity(projected if projected is Dictionary else record, catalog)
+	world.set_process(false)
+	world.rng.seed = 6941
+	world._hunt_kept_rng.seed = 4141
+	kept.seed = 4141
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 6941
+	var rolled_elixir: int = 0
+	var floor_elixir: int = 0
+	var same: bool = true
+	for kill: int in 400:
+		var rolled: Array[Dictionary] = LOOT.roll_detailed([], actor.rolls_boss_drops(), world.loot_catalog, dice, "", actor.loot_source_identity)
+		rolled_elixir += rolled.filter(func(entry: Dictionary) -> bool: return int(entry.source_m_drop_proof.source_item_class_id) == ELIXIR).size()
+		var due: Array = RATES.kept(rolled, kept).filter(func(entry: Dictionary) -> bool: return not world.HUNT_ADENA.is_adena_drop(entry)).map(func(entry: Dictionary) -> int: return int(entry.source_m_drop_proof.source_item_class_id))
+		world._clear_drops()
+		world._roll_drop(actor, true, {}, false)
+		var lies: Array = world.ground_loot.records.values().map(func(drop: Dictionary) -> int: return int(drop.item_record.source_m_drop_proof.source_item_class_id))
+		due.sort()
+		lies.sort()
+		same = same and due == lies and world.rng.state == dice.state
+		floor_elixir += lies.count(ELIXIR)
+	world._clear_drops()
+	actor.queue_free()
+	check(same and rolled_elixir > 60 and floor_elixir > 0 and floor_elixir < rolled_elixir / 3, "a real kill leaves the thinned roll: %d of %d" % [floor_elixir, rolled_elixir])
+	report["elixir_per_1000"] = {"before":before * 1000.0 / maxi(1, kills), "after":after * 1000.0 / maxi(1, kills), "monsters":monsters}
+
 func installed(base: String) -> void:
 	if root.get_node_or_null("Source523Pack") == null or not bool(root.get_node("Source523Pack").get("configured")):
 		var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
@@ -211,6 +287,7 @@ func installed(base: String) -> void:
 	var bound: float = high_bound()
 	if total_kills > 0:
 		check(float(total_high) / total_kills <= bound + 3.0 * sqrt(bound / total_kills), "installed 희귀+ per kill %.5f <= %.5f" % [float(total_high) / total_kills, bound])
+	elixir(world, catalog)
 	report["installed"] = {"sampled":sampled, "with_high_materials":with_high_material, "kills_each":kills, "high_per_kill":float(total_high) / maxi(1, total_kills), "monsters":monsters}
 	world.queue_free()
 	for i: int in 5: await process_frame
