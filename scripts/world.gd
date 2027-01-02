@@ -2131,6 +2131,7 @@ func _refresh_equipment_effects() -> void:
 	if not equipment_effects_dirty:return
 	equipment_effects_dirty=false
 	equipment_effect_rebuilds+=1
+	var started: int=FRAME_HITCH.now()
 	var quest_recovery_hp: int=0;var quest_recovery_mp: int=0
 	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0,"pve_damage_amp_pct":0.0,"reduction_ignore_pct":0.0,"melee_reduction_ignore_pct":0.0,"ranged_reduction_ignore_pct":0.0,"magic_reduction_ignore_pct":0.0}
 	var native_passives: Dictionary = {}
@@ -2139,15 +2140,17 @@ func _refresh_equipment_effects() -> void:
 	for record: Dictionary in _all_equipped_records():
 		var effects: Dictionary = _worn_passives(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
-		var source_id: String=PATCH523_ENHANCE.item_id(record)
-		var source_mp: bool=patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id)
 		var original: Dictionary=quest_item_provider.equipment_owner.recovery_for_worn(self,record)
 		quest_recovery_hp+=int(original.get("hp",0));quest_recovery_mp+=int(original.get("mp",0))
 		for key: String in ["hpAbsoluteRecovery","hpRecoveryTick","mpRecoveryTick"]:
 			var base_value: int=int(record.get(key,0))
-			if key=="mpRecoveryTick" and source_mp:
-				source_mp_regeneration+=base_value
-				continue
+			if base_value==0:continue
+			if key=="mpRecoveryTick":
+				# Proven only for an item that has the value.
+				var source_id: String=PATCH523_ENHANCE.item_id(record)
+				if patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id):
+					source_mp_regeneration+=base_value
+					continue
 			if base_value>0:flags[key]=true
 		if not record.has("source_card_attack_drain_hp") and (bool(record.get("hpAbsorption",record.get("hp_absorption",false))) or str(record.get("desc","")).contains("HP 흡수")):
 			flags.hp_absorption=true
@@ -2173,6 +2176,7 @@ func _refresh_equipment_effects() -> void:
 	flags.hp_tick_always = int(absolute.hp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_always = int(absolute.mp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
 	equipment_effects=flags
+	FRAME_HITCH.detail("stats.worn_effects",started)
 
 ## An equipped card's original "선공 인식 불가" for this NPC's group.
 func card_hides_from_first_attack(npc_id: int) -> bool:
@@ -6313,7 +6317,9 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
 		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+	var noted: int = FRAME_HITCH.now()
 	offline_reward.note_drops(monster, batch_id)
+	FRAME_HITCH.detail("drop.note", noted)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
@@ -16345,6 +16351,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	if not equipment_records_dirty:return equipment_records_cache
 	equipment_records_dirty=false
 	equipment_record_rebuilds+=1
+	var started: int=FRAME_HITCH.now()
 	var extra: Array[Dictionary] = []
 	var records: Array[Dictionary] = []
 	for category: String in ["변신", "마법인형", "성물"]:
@@ -16394,6 +16401,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	if equipment_worn_totals.has("max_hp_pct"):worn_fields["hpPct"]=float(equipment_worn_totals.max_hp_pct)/100.0
 	if equipment_worn_totals.has("worn_adena_drop_pct"):worn_fields["adena_drop_pct"]=equipment_worn_totals.worn_adena_drop_pct
 	if not worn_fields.is_empty():records.append(worn_fields)
+	FRAME_HITCH.detail("stats.worn_records",started)
 	return equipment_records_cache
 
 func _worn_totals(records: Array[Dictionary]) -> Dictionary:
