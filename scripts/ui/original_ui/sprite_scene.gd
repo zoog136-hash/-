@@ -195,7 +195,12 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			tree=scoped.tree
 			if not scope_key.is_empty():
 				_scoped_trees.erase(scope_key)
-				_scoped_trees[scope_key]=[weakref(pack),tree.duplicate(true)]
+				# select() detached these records from the pack, so the first
+				# scene shares them like every later one (above): only the
+				# top level is its own.
+				_scoped_trees[scope_key]=[weakref(pack),tree]
+				tree=tree.duplicate(false)
+				shared_projection=true
 				while _scoped_trees.size()>SCOPED_TREE_LIMIT:_scoped_trees.erase(_scoped_trees.keys()[0])
 	if member in _project_ancestry or _project_ancestry.size()>=32:return {"ok":false,"error":"project_recursion"}
 	if not _project_root_options.is_empty():

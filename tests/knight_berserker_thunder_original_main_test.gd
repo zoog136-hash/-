@@ -51,7 +51,7 @@ func value(table: String, id: int, kind: String, application: Array = [0, 0]) ->
 			and [int(bonus.get("BonusApplicationTypeID", 0)), int(bonus.get("BonusApplicationTargetID", 0))] == application: return int(bonus.Value)
 	return -1
 
-func learned(id: String) -> int: return int(catalog.source523.profiles[id].row.ID)
+func learned(id: String) -> int: return int(catalog.source523.row_of(id).ID)
 
 func rows() -> void:
 	var data: Dictionary = EXTRAS.data()

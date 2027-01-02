@@ -44,6 +44,7 @@ var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
 const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
+const COOKED_ACTORS = preload("res://scripts/resources/cooked_actor_store.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
@@ -189,13 +190,15 @@ func tick(delta: float) -> void:
 			if world.has_method("_refresh_speed_modifiers"): world._refresh_speed_modifiers()
 			if world.has_method("_update_hud"): world._update_hud("skill_service.tick")
 		stage = FRAME_HITCH.detail_next("skills.card_stages", stage)
-	elif catalog != null and catalog._plain523 != null and catalog._plain523.share_profile_values_step():
+	elif catalog != null and catalog.share_profiles_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
 	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog._plain523):
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
 	elif KEPT_TABLES.step(world):
+		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
+	elif COOKED_ACTORS.compact_effect_index_step():
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
@@ -1280,7 +1283,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 ## The original SpellClass ID of a skill, or the skill's own id without one.
 func cast_mark(skill: Dictionary) -> String:
 	var id: String = str(skill.get("id", ""))
-	var spell: int = int(catalog.source523.profiles.get(id, {}).get("row", {}).get("ID", 0)) if catalog.source523 != null else 0
+	var spell: int = int(catalog.source523.row_of(id).get("ID", 0)) if catalog.source523 != null else 0
 	return str(spell) if spell > 0 else id
 
 ## The SpellClass this press runs: the open stage, else the skill's own or the
@@ -1288,7 +1291,7 @@ func cast_mark(skill: Dictionary) -> String:
 func _cast_spell(skill: Dictionary) -> int:
 	if skill.has("stage_spell523"): return int(skill.stage_spell523)
 	if skill.has("cast_spell523"): return int(skill.cast_spell523) # without a target
-	var own: int = int(catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("ID", 0))
+	var own: int = int(catalog.source523.row_of(str(skill.get("id", ""))).get("ID", 0))
 	return int(catalog.spell_swaps().get(own, own))
 
 ## 쉐도우 리커버리 57982, a node without rows: "HP 30% 이하에서 사용 시 ... 홀드/스턴/
@@ -1319,7 +1322,7 @@ func _let_go(skill: Dictionary) -> void:
 ## not in the cooked bodies, so those casts show their effect only.
 const CASTING_MOTION_ATTACK: int = 2
 func pose_cast(skill: Dictionary) -> void:
-	var row: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {})
+	var row: Dictionary = catalog.source523.row_of(str(skill.get("id", "")))
 	if int(row.get("CastingMotionType", 0)) == CASTING_MOTION_ATTACK: world.player.pulse_attack()
 
 func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
@@ -1619,7 +1622,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var triple_release := kind == "ranged" and hits == 3 and triple_arrow_release(skill, spell_row)
 	var ammo: Dictionary = {}
 	if not triple_release and not spell_row.is_empty() and source_flight.is_empty():
-		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
+		var own: Dictionary = catalog.source523.profile_of(str(skill.id))
 		var ammo_id: int = int(skill.get("ammo523", Catalog.SOURCE523.visual_ammo_id(own)))
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
 		if ammo.is_empty(): ammo = AMMO_FLIGHT.source_spell_sprite(gunner.bullet_sprite(skill),world.player.original_source_preview)
@@ -1772,7 +1775,7 @@ func _emit_explosion(skill: Dictionary, row: Dictionary, point: Vector2) -> bool
 func _heart_seeker_source_projectile(skill: Dictionary) -> Dictionary:
 	var original: Dictionary=_current_source_effect_row(skill)
 	if original.get("ID")!=86758:return {}
-	var profile: Dictionary=catalog.source523.profiles.get(HEART_SEEKER,{})
+	var profile: Dictionary=catalog.source523.profile_of(HEART_SEEKER)
 	# Original SpellBonus #552978 explicitly selects AmmoClassID #261738.
 	# This affects presentation only; the skill has no new bag ammo cost.
 	var links: Array=Catalog.SOURCE523.scalar_values(profile,"AmmoClassID","ItemClassID")
@@ -2513,7 +2516,7 @@ static func roll_turn_undead(random: RandomNumberGenerator, chance: float) -> bo
 ## The sprite a Bonus of the skill's own spell or buffs names (`kind`: its
 ## BonusType), once at `point`.
 func show_bonus_picture(skill: Dictionary, kind: String, point: Vector2) -> bool:
-	var profile: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {})
+	var profile: Dictionary = catalog.source523.profile_of(str(skill.get("id", "")))
 	var entries: Array = profile.get("bonuses", []).duplicate()
 	for buff: Dictionary in profile.get("buffs", []): entries.append_array(buff.get("bonuses", []))
 	for entry: Dictionary in entries:
@@ -3884,7 +3887,7 @@ func range_cells(skill: Dictionary) -> int:
 	if skill.has("range_cells"): return int(skill.range_cells)
 	if str(skill.get("mode", "")) not in AREA_CAST_MODES or str(skill.get("shape", "")) in CASTER_SHAPES: return 0
 	if str(skill.get("progression523", {}).get("kind", "")) != "rapid" and not skill.has("stage_spell523") and catalog.source523 != null \
-		and catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {}).get("IsAttackRange", false) == true: return world._current_attack_range_cells()
+		and catalog.source523.row_of(str(skill.get("id", ""))).get("IsAttackRange", false) == true: return world._current_attack_range_cells()
 	return roundi(float(skill.get("range", 0)) / 32.0)
 
 ## How far AUTO casts this at its target now: the open stage, else the skill as
@@ -4263,7 +4266,7 @@ func _own_source_effect_row(skill: Dictionary) -> Dictionary:
 	# changes only its existing cast/impact presentation call, not skill identity,
 	# admission, costs, proc timing, damage, progression or saved state.
 	var id: String = str(skill.get("id", ""))
-	var profile: Dictionary = catalog.source523.profiles.get(id, {})
+	var profile: Dictionary = catalog.source523.profile_of(id)
 	var row: Variant = profile.get("row")
 	# A reviewed archived exact row (no learn row in 523, no public binding):
 	# its own verified row selects the original effect sprites.
@@ -4367,7 +4370,7 @@ func cast_group_of(skill: Dictionary) -> int:
 	var changed: Dictionary = changed_cast(skill)
 	if not changed.is_empty(): return int(changed.group)
 	if source is Dictionary and source.has("cast_group_effective"): return int(source.cast_group_effective)
-	var row: Variant = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row") if catalog != null and catalog.source523 != null else null
+	var row: Variant = catalog.source523.row_of(str(skill.get("id", ""))) if catalog != null and catalog.source523 != null else null
 	return int(row.get("CastGroupID", 0)) if row is Dictionary and (row.get("CastGroupID") is int or row.get("CastGroupID") is float) else 0
 
 func cast_group_peers(group: int) -> Array:
@@ -4376,7 +4379,7 @@ func cast_group_peers(group: int) -> Array:
 		_cast_group_index = {}
 		_cast_group_index_size = catalog.records.size()
 		for record: Dictionary in catalog.records:
-			var row: Variant = catalog.source523.profiles.get(str(record.get("id", "")), {}).get("row")
+			var row: Variant = catalog.source523.row_of(str(record.get("id", "")))
 			if not row is Dictionary or not (row.get("CastGroupID") is int or row.get("CastGroupID") is float): continue
 			var key: int = int(row.CastGroupID)
 			# The reuse delay of 다크 블레이드 is that of its OFF spell's group.

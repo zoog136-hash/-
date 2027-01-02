@@ -103,7 +103,7 @@ func _use_quickslot(world: TwilightWorld) -> void:
 	if not check(world._equipped_weapon_record().get("source_item_class_id") == SCYTHE, "existing equipment path equips the required scythe"): return
 	world.inventory["영혼석"] = 5
 	var service: TwilightOriginalSkillService = world.original_skills
-	var profile: Dictionary = service.catalog.source523.profiles.get(ADMITTED, {})
+	var profile: Dictionary = service.catalog.source523.profile_of(ADMITTED)
 	if not check(profile.get("row",{}).get("ID") == 92923 and SKILLS.visual_ammo_id(profile) == AMMO, "admitted 데스 레이븐 follows SpellBonus to original ammunition #277633"): return
 	var context: Dictionary = world.player.original_source_preview._reference_request_context
 	var real_bank: bool = SELECT.SOURCE.options(context).get("ok",false)

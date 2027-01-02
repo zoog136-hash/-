@@ -88,7 +88,9 @@ func _run() -> void:
 		if row.problems.has("native_awakening_required"):
 			check(not row.conditions_met, "native awakening not implied by ownership " + str(row.id))
 	check(available > 0 and not chosen.is_empty(), "verified unconditional supported sets available")
-	var one_data: Dictionary = data.duplicate(true); one_data.collections = [chosen]
+	# The chosen set's own source row: a configured row keeps only the joins read later.
+	var one_data: Dictionary = data.duplicate(true)
+	one_data.collections = one_data.collections.filter(func(row: Dictionary) -> bool:return row.id==chosen.id)
 	var one = Native.new(); check(one.configure(one_data,catalog), "isolated genuine source set configures")
 	var owned: Dictionary = {}; owned[chosen.category] = {}
 	for requirement: Dictionary in chosen.requirements: owned[chosen.category][requirement.id] = true

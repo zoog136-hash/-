@@ -40,6 +40,8 @@ func _run() -> void:
 		for group: Variant in (session._links.get(table, {}) as Dictionary).values():
 			if not group is PackedInt32Array: all_packed = false
 		check(all_packed, table + " groups hold row positions")
+		# Since 2027-01-01 in columns (packed_relation_rows.gd), not row bytes.
+		check(session._packed.has(table) and session._packed[table].size() == original.size() and not session._packed[table]._positions.is_empty(), table + " is kept in columns")
 		check(session.rows(table) == original, table + ": rows() equals the original table, in order")
 		var grouped: Dictionary = {}
 		for row: Dictionary in original:

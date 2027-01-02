@@ -49,7 +49,7 @@ func active() -> bool:
 func refuses(skill: Dictionary) -> bool:
 	if not active(): return false
 	if str(skill.get("mode", "")) in STRIKES: return true
-	var row: Dictionary = _service.get_ref().catalog.source523.profiles.get(str(skill.id), {}).get("row", {})
+	var row: Dictionary = _service.get_ref().catalog.source523.row_of(str(skill.id))
 	return int(row.SpellCategoryID) != SPELL_BUFF if row.has("SpellCategoryID") else str(skill.get("mode", "")) not in ["buff", "counter", "stealth"]
 
 ## The monster to look like is settled before anything is paid.

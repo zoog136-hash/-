@@ -41,7 +41,67 @@ const HOST_MATERIAL_ALIASES := {
 	# 에테르 결정체 has no older catalog row: the merchant hands out the original
 	# record's own name (ItemClass 289412, the bound native material).
 	"에테르 결정체":["에테르 결정체 (각인)", "에테르 결정체 (각인) · 원본#289412"]}
+## The open profiles. After world entry those of the other classes are put away
+## as bytes (share_profile_values_step); read one with profile_of(), its
+## SpellClass row with row_of().
 var profiles: Dictionary = {}
+## id -> [unpacked size, zstd bytes, the SpellClass row], kept when it is opened.
+var _folded: Dictionary = {}
+## Skills to put away (skill_catalog.share_profiles_step).
+var fold_ids: Dictionary = {}
+## The first reader, for a staged one (spell_stages523.staged).
+var plain: RefCounted
+
+func profile_of(id: String) -> Dictionary:
+	var open: Variant = profiles.get(id)
+	if open is Dictionary: return open
+	if not _folded.has(id): return {}
+	profiles[id] = STAGES._profile(plain.profile_of(id), stages) if plain != null else _unfolded(id)
+	return profiles[id]
+
+## profile_of() for one look: a profile put away stays put away.
+func glance(id: String) -> Dictionary:
+	if profiles.has(id) or not _folded.has(id): return profile_of(id)
+	return STAGES._profile(_unfolded(id), stages) if plain != null else _unfolded(id)
+
+func _unfolded(id: String) -> Dictionary:
+	var held: Array = _folded[id]
+	var profile: Dictionary = {"row":held[2]}
+	profile.merge(bytes_to_var((held[1] as PackedByteArray).decompress(held[0], FileAccess.COMPRESSION_ZSTD)))
+	_lock(profile)
+	return profile
+
+func row_of(id: String) -> Dictionary:
+	var open: Variant = profiles.get(id)
+	if open is Dictionary: return open.get("row", {})
+	return _folded[id][2] if _folded.has(id) else {}
+
+func has_profile(id: String) -> bool:
+	return profiles.has(id) or _folded.has(id)
+
+func profile_count() -> int:
+	var count: int = profiles.size()
+	for id: String in _folded: count += int(not profiles.has(id))
+	return count
+
+## The profile's first key is its row; the other keys follow in their order.
+func _fold(id: String, staged: RefCounted) -> void:
+	var profile: Dictionary = profiles[id]
+	if not profile.get("row") is Dictionary or profile.keys()[0] != "row": return
+	var rest: Dictionary = profile.duplicate()
+	rest.erase("row")
+	var bytes: PackedByteArray = var_to_bytes(rest)
+	_lock(profile.row)
+	_folded[id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD), profile.row]
+	profiles.erase(id)
+	if staged != null and staged != self: staged.profiles.erase(id)
+
+static func _lock(value: Variant) -> void:
+	if value.is_read_only(): return
+	for child: Variant in (value.values() if value is Dictionary else value):
+		if child is Dictionary or child is Array: _lock(child)
+	value.make_read_only()
+
 ## Enhancement stages whose rows this reader hands on as base rows
 ## (spell_stages523.staged); empty on the catalog's first reader.
 const STAGES = preload("res://scripts/skills/spell_stages523.gd")
@@ -156,7 +216,7 @@ func set_recovery_setting(id: String, key: String, value: float) -> bool:
 
 func estimated_rule(id: String) -> Dictionary:
 	var rule: Dictionary = estimated_rules.get(id, {})
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = profile_of(id)
 	if rule.is_empty() or profile.is_empty(): return {}
 	if int(profile.row.ID) != int(rule.spell_id) or int(profile.row.SpellCompositionNode) != int(rule.composition): return {}
 	return rule
@@ -173,7 +233,7 @@ func prepare_estimate(record: Dictionary) -> void:
 	record["desc"] = summary
 	if bool(rule.new_reference_runtime):
 		var native_class := int(bindings.class_ids.get(str(record["class"]), -1))
-		for limit: Dictionary in profiles[str(record.id)].learn_limits:
+		for limit: Dictionary in profile_of(str(record.id)).learn_limits:
 			if int(limit.ClassID) == native_class and not bool(limit.IsTutorialSpell): record["minimum_level"] = int(limit.CharacterMinLevel)
 		record["design_provenance"] = {}
 		for key: String in runtime: record.design_provenance[key] = {"value":record[key],"status":"local_design","basis":"사용자 승인 · 누적523 8종 추정 구현"}
@@ -276,7 +336,7 @@ const SOURCE_DIRECT_PASSIVE_STATS := {
 ## row is read against AI users (world._pvp_stat) or, without a reader, kept as
 ## data; alone it does not open a skill. Returns {"reason":...} otherwise.
 func source_direct_passive(id: String, job: String) -> Dictionary:
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = profile_of(id)
 	if profile.is_empty(): return {"reason":"원본 프로필 없음"}
 	var row: Dictionary = profile.row
 	if int(row.SpellTypeID) != 3: return {"reason":"액티브 주문(SpellType %d)의 효과 실행 계약 없음(아래 보류 이유 참고)" % int(row.SpellTypeID)}
@@ -333,8 +393,8 @@ func prepare_source_direct(record: Dictionary) -> void:
 	var carried: Dictionary = source_active_passive(id, str(record.get("class", "")))
 	if not carried.is_empty(): record["source_active_passive523"] = carried
 	if _open_basic_passive(record): return
-	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
-	var row: Dictionary = profiles[id].row
+	if not id.begins_with("lmref_") or not has_profile(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
+	var row: Dictionary = row_of(id)
 	record["source523_cast_delay_ms"] = int(row.CastDelay)
 	if not bool(record.get("runtime_blocked", false)): return
 	if approx_rules().get("keep_public_profile",{}).has(id):
@@ -346,7 +406,7 @@ func prepare_source_direct(record: Dictionary) -> void:
 	var spec := source_direct_passive(id, str(record.get("class", "")))
 	if spec.has("reason") or not spec.has("rows"):
 		var approx := source_approx_passive(id, str(record.get("class", "")))
-		if approx.has("reason") and int(profiles[id].row.SpellTypeID) != 3:
+		if approx.has("reason") and int(row_of(id).SpellTypeID) != 3:
 			var active := source_approx_active(id, str(record.get("class", "")))
 			if not active.has("reason"):
 				_open_approx_active(record, active)
@@ -467,7 +527,7 @@ func _buff_flags(buff_row: Dictionary) -> Dictionary:
 
 ## The non-overlap BuffGroup of a bound skill's own buff, {} when none.
 func buff_group_of(id: String) -> Dictionary:
-	for buff: Dictionary in profiles.get(id,{}).get("buffs",[]):
+	for buff: Dictionary in profile_of(id).get("buffs",[]):
 		var group: Dictionary = _exclusive_group(buff.row)
 		if not group.is_empty(): return group
 	return {}
@@ -623,7 +683,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 	if seconds > 0: record["duration"] = float(seconds)
 	# A shorter follow-up buff on the caster (프라이드 43193 → 100943) runs beside it.
 	if not record.has("source_next523"):
-		for next: Variant in scalar_values(profiles.get(str(record.id),{"bonuses":[]}), "NextSpellClassID", "SpellClassID"):
+		for next: Variant in scalar_values(profile_of(str(record.id)) if has_profile(str(record.id)) else {"bonuses":[]}, "NextSpellClassID", "SpellClassID"):
 			var child: Dictionary = follow_chain(int(next), 0, {})
 			if str(child.get("effect","")) == "self_buff" and not _same_duration(spell_id, int(next)): record["source_next523"] = child
 
@@ -820,7 +880,7 @@ func stage_extras(id: String) -> Array:
 	return _stage_extras[id]
 
 func _source_spell(id: String) -> int:
-	return int(id.trim_prefix("m523:spell:")) if id.begins_with("m523:spell:") else int(profiles.get(id, {}).get("row", {}).get("ID", 0))
+	return int(id.trim_prefix("m523:spell:")) if id.begins_with("m523:spell:") else int(row_of(id).get("ID", 0))
 
 func _stage_extra(spell: int, parts: Array, weapons: Array, depth: int) -> void:
 	if spell <= 0 or depth <= 0 or int(SOURCE_ROWS.row("SpellClass", spell).get("SpellTypeID", 0)) != 3: return
@@ -1525,7 +1585,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var policy: Dictionary = approx_rules()
 	var basic: Dictionary = policy.get("basic_passives",{})
 	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
-	var profile: Dictionary = given_profile if not given_profile.is_empty() else profiles.get(id, {})
+	var profile: Dictionary = given_profile if not given_profile.is_empty() else profile_of(id)
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
 	# Kept as they are by the user's decision 2026-12-22 (basic_passives.held).
 	if basic.get("held",{}).has(owner_id): return {"reason":"유지 결정: " + str(basic.held[owner_id].get("why",""))}
@@ -1702,7 +1762,7 @@ static func _settle_toggle_off(invokes: Array) -> void:
 ## entry format as source_approx_passive.
 var _lenient_children: bool = false
 func source_active_passive(id: String, job: String) -> Dictionary:
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = profile_of(id)
 	if profile.is_empty() or approx_rules().get("basic_passives",{}).get("held",{}).has(id): return {}
 	if int(profile.row.SpellTypeID) == 3:
 		# basic_passives.beside: the public profile still runs the parts of this
@@ -1812,11 +1872,11 @@ func _open_basic_passive(record: Dictionary) -> bool:
 func _open_transform_only_passive(record: Dictionary) -> bool:
 	var id := str(record.get("id",""))
 	var entry: Dictionary = approx_rules().get("basic_passives",{}).get("direct",{}).get(id,{})
-	if not bool(entry.get("transform_only",false)) or not profiles.has(id): return false
+	if not bool(entry.get("transform_only",false)) or not has_profile(id): return false
 	var job: String = str(record.get("class",""))
-	for limit: Dictionary in profiles[id].learn_limits:
+	for limit: Dictionary in profile_of(id).learn_limits:
 		if int(limit.ClassID) != int(bindings.class_ids.get(job,-1)) or bool(limit.IsTutorialSpell): continue
-		_open_approx_passive(record, {"spell_id":int(profiles[id].row.ID),"rows":[],"invokes":[],"transforms":[],"weapons":[],"requires":[],"group":{},"minimum_level":int(limit.CharacterMinLevel),"ignored":{}})
+		_open_approx_passive(record, {"spell_id":int(row_of(id).ID),"rows":[],"invokes":[],"transforms":[],"weapons":[],"requires":[],"group":{},"minimum_level":int(limit.CharacterMinLevel),"ignored":{}})
 		record["desc"] = "패시브 · 원본 523 · 전용 스킬 강화(수치 없음)"
 		return true
 	return false
@@ -1856,7 +1916,7 @@ const FRIENDLY_TARGET_KINDS: Array[int] = [1, 4, 5, 6, 172, 458, 472]
 const ACTIVE_CHAIN_DEPTH: int = 4
 
 func source_approx_active(id: String, job: String) -> Dictionary:
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = profile_of(id)
 	if profile.is_empty() or int(approx_rules().get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
 	if not profile.costs.is_empty(): return {"reason":"대상별 비용 행"}
 	var spec: Dictionary = _active_cast(profile.row)
@@ -1950,7 +2010,7 @@ func _kept(kind: String, spell_id: int, swap: Dictionary, build: Callable) -> Di
 	return (_cast_memo[key] as Dictionary).duplicate(true)
 
 func _check_memos() -> void:
-	var sources: Array = [SOURCE_ROWS.cache_generation(), revision, material_holds.hash(), profiles.size()]
+	var sources: Array = [SOURCE_ROWS.cache_generation(), revision, material_holds.hash(), profile_count()]
 	if sources == _cast_memo_key: return
 	_cast_memo_key = sources
 	for memo: Dictionary in [_cast_memo, _chain_memo, _buff_flags_memo, _skill_transforms, _level_memo]: memo.clear()
@@ -2106,8 +2166,8 @@ func stage_warm_up(spell_id: int) -> float:
 ## reads them there.
 func prepare_cast_conditions(record: Dictionary) -> void:
 	var id: String = str(record.get("id",""))
-	if not profiles.has(id) or str(record.get("activation","")) != "active": return
-	var spell_id: int = int(profiles[id].row.ID)
+	if not has_profile(id) or str(record.get("activation","")) != "active": return
+	var spell_id: int = int(row_of(id).ID)
 	if not record.has("approx_weapon_types"):
 		var weapons: Array[int] = cast_weapon_types(spell_id)
 		if not weapons.is_empty(): record["approx_weapon_types"] = weapons
@@ -2495,7 +2555,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
 			"heal_dice":_heal_sp(int(child.get("effect_spell", child.get("spell_id", spec.spell_id)))).merged({"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"average":false})})
 		record.erase("approx_child")
-	elif effect == "cleanse" and str(profiles.get(str(record.get("id","")),{}).get("target_kind",{}).get("Name","")) == "InvisibleObject":
+	elif effect == "cleanse" and str(profile_of(str(record.get("id",""))).get("target_kind",{}).get("Name","")) == "InvisibleObject":
 		# 2026-12-06 "미구현 스킬": 디텍션 (TargetKind InvisibleObject) was opened as a
 		# zero-power area "attack" whose cleanse child only touched the caster, so a
 		# cast did nothing. It reveals concealed monsters through the existing
@@ -2873,6 +2933,7 @@ func _load_source_profiles() -> void:
 func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bool = false) -> void:
 	source_fallback_status = snapshot.status
 	material_holds = snapshot.status.material_holds.duplicate(true)
+	_folded = {}
 	profiles = snapshot.profiles if owned else snapshot.profiles.duplicate(true)
 	_share_pending = PackedStringArray(profiles.keys())
 	_share_pool = {}
@@ -2889,8 +2950,9 @@ func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bo
 
 ## Shares equal sub-values of the next pending profiles within the frame
 ## budget. Each profile Dictionary itself keeps its identity. True while
-## profiles remain.
-func share_profile_values_step(budget_usec: int = SHARE_BUDGET_USEC) -> bool:
+## profiles remain. A profile of fold_ids is put away instead, here and in
+## the reader `staged` made from this one.
+func share_profile_values_step(budget_usec: int = SHARE_BUDGET_USEC, staged: RefCounted = null) -> bool:
 	if _share_pending.is_empty(): return false
 	var started: int = Time.get_ticks_usec()
 	while not _share_pending.is_empty() and Time.get_ticks_usec() - started < budget_usec:
@@ -2898,6 +2960,9 @@ func share_profile_values_step(budget_usec: int = SHARE_BUDGET_USEC) -> bool:
 		_share_pending.resize(_share_pending.size() - 1)
 		var profile: Variant = profiles.get(id)
 		if not profile is Dictionary: continue
+		if fold_ids.has(id):
+			_fold(id, staged)
+			continue
 		for key: Variant in (profile as Dictionary).keys():
 			var child: Variant = profile[key]
 			if child is Dictionary or child is Array: profile[key] = SHARED_VALUES.intern(child, _share_pool, 7)
@@ -2941,6 +3006,7 @@ func load_pack(path: String, expected_sha256: String) -> bool:
 			if not pack[key] is Array:return reject("invalid recovery metadata")
 			for row: Variant in pack[key]:
 				if not row is Dictionary:return reject("invalid recovery metadata row")
+	_folded = {}
 	profiles = candidate.duplicate(true)
 	bindings = local.duplicate(true)
 	recovery_rules.configure_pack(pack)
@@ -3084,7 +3150,7 @@ func source_transforms(candidates: Variant = null) -> Dictionary:
 		# The rows of one skill are read once; learning another one only joins them.
 		if not _skill_transforms.has(id):
 			var spell_id: int = int(bindings.skills[id].get("spell_id", -1))
-			var profile: Dictionary = profiles.get(id, {}) if resident else {}
+			var profile: Dictionary = profile_of(id) if resident else {}
 			if int(profile.get("row", {}).get("ID", -1)) != spell_id: profile = {}
 			var found: Array = []
 			_collect_transforms(found, id, spell_id, profile, int(SOURCE_ROWS.row("SpellClass", spell_id).get("SpellTypeID", 0)) != 3, [], [], TRANSFORM_DEPTH)
@@ -3192,7 +3258,7 @@ func transformed_effect(spell_id: int, owned: Callable, candidates: Variant = nu
 	return current
 
 func evidence_for(id: String) -> Dictionary:
-	return profiles.get(id, {}).duplicate(true)
+	return profile_of(id).duplicate(true)
 
 static func scalar_values(profile: Dictionary, name: String, unit: String) -> Array:
 	var result: Array = []
@@ -3233,7 +3299,7 @@ static func status_confirmed(profile: Dictionary, kind: String) -> bool:
 ## The reviewed progression adapter can turn a base record into a stats passive.
 ## Treat every reviewed rule as a candidate until its validated profile is resolved.
 func may_project_static_stats(id: String) -> bool:
-	return profiles.has(id) and progression_rules.rules.has(id)
+	return has_profile(id) and progression_rules.rules.has(id)
 
 ## The original reuse timing of `profile` for `job`: SpellClass CastDelay (ms)
 ## and CastGroupID, with this class's SpellChangeCastGroup row applied. A
@@ -3418,8 +3484,8 @@ var active_swap: Dictionary = {}
 
 func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	var id := str(record.get("id", ""))
-	if not profiles.has(id): return record
-	var profile: Dictionary = profiles[id]
+	if not has_profile(id): return record
+	var profile: Dictionary = profile_of(id)
 	var row: Dictionary = profile.row
 	var estimate := estimated_rule(id) if record.has("estimated523") else {}
 	var recovery: Dictionary = recovery_rules.spec_for(id,profile)

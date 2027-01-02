@@ -1,16 +1,28 @@
 extends RefCounted
 ## Existing permanent-card and physical-inventory contracts, never equipped looks.
-const Conditions=preload("res://scripts/cards/source_collection_conditions.gd")
+const Conditions=preload("res://scripts/cards/packed_server_limits.gd")
 var conditions=Conditions.new()
 var legacy_catalog: Dictionary={}
 var policy: Dictionary={}
 func configure(data: Dictionary,catalog: Dictionary,execution_policy: Dictionary) -> void:
 	conditions.configure(data.get("server_limits",[]));policy=execution_policy
 	legacy_catalog.clear()
+	# candidate() asks only for the name of a requirement: an index of every
+	# item name held ~3 MB of small Arrays.
+	var asked: Variant=_asked_names(data)
 	for item: Dictionary in catalog.get("아이템",[]):
 		var name_value: String=str(item.get("name",""))
+		if asked is Dictionary and not asked.has(name_value):continue
 		if not legacy_catalog.has(name_value):legacy_catalog[name_value]=[]
 		if not str(item.get("sourceId","")).is_empty():legacy_catalog[name_value].append(item)
+## Every requirement's name, or null for data without combinations.
+static func _asked_names(data: Dictionary) -> Variant:
+	if not data.get("combinations") is Array:return null
+	var names: Dictionary={}
+	for combo: Dictionary in data.combinations:
+		for slot: Dictionary in combo.slots:
+			for req: Dictionary in slot.candidates:names[str(req.name)]=true
+	return names
 static func integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value))
 func server_allowed(limit_id: int,context: Dictionary) -> bool:
