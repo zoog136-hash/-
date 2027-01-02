@@ -174,13 +174,20 @@ func _integration() -> void:
 		if row.get("source") == CashPackages.ITEM_TAG: waiting.append("%s#%d" % [row.name, int(row.source_item_class_id)])
 	print("source523_cash_market_test: reward items without a TWILIGHT owner (%d): %s" % [waiting.size(), ", ".join(waiting)])
 	var unresolved_cards: Array = []
-	for id: Variant in CashPackages._definitions:
-		for entry: Dictionary in CashPackages._definitions[id].get("entries", []):
+	for id: int in CashPackages.read_items():
+		for entry: Dictionary in CashPackages.definition(id).get("entries", []):
 			var item_id: int = int(entry.item_class_id)
 			if int(entry.get("card_id", 0)) > 0:
 				if CashPackages._card_target(host, int(entry.card_id)).is_empty(): unresolved_cards.append("BuffCard#%d" % int(entry.card_id))
 			elif not CashPackages.card_reference(item_id).is_empty() and CashPackages.resolve(host, item_id).kind != "card": unresolved_cards.append(CashPackages.label(item_id))
 	print("source523_cash_market_test: card items without a matching card (%d): %s" % [unresolved_cards.size(), ", ".join(unresolved_cards)])
+	# A definition put away after the shop's binding comes back as it was read.
+	var read: Dictionary = CashPackages._definitions.duplicate()
+	CashPackages.seal()
+	var differs: Array = []
+	for id: int in read:
+		if var_to_bytes(CashPackages.definition(id)) != var_to_bytes(read[id]) or CashPackages.is_package(id) == read[id].is_empty(): differs.append(id)
+	check(not read.is_empty() and differs.is_empty() and CashPackages._reopened.size() <= CashPackages.REOPENED_LIMIT, "%d box definitions come back equal: %s" % [read.size(), differs.slice(0, 5)])
 	check(unresolved_cards.is_empty(), "every original card reward resolves to a TWILIGHT card")
 	host.queue_free()
 
