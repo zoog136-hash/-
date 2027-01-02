@@ -46,6 +46,8 @@ const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const CardPage=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
+const Facts=preload("res://scripts/ui/original_ui/source_layout_facts.gd")
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
@@ -449,6 +451,7 @@ func _stage() -> Dictionary:
 	if parent==null or hud==null:return _fail("source_change_window_host_unavailable")
 	_release_field()
 	close_probability()
+	var phase: int=FRAME_HITCH.now()
 	var previous_cards: Array[Dictionary]=_cards
 	var previous_selection: String=_selected
 	var owned: Array[Dictionary]=_owned_cards()
@@ -456,6 +459,7 @@ func _stage() -> Dictionary:
 	var equipped: String=_equipped_id()
 	if _record(_selected).is_empty():
 		_selected=equipped if not _record(equipped).is_empty() else (Cards.card_id(_cards[0]) if not _cards.is_empty() else "")
+	phase=FRAME_HITCH.detail_next("ui.change_cards",phase)
 	var doll: bool=_category=="마법인형"
 	var bindings: Dictionary={CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},
 		CHANGE_ON:{"role":"button","visible":true,"activate":Callable(self,"_ignore")},
@@ -489,8 +493,11 @@ func _stage() -> Dictionary:
 	bindings[DETAIL_PROJECT]={"role":"project","visible":true,"source_node_offsets":page.scope,"bindings":page.bindings}
 	var root_scope: Array[int]=_subtree(ROOT,roots,reads)
 	_consume_touch(ROOT,root_scope,bindings,reads)
+	phase=FRAME_HITCH.detail_next("ui.change_bindings",phase)
 	var next:=Scene.new()
-	var result: Dictionary=next.configure_nodes(_pack,ROOT,root_scope,bindings)
+	# The records the binder read are this stage's own; the renderer takes its
+	# nodes from them instead of decoding them a second time.
+	var result: Dictionary=next.configure_nodes(_pack,ROOT,root_scope,bindings,"",reads)
 	if not result.get("ok",false):return _stage_failure(next,result,previous_cards,previous_selection)
 	var detail: Dictionary=next.project_player([DETAIL_PROJECT])
 	if not detail.get("ok",false):return _stage_failure(next,detail,previous_cards,previous_selection)
@@ -501,9 +508,11 @@ func _stage() -> Dictionary:
 	var info_list: Variant=info.player.get("source_nodes").get(int((INFO_DOLL if doll else INFO_CARD).list))
 	var option_content: Variant=(info_list.get_meta("source_list_content") if info_list.has_meta("source_list_content") else null) if is_instance_valid(info_list) else null
 	if not content is Node2D or not option_content is Node2D:return _stage_failure(next,_fail("source_change_window_list_content_missing"),previous_cards,previous_selection)
+	phase=FRAME_HITCH.detail_next("ui.change_tree",phase)
 	var geometry: Dictionary=_set_geometry()
 	var class_rows: Dictionary=_fill_classes(detail.player,owned,reads)
 	if not class_rows.get("ok",false):return _stage_failure(next,class_rows,previous_cards,previous_selection)
+	phase=FRAME_HITCH.detail_next("ui.change_grades",phase)
 	var previous: Node2D=_scene
 	# Change_WinTotal is laid out on the design centre (600, 337.5).
 	next.position=Vector2(600.0,-337.5)
@@ -524,8 +533,13 @@ func _stage() -> Dictionary:
 	_scroll_min=minf(0.0,LIST_SIZE.y-(float(rows)*(geometry.row_height+ROW_MARGIN)-ROW_MARGIN))
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	content.position.y=_scroll
-	var pictures: int=_refresh_visible_cards()
+	# The row beyond the view's edge is not part of the picture: it is built in
+	# the next frame, not in the tap's.
+	var pictures: int=_refresh_visible_cards(false)
+	_overscan_next_frame()
+	phase=FRAME_HITCH.detail_next("ui.change_rows",phase)
 	var shown: Dictionary=_show_selected()
+	FRAME_HITCH.detail("ui.change_detail",phase)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -559,10 +573,18 @@ static func visible_card_range(count: int, scroll: float, row_height: float) -> 
 	var end: int=ceili((offset+LIST_SIZE.y)/pitch)+1
 	return Vector2i(mini(first*3,count),mini(end*3,count))
 
-func _refresh_visible_cards() -> int:
+## The rows with a pixel in the list's view, without the overscan.
+static func shown_card_range(count: int, scroll: float, row_height: float) -> Vector2i:
+	var pitch: float=row_height+ROW_MARGIN
+	if count<=0 or pitch<=0.0:return Vector2i.ZERO
+	var offset: float=absf(scroll)
+	return Vector2i(mini(maxi(0,floori((offset-row_height)/pitch)+1)*3,count),mini(ceili((offset+LIST_SIZE.y)/pitch)*3,count))
+
+## `overscan` false builds only shown_card_range.
+func _refresh_visible_cards(overscan: bool=true) -> int:
 	_amount_reads={}
 	if not is_instance_valid(_content) or _card_geometry.is_empty():return 0
-	var window: Vector2i=visible_card_range(_cards.size(),_scroll,_card_geometry.row_height)
+	var window: Vector2i=(visible_card_range if overscan else shown_card_range).call(_cards.size(),_scroll,_card_geometry.row_height)
 	if window!=_card_range:
 		_card_range=window
 		for index: int in _card_scenes.keys():
@@ -574,7 +596,9 @@ func _refresh_visible_cards() -> int:
 			_card_scenes.erase(index)
 		for index: int in range(window.x,window.y):
 			if _card_scenes.has(index) or _card_mount_failed.has(index):continue
+			var started: int=FRAME_HITCH.now()
 			var card: Dictionary=_card(_cards[index])
+			FRAME_HITCH.detail("ui.change_card",started)
 			if not card.get("ok",false):
 				_card_mount_failed[index]=true
 				continue
@@ -597,6 +621,13 @@ func _refresh_visible_cards() -> int:
 		if scene.get_meta("source_change_card",{}).get("picture",false):pictures+=1
 	return pictures
 
+func _overscan_next_frame() -> void:
+	if not _scene.is_inside_tree() or visible_card_range(_cards.size(),_scroll,_card_geometry.row_height)==_card_range:return
+	var id: int=_content.get_instance_id()
+	_scene.get_tree().process_frame.connect(func() -> void:
+		if is_instance_valid(_content) and _content.get_instance_id()==id:_refresh_scrolled_cards(_content)
+	,CONNECT_ONE_SHOT)
+
 func _refresh_scrolled_cards(expected_content: Node2D) -> void:
 	if not is_instance_valid(expected_content) or expected_content!=_content:return
 	_card_refresh_queued=false
@@ -607,13 +638,12 @@ func _refresh_scrolled_cards(expected_content: Node2D) -> void:
 
 ## Row panel left edge and card positions from Change_Card_Set itself.
 func _set_geometry() -> Dictionary:
-	var tree: Dictionary=_pack.scene(SET).get("nodeTree",{})
-	var panel: Dictionary=Scene._node_at_offset(tree,SET_PANEL).get("options",{}).get("widgetOptions",{})
+	var reads: Dictionary={}
+	var panel: Dictionary=Facts.node(_pack,SET,SET_PANEL,reads).get("options",{}).get("widgetOptions",{})
 	var size: Array=panel.get("size",[360,150])
 	var slots: Array[Vector2]=[]
 	for offset: int in SET_PROJECTS:
-		var node: Dictionary=Scene._node_at_offset(tree,offset)
-		var options: Dictionary=node.get("options",{})
+		var options: Dictionary=Facts.node(_pack,SET,offset,reads).get("options",{})
 		var widget: Dictionary=options.get("nodeOptions",options.get("widgetOptions",{}))
 		var position: Array=widget.get("position",[0,0])
 		slots.append(Vector2(float(position[0]),float(position[1])))
@@ -661,7 +691,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 	if _available(TYPE_SET) and not type_set.is_empty():
 		scope.append_array(_subtree(DETAIL,[SORT],reads))
 		scope.append_array([POPUP_CLOSE,TYPE_PROJECT])
-		var label: String=_type_label(_type)
+		var label: String=_type_label(_type,reads)
 		bindings[SORT]={"role":"button","activate":Callable(self,"_toggle_type_popup")}
 		bindings[SORT_STATES[0]]={"visible":true}
 		bindings[SORT_STATES[1]]={"visible":false}
@@ -739,7 +769,9 @@ func _card(record: Dictionary) -> Dictionary:
 	var result: Dictionary=scene.configure_nodes(_pack,member,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
 	var marked: bool=AwakenMark.add_mark(_pack,scene) if awakened else false
+	var started: int=FRAME_HITCH.now()
 	var owner: Dictionary=_picture(Presentation.detail(record,true,false))
+	FRAME_HITCH.detail("ui.change_card_picture",started)
 	var picture: bool=false
 	if owner.get("ok",false):
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(int(nodes.sample),owner)
@@ -1157,12 +1189,11 @@ func _fill_classes(detail: Node2D, owned: Array[Dictionary], reads: Dictionary={
 	var list_node: Variant=detail.get("source_nodes").get(CLASS_LIST)
 	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
 	if not content is Node2D:return _fail("source_change_window_grade_list_missing")
-	var tree: Dictionary=StageReads.node_tree(_pack,DETAIL,reads)
-	var options: Dictionary=Scene._node_at_offset(tree,CLASS_LIST).get("options",{})
+	var options: Dictionary=Facts.node(_pack,DETAIL,CLASS_LIST,reads).get("options",{})
 	var raw_size: Array=options.get("widgetOptions",{}).get("size",[166,475])
 	var size:=Vector2(float(raw_size[0]),float(raw_size[1]))
 	var gap: float=float(options.get("itemMargin",0))
-	var panel: Dictionary=Scene._node_at_offset(StageReads.node_tree(_pack,GRADE_ROW,reads),ROW_PANEL).get("options",{}).get("widgetOptions",{})
+	var panel: Dictionary=Facts.node(_pack,GRADE_ROW,ROW_PANEL,reads).get("options",{}).get("widgetOptions",{})
 	var row_size: Array=panel.get("size",[160,72])
 	var row_position: Array=panel.get("position",[0,0])
 	var anchor: Array=panel.get("anchorPoint",[0.5,0.5])
@@ -1186,7 +1217,15 @@ func _fill_classes(detail: Node2D, owned: Array[Dictionary], reads: Dictionary={
 func _grade_row(grade: String, count_text: String, on: bool, reads: Dictionary={}) -> Dictionary:
 	# The client spaces two-letter grade names ("등 급").
 	var label: String=grade.substr(0,1)+" "+grade.substr(1,1) if grade.length()==2 else grade
+	# A tap on a grade stages the window again, so a row never changes its state:
+	# build the one it shows (each row built both, and all seven grade pictures).
 	var scope: Array[int]=_subtree(GRADE_ROW,[ROW_PANEL],reads)
+	var unshown: Array[int]=[ROW_NEW,ROW_EVENT]
+	if on:unshown.append(ROW_NORMAL)
+	else:unshown.append(ROW_PRESSED)
+	for name: String in ROW_IMAGES:
+		if name!=grade:unshown.append(int(ROW_IMAGES[name]))
+	for offset: int in _subtree(GRADE_ROW,unshown,reads):scope.erase(offset)
 	var activate: Callable=Callable(self,"_select_grade").bind(grade)
 	var bindings: Dictionary={ROW_PANEL:{"input":Callable(self,"_class_input")},
 		ROW_NORMAL:{"role":"button","visible":not on,"activate":activate},
@@ -1196,7 +1235,7 @@ func _grade_row(grade: String, count_text: String, on: bool, reads: Dictionary={
 		ROW_EVENT:{"visible":false},ROW_NEW:{"visible":false}}
 	for name: String in ROW_IMAGES:bindings[int(ROW_IMAGES[name])]={"visible":name==grade}
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(_pack,GRADE_ROW,scope,bindings)
+	var result: Dictionary=scene.configure_nodes(_pack,GRADE_ROW,scope,bindings,"",reads)
 	if not result.get("ok",false):scene.free();return result
 	return {"ok":true,"scene":scene}
 
@@ -1228,11 +1267,10 @@ func _class_input(event: InputEvent) -> void:
 ## --- 유형 popup (Common_ButtonSet_Type) ---------------------------------------
 
 ## The popup button's own label for BuffCardAttackType `id`.
-func _type_label(id: int) -> String:
+func _type_label(id: int, reads: Dictionary={}) -> String:
 	if not _available(TYPE_SET):return ""
-	var tree: Dictionary=_pack.scene(TYPE_SET).get("nodeTree",{})
 	for button: Array in TYPE_SETS.get(_category,{}).get("buttons",[]):
-		if int(button[3])==id:return str(Scene._node_at_offset(tree,int(button[2])).get("options",{}).get("text",""))
+		if int(button[3])==id:return str(Facts.node(_pack,TYPE_SET,int(button[2]),reads).get("options",{}).get("text",""))
 	return ""
 
 func popup_is_open() -> bool:
@@ -1398,8 +1436,7 @@ func _queue_card_refresh() -> void:
 ## Touch-enabled original nodes in the mounted subtrees with no action of
 ## their own swallow their touch; labels it does not drive keep their text.
 func _consume_touch(member: String, scope: Array[int], bindings: Dictionary, reads: Dictionary={}) -> void:
-	var tree: Dictionary=StageReads.node_tree(_pack,member,reads)
-	for offset: int in scope:_consume_subtree(Scene._node_at_offset(tree,offset),bindings,scope)
+	Facts.complete_bindings(_pack,member,scope,bindings,reads)
 
 static func _consume_subtree(node: Dictionary, bindings: Dictionary, scope: Array[int]) -> void:
 	if node.is_empty():return
@@ -1422,10 +1459,7 @@ static func _consume_subtree(node: Dictionary, bindings: Dictionary, scope: Arra
 ## A node scope keeps only the listed nodes and their ancestors: list every
 ## descendant of each mounted node (a nested ProjectNode keeps its own scope).
 func _subtree(member: String, roots: Array[int], reads: Dictionary={}) -> Array[int]:
-	var tree: Dictionary=StageReads.node_tree(_pack,member,reads)
-	var result: Array[int]=[]
-	for offset: int in roots:_collect(Scene._node_at_offset(tree,offset),result)
-	return result
+	return Facts.subtree(_pack,member,roots,reads)
 
 static func _collect(node: Dictionary, result: Array[int]) -> void:
 	if node.is_empty():return
