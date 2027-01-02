@@ -30,7 +30,7 @@ func ended_from_outside(bake: String) -> void:
 		GUARD.on_finished()
 		GUARD.EXIT_TASKS.drain()
 		put(bake.path_join("a.bin"), "kept")
-		rows = list
+		rows.assign(list)
 		asked.clear()
 	var low: Dictionary = {"reason": 3, "status": 0}
 	begin.call([low, low, low, low, low])
@@ -45,7 +45,7 @@ func ended_from_outside(bake: String) -> void:
 	begin.call([{"reason": 5, "status": 11}, {"reason": 2, "status": 9}])
 	GUARD.on_start(); GUARD.on_start()
 	check(not GUARD.on_start().recovered, "one crash and one SIGKILL are not two crashes")
-	rows = [{"reason": 5, "status": 11}, {"reason": 5, "status": 11}, {"reason": 2, "status": 9}]
+	rows.assign([{"reason": 5, "status": 11}, {"reason": 5, "status": 11}, {"reason": 2, "status": 9}])
 	check(GUARD.on_start().recovered, "two crashes among the last starts are")
 	begin.call([{"reason": 2, "status": 11}, {"reason": 6, "status": 0}])
 	GUARD.on_start(); GUARD.on_start()
