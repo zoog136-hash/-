@@ -76,9 +76,40 @@ func on_main() -> void:
 	if check(INV.commit(w, [{"item_class_id": FLOOR_AMULET, "amount": 1, "bless_raw": 1, "enchant": 0}], ORIGIN), "the 지배 부적 is carried"):
 		await move(ITEMS[0], moves, false)
 		check(w.item_possession523.active(), "the 지배 부적 works on its floor")
+	await paid(moves)
 	evidence["moves"] = moves
 	w.queue_free()
 	for i: int in 3: await process_frame
+
+## A journey from the map window takes only its adena: the sheet is not derived
+## again on arrival (phone 523.2622: hud.publish_stats 165 ms of a 930 ms frame).
+func paid(moves: Array) -> void:
+	const AREA := "m523area:10249"
+	w.gold = 5000000
+	w.portal_cooldown = 0.0
+	await create_timer(1.1).timeout
+	w._update_hud("test")
+	var full: int = w.hud_publish_counts.full
+	w.item_possession523._land_ms = -100000
+	var from: int = land()
+	var gone: Dictionary = w.current523_map_teleport(AREA)
+	if not check(gone.get("ok", false) and w.gold < 5000000 and land() == 4, "a paid journey: %s" % str(gone)): return
+	moves.append(["paid", from, land(), w.hud_publish_counts.full - full])
+	# The 지배 부적 of the tower floor no longer works: that is a change.
+	check(w.hud_publish_counts.full == full + 1, "leaving the floor of the 지배 부적: %d full publishes" % (w.hud_publish_counts.full - full))
+	w.portal_cooldown = 0.0
+	await create_timer(1.1).timeout
+	w._update_hud("test")
+	full = w.hud_publish_counts.full
+	var gold: int = w.gold
+	gone = w.current523_map_teleport("m523area:10649")
+	if not check(gone.get("ok", false) and w.gold < gold, "another: %s" % str(gone)): return
+	check(w.hud_publish_counts.full == full, "takes no full publish: %d" % (w.hud_publish_counts.full - full))
+	check(int(w.hud.character_state.gold) == w.gold, "the sheet holds the adena left")
+	var held: Dictionary = shown()
+	w._update_hud("test")
+	var other: Array[String] = differences(held, shown())
+	check(other.is_empty(), "the HUD holds what a full publish gives: %s" % str(other))
 
 ## Uses one item where it may be used. `light`: no stat moves on arrival.
 func move(id: int, moves: Array, light: bool) -> void:

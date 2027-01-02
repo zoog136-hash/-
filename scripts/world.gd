@@ -2136,6 +2136,7 @@ func _refresh_equipment_effects() -> void:
 	if not equipment_effects_dirty:return
 	equipment_effects_dirty=false
 	equipment_effect_rebuilds+=1
+	var started: int=FRAME_HITCH.now()
 	var quest_recovery_hp: int=0;var quest_recovery_mp: int=0
 	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0,"pve_damage_amp_pct":0.0,"reduction_ignore_pct":0.0,"melee_reduction_ignore_pct":0.0,"ranged_reduction_ignore_pct":0.0,"magic_reduction_ignore_pct":0.0}
 	var native_passives: Dictionary = {}
@@ -2144,15 +2145,17 @@ func _refresh_equipment_effects() -> void:
 	for record: Dictionary in _all_equipped_records():
 		var effects: Dictionary = _worn_passives(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
-		var source_id: String=PATCH523_ENHANCE.item_id(record)
-		var source_mp: bool=patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id)
 		var original: Dictionary=quest_item_provider.equipment_owner.recovery_for_worn(self,record)
 		quest_recovery_hp+=int(original.get("hp",0));quest_recovery_mp+=int(original.get("mp",0))
 		for key: String in ["hpAbsoluteRecovery","hpRecoveryTick","mpRecoveryTick"]:
 			var base_value: int=int(record.get(key,0))
-			if key=="mpRecoveryTick" and source_mp:
-				source_mp_regeneration+=base_value
-				continue
+			if base_value==0:continue
+			if key=="mpRecoveryTick":
+				# Proven only for an item that has the value.
+				var source_id: String=PATCH523_ENHANCE.item_id(record)
+				if patch523_equipment.has_equipment_runtime(source_id) and patch523_equipment.catalog_identity_matches(record,source_id):
+					source_mp_regeneration+=base_value
+					continue
 			if base_value>0:flags[key]=true
 		if not record.has("source_card_attack_drain_hp") and (bool(record.get("hpAbsorption",record.get("hp_absorption",false))) or str(record.get("desc","")).contains("HP 흡수")):
 			flags.hp_absorption=true
@@ -2178,6 +2181,7 @@ func _refresh_equipment_effects() -> void:
 	flags.hp_tick_always = int(absolute.hp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_always = int(absolute.mp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
 	equipment_effects=flags
+	FRAME_HITCH.detail("stats.worn_effects",started)
 
 ## An equipped card's original "선공 인식 불가" for this NPC's group.
 func card_hides_from_first_attack(npc_id: int) -> bool:
@@ -6318,7 +6322,9 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
 		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+	var noted: int = FRAME_HITCH.now()
 	offline_reward.note_drops(monster, batch_id)
+	FRAME_HITCH.detail("drop.note", noted)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
@@ -11076,6 +11082,7 @@ func _update_hud(by: String = "outside") -> void:
 
 ## Why a cost still published the whole HUD (totals of the phone log).
 func _material_hud_refused(why: String) -> bool:
+	FRAME_HITCH.count_untrailed(HITCH_DRAWS.REFUSED + why)
 	HITCH_DRAWS.ran(HITCH_DRAWS.REFUSED + why, FRAME_HITCH.now())
 	return false
 
@@ -11281,7 +11288,12 @@ func publish_bag_change_hud(by: String = "publish_bag_change_hud") -> void:
 	if _enhancement_batch_open(): return # once, in enhancement_batch_commit
 	if not _try_publish_bag_change_hud(): _update_hud(by)
 
-func _try_publish_bag_change_hud() -> bool:
+## After a paid journey, which took nothing but adena: as above. What a Land does
+## to the stats (a carried 지배 부적) is one of the inputs compared there.
+func publish_wallet_hud(by: String) -> void:
+	if not _try_publish_bag_change_hud(true): _update_hud(by)
+
+func _try_publish_bag_change_hud(wallet_only: bool = false) -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
 	# The selected combination counts bag items: it must still be the shown one.
 	if _published_stat_inputs.is_empty() or combinations.active_now() != _published_combination: return false
@@ -11291,7 +11303,7 @@ func _try_publish_bag_change_hud() -> bool:
 	# The class, level and base stats are those of the shown state.
 	if previous.get("job_class") != job_class or previous.get("level") != level or previous.get("stat_points") != stat_points: return false
 	var before: Dictionary = previous.item_instances
-	if is_same(before, item_instances) or not _worn_items_as_published(before): return false
+	if (is_same(before, item_instances) and not wallet_only) or not _worn_items_as_published(before): return false
 	# The last worn arrows left the bag, or came back to it.
 	if _current_ammo_name() != str(previous.get("weapon_ammo", "")): return false
 	_counted_bag_debit = {}
@@ -16348,6 +16360,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	if not equipment_records_dirty:return equipment_records_cache
 	equipment_records_dirty=false
 	equipment_record_rebuilds+=1
+	var started: int=FRAME_HITCH.now()
 	var extra: Array[Dictionary] = []
 	var records: Array[Dictionary] = []
 	for category: String in ["변신", "마법인형", "성물"]:
@@ -16374,6 +16387,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	var growth_record: Dictionary = growth.stat_record()
 	if not growth_record.is_empty(): records.append(growth_record)
 	var extra_record: Dictionary = unconfirmed523.stat_record()
+	unconfirmed523.worn_bonuses = unconfirmed523.shown_bonuses()
 	if not extra_record.is_empty(): records.append(extra_record)
 	var half_record: Dictionary = half_elixir.stat_record()
 	if not half_record.is_empty(): records.append(half_record)
@@ -16396,6 +16410,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	if equipment_worn_totals.has("max_hp_pct"):worn_fields["hpPct"]=float(equipment_worn_totals.max_hp_pct)/100.0
 	if equipment_worn_totals.has("worn_adena_drop_pct"):worn_fields["adena_drop_pct"]=equipment_worn_totals.worn_adena_drop_pct
 	if not worn_fields.is_empty():records.append(worn_fields)
+	FRAME_HITCH.detail("stats.worn_records",started)
 	return equipment_records_cache
 
 func _worn_totals(records: Array[Dictionary]) -> Dictionary:
@@ -19930,7 +19945,8 @@ func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: boo
 	# A gold price was published by the arrival commit itself (same frame);
 	# the full stats publish (phone hud.publish_stats 190-440 ms) runs once.
 	# A bag price (하딘) changed the bag after that commit: publish again.
-	if not (quote.changes as Dictionary).has("gold") or (quote.changes as Dictionary).has("inventory"): _update_hud("current523_map_teleport_impl")
+	if (quote.changes as Dictionary).has("inventory"): _update_hud("current523_map_teleport_impl")
+	elif not (quote.changes as Dictionary).has("gold"): publish_wallet_hud("current523_map_teleport_impl")
 	return {"ok":true,"reason":"텔레포트 완료 · %s · %s %s" % [str(row.name), preload("res://scripts/ui/renewal_theme.gd").number_text(int(row.price)), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
 
 func _aden_play_controller() -> RefCounted:

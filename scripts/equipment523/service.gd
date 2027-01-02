@@ -169,7 +169,10 @@ func after_load(world: Node, saved: Variant = {}) -> void:
 	if world.has_method("_invalidate_equipment_static"): world.call("_invalidate_equipment_static")
 
 func tick(world: Node, delta: float) -> void:
-	if _finish_compact_smelt() and world.has_method("_invalidate_equipment_static"):world.call("_invalidate_equipment_static")
+	if _compact_smelt_job!=null and not _compact_smelt_job.is_alive():
+		# The rules arrived: a change only for gear that was smelted.
+		var before: Array[Dictionary]=records(world)
+		if _finish_compact_smelt() and records(world)!=before and world.has_method("_invalidate_equipment_static"):world.call("_invalidate_equipment_static")
 	if next_expiry_unix > 0 and _now() >= next_expiry_unix:
 		next_expiry_unix = 0
 		if world.has_method("_invalidate_equipment_static"): world.call("_invalidate_equipment_static")

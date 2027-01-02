@@ -2396,6 +2396,36 @@ func _notification(what: int) -> void:
 		_refresh_clock = 0.0
 
 
+## A map the player has left puts down a part of what it holds with each call;
+## true when only the node itself is left (left_land_release.gd).
+func retire_step() -> bool:
+	if _configured:
+		_configured = false
+		set_process(false)
+		_drop_chunk_jobs(true); _drop_block_jobs(true); _clear_pending_blocks()
+		_frame_commands.clear(); _frame_atlases.clear(); _visible_blocks.clear()
+		# The next map reads the same tile pack: nobody else would end our claims there.
+		_release_baked_atlases()
+		return false
+	if not _blocks.is_empty():
+		_free_block(_blocks.keys()[0])
+		return false
+	if not _raw_recent.is_empty():
+		var member: String = _raw_recent.pop_back()
+		_raw_chunks.erase(member); _static_tails.erase(member); _chunk_bins.erase(member); _chunk_atlas_ids.erase(member)
+		return false
+	if is_instance_valid(_static_spr):
+		_static_spr.free()
+		return false
+	if _raw_sources != null:
+		_raw_sources = null
+		return false
+	if not _member_origins.is_empty():
+		_member_origins.clear(); _chunk_rects.clear(); _chunk_buckets.clear(); _indexed_members.clear()
+		return false
+	return true
+
+
 func _exit_tree() -> void:
 	_configured = false
 	var started: int = FRAME_HITCH.now()

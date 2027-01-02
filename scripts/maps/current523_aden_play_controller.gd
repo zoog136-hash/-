@@ -741,12 +741,27 @@ func _reopen_after_failed_rebuild(map_id: String) -> void:
 	if is_instance_valid(world.get("field_renderer")) or str(world.get("active_map_id")) != map_id: return
 	world.call("_set_map", map_id, true)
 
-func _clear_source_actors(world: Node) -> void:
+## Travel lets the old Land go over the next frames (left_land_release.gd).
+const LEFT_LAND = preload("res://scripts/maps/left_land_release.gd")
+## Test switch: false frees it all in the arrival's frame, as before.
+var release_over_frames: bool = true
+func _left_land(world: Node) -> Node:
+	var found: Node = world.get_node_or_null("LeftLandRelease")
+	if found == null:
+		found = LEFT_LAND.new()
+		world.add_child(found)
+	return found
+
+func _clear_source_actors(world: Node, travels: bool = false) -> void:
 	world.selected_monster = null; world.auto_target = null
 	if is_instance_valid(_source_population): _source_population.configure(world,null)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,null)
 	if is_instance_valid(_source_monsters):
 		for child: Node in _source_monsters.get_children():
+			# AI users are their service's: it looks for them by their object.
+			if travels and release_over_frames and child is TwilightMonster and not child.get_meta("is_player_combatant", false) and not child.is_queued_for_deletion():
+				_left_land(world).take_actor(child)
+				continue
 			_source_monsters.remove_child(child); child.queue_free()
 
 func _attach_source_population(world: Node, field: OriginalPlayableField) -> void:
@@ -777,7 +792,9 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 		world.add_child(_source_population)
 		world.monsters_root = _source_monsters; world.field_population = _source_population
 	else:
-		_clear_source_actors(world)
+		var cleared: int = FRAME_HITCH.now()
+		_clear_source_actors(world, true)
+		FRAME_HITCH.detail("land.clear_actors", cleared)
 	var mark: int = FRAME_HITCH.now()
 	spawn_summary = SOURCE_SPAWNS.apply(field,null,_aden_regions)
 	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
@@ -1057,7 +1074,7 @@ func use_source_portal(id: int) -> bool:
 				world.player.camera.reset_smoothing();world.player.camera.force_update_scroll();_renderer.refresh_visible()
 				if OPTIONS.write(prior_options)!=OK:_renderer_problem("포탈 저장 실패 후 위치 설정 복원이 미확정이라 안전 복귀합니다.",_renderer)
 			return false
-		world.set("gold",int(quote.changes.gold));world.call("_update_hud", "current523_aden_play_controller.use_source_portal")
+		world.set("gold",int(quote.changes.gold));world.call("publish_wallet_hud", "current523_aden_play_controller.use_source_portal")
 	settings=checkpoint
 	world.player.clear_click_path(); world.player.velocity = Vector2.ZERO; world.player.set_touch_vector(Vector2.ZERO)
 	world.portal_cooldown = 2.0
@@ -2014,14 +2031,16 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	_start_map_time_monitor(world)
 	world.portal_cooldown=2.0
 	mark=FRAME_HITCH.detail_next("land.notice",mark)
-	previous_renderer.queue_free(); previous_physics.queue_free(); previous_field.close()
+	if release_over_frames and previous_renderer.has_method("retire_step"): _left_land(world).take_map(previous_renderer)
+	else: previous_renderer.queue_free()
+	previous_physics.queue_free(); previous_field.close()
 	mark=FRAME_HITCH.detail_next("land.release_previous",mark)
 	if world.has_method("_refresh_regional_return_slots"):world.call("_refresh_regional_return_slots")
 	FRAME_HITCH.detail("land.regional_slots",mark)
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
-	if save_changes.has("gold"):world.call("_update_hud", "current523_aden_play_controller._commit_source_destination")
 	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud", "current523_aden_play_controller._commit_source_destination")
+	elif save_changes.has("gold"):world.call("publish_wallet_hud", "current523_aden_play_controller._commit_source_destination")
 	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
 	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
 		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")
