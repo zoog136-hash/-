@@ -62,6 +62,7 @@ static func run(world: Node, operation: Callable, title: String = "던전 이동
 	if is_instance_valid(world) and world.is_inside_tree() and operation.is_valid():
 		if show_cover: overlay._label.text = "이동 조건과 도착 지역을 확인하는 중"
 		var began: int = Time.get_ticks_usec()
+		if show_cover: _release_closed_windows(world)
 		result = await operation.call()
 		overlay.operation_usec = Time.get_ticks_usec() - began
 	# Source transitions only commit after their candidate's readiness barrier.
@@ -79,6 +80,11 @@ static func run(world: Node, operation: Callable, title: String = "던전 이동
 	overlay.completed.emit(result)
 	layer.queue_free()
 	return result
+
+static func _release_closed_windows(world: Node) -> void:
+	var hud: Variant = world.get("hud")
+	var ui: Variant = hud.get("original_main_ui_controller") if hud is Node else null
+	if ui is Node and is_instance_valid(ui) and ui.has_method("release_closed_windows"): ui.release_closed_windows()
 
 static func _wait_for_draw(tree: SceneTree) -> void:
 	if DisplayServer.get_name() == "headless": await tree.process_frame

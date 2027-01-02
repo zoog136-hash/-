@@ -90,7 +90,7 @@ func _ground(renderer: CountingPlay, view: Rect2) -> Array[Vector2i]:
 			var point: Vector2i = cell * PLAY.BLOCK + Vector2i(200, 200)
 			var member: String = "c_%d_%d" % [bx, by]
 			renderer._chunk_rects[member] = Rect2(Vector2(point) - Vector2(32, 32), Vector2(64, 64))
-			renderer._raw_chunks[member] = {-2: PackedInt64Array([point.x, point.y, (atlas << 8) | 1])}
+			renderer._raw_chunks[member] = {-2: PackedInt32Array([point.x, point.y, (atlas << 8) | 1])}
 			atlas += 1
 	renderer._chunk_bins.clear()
 	renderer._clear_blocks()
@@ -220,10 +220,10 @@ func worker_layer_order() -> void:
 	var bounds: Rect2 = PLAY._block_rect(cell)
 	renderer._chunk_rects = {"second":bounds, "first":bounds}
 	renderer._raw_chunks = {
-		"first": {-2: PackedInt64Array([-513,-512,257, -512,-512,258, -1,-1,4294967295]),
-			3: PackedInt64Array([-20,-20,769]), 4: PackedInt64Array([-10,-10,4294967295])},
-		"second": {-2: PackedInt64Array([-511,-511,513, -6,-6,2049, -1,-513,257]),
-			3: PackedInt64Array([-9,-9,257])},
+		"first": {-2: PackedInt32Array([-513,-512,257, -512,-512,258, -1,-1,4294967295]),
+			3: PackedInt32Array([-20,-20,769]), 4: PackedInt32Array([-10,-10,4294967295])},
+		"second": {-2: PackedInt32Array([-511,-511,513, -6,-6,2049, -1,-513,257]),
+			3: PackedInt32Array([-9,-9,257])},
 	}
 	var inputs: Array = []
 	for member: String in renderer._block_members(cell):

@@ -91,6 +91,26 @@ func finished(path: String, at: float, counts: Dictionary) -> void:
 		if not MAP.heartbeat(at, path, counts).is_empty(): return
 		OS.delay_msec(5)
 
+class Build:
+	var MANUFACTURER: String = "maker"
+	var MODEL: String = "AB-123 x/y"
+	var SERIAL: String = "secret"
+	var FINGERPRINT: String = "secret"
+class Version:
+	var SDK_INT: int = 34
+class System:
+	func sysconf(name: int) -> int: return 16384 if name == 39 else -1
+class Constants:
+	var _SC_PAGESIZE: int = 39
+
+## The phone's kind, not the phone itself.
+func device() -> void:
+	var read: Dictionary = MAP.read_device(Build.new(), Version.new(), System.new(), Constants.new())
+	check(read == {"maker": "maker", "model": "AB-123_x_y", "sdk": 34, "page_kb": 16}, "model, version and page size only: %s" % [read])
+	check(MAP.read_device(null, null, null, null).is_empty(), "a bridge without them reads nothing")
+	check(MAP.clean({"device": read.merged({"serial": "secret"})}).get("device") == read, "the exported report keeps those four only")
+	check(MAP.clean({"device": {"model": "/data/user/0", "sdk": "x"}}).is_empty(), "no other text in them")
+
 ## When the heap grew and what the game was doing.
 func heap() -> void:
 	MAP.reset_for_tests()
@@ -101,22 +121,25 @@ func heap() -> void:
 		MAP._heap_at = -MAP.HEAP_MSEC
 		MAP.note_heap(label)
 	note.call(100 * 1024, "boot")
-	note.call(130 * 1024, "boot.small")
+	note.call(115 * 1024, "boot.small")
 	note.call(160 * 1024, "world.ready")
 	check(MAP._heap.map(func(row: Array) -> Array: return row.slice(1)) == [["boot", 100], ["world.ready", 160]], "a row where it changed enough: %s" % [MAP._heap])
 	held[0] = 900 * 1024
 	MAP.note_heap("window.shop")
 	check(MAP._heap.size() == 2, "not twice within the interval")
-	for index: int in MAP.HEAP_LOADING_ROWS: note.call((1000 + (index % 2) * 60) * 1024, "play.aden_world")
+	for index: int in MAP.HEAP_ROWS: note.call((1000 + (index % 2) * 60) * 1024, "play.aden_world")
 	var loaded: int = MAP._heap.size()
+	check(loaded == MAP.HEAP_LOADING_ROWS, "loading leaves rows for playing")
+	MAP._maps.append({"at_s": 0})
 	note.call(1200 * 1024, "window.shop")
 	note.call(1170 * 1024, "path/with a secret")
-	check(MAP._heap.size() == loaded + 2 and MAP._heap[-1].slice(1) == ["other", 1170], "falls count, in finer steps after loading, and only plain names: %s" % [MAP._heap.slice(-2)])
+	check(MAP._heap.size() == loaded + 2 and MAP._heap[-1].slice(1) == ["other", 1170], "falls count, in the same steps while playing, and only plain names: %s" % [MAP._heap.slice(-2)])
 	for index: int in 200: note.call((1000 + (index % 2) * 60) * 1024, "play.aden_world")
 	check(MAP._heap.size() == MAP.HEAP_ROWS, "a bounded list")
 	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
 	check(cleaned.get("memory", {}).get("heap_steps") == MAP._heap and cleaned.memory.heap_cost.size() == 2, "the exported report carries them")
 	check(MAP.clean({"heap_steps": [[1, "/data/user/0", 5], ["x", "play", 5], [1, "play"]]}).is_empty(), "nothing else is exported")
+	device()
 	MAP.reset_for_tests()
 	MAP._heap_reader = func() -> int: OS.delay_usec(MAP.COST_LIMIT_USEC * 2); return 0
 	for index: int in MAP.COST_CHECK_READS + 5: note.call(1, "boot")

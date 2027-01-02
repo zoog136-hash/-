@@ -236,15 +236,22 @@ func _take_parked(parent: Node) -> bool:
 	_scene.show()
 	return true
 
-## Frees a kept window (expired, pack change, app paused or released).
-func discard_parked() -> void:
+## Frees the kept window after its time. Without this it stayed, 4,179 nodes
+## and 21 MB, until 제작 was opened again.
+func expire_parked() -> void:
+	if is_instance_valid(_parked) and Time.get_ticks_msec()>=_parked_until:discard_parked(true)
+
+## Frees a kept window (expired, pack change, app paused or released), at once
+## or over several frames.
+func discard_parked(slice_release: bool=false) -> void:
 	var kept: Node2D=_parked
 	_parked=null
 	if not is_instance_valid(kept) or kept.is_queued_for_deletion():return
 	# The row bookkeeping is the kept window's unless another one is open.
 	if not is_open():_clear_rows()
 	kept.hide()
-	kept.queue_free()
+	if slice_release:preload("res://scripts/ui/original_ui/source_idle_release.gd").retire(kept)
+	else:kept.queue_free()
 
 ## A fresh quote drives the post-craft refresh. Retain the original scene
 ## when the recipe list and selected recipe still show the same state.

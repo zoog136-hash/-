@@ -3,6 +3,7 @@ extends RefCounted
 const PMA_PIXELS=preload("res://scripts/ui/original_ui/cocos_premultiply_pixels.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PIXELS=preload("res://scripts/ui/original_ui/atlas_pixels.gd")
+const FRAME_ROWS = preload("res://scripts/ui/original_ui/atlas_frame_rows.gd")
 const SETTINGS_FRAMES = preload("res://scripts/ui/original_ui/source_settings_frames.gd")
 # A cold PNG normally needs three opens (SHA, decoder, Cocos metadata).
 # Cap the same-byte buffer so unusually large/non-PNG pages retain the
@@ -464,6 +465,8 @@ func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> vo
 			if offset not in offsets:offsets.append(offset)
 		external[member]=offsets
 	if not external.is_empty():value["externally_bound_texture_nodes"]=external
+	# Frame rows as numbers (FRAME_ROWS.row reads one); the bake keeps the original form.
+	if value.get("atlases") is Dictionary:value["atlases"]=FRAME_ROWS.pack(value.atlases)
 	manifest=value
 	_scoped_loading_fx = false
 	root=pack_root
@@ -613,7 +616,7 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 				FRAME_COOK.submit(cook[0],original,true,cook[1])
 	else:
 		var atlas: Dictionary=manifest.atlases.get(_member(plist),{})
-		var frame: Dictionary=atlas.get("frames",{}).get(str(reference.path),{})
+		var frame: Dictionary=FRAME_ROWS.row(atlas,str(reference.path))
 		if frame.is_empty(): return null
 		if cocos_pixels and _building_settings:
 			if not _settings_frames_checked:
@@ -662,7 +665,7 @@ func frame_is_cooked(reference: Dictionary) -> bool:
 	var plist: String=str(reference.get("plistFile",""))
 	if plist.is_empty(): return FRAME_COOK.has(_frame_cook(_member(str(reference.get("path",""))),{},true)[0])
 	var atlas: Dictionary=manifest.get("atlases",{}).get(_member(plist),{})
-	var frame: Dictionary=atlas.get("frames",{}).get(str(reference.get("path","")),{})
+	var frame: Dictionary=FRAME_ROWS.row(atlas,str(reference.get("path","")))
 	return not frame.is_empty() and FRAME_COOK.has(_frame_cook(str(atlas.get("page","")),frame,true)[0])
 
 func _page(member: String) -> Image:
