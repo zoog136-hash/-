@@ -56,6 +56,6 @@ static func beaten(population: Object, slot: Dictionary) -> void:
 	if finals.is_empty(): return
 	var chosen: Dictionary = finals[population.world.rng.randi_range(0, finals.size() - 1)]
 	chosen.remaining = 1.0
-	var title: String = str(population.records.get(str(chosen.region.source_m_key), {}).get("name", "보스"))
+	var title: String = str(population.record_of(str(chosen.region.source_m_key)).get("name", "보스"))
 	hud.show_message(COMES % title)
 	hud.append_log(COMES % title)

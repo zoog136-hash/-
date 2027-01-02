@@ -43,11 +43,15 @@ const RETRY_PER_FRAME: int = 4
 static func current_record(record: Dictionary) -> bool:
 	return record.get("source_m_current523_final") == true and str(record.get("source_m_asset_manifest_path", "")).is_empty()
 
+## Only a current record is ever put away (_source_record).
+func _known_record(kind: String) -> bool:
+	return current_record(records[kind]) if records.has(kind) else _folded.has(kind)
+
 func _spawn_slot(slot: Dictionary) -> void:
 	var occupant: Variant = slot.get("monster")
 	if is_instance_valid(occupant) and not occupant.dead: return
 	var names: Array = slot.region.get("monster_types", [])
-	if names.is_empty() or not current_record(records.get(str(names[0]), {})):
+	if names.is_empty() or not _known_record(str(names[0])):
 		slot.patch523_spawn_hold = "old_pack_record_refused"
 		slot.remaining = INF
 		return
@@ -389,7 +393,7 @@ func source_metrics() -> Dictionary:
 	if field == null: return result
 	for region: Dictionary in field.data.get("monster_spawn", []):
 		result.regions += 1
-		if current_record(records.get(str(region.get("source_m_key", "")), {})): result.registered += 1
+		if _known_record(str(region.get("source_m_key", ""))): result.registered += 1
 	for slot: Dictionary in slots:
 		if is_instance_valid(slot.monster) and not slot.monster.dead: result.alive += 1
 		if slot.has("patch523_spawn_hold"):
