@@ -147,7 +147,8 @@ static func seal() -> void:
 		var spec: Dictionary = _definitions[item_id]
 		if spec.is_empty(): continue
 		var bytes: PackedByteArray = var_to_bytes(spec)
-		_sealed[item_id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD)]
+		# slice: compress() leaves the room of the unpacked size behind.
+		_sealed[item_id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD).slice(0)]
 		_definitions.erase(item_id)
 
 static func _reopen(item_id: int) -> Dictionary:

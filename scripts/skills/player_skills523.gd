@@ -92,7 +92,8 @@ func _fold(id: String, staged: RefCounted) -> void:
 	rest.erase("row")
 	var bytes: PackedByteArray = var_to_bytes(rest)
 	_lock(profile.row)
-	_folded[id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD), profile.row]
+	# slice: compress() leaves the room of the unpacked size behind.
+	_folded[id] = [bytes.size(), bytes.compress(FileAccess.COMPRESSION_ZSTD).slice(0), profile.row]
 	profiles.erase(id)
 	if staged != null and staged != self: staged.profiles.erase(id)
 
