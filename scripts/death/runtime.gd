@@ -740,6 +740,11 @@ func _wait_for_popup(serial: int, delay: float) -> void:
 	if late: _popup_open_by = Time.get_ticks_msec() + int(delay * PREPARE_SHARE * 1000.0)
 	DeathPopup.prepare(self,awaits_popup.bind(serial))
 
+## The world goes (character selection) while a death waits for its popup.
+func leave() -> void:
+	_popup_serial += 1
+	DeathPopup.settle(false)
+
 ## The death of `serial` is not over and its popup not open yet.
 func awaits_popup(serial: int) -> bool:
 	return is_instance_valid(world) and serial == _popup_serial and not str(state.dead_id).is_empty()

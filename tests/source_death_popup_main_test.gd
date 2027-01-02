@@ -274,7 +274,22 @@ func run() -> void:
 	popup_script.set("_read",{"scope":{}})
 	await frames(3)
 	check(is_instance_valid(service.death_overlay) and not controller.death_popup_is_open(),"unusable popup files show the overlay without waiting for the delay")
-	await finish(world)
+	# --- E: the world goes after the preparation and before the popup.
+	service.resurrect()
+	popup_script.set("_opened",false)
+	popup_script.set("_scope_pack",null)
+	die(world,danger)
+	await frames(3)
+	while DeathPopup.reading():await process_frame
+	await frames(3)
+	await preparation_ends()
+	var last_pack: RefCounted=DeathPopup.pack()
+	var last_refs: Dictionary=pictures_of(last_pack,DeathPopup.REQUIRED)
+	check(held(last_pack,last_refs).size()>50,"prepared for a popup that does not come: %d" % held(last_pack,last_refs).size())
+	world.queue_free()
+	await frames(3)
+	check(held(last_pack,last_refs).is_empty(),"a world that goes leaves none of its pictures: %d" % held(last_pack,last_refs).size())
+	await finish(null)
 
 func die(world: Node, danger: Vector2) -> void:
 	world.player.global_position=danger
@@ -448,7 +463,7 @@ func watch_preparation(controller: Variant) -> void:
 	check(not early,"the popup waits for its delay, not for the pictures")
 	check(int(made.get("textures",0))<=MOST_PICTURES and int(made.get("pages",0))<=MOST_PAGES and int(made.get("bytes",0))<=MOST_BYTES,"no more work than the 2 seconds were measured with: %s" % str(made))
 
-func finish(world: Node) -> void:
+func finish(world: Variant) -> void:
 	if is_instance_valid(world):world.queue_free()
 	await process_frame
 	FRESH.restore(aside)

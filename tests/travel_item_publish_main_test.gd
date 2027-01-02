@@ -106,6 +106,17 @@ func paid(moves: Array) -> void:
 	if not check(gone.get("ok", false) and w.gold < gold, "another: %s" % str(gone)): return
 	check(w.hud_publish_counts.full == full, "takes no full publish: %d" % (w.hud_publish_counts.full - full))
 	check(int(w.hud.character_state.gold) == w.gold, "the sheet holds the adena left")
+	# An aura of the worn gear that ended since the last full publish.
+	w.portal_cooldown = 0.0
+	await create_timer(1.1).timeout
+	w._update_hud("test")
+	full = w.hud_publish_counts.full
+	w._published_aura += 1
+	check(not w.aura_is_published(), "an aura the sheet does not hold yet")
+	w.portal_cooldown = 0.0
+	gone = w.current523_map_teleport(AREA)
+	if not check(gone.get("ok", false), "a third: %s" % str(gone)): return
+	check(w.hud_publish_counts.full == full + 1 and w.aura_is_published(), "is shown on arrival: %d full publishes" % (w.hud_publish_counts.full - full))
 	var held: Dictionary = shown()
 	w._update_hud("test")
 	var other: Array[String] = differences(held, shown())
