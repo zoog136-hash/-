@@ -511,7 +511,11 @@ func play() -> void:
 		things=await reward(monster,12,"아데나")
 		check(int(evidence["아데나"].adena)>0,"아데나 was paid")
 		var diamonds: Array=things.filter(func(record: Dictionary) -> bool:return record.item_name==LOOT_MANAGER.CURRENCY.DIAMOND)
-		check(diamonds.size()==1 and int(diamonds[0].quantity)>=12 and LOOT_MANAGER.hunt_diamond(JSON.parse_string(JSON.stringify(diamonds[0]))),"its 다이아 pile is still known after a reload: %s"%[diamonds.map(func(record: Dictionary) -> int:return int(record.quantity))])
-		await pick_up(diamonds,12,"다이아")
+		check(diamonds.size()==1 and int(diamonds[0].quantity)>=roundi(12*0.3) and int(diamonds[0].quantity)<=roundi(10*12*0.3) and LOOT_MANAGER.hunt_diamond(JSON.parse_string(JSON.stringify(diamonds[0]))),"its 다이아 pile is still known after a reload: %s"%[diamonds.map(func(record: Dictionary) -> int:return int(record.quantity))])
+		if not diamonds.is_empty():
+			var pile: int=int(diamonds[0].quantity)
+			var wallet: int=int(world.inventory.get(LOOT_MANAGER.CURRENCY.DIAMOND,0))
+			await pick_up(diamonds,pile,"다이아")
+			check(int(world.inventory.get(LOOT_MANAGER.CURRENCY.DIAMOND,0))==wallet+pile,"the whole pile of %d is paid"%pile)
 	world.queue_free()
 	await process_frame

@@ -67,6 +67,7 @@ var _stage: Label
 var _cache_warning: Label
 var _cache_misses: Array[String] = []
 var _retry: Button
+var _to_list: Button
 var _dismiss: Button
 var _progress = PROGRESS.new()
 var _job: RefCounted
@@ -213,6 +214,12 @@ func _ready() -> void:
 	_retry.visible = false
 	_retry.pressed.connect(_boot)
 	column.add_child(_retry)
+	_to_list = STYLE.button("캐릭터 목록으로", false, 44)
+	_to_list.name = "ToCharacterList"
+	_to_list.custom_minimum_size.x = 0
+	_to_list.visible = false
+	_to_list.pressed.connect(_open_list)
+	column.add_child(_to_list)
 	_dismiss = STYLE.button("오류 화면 보기", false, 44)
 	_dismiss.custom_minimum_size.x = 0
 	_dismiss.visible = false
@@ -315,6 +322,7 @@ func _boot() -> void:
 	if _running: return
 	_running = true
 	_retry.hide()
+	_to_list.hide()
 	_dismiss.hide()
 	_cache_misses.clear()
 	_cache_warning.hide()
@@ -436,6 +444,14 @@ func _boot() -> void:
 	var readiness_started: int = Time.get_ticks_msec()
 	while is_instance_valid(target):
 		var readiness: Dictionary = target.call("loading_readiness") if target.has_method("loading_readiness") else {"ready": target.is_node_ready(), "failed": false}
+		if readiness.get("save_refused", false) and destination == MAIN and preload("res://scripts/resources/retired_assets.gd").usable(CHARACTERS) and _roster_allowed():
+			# The world behind holds an empty character, so it is not offered -
+			# except while the pack is not connected: the save may only miss the
+			# pack, and its installer opens from there.
+			_fail("저장을 불러오지 못했습니다. 저장 파일은 그대로 보존했습니다. 다시 시도하거나 캐릭터 목록으로 돌아가 주세요." + (" (%s)" % str(readiness.get("reason", "")) if _dev() else ""))
+			_dismiss.visible = not _pack_connected()
+			_to_list.show()
+			return
 		if readiness.get("failed", false):
 			_fail(("게임 준비를 완료하지 못했습니다: " + str(readiness.get("reason", "원본 팩 또는 저장 파일 확인 필요"))) if _dev() else "게임 준비를 완료하지 못했습니다. 다시 시도해 주세요.")
 			return
@@ -507,6 +523,10 @@ func _show_title() -> void:
 		add_child(_title_addon)
 	_awaiting_title = true
 	BOOT_LOG.mark("title_shown", {"scene": destination})
+
+func _pack_connected() -> bool:
+	var pack: Node = _source_pack()
+	return pack != null and pack.get("configured") == true
 
 func _source_pack() -> Node:
 	return get_tree().root.get_node_or_null("Source523Pack") if is_inside_tree() else null
@@ -709,6 +729,21 @@ func _fail(message: String) -> void:
 	_dismiss.visible = get_tree().current_scene != null
 	BOOT_LOG.mark("loading_failed", {"scene": destination, "completed": snapshot().completed})
 	finished.emit(false)
+
+## Back to the character list without the refused character's world.
+func _open_list() -> void:
+	if _running: return
+	_running = true
+	_retry.hide()
+	_to_list.hide()
+	var error: Error = get_tree().change_scene_to_file(CHARACTERS)
+	if error == OK: await get_tree().scene_changed
+	_running = false
+	if error == OK: _close()
+	else:
+		_fail("캐릭터 목록을 열지 못했습니다. 다시 시도하세요.")
+		_dismiss.visible = not _pack_connected()
+		_to_list.show()
 
 func _close() -> void:
 	if _owns_pause:

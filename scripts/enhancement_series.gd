@@ -20,6 +20,7 @@ extends RefCounted
 ## 일괄 사용 (use_all) takes each roll's scroll from the held stacks of the same
 ## use in enhancement_scroll_use.gd's order; 개별 사용 only the chosen stack.
 const SCROLL_USE=preload("res://scripts/enhancement_scroll_use.gd")
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const CANCELLED="cancel"
 const TOKEN_RANK=preload("res://scripts/loot/current523_native_stack.gd").TOKEN_RANK
 
@@ -89,9 +90,11 @@ func round_once() -> int:
 	var world: Node=_world.get_ref()
 	if world==null or not pending():return 0
 	var before: Array=[steps.size(),results.duplicate(),rolls,reached,failed,powder,_refused,scroll,_units.duplicate()]
+	var step: int=FRAME_HITCH.now()
 	if not world.enhancement_batch_begin():
 		stop="save"
 		return 0
+	step=FRAME_HITCH.detail_next("enhance.round_begin",step)
 	var again: bool=true
 	while again:
 		var safe: bool=_all_safe(world)
@@ -102,7 +105,10 @@ func round_once() -> int:
 	if rolls==int(before[2]):
 		world.enhancement_batch_drop()
 		return 0
-	if world.enhancement_batch_commit():return rolls-int(before[2])
+	step=FRAME_HITCH.detail_next("enhance.round_rolls",step)
+	var kept: bool=world.enhancement_batch_commit()
+	FRAME_HITCH.detail("enhance.round_commit",step)
+	if kept:return rolls-int(before[2])
 	steps.resize(before[0])
 	results=before[1]
 	rolls=before[2];reached=before[3];failed=before[4];powder=before[5];_refused=before[6];scroll=before[7];_units=before[8]

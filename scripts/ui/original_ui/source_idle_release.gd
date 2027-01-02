@@ -12,6 +12,8 @@ const STEP_USEC: int=500
 const PICTURE_BYTES: int=1024*1024
 ## Nodes of a retired scene freed in one frame.
 const NODES_PER_FRAME: int=64
+## Counts the times pictures were let go: what was prepared before is gone.
+static var picture_releases: int=0
 var _checked: int=0
 var _last_open: int=0
 ## Something was opened since the last release.
@@ -33,6 +35,7 @@ func step(ui: Node, now: int=Time.get_ticks_msec()) -> void:
 		# screen holds its own and stays.
 		var held: int=ui._pack.texture_cache_resident_bytes()
 		ui._pack.trim_texture_cache(maxi(0,held-PICTURE_BYTES))
+		picture_releases+=1
 		_due=held>PICTURE_BYTES
 		return
 
@@ -45,6 +48,7 @@ static func release_now(ui: Node) -> void:
 	if guardian!=null:guardian.discard_parked_graph()
 	ui.discard_parked_symbol()
 	ui._pack.trim_texture_cache(0)
+	picture_releases+=1
 
 ## Frees a hidden scene over several frames: whole authored projects, deepest
 ## first. It starts a frame later, for it can be called from the opening input

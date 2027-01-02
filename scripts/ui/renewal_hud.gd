@@ -829,6 +829,7 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 		if is_instance_valid(lineage_inventory_ui):
 			lineage_inventory_ui.gold_label.text = "아데나  "+lineage_inventory_ui._format_number(gold)
 		_refresh_currency_readout(true,false)
+		_follow_bag_later()
 	if is_instance_valid(original_main_ui_controller):
 		original_main_ui_controller.apply_player_values(level,hp,max_hp,mp,max_mp,experience_value,exp_need,gold)
 
@@ -2052,6 +2053,11 @@ var _bag_follow_queued: bool = false
 ## The bag as 제작 last read it (창고 keeps its own).
 var _production_bag: Dictionary = {}
 
+## Only a recipe that shows the adena held follows it.
+func _production_gold_moved() -> bool:
+	var shown: int = original_main_ui_controller.production_window().shown_gold
+	return shown >= 0 and get_parent().get("gold") != shown
+
 func _follows_bag() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("storage_window_is_open") \
 		and (original_main_ui_controller.production_window_is_open() or original_main_ui_controller.storage_window_is_open())
@@ -2073,7 +2079,7 @@ func _follow_bag() -> void:
 	_bag_follow_queued = false
 	if not _follows_bag(): return
 	var seen: Dictionary = _bag_seen()
-	if original_main_ui_controller.production_window_is_open() and seen != _production_bag:
+	if original_main_ui_controller.production_window_is_open() and (seen != _production_bag or _production_gold_moved()):
 		original_main_ui_status["production_window"] = original_main_ui_controller.follow_production_bag()
 		_production_bag = seen
 	# A line under the finger keeps what it shows until the finger is up.
@@ -5106,7 +5112,8 @@ func _queue_collection_notice(title: String, lines: PackedStringArray) -> void:
 	_next_collection_notice.call_deferred(_collection_notice_generation)
 
 func _next_collection_notice(generation: int) -> void:
-	if generation != _collection_notice_generation: return
+	# The scene left for the character list: its end calls this once more.
+	if generation != _collection_notice_generation or not is_inside_tree(): return
 	if _collection_notices.is_empty():
 		_collection_notice_active = false
 		return

@@ -94,6 +94,7 @@ func on_main() -> void:
 	await craft()
 	await warehouse()
 	await detail()
+	await arrows()
 	hits()
 	w.queue_free()
 	for i: int in 3: await process_frame
@@ -158,8 +159,49 @@ func craft() -> void:
 	await pause(0.8)
 	check(texts(x._scene).has("18/10") and x.craftable_checks - asked <= 2 * (x._item_rows.size() + 1), "six pickups are read at most twice: %d" % (x.craftable_checks - asked))
 	evidence["craft"] = [recipe, at, x._item_ids.size()]
+	await adena(x)
 	x._close_requested()
 	for i: int in 3: await process_frame
+
+## Kills bring adena and no item: the amount held follows where a recipe shows it.
+func adena(x: Object) -> void:
+	var paid: String = ""
+	var free: String = ""
+	for id: String in x._item_ids:
+		var recipe: Dictionary = w.crafting.recipes[id]
+		if int(recipe.get("adena", 0)) > 1000 and paid.is_empty(): paid = id
+		if int(recipe.get("adena", 0)) == 0 and free.is_empty() and not recipe.materials.any(func(row: Dictionary) -> bool: return "아데나" in str(row.get("item", ""))): free = id
+	if not check(not paid.is_empty() and not free.is_empty(), "a recipe with a fee and one without"): return
+	var fee: int = int(w.crafting.recipes[paid].adena)
+	w.gold = fee - 500; w._update_hud("test")
+	x.select_recipe(paid)
+	await pause(0.8)
+	var shown: Callable = func() -> bool: return texts(x._scene).has("%s/%s" % [x._number(w.gold), x._number(fee)])
+	check(x.get("shown_gold") != -1 and shown.call(), "the fee is shown: %s" % str(texts(x._scene).filter(func(t: String) -> bool: return "/" in t)))
+	var scene: Node = x._scene
+	for change: int in [777, -400]:
+		w.gold += change
+		w._queue_event_ui("", "", true) # As a kill publishes it.
+		await pause(0.8)
+		check(shown.call() and x._scene == scene, "%+d adena is followed in place: %s" % [change, str(texts(x._scene).filter(func(t: String) -> bool: return "/" in t))])
+	var asked: int = x.craftable_checks
+	for i: int in 6:
+		w.gold += 1; w._queue_event_ui("", "", true); await process_frame
+	await pause(0.8)
+	check(shown.call() and x.craftable_checks - asked <= 2 * (x._item_rows.size() + 1), "six kills are read at most twice: %d" % (x.craftable_checks - asked))
+	w.gold = 50000000; w._update_hud("test")
+	x.select_recipe(free)
+	await pause(0.8)
+	asked = x.craftable_checks
+	w.gold += 5; w._queue_event_ui("", "", true)
+	await pause(0.8)
+	check(x.get("shown_gold") in [null, -1] and x.craftable_checks == asked, "a recipe without a fee reads nothing for adena")
+	# The fee is drawn by a tap, then the wallet is again what it was before.
+	var back: int = w.gold
+	w.gold += 90; w._queue_event_ui("", "", true); await pause(0.8)
+	x.select_recipe(paid)
+	w.gold = back; w._queue_event_ui("", "", true); await pause(0.8)
+	check(shown.call(), "an amount that returns is followed: %s" % str(texts(x._scene).filter(func(t: String) -> bool: return "/" in t)))
 
 func rows_of(s: Object, id: int) -> Array: return s._rows.bag.filter(func(row: Dictionary) -> bool: return row.name == title(id)).map(func(row: Dictionary) -> int: return int(row.count))
 
@@ -221,6 +263,32 @@ func warehouse() -> void:
 	s._pressed_line.bag = -1
 	await pause(0.8)
 	check(rows_of(s, POTION) == [count - 1], "and follows once the finger is up")
+	# A window that opens over this one (or the app losing focus) takes the finger.
+	var line: int = s._drawn.bag.keys().min()
+	var button: Node2D = null
+	for node: Node in s._drawn.bag[line].scene.find_children("*", "", true, false):
+		if node.has_meta("source_button") and (node.get_meta("source_button") as Object).has_meta("source_drag_forward"): button = node.get_meta("source_button"); break
+	if check(button != null, "a button of the list"):
+		var touch := InputEventScreenTouch.new()
+		touch.pressed = true
+		var area: Control = button.get("_input_area")
+		touch.position = area.get_global_transform_with_canvas() * (area.size * 0.5)
+		for lost: bool in [false, true]:
+			check(ui._native_buttons.route(touch, touch.position, [button]).get("handled", false) and int(s._pressed_line.bag) >= 0, "a finger goes down on the list")
+			count = held(POTION)
+			check(drink(), "one is drunk under it"); await pause(0.8)
+			check(rows_of(s, POTION) == [count], "the line under the finger stays still")
+			if lost: ui._cancel_native_buttons()
+			else:
+				var drag := InputEventScreenDrag.new()
+				drag.position = touch.position; drag.relative = Vector2(0, 40)
+				ui._native_buttons.route(drag, drag.position, [])
+				var up := InputEventScreenTouch.new()
+				up.position = touch.position
+				ui._native_buttons.route(up, up.position, [])
+			await pause(1.2)
+			check(rows_of(s, POTION) == [count - 1] and int(s._pressed_line.bag) < 0, "%s the list follows the bag again: %s, %d" % ["after the finger was taken" if lost else "after the finger went up", rows_of(s, POTION), count - 1])
+			if not is_instance_valid(button) or not button.is_visible_in_tree(): break
 	# What is in the cart keeps its slots, and a finger on one its press.
 	if check(s._cart_ready, "the cart is there"):
 		var at: int = s._rows.bag.find(s._rows.bag.filter(func(row: Dictionary) -> bool: return row.name == title(IRON))[0])
@@ -272,6 +340,32 @@ func detail() -> void:
 	evidence["detail"] = shown
 	hud.toggle_inventory()
 	for i: int in 3: await process_frame
+
+## Arrows in a quick slot: a plain shot, without any other publish.
+func arrows() -> void:
+	var arrow: String = ""
+	for id: String in AMMO._items():
+		if str(AMMO._items()[id].family) == "화살" and not w._find_catalog_item_record(str(AMMO._items()[id].name)).is_empty(): arrow = str(AMMO._items()[id].name); break
+	w.equipped_items["weapon"] = {"name": "시험 활", "type": "활", "slot": "weapon", "instance_id": ""}
+	w.inventory[arrow] = 7654; w.equipped_ammo = arrow; w.ammo_unequipped = false
+	w._invalidate_equipment_static()
+	w._update_hud("test")
+	var without: int = Time.get_ticks_usec()
+	for i: int in 50: w._refresh_ammo_counters()
+	evidence["counter_usec_without_a_slot"] = (Time.get_ticks_usec() - without) / 50
+	w._on_quickslot_assignment_requested(1, "item", arrow)
+	w._update_hud("test")
+	for i: int in 4: await process_frame
+	var shown: Callable = func(count: int) -> bool: return texts(ui._coordinates).has(str(count))
+	check(shown.call(7654), "the slot shows the arrows: %s" % str(w.quickslots[1]))
+	var started: int = Time.get_ticks_usec()
+	for i: int in 3: check(w._consume_weapon_ammo(), "a shot")
+	evidence["shot_usec"] = (Time.get_ticks_usec() - started) / 3
+	started = Time.get_ticks_usec()
+	for i: int in 50: w._refresh_ammo_counters()
+	evidence["counter_usec_with_a_slot"] = (Time.get_ticks_usec() - started) / 50
+	for i: int in 2: await process_frame
+	check(int(w.inventory[arrow]) == 7651 and shown.call(7651) and not shown.call(7654), "three shots later it shows three less")
 
 func target(life: int) -> TwilightMonster:
 	var monster: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()

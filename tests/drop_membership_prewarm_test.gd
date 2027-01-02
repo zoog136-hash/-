@@ -369,6 +369,7 @@ func play(w: TwilightWorld, after: bool, reference: bool = false) -> Array:
 	var result: Array = []
 	var report := {"after":after,"reference":reference, "idle":distribution(idle),"idle_frame":distribution(idle_wall), "reused":reuse, "wide":wide}
 	var actor_count := 0
+	var diamond_kills := 0
 	var kinds := ["first","repeat","burst"]
 	for phase: String in kinds:
 		var frames: Array = []
@@ -414,7 +415,9 @@ func play(w: TwilightWorld, after: bool, reference: bool = false) -> Array:
 			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards),w.gold-gold,w.experience-xp])
 			check(w.ground_loot.views.size() == rewards.size() and not rewards.is_empty(),"live floor buttons for rewards")
 			if phase == "first":
-				var paid := false
+				# Half of the kills leave 다이아: the ones that do pay once.
+				var paid := not w.ground_loot.records.values().any(TwilightGroundLootManager.hunt_diamond)
+				if not paid: diamond_kills += 1
 				for id: String in w.ground_loot.records.keys():
 					var record: Dictionary = w.ground_loot.records[id]
 					if not TwilightGroundLootManager.hunt_diamond(record): continue
@@ -434,6 +437,7 @@ func play(w: TwilightWorld, after: bool, reference: bool = false) -> Array:
 		report[phase+"_frame"] = distribution(intervals)
 		report[phase]["kills"] = count
 	check(DROPS.membership_builds-original == 3,"no kill rebuilt a membership")
+	check(diamond_kills > 0, "a first kill leaves 다이아")
 	print("DROP_IDLE_BENCH ", JSON.stringify(report))
 	pop.free()
 	return result
@@ -479,13 +483,16 @@ func benchmark() -> void:
 	check(before == after and after.size() == 43, "all kill groups: floor rewards and both RNG states unchanged")
 	var total := 0
 	var proven := 0
+	var diamonds := 0
 	for row: Array in after:
 		var items: Array = bytes_to_var(row[2])
 		total += items.size()
 		for item: Array in items:
 			if not item[2].is_empty(): proven += 1
+			elif item[0] == "다이아": diamonds += 1
 	check(proven > 0, "compared actual source drop proofs")
-	check(total > 103, "actual floor loot beyond 103 diamond drops: %d"%total)
+	# 103 paid kills, half of them with 다이아.
+	check(diamonds > 30 and diamonds < 75 and total > diamonds, "actual floor loot beyond %d diamond drops: %d"%[diamonds,total])
 	w.queue_free()
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
 	ROWS.reset()

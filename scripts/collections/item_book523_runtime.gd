@@ -37,6 +37,7 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WEIGHT_RULE = preload("res://scripts/combat/weight_penalty523.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const GROWTH96_SOURCE = preload("res://scripts/progression/growth96_source.gd")
@@ -113,7 +114,9 @@ func configure(owner: Node) -> void:
 func prepare() -> bool:
 	if not _source_tried:
 		_source_tried = true
+		var started: int = FRAME_HITCH.now()
 		if not source.load_source(test_reader): problem = source.problem
+		FRAME_HITCH.detail("item_book.load", started)
 	if not source.ready: return false
 	if not _linked:
 		_linked = true
@@ -262,11 +265,15 @@ var _listed_order: Array = []
 ## ItemClassID -> the collections with a card that takes it.
 var _listed_items: Dictionary = {}
 var listed_projections: int = 0
+## _registrable_signature() of the last listed_rows().
+var _listed_key: Array = []
+var bag_passes: int = 0
 
 func listed_rows(tab_button: String) -> Array:
 	if not ready(): return []
 	_index_bag()
 	_update_listed()
+	_listed_key = _registrable_signature()
 	if not _listed_tabs.has(tab_button):
 		var found: Array = []
 		for cid: String in _listed:
@@ -334,6 +341,7 @@ var registrable_scans: int = 0
 
 func mark_registrable_dirty() -> void:
 	_registrable_key = []
+	_listed_key = []
 
 func _registrable_signature() -> Array:
 	var growth: Object = world.get("growth96") if world != null else null
@@ -352,11 +360,13 @@ func registrable_summary(load_tables: bool = true) -> Dictionary:
 	var tabs: Dictionary = {}
 	var found: Dictionary = {}
 	if source.ready and preserved_raw == null:
-		_index_bag()
+		# The window lists its rows, then asks for the tabs' red dots: the
+		# bag it just indexed is read once.
+		if key != _listed_key or _listed.is_empty(): _index_bag()
 		# Once the window listed its rows, only those of changed items are
 		# asked again; the menu's red dot reads their answer.
 		if not _listed.is_empty():
-			_update_listed()
+			if key != _listed_key: _update_listed()
 			for cid: String in _listed:
 				if not _listed[cid].row.cards.any(func(card: Dictionary) -> bool: return card.possible): continue
 				found[cid] = true
@@ -537,6 +547,7 @@ func _shown_option(card: Dictionary, cid: String) -> Dictionary:
 ## One cheap pass over the bag: ItemClassID -> physical entries. Registration
 ## re-proves the chosen entries with the owners' full checks.
 func _index_bag() -> void:
+	bag_passes += 1
 	_bag.clear()
 	_held = {}
 	_owned_valid = false

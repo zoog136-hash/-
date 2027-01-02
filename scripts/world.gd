@@ -226,6 +226,8 @@ var option_awakening_transaction_busy: bool = false
 const LOOT_DROP = preload("res://scripts/loot_drop.gd")
 const CURRENCY_DROP = preload("res://scripts/loot/currency_drops.gd")
 var _hunt_diamond_rng := RandomNumberGenerator.new()
+var _hunt_kept_rng := RandomNumberGenerator.new()
+const HUNT_DROP_RATES = preload("res://scripts/loot/hunt_drop_rates523.gd")
 const PROMO_CODES = preload("res://scripts/promo/promo_codes.gd")
 const QUEST_SERVICE = preload("res://scripts/quests/quest_service.gd")
 var quest_service = QUEST_SERVICE.new()
@@ -406,6 +408,11 @@ var original_maps: Array = []
 var legacy_population: FieldPopulation
 var original_population: OriginalSourcePopulation
 var source_save_blocked: bool = false
+## The save the game starts with was read and refused, whoever refused it. The
+## world then holds an empty character: Loading never opens it and it is never
+## saved. An accepted load ends it.
+var boot_save_refused: bool = false
+var _load_undecided: bool = false
 ## The save file is there but cannot be read: it is kept, and Loading stops
 ## with this reason instead of opening the default character.
 const UNREADABLE_SAVE: String = "저장 파일이 손상되어 읽을 수 없습니다. 파일은 그대로 두었습니다."
@@ -813,7 +820,7 @@ func loading_readiness() -> Dictionary:
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
 	elif map_bootstrap_blocked: reason = "원본 지도 팩을 확인해 주세요."
 	elif save_file_unreadable: reason = UNREADABLE_SAVE
-	elif source_save_blocked: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
+	elif source_save_blocked or boot_save_refused: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
 		reason = current523_aden_play_problem if not current523_aden_play_problem.is_empty() else "선택 캐릭터의 원본 지도 복원 실패"
@@ -839,7 +846,8 @@ func loading_readiness() -> Dictionary:
 		skill_cards523.load_prepared_index()
 		preload("res://scripts/exchange/trade523_market.gd").load_prepared_index()
 	return {"ready": ready, "failed": not reason.is_empty(),
-		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
+		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null,
+		"save_refused": not map_bootstrap_blocked and (save_file_unreadable or source_save_blocked or boot_save_refused)}
 
 ## Publish the actual stage before its synchronous work. The first frame
 ## lets Loading observe it and the second permits a render. Main instantiated
@@ -6290,6 +6298,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	var chance: float = float(monster.drop_factors.get("chance", 1.0))
 	var units: int = int(monster.drop_factors.get("quantity", 1))
 	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility, chance, int(monster.drop_factors.get("rolls", 1)))
+	earned = HUNT_DROP_RATES.kept(earned, _hunt_kept_rng, chance)
 	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
@@ -6323,11 +6332,12 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		spawned += 1
 	# Append to the same hunt after every existing roll and placement. The
 	# wallet uses neither an ItemClass nor the consumable Dragon's Diamond.
-	if paid_adena:
+	var diamonds: int = HUNT_DROP_RATES.diamonds(_hunt_diamond_rng, chance, units) if paid_adena else 0
+	if diamonds > 0:
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
-		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, diamonds, batch_id, {"item_record":diamond})
 	var noted: int = FRAME_HITCH.now()
 	offline_reward.note_drops(monster, batch_id)
 	FRAME_HITCH.detail("drop.note", noted)
@@ -8941,6 +8951,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	FRAME_HITCH.detail("enhance.roll",started)
 
 func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
+	var phase: int=FRAME_HITCH.now()
 	if not _patch523_item_allowed(): return
 	if dungeon_play.try_enhancement(scroll_name,target_name):return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")):
@@ -9052,6 +9063,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"강화 실패 · %s 소실" % target_name if result=="destroy" else "강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
+	phase=FRAME_HITCH.detail_next("enhance.checks",phase)
 	var staged: Dictionary={}
 	var stack_use: Array=[]
 	var quest_step: Dictionary={}
@@ -9179,6 +9191,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		# debit. Restore the old bag until the atomic writer confirms it.
 		inventory=before.inventory
 		item_instances=before.instances
+	phase=FRAME_HITCH.detail_next("enhance.draw",phase)
 	var valid_quest_debit: bool=quest_step.is_empty() or PATCH523_QUEST_MATERIALS.Consume.matches_payload(self,quest_step,staged)
 	if not powder_problem.is_empty() or not valid_quest_debit or _save_game_durable(true,staged) != OK:
 		inventory = before.inventory
@@ -9194,6 +9207,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		_update_hud("attempt_enhancement_timed")
 		hud.show_message((powder_problem if not powder_problem.is_empty() else "강화 저장 실패")+" · 주문서·장비·난수 상태를 보존했습니다")
 		return
+	phase=FRAME_HITCH.detail_next("enhance.save",phase)
 	if staged.has("quest_state") and not quest_service.import_state(staged.quest_state):
 		quest_service.save_blocked=true
 		hud.show_message("강화 저장 후 퀘스트 장부 복원 필요 · 정상 저장을 다시 불러오세요")
@@ -9232,6 +9246,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		if worn: _update_hud("attempt_enhancement_timed")
 		else: publish_bag_change_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	phase=FRAME_HITCH.detail_next("enhance.publish",phase)
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
@@ -9241,6 +9256,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
 	# The log and the 가루 line must not tell the outcome before the player sees it.
 	for line: String in logs:_tell_enhancement(line)
+	phase=FRAME_HITCH.detail_next("enhance.present",phase)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -9249,6 +9265,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	else:
 		hud.call("open_enhancement", scroll_name, [])
 	_perf_log("강화 목록 갱신", phase_usec)
+	FRAME_HITCH.detail("enhance.list",phase)
 
 ## The committed roll's presentation: the full 강화 결과 screen from the group's
 ## original level on (ENHANCEMENT_SCREEN.shows_screen), below it the enchant
@@ -11313,6 +11330,8 @@ func publish_wallet_hud(by: String) -> void:
 
 func _try_publish_bag_change_hud(wallet_only: bool = false) -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
+	# An aura that started or ended since has not been shown yet.
+	if not aura_is_published(): return false
 	# The selected combination counts bag items: it must still be the shown one.
 	if _published_stat_inputs.is_empty() or combinations.active_now() != _published_combination: return false
 	var previous: Dictionary = hud.character_state
@@ -11999,7 +12018,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		_note_save(want_background, collection_override)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
-	if equipment523.save_blocked: return ERR_UNAVAILABLE
+	if equipment523.save_blocked or boot_save_refused: return ERR_UNAVAILABLE
 	if not BONUS_STAT_CAP.valid_extension(bonus_stat_cap_extension):return ERR_INVALID_DATA
 	if not EVA_AUTO_POTION.valid_unlocks(eva_auto_potion_unlocks): return ERR_INVALID_DATA
 	var rune_problem: String = SLOT_EXPANDERS.save_problem(collection_override.get(SLOT_EXPANDERS.RUNE_KEY, rune_slot2_unlocked),
@@ -12466,7 +12485,11 @@ var _play_restore_held_total: int = 0
 
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	_play_restore_held_by_load += 1
+	_load_undecided = false
 	await _load_game_steps(quiet, boot_frames)
+	if boot_frames and _load_undecided and is_inside_tree():
+		boot_save_refused = true
+		BOOT_LOG.mark("save_refused", {"reason": _hud_message_text()})
 	_play_restore_held_by_load -= 1
 	if _play_restore_held_by_load == 0 and _play_restore_after_load:
 		_play_restore_after_load = false
@@ -12515,6 +12538,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return
+	_load_undecided = true
 	# JSON.parse_string() emits an engine ERROR on invalid saves even if handled.
 	# The explicit parser returns an error code, so damaged local saves can be
 	# rejected without corrupting the current session or failing a smoke test.
@@ -12957,6 +12981,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# Reject missing/corrupt saves and failed migration backups before retiring
 	# any live combat, summons or shields. Only an accepted load may reset them.
 	source_save_blocked = false
+	boot_save_refused = false
+	_load_undecided = false
 	_clear_combat_actions()
 	stage = FRAME_HITCH.detail_next("load.restore_protection", stage)
 	warehouse.restore(data.get("warehouse", {}))
@@ -17249,6 +17275,7 @@ func _refresh_ammo_counters(potions: bool = true) -> void:
 			var bag: Variant=hud.get("lineage_inventory_ui")
 			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
 	if not potions: return
+	if not shown.is_empty() and hud.has_method("publish_counted_ammo"): hud.publish_counted_ammo(shown, inventory)
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:
@@ -20194,6 +20221,7 @@ func _current523_source_restore_requested() -> bool:
 	return bool(options.enabled) and options.navigation_profile in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC]
 
 func _exit_tree() -> void:
+	death_recovery.leave()
 	# A background save still being written is waited for here (as every
 	# save-path reader does) instead of being left to the engine's worker
 	# pool shutdown (exit_task_drain.gd); the commit stays as before.

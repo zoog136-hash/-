@@ -2037,7 +2037,9 @@ func _configure_feature_window(key: String) -> Dictionary:
 	if key == "monsterbook" and not preload("res://scripts/monsterbook/monsterbook523_runtime.gd").progression_enabled(): return _fail("source_monsterbook_progression_paused")
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if not _feature_windows.has(key) and _pack!=null and hud!=null:
+		var started: int=FRAME_HITCH.now()
 		var script := load(str(FEATURE_WINDOW_PATHS[key])) as Script
+		FRAME_HITCH.detail("ui.window_script",started)
 		if script == null or not script.can_instantiate(): return _fail("source_feature_window_script_unavailable")
 		var window: RefCounted=script.new()
 		var configured: Dictionary=window.configure(_pack,hud)
@@ -2261,6 +2263,7 @@ func refresh_storage_window() -> Dictionary:
 
 ## Bag items that changed outside the window; false: ask again later.
 func follow_storage_bag(seen: Dictionary) -> bool:
+	if storage_window_is_open() and not _native_buttons.is_capturing():_storage_window.drop_lost_press()
 	return _storage_window.follow_bag(seen) if storage_window_is_open() else true
 
 func close_storage_window() -> void:

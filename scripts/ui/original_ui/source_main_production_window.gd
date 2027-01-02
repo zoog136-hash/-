@@ -408,12 +408,17 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 			elif _matches_recipe(registry[id],id,needle,_search_kind):ids.append(id)
 		if _ready_first and sort:ids=_ready_sorted(world,ids)
 		return ids
+	var step: int=FRAME_HITCH.now()
 	var views: Dictionary=CraftTabs.view_categories(registry)
+	step=FRAME_HITCH.detail_next("craft.order_views",step)
 	for id: String in _tab_pool(world,views):
 		if not _category.is_empty() and _category_key(registry,views,id)!=_category:continue
 		if _sub2>0 and (not views.has(id) or int(views[id][2])!=_sub2):continue
 		ids.append(id)
-	if _ready_first and sort:ids=_ready_sorted(world,ids)
+	step=FRAME_HITCH.detail_next("craft.order_list",step)
+	if _ready_first and sort:
+		ids=_ready_sorted(world,ids)
+		FRAME_HITCH.detail("craft.order_ready",step)
 	if not _pinned.is_empty() and registry.has(_pinned) and not ids.has(_pinned):ids.push_front(_pinned)
 	return ids
 
@@ -486,6 +491,9 @@ func _toggle_ready_first() -> Dictionary:
 	(_scrolls.items as ListScroll).y=0.0
 	return _stage()
 
+## The adena held as the shown recipe's rows tell it (its fee, or adena as a
+## material); -1 without such a row.
+var shown_gold: int=-1
 const ADENA_RECORD: Dictionary={"source_item_class_id":26,"name":"아데나","_item_class_only":true}
 
 func _max_count(world: Node) -> int:
@@ -685,6 +693,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var quote: Dictionary=_picked_quote(world,_selected,_count) if not _selected.is_empty() else {}
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
 	var materials: Array[Dictionary]=_material_rows(world,quote,recipe)
+	shown_gold=int(world.gold) if materials.any(func(row: Dictionary) -> bool:return str(row.item).get_slice(" · 원본#",0)=="아데나") else -1
 	var product: Dictionary=recipe.get("result",{})
 	var quantity: Dictionary=_quantity_spec(int(product.get("quantity",0))*_count,_max_count(world),bool(quote.get("ok",false)))
 	started=FRAME_HITCH.detail_next("craft.recipe_detail",started)
@@ -704,6 +713,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 			FRAME_HITCH.detail("craft.quantity_nodes",started)
 			return _publish_stage(ids.size(),materials.size(),quote,int(updated.get("pictures",0)),int(updated.get("reused",0)))
 	var spec: Dictionary=_spec(world,ids,recipe,quantity)
+	FRAME_HITCH.detail("craft.window_spec",started)
 	var out: Dictionary={}
 	# Root projects and rows can share read-only source geometry this stage.
 	var reads: Dictionary={}
