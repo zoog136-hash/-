@@ -7,6 +7,7 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const PREVIOUS_EXIT = preload("res://scripts/boot/previous_exit.gd")
+const BOOT_GUARD = preload("res://scripts/boot/boot_guard_exits.gd")
 const MOVE_STOPS = preload("res://scripts/diag/move_stop_log.gd")
 const MEMORY_MAP = preload("res://scripts/boot/memory_map_report.gd")
 const UI_ACTIONS = preload("res://scripts/ui/original_ui/source_action_timing.gd")
@@ -138,7 +139,7 @@ func _snapshot(state: String) -> Dictionary:
 		"pid":OS.get_process_id(), "clock_sync":{"start":_start_clock,"capture":captured},
 		"hitch_log":hitch, "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
 		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true),
-		"move_stops":MOVE_STOPS.summary(), "memory":MEMORY_MAP.summary(), "ui_actions":UI_ACTIONS.summary()}
+		"move_stops":MOVE_STOPS.summary(), "memory":MEMORY_MAP.summary(), "ui_actions":UI_ACTIONS.summary(), "boot_guard":BOOT_GUARD.summary()}
 
 static func _boot_summary() -> Dictionary:
 	var boot: Dictionary = BOOT_LOG.summary()
@@ -292,6 +293,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not memory.is_empty(): result["memory"] = memory
 	var actions: Array = _rows(snapshot.get("ui_actions"), UI_ACTIONS.REPORT_ROWS, 4)
 	if not actions.is_empty(): result["ui_actions"] = actions
+	var guard: Dictionary = BOOT_GUARD.clean(snapshot.get("boot_guard"))
+	if not guard.is_empty(): result["boot_guard"] = guard
 	var previous: Dictionary = _previous(snapshot.get("previous_exit"))
 	if not previous.is_empty(): result["previous_exit"] = previous
 	if raw_sample is Dictionary:

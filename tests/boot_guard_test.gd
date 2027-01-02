@@ -4,6 +4,7 @@ extends SceneTree
 ## anything opens them; saves and installed packs are never touched, and a
 ## crash the caches do not cause cannot turn every start into a cold rebuild.
 const GUARD := preload("res://scripts/boot/boot_guard.gd")
+const EXITS := preload("res://scripts/boot/boot_guard_exits.gd")
 var failures: Array[String] = []
 var checks := 0
 
@@ -18,6 +19,53 @@ func put(path: String, text: String) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(text)
 	file.close()
+
+## Starts that Android or the user ended do not blame the caches.
+func ended_from_outside(bake: String) -> void:
+	var asked: Array = []
+	# The guard's own look first, then the second one after the update's mount.
+	var start := func(rows: Array) -> Dictionary:
+		GUARD.on_start()
+		EXITS.review(func(count: int) -> Array:
+			asked.append(count)
+			return rows)
+		return GUARD.started
+	var begin := func() -> void:
+		GUARD.on_finished()
+		GUARD.EXIT_TASKS.drain()
+		put(bake.path_join("a.bin"), "kept")
+		asked.clear()
+	var file: String = bake.path_join("a.bin")
+	var low: Dictionary = {"reason": 3, "status": 0}
+	begin.call()
+	start.call([low]); start.call([low, low])
+	check(asked.is_empty(), "an ordinary start asks Android for nothing")
+	var third: Dictionary = start.call([low, low])
+	check(third.killed == 2 and third.put_back == 1 and asked == [2] and FileAccess.get_file_as_string(file) == "kept" and not DirAccess.dir_exists_absolute(bake + GUARD.SUFFIX), "two starts out of memory keep the caches: %s" % [third])
+	start.call([low, low])
+	check(FileAccess.file_exists(file), "so does the fourth")
+	var fifth: Dictionary = start.call([low, low])
+	check(fifth.recovered and not fifth.has("put_back") and not DirAccess.dir_exists_absolute(bake), "then the recovery stands: a damaged cache can also eat the memory: %s" % [fifth])
+	var ends: Dictionary = {
+		"a crash and a SIGKILL are not two crashes": [[{"reason": 5, "status": 11}, {"reason": 2, "status": 9}], true],
+		"two crashes are": [[{"reason": 5, "status": 11}, {"reason": 4, "status": 0}, low], false],
+		"another signal and a frozen start count": [[{"reason": 2, "status": 11}, {"reason": 6, "status": 0}], false],
+		"without Android's list every start counts": [[], false]}
+	for label: String in ends:
+		begin.call()
+		start.call([]); start.call([])
+		start.call(ends[label][0])
+		check(FileAccess.file_exists(file) == ends[label][1], label)
+	# A cache made since is never replaced.
+	begin.call()
+	GUARD.on_start(); GUARD.on_start(); GUARD.on_start()
+	put(file, "new")
+	EXITS.review(func(_count: int) -> Array: return [low, low])
+	check(FileAccess.get_file_as_string(file) == "new" and GUARD.started.put_back == 0, "a new cache stays")
+	check(EXITS.summary() == {"unfinished_before": 2, "recoveries": 1, "killed": 2, "put_back": 0, "recovered": true}, "the report gets the numbers: %s" % [EXITS.summary()])
+	check(EXITS.clean({"unfinished_before": 2.0, "moved": "user://x", "recovered": "yes"}) == {"unfinished_before": 2}, "and nothing else")
+	GUARD.on_finished()
+	GUARD.EXIT_TASKS.drain()
 
 func _initialize() -> void:
 	var base := "user://boot_guard_test_" + str(Time.get_ticks_usec())
@@ -52,6 +100,7 @@ func _initialize() -> void:
 	check(not DirAccess.dir_exists_absolute(bake + GUARD.SUFFIX), "the moved-aside copy is deleted after a finished start")
 	check(not GUARD.on_start().recovered and not GUARD.on_start().recovered, "the count starts over after a finished start")
 	check(GUARD.on_start().recovered, "and a new crash loop is recovered again")
+	ended_from_outside(bake)
 	OS.set_environment("TWILIGHT_BOOT_GUARD", "")
 	GUARD.remove_tree(base)
 	check(not DirAccess.dir_exists_absolute(base), "test folder removed")
