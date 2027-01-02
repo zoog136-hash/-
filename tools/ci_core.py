@@ -409,6 +409,7 @@ CHECKS = [
     ('save_kept_rows_main_test', []),
     ('stage5_save_compatibility_test', []),
     ('account_save_reuse_main_test', []),
+    ('dormant_records_slim_main_test', []),
     ('ground_drop_frame_budget_test', []),
     ('background_save_shop_sha_test', []),
     ('character_lobby_test', []),
@@ -2073,6 +2074,7 @@ ISOLATED_CHECKS = frozenset({
     'stage5_save_compatibility_test',
     # Requires an empty profile: makes its own two-character account.
     'account_save_reuse_main_test',
+    'dormant_records_slim_main_test',
     'hit_skill_walks_main_test',
     'combat_skill_pass_main_test',
     'boss_mark_reuse_main_test',
@@ -3387,6 +3389,7 @@ def main():
                       'save_kept_rows_main_test':'SAVE_KEPT_ROWS_RESULT',
                       'stage5_save_compatibility_test':'STAGE5_SAVE_COMPATIBILITY_RESULT',
                       'account_save_reuse_main_test':'ACCOUNT_SAVE_REUSE_RESULT',
+                      'dormant_records_slim_main_test':'DORMANT_RECORDS_SLIM_RESULT',
                       'ground_drop_frame_budget_test':'GROUND_DROP_FRAME_BUDGET_RESULT',
                       'background_save_shop_sha_test':'BACKGROUND_SAVE_SHOP_SHA_RESULT',
                       'character_lobby_test':'CHARACTER_LOBBY_RESULT',

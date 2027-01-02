@@ -329,11 +329,19 @@ static func dormant_items(payload: Dictionary) -> Dictionary:
 	var account: Dictionary=payload.get(KEY,{})
 	for record: Dictionary in account.get("characters",[]):
 		if record.id==account.get("selected"): continue
-		result.merge(record.state.get("item_instances",{}),false)
+		var items: Dictionary=record.state.get("item_instances",{})
+		for uid: Variant in items:
+			if not result.has(uid): result[uid]=_dormant_item(items[uid])
 		for entry: Dictionary in record.state.get("ground_drops",[]):
 			var physical: Variant=entry.get("physical_item",{})
-			if physical is Dictionary and physical.get("data") is Dictionary and physical.get("id") is String: result[physical.id]=physical.data
+			if physical is Dictionary and physical.get("data") is Dictionary and physical.get("id") is String: result[physical.id]=_dormant_item(physical.data)
 	return result
+
+## Of an item without a quantity receipt (equipment) only its ID is asked: it is
+## taken. Its whole record stayed in memory, and was compared and copied with the
+## others by the ownership checks.
+static func _dormant_item(item: Variant) -> Variant:
+	return item if not item is Dictionary or item.has("source_native_stack_receipt") else {}
 
 ## The two canonical comparisons already prove every unmerged container.
 ## Check the final projection too, but only serialize those containers again
