@@ -646,6 +646,7 @@ var _server_allowed: Dictionary = {}
 func _server_set_allows(id: int, region: String, world_no: int) -> bool:
 	var links: Variant = catalog.get("_links")
 	var packed: bool = links is Dictionary and links.get("ServerLimit") is Dictionary and links.ServerLimit.get(str(id), []) is PackedInt32Array
+	if not packed: packed = catalog.has_method("server_limits_packed") and catalog.server_limits_packed(id)
 	if not packed: return SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
 	var key: String = "%d|%s|%d" % [id, region, world_no]
 	if not _server_allowed.has(key): _server_allowed[key] = SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)

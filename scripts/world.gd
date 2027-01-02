@@ -905,6 +905,8 @@ func _ready() -> void:
 	_boot_overlay_active = get_tree().paused and get_tree().get_first_node_in_group("twilight_loading") != null
 	if _boot_overlay_active and not await _show_boot_stage(0, "원본 아이템과 스킬을 준비하는 중…"): return
 	var boot_started: int = BOOT_LOG.begin("world_ready")
+	# Before the relic rules first load: their server rows are kept packed.
+	preload("res://scripts/cards/packed_server_limits.gd").pack_relics(preload("res://scripts/cards/relic_spell_levels.gd"))
 	preload("res://scripts/ui/dialog_korean_texts.gd").install(get_tree())
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.

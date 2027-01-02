@@ -26,8 +26,8 @@ var unavailable: Array = []
 var native_mode: bool=false
 var source_server_context: Dictionary={}
 var _undefined_limit_sets: Dictionary={}
-var native_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
-var patch523_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
+var native_conditions=preload("res://scripts/cards/packed_server_limits.gd").new()
+var patch523_conditions=preload("res://scripts/cards/packed_server_limits.gd").new()
 
 static func fresh_state() -> Dictionary:
 	return {"version": 1, "revision": 0, "rng_state": "", "cards": {"변신": {}, "마법인형": {}, "성물": {}}}

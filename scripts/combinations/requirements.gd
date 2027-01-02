@@ -1,6 +1,6 @@
 extends RefCounted
 ## Existing permanent-card and physical-inventory contracts, never equipped looks.
-const Conditions=preload("res://scripts/cards/source_collection_conditions.gd")
+const Conditions=preload("res://scripts/cards/packed_server_limits.gd")
 var conditions=Conditions.new()
 var legacy_catalog: Dictionary={}
 var policy: Dictionary={}

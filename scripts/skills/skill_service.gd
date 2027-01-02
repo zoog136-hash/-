@@ -44,6 +44,7 @@ var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
 const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
+const COOKED_ACTORS = preload("res://scripts/resources/cooked_actor_store.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
@@ -196,6 +197,8 @@ func tick(delta: float) -> void:
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
 	elif KEPT_TABLES.step(world):
+		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
+	elif COOKED_ACTORS.compact_effect_index_step():
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta

@@ -4,7 +4,7 @@ extends RefCounted
 const CurrentInput=preload("res://scripts/cards/current523_skill_awakening_input.gd")
 const Native=preload("res://scripts/lineagem_base508.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
-const Conditions=preload("res://scripts/cards/source_collection_conditions.gd")
+const Conditions=preload("res://scripts/cards/packed_server_limits.gd")
 const MAX_EXPERIENCE: int=9999999999999
 const MAX_REVISION: int=9007199254740000
 const BOOK_QUANTITY: int=1 # user policy, not recovered source consumption evidence
@@ -12,7 +12,8 @@ const GRADE_NAMES: Dictionary={3:"희귀",4:"영웅",5:"전설",32:"신화",52:"
 const FEES: Dictionary={3:100000,4:500000,5:1000000,32:2000000,52:5000000}
 const REROLL_POLICY: String="source_weighted_reroll_reset_growth"
 var conditions=Conditions.new()
-var patch523_conditions=Conditions.new()
+# Both snapshots read the same rows.
+var patch523_conditions=conditions
 var source_server_context: Dictionary={}
 var cards: Dictionary={}
 var pools: Dictionary={}
@@ -29,7 +30,6 @@ func _init() -> void:
 	problem=str(data.get("problem","")) if data.get("source_definition_archive",{}).is_empty() or data.get("cards",{}).is_empty() else ""
 	cards=data.cards.duplicate(true)
 	conditions.configure(data.source_server_limits)
-	patch523_conditions.configure(data.source_server_limits)
 	for row: Dictionary in data.tables.get("BuffCardSkillAwakenStat",[]):
 		stat_sets[str(int(row.ID))]=row
 	for row: Dictionary in data.tables.get("BuffCardSkillAwakenStatPerLevel",[]):

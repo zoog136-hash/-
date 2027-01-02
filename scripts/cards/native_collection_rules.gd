@@ -1,6 +1,6 @@
 extends "res://scripts/cards/collection_rules.gd"
 ## Source-only definitions. Old numeric keys are never reinterpreted as BuffCard IDs.
-const Conditions=preload("res://scripts/cards/source_collection_conditions.gd")
+const Conditions=preload("res://scripts/cards/packed_server_limits.gd")
 var conditions=Conditions.new()
 
 const NATIVE_RECORD_FIELDS: Dictionary = {

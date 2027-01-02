@@ -187,7 +187,7 @@ const SAME_PICTURE_ACTIONS: Dictionary = {23866:0, 27307:0, 27326:0}
 ## compiled inputs present), without reading the bank manifest.
 static func _cooked_action(index: Dictionary, sprite: int, explicit_action: int) -> Dictionary:
 	var key: String = "sprite:" + str(sprite)
-	if index.excluded.has(key): return fail("current523_effect_source_declared_dummy",index.excluded[key])
+	if index.excluded.has(key): return fail("current523_effect_source_declared_dummy",COOKED_STORE.excluded_row(index,key))
 	var domain: Variant = index.domains.get(key)
 	if not domain is PackedInt32Array: return fail("current523_effect_complete_original_action_domain_missing")
 	var action: int = explicit_action if explicit_action >= 0 else int(SAME_PICTURE_ACTIONS.get(sprite,-1))
