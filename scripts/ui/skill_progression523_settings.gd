@@ -36,7 +36,7 @@ func configure(hud: Node) -> void:
 func refresh() -> void:
 	for child: Node in inputs.get_children():inputs.remove_child(child);child.queue_free()
 	var id: String=ids[selector.selected]
-	var profile: Dictionary=source.profiles.get(id,{})
+	var profile: Dictionary=source.profile_of(id)
 	var spec: Dictionary=source.progression_rules.spec_for(id,profile,source.recovery_rules.percent_denominator) if not profile.is_empty() else {}
 	info.text="추가 실행 구성 팩이 필요합니다. 설정만으로 스킬/재료를 지급하지 않습니다." if spec.is_empty() else str(spec.meta.summary)
 	for key: String in source.progression_rules.rules[id].defaults:
@@ -48,7 +48,7 @@ func refresh() -> void:
 		control.value=source.progression_rules.value(id,key);row.add_child(control)
 		control.value_changed.connect(func(value: float) -> void:
 			if source.set_progression_setting(id,key,value):
-				var current: Dictionary=source.profiles.get(id,{})
+				var current: Dictionary=source.profile_of(id)
 				var projected: Dictionary=source.progression_rules.spec_for(id,current,source.recovery_rules.percent_denominator) if not current.is_empty() else {}
 				if not projected.is_empty():info.text=str(projected.meta.summary)
 				result.text="TWILIGHT 설정 저장됨 · 다음 실행에 적용 · 원본 수치는 유지"

@@ -332,7 +332,7 @@ func setup_grid() -> void:
 
 ## Original CastDelay (ms) of a bound record for its class, -1 when unbound.
 func source_delay(record: Dictionary, job: String) -> int:
-	var profile: Dictionary = service.catalog.source523.profiles.get(str(record.id),{})
+	var profile: Dictionary = service.catalog.source523.profile_of(str(record.id))
 	if not profile.get("row") is Dictionary: return -1
 	# With its upgrades learned another spell is cast in its place
 	# (이뮨 투 함 333 -> 77551, 3000 ms).

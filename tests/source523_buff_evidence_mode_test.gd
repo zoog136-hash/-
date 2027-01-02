@@ -13,6 +13,8 @@ var failures: Array[String] = []
 class LegacySource extends RefCounted:
 	var active_sha256: String = ""
 	var profiles: Dictionary = {}
+	func profile_of(id: String) -> Dictionary: return profiles.get(id, {})
+	func row_of(id: String) -> Dictionary: return profile_of(id).get("row", {})
 	var bindings: Dictionary = {}
 
 class FakeSource extends LegacySource:
