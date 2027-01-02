@@ -94,7 +94,10 @@ func _validate_zip(path: String) -> Dictionary:
 		if not paths.has(table) or str(paths[table]) != member_path or metadata.has(table) or int(member.get("version",0)) != 523 or int(member.get("bytes",0)) <= 0 or str(member.get("sha256","")).length() != 64:
 			zip.close()
 			return _fail("source_zip_invalid_index_entry")
-		metadata[table] = member
+		# Only what a read is checked against; the whole entry is in
+		# current523_definition_rows.gd table_metadata().
+		metadata[table] = {"bytes": member.bytes, "sha256": member.sha256}
+		if member.has("row_count"): metadata[table]["row_count"] = member.row_count
 	zip.close()
 	return {"ok": true, "paths": paths, "metadata": metadata}
 

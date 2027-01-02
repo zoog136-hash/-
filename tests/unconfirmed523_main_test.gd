@@ -291,7 +291,7 @@ func write_resource_usage() -> void:
 	for table: String in rt.source._tables:
 		if rt.source._metadata.has(table):
 			var meta: Dictionary=rt.source._metadata[table]
-			tables.append({"path":str(rt.source.status().path)+"!"+str(meta.path),"decoded_bytes":int(meta.bytes),"sha256":str(meta.sha256)})
+			tables.append({"path":str(rt.source.status().path)+"!"+str(rt.source._paths[table]),"decoded_bytes":int(meta.bytes),"sha256":str(meta.sha256)})
 	var textures: Array=[]
 	var store_script=load("res://scripts/maps/source_map_texture_store.gd")
 	var store: Node=store_script.shared_ref.get_ref() if store_script.shared_ref!=null else null
