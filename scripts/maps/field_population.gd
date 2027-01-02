@@ -1808,8 +1808,12 @@ func _update_activity(monster: CharacterBody2D) -> void:
 ## wait under the keys of _park_keys(region) and return to the sweep whenever
 ## the player's _near_park_key() is one of them. Maps whose _park_keys is
 ## empty (the default) never park, so their sweep is unchanged.
-var _parked: Dictionary = {}
+var _parked: Dictionary = {} # slot_id -> true
+## Key -> ids of the slots under it. A slot is listed once under each of its
+## keys (about eight per slot of a 523 field) and stays listed when it returns
+## to the sweep: _parked alone says which of them are waiting.
 var _park_buckets: Dictionary = {}
+var _park_listed := PackedByteArray() # by slot_id, 1: already in the buckets
 var _visit: Array = []
 var _visit_ready: bool = false
 
@@ -1822,6 +1826,7 @@ func _near_park_key() -> Variant:
 func _reset_parking() -> void:
 	_parked.clear()
 	_park_buckets.clear()
+	_park_listed.clear()
 	_visit = []
 	_visit_ready = false
 
@@ -1848,15 +1853,25 @@ func parked_count() -> int:
 
 func _park(candidates: Array) -> void:
 	var parked_now: Dictionary = {}
+	if _park_listed.size() < slots.size():
+		var more := PackedByteArray()
+		more.resize(slots.size() - _park_listed.size())
+		more.fill(0)
+		_park_listed.append_array(more)
 	for slot: Dictionary in candidates:
 		var id: int = int(slot.slot_id)
 		if _parked.has(id) or is_instance_valid(slot.monster) or float(slot.remaining) > 0.0 or str(slot.region.get("mode",""))=="boss":continue
-		var keys: Array = _park_keys(slot.region)
-		if keys.is_empty():continue
-		_parked[id] = keys
-		for key: Variant in keys:
-			if not _park_buckets.has(key):_park_buckets[key] = {}
-			_park_buckets[key][id] = slot
+		# Listed by its place in `slots`; anything else stays on the sweep.
+		if id < 0 or id >= slots.size() or not is_same(slots[id], slot):continue
+		if _park_listed[id] == 0:
+			var keys: Array = _park_keys(slot.region)
+			if keys.is_empty():continue
+			for key: Variant in keys:
+				var ids: PackedInt32Array = _park_buckets.get(key, PackedInt32Array())
+				ids.append(id)
+				_park_buckets[key] = ids
+			_park_listed[id] = 1
+		_parked[id] = true
 		parked_now[id] = true
 	if parked_now.is_empty() or not _visit_ready:return
 	var kept: Array = []
@@ -1868,14 +1883,9 @@ func _unpark_near() -> void:
 	if _park_buckets.is_empty():return
 	var key: Variant = _near_park_key()
 	if key == null or not _park_buckets.has(key):return
-	var returning: Array = (_park_buckets[key] as Dictionary).values()
-	for slot: Dictionary in returning:
-		var id: int = int(slot.slot_id)
-		for other: Variant in _parked.get(id, []):
-			var bucket: Dictionary = _park_buckets.get(other, {})
-			bucket.erase(id)
-			if bucket.is_empty():_park_buckets.erase(other)
-		_parked.erase(id)
-	if not _visit_ready:return
+	var returning: Array = []
+	for id: int in _park_buckets[key]:
+		if _parked.erase(id) and id < slots.size():returning.append(slots[id])
+	if returning.is_empty() or not _visit_ready:return
 	_visit.append_array(returning)
 	_visit.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.slot_id) < int(b.slot_id))
