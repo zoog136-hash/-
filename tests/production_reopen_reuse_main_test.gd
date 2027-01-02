@@ -107,6 +107,7 @@ func given_back(rows: int) -> void:
 		idle.step(controller,idle._last_open+idle.IDLE_MSEC)
 		await process_frame
 	check(kept_count()==0 and controller.inventory_is_open(),"and go after it while the bag is open")
+	check(controller._pack.texture_cache_resident_bytes()==0 and controller._inventory_view._scene.is_visible_in_tree(),"with the windows' pictures; the open bag holds its own")
 	world.hud.toggle_inventory()
 	await open_window()
 	check(snapshot().ids.size()==rows,"and the window opens from the pack again")

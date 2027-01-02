@@ -8,6 +8,8 @@ const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const IDLE_MSEC: int=60000
 const CHECK_MSEC: int=1000
 const STEP_USEC: int=500
+## Decoded pictures let go in one frame.
+const PICTURE_BYTES: int=1024*1024
 ## Nodes of a retired scene freed in one frame.
 const NODES_PER_FRAME: int=64
 var _checked: int=0
@@ -17,20 +19,22 @@ var _due: bool=false
 
 ## Once per frame, from the HUD.
 func step(ui: Node, now: int=Time.get_ticks_msec()) -> void:
-	if _due and _last_open>0 and now-_last_open>=IDLE_MSEC:
-		var started: int=Time.get_ticks_usec()
-		while Time.get_ticks_usec()-started<STEP_USEC:
-			if not Scene.release_scoped_tree():
-				_due=false
-				break
-		if _due:return
-	if now-_checked<CHECK_MSEC:return
-	_checked=now
-	if not ui.open_window_name() in ["","inventory"]:
-		_last_open=now
-		_due=true
-	var production: RefCounted=ui._production_window
-	if production!=null:production.expire_parked()
+	if now-_checked>=CHECK_MSEC:
+		_checked=now
+		if not ui.open_window_name() in ["","inventory"]:
+			_last_open=now
+			_due=true
+		if ui._production_window!=null:ui._production_window.expire_parked()
+	if not _due or now-_last_open<IDLE_MSEC:return
+	var started: int=Time.get_ticks_usec()
+	while Time.get_ticks_usec()-started<STEP_USEC:
+		if Scene.release_scoped_tree():continue
+		# Then the pictures the windows read, up to 32 MB. What is on the
+		# screen holds its own and stays.
+		var held: int=ui._pack.texture_cache_resident_bytes()
+		ui._pack.trim_texture_cache(maxi(0,held-PICTURE_BYTES))
+		_due=held>PICTURE_BYTES
+		return
 
 ## All of it at once, behind the map loading screen: the old and the new map
 ## are in memory together there.
@@ -40,6 +44,7 @@ static func release_now(ui: Node) -> void:
 	var guardian: RefCounted=ui.feature_window("guardians")
 	if guardian!=null:guardian.discard_parked_graph()
 	ui.discard_parked_symbol()
+	ui._pack.trim_texture_cache(0)
 
 ## Frees a hidden scene over several frames: whole authored projects, deepest
 ## first. It starts a frame later, for it can be called from the opening input
