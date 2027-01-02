@@ -27,7 +27,7 @@ func source() -> RefCounted:return service.catalog.source523
 
 func spec(record: Dictionary) -> Dictionary:
 	var id: String=str(record.get("id",""))
-	var profile: Dictionary=source().profiles.get(id,{})
+	var profile: Dictionary=source().profile_of(id)
 	if profile.is_empty():return {}
 	return source().progression_rules.spec_for(id,profile,source().recovery_rules.percent_denominator)
 
@@ -251,7 +251,7 @@ func _apply_reviewed_child_element_input(skill: Dictionary, record: Dictionary, 
 	var pin: Variant = constants.get("SOURCE_SHA")
 	if not definitions is Script or not channels is Dictionary or not pin is String: return skill
 	var id: String = str(record.get("id",""))
-	var profile: Dictionary = adapter.profiles.get(id,{})
+	var profile: Dictionary = adapter.profile_of(id)
 	var binding: Dictionary = adapter.bindings.get("skills",{}).get(id,{})
 	var rule: Dictionary = adapter.progression_rules.rules.get(id,{})
 	if profile.is_empty() or binding.is_empty() or rule.get("kind") not in ["repeat","static"] or detail.get("meta",{}).get("kind")!=rule.kind: return skill

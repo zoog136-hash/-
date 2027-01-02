@@ -8,11 +8,14 @@ static func resolve(adapter: Object, spec: Dictionary) -> Dictionary:
 	var bindings: Variant = adapter.get("bindings")
 	if not profiles is Dictionary or not bindings is Dictionary: return {}
 	var matches: Array[Dictionary] = []
-	for key: String in profiles:
-		var profile: Dictionary = profiles[key]
+	var held: bool = adapter.has_method("profile_of")
+	var keys: Array = profiles.keys()
+	if held: keys.append_array(adapter._folded.keys().filter(func(id: String) -> bool: return not profiles.has(id)))
+	for key: String in keys:
 		var binding: Dictionary = bindings.get("skills",{}).get(key,{})
 		if int(binding.get("spell_id",-1)) != int(spec.get("spell_class_id",-2)): continue
 		if binding.get("row_sha256") != spec.get("source_spell_row_sha256"): continue
+		var profile: Dictionary = adapter.glance(key) if held else profiles[key]
 		if profile.get("row_json","") != spec.get("source_spell_row_json",null): continue
 		if str(profile.row_json).sha256_text() != spec.get("source_spell_row_sha256"): continue
 		if profile.get("row",{}) != spec.get("source_spell_class",{}): continue

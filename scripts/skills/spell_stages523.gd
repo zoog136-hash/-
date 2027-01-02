@@ -235,6 +235,8 @@ static func staged(source: RefCounted, stages: Dictionary) -> RefCounted:
 	result.stages = stages
 	# No stage row names a replacement: what the plain reader found stays.
 	for field: String in TRANSFORMS: result.set(field, source.get(field))
+	result.plain = source
+	result._folded = source._folded # shared: a profile opens through `source`
 	result.profiles = source.profiles.duplicate(false)
 	for id: String in source.profiles:
 		var profile: Dictionary = _profile(source.profiles[id], stages)

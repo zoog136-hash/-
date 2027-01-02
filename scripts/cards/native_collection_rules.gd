@@ -1,6 +1,6 @@
 extends "res://scripts/cards/collection_rules.gd"
 ## Source-only definitions. Old numeric keys are never reinterpreted as BuffCard IDs.
-const Conditions=preload("res://scripts/cards/source_collection_conditions.gd")
+const Conditions=preload("res://scripts/cards/packed_server_limits.gd")
 var conditions=Conditions.new()
 
 const NATIVE_RECORD_FIELDS: Dictionary = {
@@ -46,6 +46,27 @@ static func accepts_catalog(catalog: Dictionary) -> bool:
 		for record: Dictionary in records:
 			if not preload("res://scripts/lineagem_base508.gd").native(record): return false
 	return true
+
+## Off in a test: the rows keep every field of the projection. Not static: a
+## script with a static variable, and all it loads, would stay loaded at exit.
+var slim_rows: bool = true
+
+## Takes off what no reader asks for once configure() has checked a row (~9 of
+## 22 MB: members equal in several collections are then one row). The reward
+## keeps its whole original (Bonus, type, unit, target, intervals) but the link.
+static func _slim(row: Dictionary) -> void:
+	for field: String in ["source_grade","source_deck","server_note"]:row.erase(field)
+	_keep(row.source,["snapshot","url"])
+	_keep(row.source_original,["ID","ServerLimitSetID"])
+	for requirement: Dictionary in row.requirements:
+		requirement.erase("catalog_name");requirement.erase("source_card_availability")
+		_keep(requirement.source_original,["BuffCardID","ServerLimitSetID"])
+	for effect: Dictionary in row.effects:
+		if effect.get("source_original") is Dictionary:effect.source_original.erase("link")
+
+static func _keep(original: Dictionary, fields: Array) -> void:
+	for field: Variant in original.keys():
+		if field not in fields:original.erase(field)
 
 func configure(data: Dictionary, catalog: Dictionary) -> bool:
 	definitions.clear(); availability.clear(); error = ""
@@ -115,6 +136,7 @@ func configure(data: Dictionary, catalog: Dictionary) -> bool:
 			var amount: Variant = effect.get("value")
 			if not (amount is int or amount is float) or not is_finite(float(amount)): return _fail("원본 보상 수치 오류")
 		availability[identity] = problems
+		if slim_rows:_slim(row)
 		definitions.append(row)
 	return true
 

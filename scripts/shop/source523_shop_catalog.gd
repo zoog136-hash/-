@@ -5,7 +5,50 @@ const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const ItemData = preload("res://scripts/resources/current523_item_data.gd")
 const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 
+const PackedRows = preload("res://scripts/shop/packed_relation_rows.gd")
+
 static var _session: RefCounted
+## JOINS table -> its rows in columns (packed_relation_rows.gd). A table that
+## does not fit stays in the form of source523_shop_input.gd, whose file is a
+## bake key input and therefore unchanged.
+var _packed: Dictionary = {}
+
+func _activate(tables: Dictionary, indices: Dictionary, actual: String, input_identity: Dictionary, shared: Dictionary) -> bool:
+	var packed: Dictionary = {}
+	var other_tables: Dictionary = tables.duplicate(false)
+	var other_indices: Dictionary = indices.duplicate(false)
+	for table: String in JOINS:
+		var columns: RefCounted = PackedRows.pack(tables[table], JOINS[table], indices.get(table))
+		if columns == null: continue
+		packed[table] = columns
+		other_tables[table] = []
+		other_indices[table] = {}
+	if not super._activate(other_tables, other_indices, actual, input_identity, shared): return false
+	_packed = packed
+	return true
+
+func rows(table: String) -> Array:
+	if not _packed.has(table): return super.rows(table)
+	var all: Array = []
+	for position: int in _packed[table].size(): all.append(_packed[table].row(position))
+	return all
+
+func _join_row(table: String, position: int) -> Dictionary:
+	return _packed[table].row(position) if _packed.has(table) else super._join_row(table, position)
+
+func _link_rows(table: String, id: int) -> Array:
+	return _packed[table].related(id) if _packed.has(table) else super._link_rows(table, id)
+
+func _related(table: String, id: int) -> Array:
+	return _packed[table].related(id) if _packed.has(table) else super._related(table, id)
+
+func record(table: String, id: int) -> Dictionary:
+	return _packed[table].record(id) if _packed.has(table) else super.record(table, id)
+
+## Whether ServerLimit set `id` comes from a table that never changes while it
+## is loaded (a caller may keep the answer), not from a caller's own rows.
+func server_limits_packed(id: int) -> bool:
+	return _packed.has("ServerLimit") and _packed.ServerLimit.has_group(id)
 
 static func session() -> RefCounted:
 	if _session == null:

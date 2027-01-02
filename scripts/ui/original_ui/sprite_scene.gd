@@ -78,6 +78,20 @@ const LIST_ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd"
 const ROUTER_DRAG_META="source_drag_forward"
 const LIST_DRAG_AUTO_META="source_drag_forward_auto"
 const SCOPED_TREE_LIMIT: int=64
+static var _released_parts: Array=[]
+## Drops the oldest kept projection, a large one in several calls (11 ms in
+## one piece); false when none is left. Nothing is written into the records:
+## scenes that are shown keep what they hold.
+static func release_scoped_tree() -> bool:
+	if not _released_parts.is_empty():
+		var part: Variant=_released_parts.pop_back()
+		if part is Dictionary and part.get("children") is Array and (part.children as Array).size()<16:_released_parts.append_array(part.children)
+		return true
+	if _scoped_trees.is_empty():return false
+	var oldest: String=_scoped_trees.keys()[0]
+	_released_parts.append_array((_scoped_trees[oldest][1] as Dictionary).values())
+	_scoped_trees.erase(oldest)
+	return true
 var _external_texture_nodes: Array[int]=[]
 var _external_texture_tags: Dictionary={}
 
@@ -181,7 +195,12 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			tree=scoped.tree
 			if not scope_key.is_empty():
 				_scoped_trees.erase(scope_key)
-				_scoped_trees[scope_key]=[weakref(pack),tree.duplicate(true)]
+				# select() detached these records from the pack, so the first
+				# scene shares them like every later one (above): only the
+				# top level is its own.
+				_scoped_trees[scope_key]=[weakref(pack),tree]
+				tree=tree.duplicate(false)
+				shared_projection=true
 				while _scoped_trees.size()>SCOPED_TREE_LIMIT:_scoped_trees.erase(_scoped_trees.keys()[0])
 	if member in _project_ancestry or _project_ancestry.size()>=32:return {"ok":false,"error":"project_recursion"}
 	if not _project_root_options.is_empty():

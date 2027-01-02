@@ -38,6 +38,7 @@
     "quest_category_entries_test",
     "quest_category_record_reads_test",
     "quest_text_window_test",
+    "reference_sp2_packed_tables_test",
     "reference_sp2_parsed_payload_test",
     "reference_sp2_prepared_bank_test",
     "release_playtest_grants_removed_main_test",

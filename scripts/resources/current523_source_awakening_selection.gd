@@ -56,7 +56,7 @@ static func _bank(options: Dictionary) -> Dictionary:
 ## same idle(3)/walk(0) contract, before parsing the ~45 MB bank manifest.
 static func _cooked_roles(index: Dictionary, sprite: int) -> Dictionary:
 	var key: String = "sprite:" + str(sprite)
-	if index.excluded.has(key): return fail("current523_awakening_source_declared_dummy",index.excluded[key])
+	if index.excluded.has(key): return fail("current523_awakening_source_declared_dummy",COOKED_STORE.excluded_row(index,key))
 	var domain: Variant = index.domains.get(key)
 	var compiled: Variant = index.compiled.get(key)
 	if not domain is PackedInt32Array: return fail("current523_awakening_complete_original_action_domain_missing")

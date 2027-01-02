@@ -79,6 +79,109 @@ func _conditions(path: String, spec: Dictionary) -> Dictionary:
 		_shared_conditions[key] = value
 	return value
 
+## Large condition tables kept as one packed column per field. As rows they
+## were the biggest table of the world links (LandAttribute alone ~8,900
+## Dictionaries of 8 fields). Reads build the same rows again: names, order,
+## values and number types. A table that does not fit (PackedRows.of) stays as
+## it is, the calendar as ColdRows below.
+const COLUMN_CONDITION_TABLES: Array[String] = ["DateTimes_Korean", "LandAttribute", "ServerLimit", "Prerequisite"]
+## Comparison switch for tests: false keeps the rows, the calendar as ColdRows.
+static var pack_columns: bool = true
+
+class PackedRows extends RefCounted:
+	var names: Array = []
+	var kinds := PackedInt32Array() # type of every value of the column
+	var columns: Array[PackedInt32Array] = []
+	var texts: Array = [] # a text column's different texts, else null
+	var count: int = 0
+
+	## Null unless every row has the same fields in the same order and every
+	## column one type, its numbers exact in 32 bits.
+	static func of(rows: Array) -> PackedRows:
+		if rows.is_empty() or not rows[0] is Dictionary or (rows[0] as Dictionary).is_empty(): return null
+		var packed := PackedRows.new()
+		packed.names = (rows[0] as Dictionary).keys()
+		packed.count = rows.size()
+		# All values row after row, then each column as a slice of them: the
+		# engine copies and compares whole lists, there are 53,000 rows.
+		var cells: Array = []
+		for row: Variant in rows:
+			if not row is Dictionary or (row as Dictionary).keys() != packed.names: return null
+			cells.append_array((row as Dictionary).values())
+		for index: int in packed.names.size():
+			if not packed.names[index] is String or not packed._add(cells.slice(index, cells.size(), packed.names.size())): return null
+		return packed
+
+	func _add(values: Array) -> bool:
+		var kind: int = typeof(values[0])
+		var column: PackedInt32Array
+		var codes: Dictionary = {}
+		match kind:
+			# Lists are equal only when type and value of every entry are.
+			TYPE_INT:
+				column = PackedInt32Array(values)
+				if Array(column) != values: return false
+			TYPE_FLOAT:
+				var numbers := PackedFloat64Array(values)
+				column = PackedInt32Array(values)
+				# By bytes, so a negative zero does not pass for a zero.
+				if Array(numbers) != values or PackedFloat64Array(Array(column)).to_byte_array() != numbers.to_byte_array(): return false
+			TYPE_BOOL, TYPE_STRING:
+				column.resize(count)
+				for position: int in count:
+					var value: Variant = values[position]
+					if typeof(value) != kind: return false
+					column[position] = codes.get_or_add(value, codes.size()) if kind == TYPE_STRING else int(value)
+			_: return false
+		kinds.append(kind)
+		columns.append(column)
+		texts.append(codes.keys() if kind == TYPE_STRING else null)
+		return true
+
+	static func int32(value: Variant) -> bool:
+		return value >= -2147483648 and value <= 2147483647 and value == int(value)
+
+	func _value(column: int, position: int) -> Variant:
+		var raw: int = columns[column][position]
+		match kinds[column]:
+			TYPE_FLOAT: return float(raw)
+			TYPE_BOOL: return raw != 0
+			TYPE_STRING: return texts[column][raw]
+		return raw
+
+	func row(position: int) -> Dictionary:
+		var result: Dictionary = {}
+		for column: int in names.size(): result[names[column]] = _value(column, position)
+		return result
+
+	func rows() -> Array:
+		var result: Array = []
+		for position: int in count: result.append(row(position))
+		return result
+
+	## The rows whose number `field` equals the number `value`, in table order.
+	func rows_where(field: String, value: Variant) -> Array:
+		var result: Array = []
+		var column: int = names.find(field)
+		if column < 0: return result
+		if not (kinds[column] in [TYPE_INT, TYPE_FLOAT] and (value is int or value is float)):
+			for position: int in count:
+				if _value(column, position) == value: result.append(row(position))
+			return result
+		if not int32(value): return result
+		var at: int = columns[column].find(int(value))
+		while at >= 0:
+			result.append(row(at))
+			at = columns[column].find(int(value), at + 1)
+		return result
+
+	## {} when absent or when the ID repeats (the ColdRows rule).
+	func row_by_id(id: int) -> Dictionary:
+		var column: int = names.find("ID")
+		if column < 0 or not kinds[column] in [TYPE_INT, TYPE_FLOAT] or not int32(id): return {}
+		var at: int = columns[column].find(id)
+		return row(at) if at >= 0 and columns[column].find(id, at + 1) < 0 else {}
+
 ## Condition tables read only by id (calendar rows of time-limited Lands) are
 ## kept as one serialized row each instead of ~35,000 resident Dictionaries
 ## (DateTimes_Korean: 38 MB resident, ~5 MB packed). Rows, order and values
@@ -100,6 +203,10 @@ class ColdRows extends RefCounted:
 static func _pack_cold_tables(value: Dictionary) -> void:
 	var tables: Variant = value.get("tables")
 	if not tables is Dictionary: return
+	for table: String in COLUMN_CONDITION_TABLES if pack_columns else ([] as Array[String]):
+		var rows: Variant = (tables as Dictionary).get(table)
+		var packed: PackedRows = PackedRows.of(rows) if rows is Array else null
+		if packed != null: (tables as Dictionary)[table] = packed
 	for table: String in COLD_CONDITION_TABLES:
 		var rows: Variant = (tables as Dictionary).get(table)
 		if not rows is Array: continue
@@ -118,13 +225,14 @@ static func _pack_cold_tables(value: Dictionary) -> void:
 ## Rows of a condition table (packed tables decode to fresh copies).
 func _table_rows(table: String) -> Array:
 	var value: Variant = contexts.get(table, [])
-	return (value as ColdRows).rows() if value is ColdRows else value
+	return value.rows() if value is ColdRows or value is PackedRows else value
 
 ## One condition row by its integer ID, as a copy; {} when absent or when the
 ## ID repeats (same rule as the calendar index of the portal provider).
 func context_row(table: String, id: int) -> Dictionary:
 	if not loaded: return {}
 	var value: Variant = contexts.get(table, [])
+	if value is PackedRows: return (value as PackedRows).row_by_id(id)
 	if value is ColdRows:
 		var position: int = int((value as ColdRows).by_id.get(id, -1))
 		return (value as ColdRows).row(position) if position >= 0 else {}
@@ -234,7 +342,7 @@ func load_land(path: String, land_id: int, asset_path: String, expected_manifest
 	if condition_data.get("schema") != 1 or condition_data.get("source_snapshot") != "patch523" or not condition_data.get("tables") is Dictionary: return _fail("Cumulative523 condition table is missing or corrupt")
 	for key: String in ["NpcCategory", "ServerLimit", "WeeklyOpenTimeGroup", "WeeklyOpenTimeGroupSet", "WeeklyOpenTime", "WeeklyOpenTimeEntity", "LandAttribute", "LandAttributeType", "LandTimeLimit", "LandTimeLimitGroup", "LandWeeklyOpenTime", "DateTimes", "DateTimes_Korean", "CompetitionDungeon", "CompetitionDungeonLand", "CompetitionDungeonView", "LandTeleport", "LandTeleportTerritories", "LandTeleportPrerequisite", "Prerequisite", "PrerequisiteType", "WorldBossRaidPrerequisite", "WorldBossRaidPrerequisiteView"]:
 		var table_value: Variant = condition_data.tables.get(key)
-		if not table_value is ColdRows and not _rows(table_value): return _fail("Invalid condition table: " + key)
+		if not table_value is ColdRows and not table_value is PackedRows and not _rows(table_value): return _fail("Invalid condition table: " + key)
 	for table: String in SPAWN_HOLD_TABLES:
 		for row: Dictionary in candidate.pack_context[table]:
 			var pack_id: Variant = row.get("NpcSpawnPackID")
@@ -251,7 +359,22 @@ func load_land(path: String, land_id: int, asset_path: String, expected_manifest
 	loaded = true
 	manifest_sha256 = expected_manifest_sha256
 	problem = ""
+	if trim_territories: _keep_read_territories()
 	return true
+
+## Every reader takes a Territory named by a spawn relation or by one of the
+## Land's attribute rows. The others (2,891 of Aden's 4,223) were only checked
+## above and are not kept. An ID the source does not have stays absent.
+static var trim_territories: bool = true # comparison switch for tests
+func _keep_read_territories() -> void:
+	var named: Dictionary = {}
+	for relation: Dictionary in shard.spawn_relations: named[int(relation.TerritoriesID)] = true
+	for row: Dictionary in land_attribute_rows(int(land.ID)): named[int(row.get("TerritoryID", 0))] = true
+	var kept: Dictionary = {}
+	for id: int in territories:
+		if named.has(id): kept[id] = territories[id]
+	territories = kept
+	shard.territories = kept.values()
 
 static func definition_state(view: Dictionary) -> String:
 	# Numeric 0 alone excludes a definition. 1 is not proof of current activation.
@@ -261,6 +384,8 @@ static func definition_state(view: Dictionary) -> String:
 	return "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN" if int(flag) == 1 else "CONDITIONAL_OR_UNKNOWN_IS_SPAWN"
 
 func _matching(table: String, field: String, value: Variant) -> Array:
+	var kept: Variant = contexts.get(table)
+	if kept is PackedRows: return (kept as PackedRows).rows_where(field, value)
 	var result: Array = []
 	for row: Dictionary in _table_rows(table):
 		if row.get(field) == value: result.append(row.duplicate(true))
@@ -306,19 +431,24 @@ func pack_conditions(pack_id: int) -> Dictionary:
 func has_spawn_hold(pack_id: int) -> bool:
 	return loaded and _spawn_holds.has(pack_id)
 
+## The rows of context_rows(table) whose `field` equals `value`.
+func context_rows_where(table: String, field: String, value: Variant) -> Array:
+	return _matching(table, field, value) if loaded else []
+
 func context_rows(table: String) -> Array:
 	# Includes date/prerequisite/category definitions without assigning new semantics.
 	if not loaded: return []
 	var value: Variant = contexts.get(table, [])
-	return (value as ColdRows).rows() if value is ColdRows else (value as Array).duplicate(true)
+	return value.rows() if value is ColdRows or value is PackedRows else (value as Array).duplicate(true)
 
 ## The Land owner reuses references into the verified shared table. Callers
 ## receive copies of just the applicable rows, in their original order.
 func land_attribute_rows(land_id: int) -> Array:
 	if not loaded or int(land.ID) != land_id: return []
 	if _scoped_land_attributes == null:
-		var rows: Array = []
-		for row: Dictionary in _table_rows("LandAttribute"):
+		var kept: Variant = contexts.get("LandAttribute")
+		var rows: Array = (kept as PackedRows).rows_where("LandID", land_id) if kept is PackedRows else []
+		for row: Dictionary in _table_rows("LandAttribute") if not kept is PackedRows else []:
 			if int(row.get("LandID", -1)) == land_id: rows.append(row)
 		_scoped_land_attributes = rows
 	return (_scoped_land_attributes as Array).duplicate(true)

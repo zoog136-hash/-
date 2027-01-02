@@ -58,7 +58,7 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 				"color":str({"heal":"#9becc0","guard":"#ecd581","bind":"#7bb5ff","rune":"#77dbea","scythe":"#eb8c96","round":"#ecbc74","bolt":"#87b8f7"}.get(shape, "#81c7e8"))}
 		return
 	var id: String = str(record.id)
-	var source: Dictionary = catalog.source523.profiles.get(id, {})
+	var source: Dictionary = catalog.source523.profile_of(id)
 	var required: String = str(entry.get("requires", ""))
 	var blocked: bool = bool(record.get("runtime_blocked", false))
 	var player_only: bool = false
@@ -86,7 +86,7 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 			return
 		player_only = true
 	if entry.get("runtime", {}).get("mode") == "upgrade" and not required.is_empty():
-		if _other_player_target(required, catalog.source523.profiles.get(required, {})):
+		if _other_player_target(required, catalog.source523.profile_of(required)):
 			if not blocked: return
 			if not OFFLINE_PLAYER_TARGET_TO_NPC:
 				record["reference_offline_hold523"] = "다른 플레이어 대상인 선행 스킬을 강화합니다."

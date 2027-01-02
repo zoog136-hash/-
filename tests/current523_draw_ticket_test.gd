@@ -68,15 +68,15 @@ func runtime(per_list: int) -> void:
 	world._clear_monsters(); world._clear_drops()
 	var service = world.source_shop.inventory_tickets
 	var document: Dictionary = service.document
-	check(service.problem.is_empty() and document.get("tickets", {}).size() > 6, "the whole original ticket model loads")
-	evidence["model"] = {"tickets":document.get("tickets", {}).size(),"pools":document.get("pools", {}).size(),"unsupported":document.get("unsupported", {}).size(),"policy_sha256":service.loaded_sha}
-	for id: int in TICKETS.IDS: check(document.get("tickets", {}).has(str(id)), "first-model ticket stays redeemable " + str(id))
+	check(service.problem.is_empty() and service.ticket_count() > 6, "the whole original ticket model loads")
+	evidence["model"] = {"tickets":service.ticket_count(),"pools":document.get("pools", {}).size(),"unsupported":document.get("unsupported", {}).size(),"policy_sha256":service.loaded_sha}
+	for id: int in TICKETS.IDS: check(service.has_ticket(id), "first-model ticket stays redeemable " + str(id))
 	var outcome: Dictionary = {"sampled":0,"drawn":0,"cards":0,"skill_cards":0,"reasons":{}}
 	var count: int = 0
 	for line: String in listed_ids("--runtime-ids="):
 		if not line.strip_edges().is_valid_int() or count >= per_list: continue
 		var id: int = int(line)
-		if not document.tickets.has(str(id)): continue
+		if not service.has_ticket(id): continue
 		count += 1; outcome.sampled += 1
 		world.inventory = {}; world.item_instances = {}; world.item_use_cooldowns = {}
 		var granted: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").stage(world, [{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})

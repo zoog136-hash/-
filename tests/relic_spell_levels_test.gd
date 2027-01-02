@@ -52,7 +52,14 @@ func _initialize() -> void:
 	check(not RULES.view(hero, true, legendary).active, "previewing another card does not activate its group")
 	check(RULES.view(limited, true, limited).code == "server_context_missing", "restricted source card requires explicit context")
 	var server: Dictionary = {}
-	for row: Dictionary in RULES._rules.server_rows:
+	# Only the sets a mapped card names stay in memory; each answers as the whole table does.
+	var whole: Dictionary = RULES._checked(path)
+	var every := RULES.CONDITIONS.new()
+	every.configure(whole.server_rows)
+	var named: Dictionary = {}
+	for row: Dictionary in whole.rows.values(): if int(row.card.ServerLimitSetID) != 0: named[int(row.card.ServerLimitSetID)] = true
+	check(not RULES._rules.has("server_rows") and RULES._conditions.profiles.size() < every.profiles.size() and named.keys().all(func(set_id: int) -> bool: return RULES._conditions.profiles.get(set_id) == every.profiles.get(set_id)), "the %d named server sets are kept whole" % named.size())
+	for row: Dictionary in whole.server_rows:
 		if int(row.ServerLimitSetID) == 772: server = row; break
 	var context: Dictionary = {"source_snapshot":"base508", "ServiceRegionCode":server.ServiceRegionCode, "WorldNo":int(server.WorldNo)}
 	check(RULES.view(limited, true, limited, context).active, "exact original server row enables its existing card")

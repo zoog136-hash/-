@@ -1001,6 +1001,8 @@ func _ready() -> void:
 		else:push_error(skill_awakening.problem)
 	if not card_deck_bonus.configure(self):print("CARD_DECK_BONUS523_HELD "+card_deck_bonus.problem)
 	preload("res://scripts/expedition/reward_cards.gd").register_profiles(self,get_expedition_catalog())
+	# After it: it gives every card a copy of its own.
+	skill_awakening.core.share_source_cards(catalog_db)
 	if not await _boot_frame(): return
 	_boot_step("world_field_services")
 	expedition_local.world = self
@@ -13138,7 +13140,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	stage = FRAME_HITCH.detail_next("load.equipment_slots", stage)
 	_refresh_patch523_equipment_options()
 	stage = FRAME_HITCH.detail_next("load.equipment_options", stage)
-	consumable_service.call("migrate_legacy_elemental")
+	consumable_service.call("migrate_legacy_elemental", legacy_items.get("renamed", {}))
 	_enforce_patch523_equipment_use()
 	_enforce_weapon_class_compatibility(true)
 	_enforce_patch523_equipment_requirements()
@@ -20182,6 +20184,8 @@ func _release_shared_tables() -> void:
 	drops._index_catalog_size = -1
 	drops._indexes.clear()
 	drops._roll_memo.clear()
+	# The decoded minimap picture (Aden 25 MB) has no reader until a world opens.
+	preload("res://scripts/maps/current523_map_images.gd").clear_cache()
 
 func _boot_current523_aden_review() -> bool:
 	if not CURRENT523_ADEN_REVIEW.requested(): return false

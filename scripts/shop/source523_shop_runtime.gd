@@ -281,6 +281,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	var npc_started: int = BOOT_LOG.begin("shop_npc_bind") if during_boot else 0
 	npc_definitions.configure(catalog)
 	_bindings.merge(_clan_merchant_goods())
+	CashPackages.seal()
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
 	if not catalog.record("ItemClass", DragonJade.ITEM).is_empty(): _bindings.merge(DragonJade.bindings(), true)
 	# A box the removal emptied (user decision 2026-12-08) is not sold through
@@ -646,6 +647,7 @@ var _server_allowed: Dictionary = {}
 func _server_set_allows(id: int, region: String, world_no: int) -> bool:
 	var links: Variant = catalog.get("_links")
 	var packed: bool = links is Dictionary and links.get("ServerLimit") is Dictionary and links.ServerLimit.get(str(id), []) is PackedInt32Array
+	if not packed: packed = catalog.has_method("server_limits_packed") and catalog.server_limits_packed(id)
 	if not packed: return SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
 	var key: String = "%d|%s|%d" % [id, region, world_no]
 	if not _server_allowed.has(key): _server_allowed[key] = SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)

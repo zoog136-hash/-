@@ -436,8 +436,8 @@ func live_admitted() -> void:
 	var profiles: Dictionary = PROFILES.profiles()
 	for id: String in profiles:
 		var required: String = str(profiles[id].get("requires",""))
-		var player_only: bool = PROFILES._other_player_target(id, c.source523.profiles.get(id,{})) \
-			or (str(profiles[id].runtime.get("mode","")) == "upgrade" and not required.is_empty() and PROFILES._other_player_target(required, c.source523.profiles.get(required,{})))
+		var player_only: bool = PROFILES._other_player_target(id, c.source523.profile_of(id)) \
+			or (str(profiles[id].runtime.get("mode","")) == "upgrade" and not required.is_empty() and PROFILES._other_player_target(required, c.source523.profile_of(required)))
 		if player_only and id != "lm_ad6488f0cedbc544": admitted.append(c.record_for(id))
 	var by_fallback: int = 0
 	for r: Dictionary in admitted:

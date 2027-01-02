@@ -78,7 +78,7 @@ func fixture(host: Host) -> Probe:
 	renderer.field.coordinates.configure([0,0],[64,64],{"basis_x":[24,-12],"basis_y":[24,12],"translation":[0,768]})
 	renderer._tile_pack = DelayedTiles.new()
 	renderer._chunk_rects = {"lane":Rect2(0,0,2048,320)}
-	renderer._raw_chunks = {"lane":{-2:PackedInt64Array([100,90,256, 520,90,512, 1050,90,768, 1570,90,1024])}}
+	renderer._raw_chunks = {"lane":{-2:PackedInt32Array([100,90,256, 520,90,512, 1050,90,768, 1570,90,1024])}}
 	renderer._configured = true
 	renderer._background_atlases = true
 	renderer._build_frame()

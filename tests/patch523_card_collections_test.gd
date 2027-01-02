@@ -95,7 +95,11 @@ func run() -> void:
 	var source: Dictionary=by_set[27343]
 	var member: Dictionary=source.requirements[0]
 	check(member.category=="변신" and source.category=="마법인형","real cross-deck fixture")
-	var corrupt: Dictionary=data.duplicate(true);corrupt.collections=[source.duplicate(true)]
+	# The source row itself (a configured row keeps only the joins read later):
+	# it is accepted as it is, so the wrong deck alone refuses it.
+	var corrupt: Dictionary=data.duplicate(true)
+	corrupt.collections=corrupt.collections.filter(func(row: Dictionary) -> bool:return int(row.source_original.ID)==27343)
+	check(corrupt.collections.size()==1 and Native.new().configure(corrupt,catalog),"the real cross-deck row alone configures")
 	corrupt.collections[0].requirements[0].category="마법인형"
 	check(not Native.new().configure(corrupt,catalog),"wrong member deck cannot reinterpret the same source ID")
 	print("PATCH523_CARD_COLLECTION_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"cards":by_id.size(),"sets":1793,"cross_deck_members":cross,"members":members,"effects":effects}))

@@ -24,10 +24,9 @@ func configure(value) -> void:
 	server_profile.custom_minimum_size=Vector2(120,44);grid.add_child(server_profile);server_profile.get_popup().max_size.y=300
 	var profiles: Dictionary={}
 	if runtime.core is Native:
-		for group: Array in runtime.core.conditions.profiles.values():
-			for row: Dictionary in group:
-				var context: Dictionary={"source_snapshot":"base508","ServiceRegionCode":row.ServiceRegionCode,"WorldNo":row.WorldNo}
-				if preload("res://scripts/cards/source_collection_conditions.gd").valid_context(context):profiles[str(row.ServiceRegionCode)+" · "+str(int(row.WorldNo))]=context
+		for row: Dictionary in runtime.core.conditions.servers():
+			var context: Dictionary={"source_snapshot":"base508","ServiceRegionCode":row.ServiceRegionCode,"WorldNo":row.WorldNo}
+			if preload("res://scripts/cards/source_collection_conditions.gd").valid_context(context):profiles[str(row.ServiceRegionCode)+" · "+str(int(row.WorldNo))]=context
 	var labels: Array=profiles.keys();labels.sort()
 	var selected: Dictionary=runtime.source_server_context()
 	for label: String in labels:

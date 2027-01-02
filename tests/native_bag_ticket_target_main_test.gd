@@ -95,7 +95,12 @@ func exact(source:String)->void:
 	var sel:String=name+"@@@"+uid[1];var use_rng:int=w.source_shop.inventory_tickets.random.state
 	var before_cards:int=card_total(w);var gold:int=w.gold;var general_rng:int=w.card_draw_fusion.rng.state
 	var model:Dictionary=w.source_shop.inventory_tickets.document
-	ck(model.get("tickets",{}).size()==4661 and model.get("pools",{}).size()==161,"actual accepted original model has 4661 tickets/161 whole pools")
+	ck(w.source_shop.inventory_tickets.ticket_count()==4661 and model.get("pools",{}).size()==161,"actual accepted original model has 4661 tickets/161 whole pools")
+	# The compressed rows equal the model's own payload.
+	var built:Dictionary=load("res://scripts/shop/current523_ticket_input.gd").new().build()
+	var original:Dictionary=JSON.parse_string(JSON.stringify(built,"",false,true)).tickets if not built.is_empty() else {}
+	var unequal:Array=original.keys().filter(func(id:String)->bool:return w.source_shop.inventory_tickets.ticket(int(id))!=original[id] or w.source_shop.inventory_tickets.ticket(int(id)).keys()!=original[id].keys())
+	ck(original.size()==4661 and unequal.is_empty() and w.source_shop.inventory_tickets.ticket(1).is_empty(),"each ticket reads back as the model wrote it: "+str(unequal.slice(0,5)))
 	var quote:Dictionary=w.source_shop.quote_inventory_ticket(name,{},uid[1])
 	if not ck(quote.get("ok",false) and quote.get("draw_count")==5,"chosen ticket uses original five-result pool: "+str(quote.get("reason",""))+" missing="+str(quote.get("missing_card_ids",[]).size())):
 		w.queue_free();await process_frame;return

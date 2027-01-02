@@ -4,7 +4,12 @@ extends RefCounted
 ## consumers and installed bakes.
 const INDEX = preload("res://scripts/resources/reference_sp2_manifest_index.gd")
 const BAKE = INDEX.BAKE
+const RECORDS = preload("res://scripts/resources/current523_compact_records.gd")
+const PackedRows = preload("res://scripts/resources/packed_rows.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+## false = the record offsets and static pictures stay plain Dictionaries
+## (the comparison of reference_sp2_packed_tables_test.gd).
+static var compact: bool = true
 # The boot worker and a direct reader share the same cache writer filenames.
 static var _prepare_lock := Mutex.new()
 
@@ -49,7 +54,7 @@ static func _prepare(path: String, expected: String, maximum: int) -> Dictionary
 	if BAKE.present("sp2_manifest_top", key):
 		if FileAccess.get_sha256(path) != expected or not _same_source(path, pin):
 			return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
-		baked = index._open_bake(key)
+		baked = _open_bake(index, key)
 	if not baked:
 		# Reuse the verified buffer when the on-disk index needs to be made.
 		var bytes := file.get_buffer(pin[1])
@@ -62,6 +67,7 @@ static func _prepare(path: String, expected: String, maximum: int) -> Dictionary
 		FRAME_HITCH.detail("sp2.index_build",started)
 		if not built.ok:return built
 	file.close()
+	_pack_top(index)
 	return {"ok":true,"root":path,"sha":expected,"pin":pin,"index":index,"baked":baked}
 
 ## The source can have been replaced while the worker was preparing it. Use
@@ -85,7 +91,32 @@ static func _bake_registries(index: RefCounted, bytes: PackedByteArray, key: Str
 		if stored and split.kinds.has(registry):stored = BAKE.finish_records(writers[registry])
 		else:writers[registry].abort()
 	if not stored:return false
-	return BAKE.write("sp2_manifest_top",key,{"top":split.top,"kinds":split.kinds}) and index._open_bake(key)
+	return BAKE.write("sp2_manifest_top",key,{"top":split.top,"kinds":split.kinds}) and _open_bake(index, key)
+
+## INDEX._open_bake with the same checks and files, but each record file keeps
+## its 78,461 ids packed instead of as a Dictionary of Strings (~12 MB). Done
+## here because the shared reader's own bytes are part of the bake keys.
+static func _open_bake(index: RefCounted, key: String) -> bool:
+	if not compact: return index._open_bake(key)
+	var meta: Variant = BAKE.read("sp2_manifest_top", key)
+	if not meta is Dictionary or not meta.get("top") is Dictionary or not meta.get("kinds") is Dictionary: return false
+	var files: Dictionary = {}
+	for registry: String in INDEX.SPLIT:
+		if int(meta.kinds.get(registry, TYPE_NIL)) != TYPE_DICTIONARY: continue
+		var records: RefCounted = RECORDS.open("sp2_manifest_" + registry, key)
+		if records == null: return false
+		files[registry] = records
+	index.top = meta.top
+	index.registry_kinds = meta.kinds
+	index._files = files
+	return true
+
+## Only while the index is still private to its preparation: a published one
+## is never changed under a reader. reference_sp2_bank.gd reads either form.
+static func _pack_top(index: RefCounted) -> void:
+	if not compact or not index.top.get("static_pictures") is Dictionary: return
+	var packed: RefCounted = PackedRows.of(index.top.static_pictures, "sprite:")
+	if packed != null: index.top["static_pictures"] = packed
 
 ## Read the registry's member boundaries as soon as its top-level key is
 ## seen. The regular reader first scans past the whole value, then repeats

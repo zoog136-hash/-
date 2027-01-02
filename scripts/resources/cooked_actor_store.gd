@@ -97,6 +97,7 @@ static func reset_for_tests() -> void:
 	_root_known = false
 	_effect_index = {}
 	_effect_index_root = "-"
+	_stop_compacting()
 	_pages.clear()
 	_page_bytes = 0
 	budget_bytes = DEFAULT_BUDGET_BYTES
@@ -1293,6 +1294,7 @@ static func effect_index(manifest_sha: String) -> Dictionary:
 	if folder != _effect_index_root:
 		_effect_index_root = folder
 		_effect_index = {}
+		_stop_compacting()
 		var path: String = folder.path_join(EFFECT_INDEX)
 		if not folder.is_empty() and FileAccess.file_exists(path) and FileAccess.get_size(path) < 64 * 1024 * 1024:
 			# decompress_dynamic supports only gzip/DEFLATE/Brotli: with ZSTD it
@@ -1300,9 +1302,52 @@ static func effect_index(manifest_sha: String) -> Dictionary:
 			# stayed empty and every source effect was rejected.
 			var bytes: PackedByteArray = zstd_frame_bytes(FileAccess.get_file_as_bytes(path), 256 * 1024 * 1024)
 			var value: Variant = bytes_to_var(bytes) if bytes.size() >= 4 else null
-			if value is Dictionary and value.get("format") == EFFECT_INDEX_FORMAT and value.get("domains") is Dictionary and value.get("compiled") is Dictionary and value.get("excluded") is Dictionary: _effect_index = value
+			if value is Dictionary and value.get("format") == EFFECT_INDEX_FORMAT and value.get("domains") is Dictionary and value.get("compiled") is Dictionary and value.get("excluded") is Dictionary:
+				_effect_index = value
+				_compact_left = [["excluded", value.excluded.keys(), 0], ["compiled", value.compiled.keys(), 0], ["domains", value.domains.keys(), 0]]
 	if _effect_index.is_empty() or str(_effect_index.get("manifest_sha256", "")) != manifest_sha.to_lower(): return {}
 	return _effect_index
+
+## The index stays for the run, and most of it is repeated: 8,300 sprites list
+## the same few hundred action lists, twice, and the rows of the excluded
+## sprites are read only to explain a refusal. A few entries per frame (all at
+## once took twice the read itself, in the frame of the first effect), equal
+## lists become one and each of those rows its bytes (excluded_row). A reader
+## finds the same answers all along. Nobody writes to the lists.
+const COMPACT_BUDGET_USEC: int = 1000
+static var _compact_left: Array = [] # [table, its keys, how many are done], the next one last
+static var _compact_lists: Dictionary = {}
+
+static func _stop_compacting() -> void:
+	_compact_left = []
+	_compact_lists = {}
+
+## One frame's share; true while it had some work.
+static func compact_effect_index_step(budget_usec: int = COMPACT_BUDGET_USEC) -> bool:
+	if _compact_left.is_empty(): return false
+	var until: int = Time.get_ticks_usec() + budget_usec
+	while not _compact_left.is_empty():
+		var job: Array = _compact_left[-1]
+		var name: String = job[0]
+		var keys: Array = job[1]
+		var table: Dictionary = _effect_index[name]
+		var end: int = mini(int(job[2]) + 32, keys.size())
+		for at: int in range(job[2], end):
+			var key: Variant = keys[at]
+			var value: Variant = table[key]
+			if name == "excluded":
+				if value is Dictionary: table[key] = var_to_bytes(value)
+			elif value is PackedInt32Array: table[key] = _compact_lists.get_or_add(value, value)
+		job[2] = end
+		if end == keys.size(): _compact_left.pop_back()
+		if Time.get_ticks_usec() >= until: break
+	if _compact_left.is_empty(): _stop_compacting()
+	return true
+
+## The evidence row of an excluded sprite, from a compact or a plain index.
+static func excluded_row(index: Dictionary, key: String) -> Dictionary:
+	var row: Variant = index.excluded[key]
+	return bytes_to_var(row) if row is PackedByteArray else row
 
 ## Decompresses one ZSTD frame written by PackedByteArray.compress(ZSTD),
 ## sized from the frame header's content size (no guessing, no failed tries).

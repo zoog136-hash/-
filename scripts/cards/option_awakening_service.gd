@@ -26,8 +26,8 @@ var unavailable: Array = []
 var native_mode: bool=false
 var source_server_context: Dictionary={}
 var _undefined_limit_sets: Dictionary={}
-var native_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
-var patch523_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
+var native_conditions=preload("res://scripts/cards/packed_server_limits.gd").new()
+var patch523_conditions=preload("res://scripts/cards/packed_server_limits.gd").new()
 
 static func fresh_state() -> Dictionary:
 	return {"version": 1, "revision": 0, "rng_state": "", "cards": {"변신": {}, "마법인형": {}, "성물": {}}}
@@ -158,14 +158,18 @@ func configure(data: Dictionary, settings: Dictionary, source_catalog: Dictionar
 			continue
 		if row.has("native_source") and int(row.native_source.group.AwakenProbability)!=int(probabilities[category][grade])*100:
 			unavailable.append({"category":category,"id":identity,"reason":"원본 확률과 기존 정책 불일치"});continue
-		definitions[category][identity] = row.duplicate(true)
-	# Every card restricted to the same original server set carries that set's
-	# whole ServerLimit row list (hundreds of rows) plus the same BonusType,
-	# Unit, UIUnit and archive identity rows; share each distinct read-only
-	# value once (same content; definition() still hands out deep copies).
+		definitions[category][identity] = _kept(row)
+	# The cards carry the same BonusType, Unit and UIUnit rows; share each
+	# distinct read-only value once (same content; definition() still hands
+	# out deep copies). The BuffCard row is the catalog record's own.
 	var shared: Dictionary = {}
 	for category: String in CATEGORIES:
-		for identity: String in definitions[category]: SHARED.intern(definitions[category][identity], shared, 8)
+		for identity: String in definitions[category]:
+			var row: Dictionary = definitions[category][identity]
+			SHARED.intern(row, shared, 8)
+			var card: Variant = row.get("native_source", {}).get("card") if row.get("native_source") is Dictionary else null
+			var original: Variant = catalog[category][identity].get("source_original_card")
+			if card is Dictionary and original is Dictionary and card == original and card.keys() == original.keys(): row.native_source.card = original
 	shared = {}
 	for raw: Variant in data.get("collections", []):
 		if not raw is Dictionary or not raw.get("requirements") is Array or raw.requirements.is_empty() or not _valid_stats(raw.get("stats")):
@@ -183,6 +187,16 @@ func configure(data: Dictionary, settings: Dictionary, source_catalog: Dictionar
 			if bool(requirement.awakened) and not definitions.get(category, {}).has(identity): row.available = false
 		collections.append(row)
 	return true
+
+## The definition to keep: a copy without what only adapt() reads. The
+## ServerLimit rows of a card's sets (hundreds) are in the two conditions.
+static func _kept(source: Dictionary) -> Dictionary:
+	var row: Dictionary = source.duplicate()
+	for field: String in ["source_server_limits", "source_input_identity", "source_available", "mapping"]: row.erase(field)
+	if row.get("native_source") is Dictionary:
+		row.native_source = row.native_source.duplicate()
+		row.native_source.erase("source_input_identity")
+	return row.duplicate(true)
 
 func _valid_stats(value: Variant) -> bool:
 	if not value is Dictionary: return false

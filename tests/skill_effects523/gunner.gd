@@ -32,7 +32,7 @@ func multi_on(on: bool = true) -> void: t.skills.toggles[str(t.record(MULTI).id)
 func multi_shot_rows() -> void:
 	rows.as_class(JOB, [MULTI], "라이플")
 	var record: Dictionary = t.record(MULTI)
-	var off: int = int(t.catalog.source523.profiles[str(record.id)].row.ID)
+	var off: int = int(t.catalog.source523.row_of(str(record.id)).ID)
 	var on: int = int(rows.spell(off, "ToggleOnSpellClassID"))
 	for id: int in [off, on]:
 		var row: Dictionary = t.SOURCE.row("SpellClass", id)

@@ -66,7 +66,7 @@ func _initialize() -> void:
 		"pools":{"22":[{"card_id":99,"grade_id":2,"weight":1000000}]}}
 	var valid := JSON.stringify(body)+"\r\n"
 	sha = put(valid)
-	check(tickets.load_pack(PATH,sha.to_upper()) and tickets.loaded_sha == sha and tickets.document.tickets["33"].name=="원본 티켓","real ticket pack loader accepts exact UTF-8 / mixed-case digest")
+	check(tickets.load_pack(PATH,sha.to_upper()) and tickets.loaded_sha == sha and tickets.ticket(33).name=="원본 티켓","real ticket pack loader accepts exact UTF-8 / mixed-case digest")
 	var identity: Dictionary = tickets.model_input_identity.duplicate(true)
 	put(valid+" ")
 	check(not tickets.load_pack(PATH,sha) and tickets.model_input_identity == identity,"valid JSON tamper cannot replace model identity")
