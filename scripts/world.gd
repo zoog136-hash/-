@@ -24,6 +24,7 @@ var gender_change_elsewhere: Array = []
 var returning_to_character_lobby: bool = false
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const KEPT_TABLES = preload("res://scripts/resources/kept_table_sharing.gd")
 const STARTUP_BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const BUILT_IN_DATA = preload("res://scripts/resources/built_in_startup_data.gd")
 
@@ -977,6 +978,8 @@ func _ready() -> void:
 	if not await _boot_frame(): return
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
+	KEPT_TABLES.share_now(self, "patch523_equipment/data")
+	KEPT_TABLES.share_now(self, "patch523_equipment/recipes")
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -1433,6 +1436,9 @@ func _load_data() -> void:
 	if original_skills == null:
 		original_skills = ORIGINAL_SKILLS.new()
 		original_skills.configure(self)
+		# The texts a big table repeats are gone before the next one is read.
+		KEPT_TABLES.share_now(self, "original_skills/catalog/source523/profiles")
+		KEPT_TABLES.share_now(self, "original_skills/catalog/records")
 	spell_group_conversion.configure(self)
 	BOOT_LOG.end("world_original_skills", skills_started)
 	# The catalog's records are final after configure(): later reads resolve()
@@ -20173,7 +20179,7 @@ func _exit_tree() -> void:
 ## one is only built again.
 func _release_shared_tables() -> void:
 	ITEM_CATALOG_LOOKUP._indexed_sources.clear()
-	preload("res://scripts/resources/kept_table_sharing.gd").reset()
+	KEPT_TABLES.reset(true)
 	preload("res://scripts/loot/legacy_item_migration523.gd")._index_memo = []
 	preload("res://scripts/shop/source523_cash_packages.gd").forget_owner_index()
 	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
