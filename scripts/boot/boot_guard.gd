@@ -13,7 +13,10 @@ extends RefCounted
 ##
 ## A recovery is tried at most MAX_RECOVERIES times without a finished start
 ## in between, so a crash the caches do not cause never turns every start into
-## a cold rebuild. The moved-aside copies are deleted after the next finished
+## a cold rebuild. A start that the system or the user ended (out of memory, app
+## swiped away or stopped) says nothing about the caches, and the rebuild needs
+## more memory than any other start: where Android names the reason, such starts
+## only count once there are KILLED_STARTS in a row. The moved-aside copies are deleted after the next finished
 ## start (in the background), or replaced by the next recovery.
 ##
 ## Kept out of the bake cache, the startup pack and the boot log: those are
@@ -22,6 +25,15 @@ extends RefCounted
 static var state_path: String = "user://boot_guard.json"
 const FAILED_STARTS := 2
 const MAX_RECOVERIES := 2
+const KILLED_STARTS := 5
+## ApplicationExitInfo reasons: low memory, user requested, user stopped,
+## package updated; and "signaled" with SIGKILL, which is how a system that
+## does not report low memory names the same end.
+const ENDED_FROM_OUTSIDE: Array[int] = [3, 10, 11, 16]
+const SIGNALED := 2
+const SIGKILL := 9
+## Tests only: the exits (newest first) in place of Android's list.
+static var exits: Callable = Callable()
 ## Derived from the installed packs and rebuilt on demand.
 static var caches: PackedStringArray = ["user://current523_bake", "user://original_ui_pages", "user://sp2_parse_cache"]
 const SUFFIX := ".quarantine"
@@ -37,14 +49,38 @@ static func on_start() -> Dictionary:
 	var unfinished: int = int(state.get("unfinished", 0))
 	var recoveries: int = int(state.get("recoveries", 0))
 	var moved: PackedStringArray = []
-	if unfinished >= FAILED_STARTS and recoveries < MAX_RECOVERIES:
+	var killed: int = _killed(unfinished) if unfinished >= FAILED_STARTS and recoveries < MAX_RECOVERIES else 0
+	if unfinished - killed >= FAILED_STARTS and recoveries < MAX_RECOVERIES or killed > 0 and unfinished >= KILLED_STARTS:
 		moved = quarantine()
 		recoveries += 1
 		unfinished = 0
 	started = {"unfinished_before": int(state.get("unfinished", 0)), "recovered": unfinished == 0 and int(state.get("unfinished", 0)) >= FAILED_STARTS,
-		"moved": ",".join(moved), "recoveries": recoveries}
+		"moved": ",".join(moved), "recoveries": recoveries, "killed": killed}
 	_write({"unfinished": unfinished + 1, "recoveries": recoveries})
 	return started
+
+## How many of the last `count` runs were ended from outside. 0 when the system
+## does not tell (not Android 11 or later): every start counts as before.
+static func _killed(count: int) -> int:
+	# Loaded only after unfinished starts: an ordinary start reads nothing more.
+	var rows: Array = exits.call(count) if exits.is_valid() else load("res://scripts/boot/previous_exit.gd").android_exit_reasons(count)
+	var killed: int = 0
+	for row: Dictionary in rows.slice(0, count):
+		var reason: int = int(row.get("reason", 0))
+		if reason in ENDED_FROM_OUTSIDE or reason == SIGNALED and int(row.get("status", 0)) == SIGKILL: killed += 1
+	return killed
+
+## For the performance report: numbers only.
+static func summary() -> Dictionary:
+	return clean(started)
+
+static func clean(value: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if not value is Dictionary: return result
+	for name: String in ["unfinished_before", "recoveries", "killed"]:
+		if value.get(name) is int or value.get(name) is float: result[name] = int(value[name])
+	if value.get("recovered") is bool: result["recovered"] = value.recovered
+	return result
 
 static func armed() -> bool:
 	return not OS.has_feature("editor") or OS.get_environment("TWILIGHT_BOOT_GUARD") == "1"
