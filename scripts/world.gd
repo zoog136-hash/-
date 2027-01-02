@@ -11277,7 +11277,12 @@ func publish_bag_change_hud(by: String = "publish_bag_change_hud") -> void:
 	if _enhancement_batch_open(): return # once, in enhancement_batch_commit
 	if not _try_publish_bag_change_hud(): _update_hud(by)
 
-func _try_publish_bag_change_hud() -> bool:
+## After a paid journey, which took nothing but adena: as above. What a Land does
+## to the stats (a carried 지배 부적) is one of the inputs compared there.
+func publish_wallet_hud(by: String) -> void:
+	if not _try_publish_bag_change_hud(true): _update_hud(by)
+
+func _try_publish_bag_change_hud(wallet_only: bool = false) -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
 	# The selected combination counts bag items: it must still be the shown one.
 	if _published_stat_inputs.is_empty() or combinations.active_now() != _published_combination: return false
@@ -11287,7 +11292,7 @@ func _try_publish_bag_change_hud() -> bool:
 	# The class, level and base stats are those of the shown state.
 	if previous.get("job_class") != job_class or previous.get("level") != level or previous.get("stat_points") != stat_points: return false
 	var before: Dictionary = previous.item_instances
-	if is_same(before, item_instances) or not _worn_items_as_published(before): return false
+	if (is_same(before, item_instances) and not wallet_only) or not _worn_items_as_published(before): return false
 	# The last worn arrows left the bag, or came back to it.
 	if _current_ammo_name() != str(previous.get("weapon_ammo", "")): return false
 	_counted_bag_debit = {}
@@ -19923,7 +19928,8 @@ func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: boo
 	# A gold price was published by the arrival commit itself (same frame);
 	# the full stats publish (phone hud.publish_stats 190-440 ms) runs once.
 	# A bag price (하딘) changed the bag after that commit: publish again.
-	if not (quote.changes as Dictionary).has("gold") or (quote.changes as Dictionary).has("inventory"): _update_hud("current523_map_teleport_impl")
+	if (quote.changes as Dictionary).has("inventory"): _update_hud("current523_map_teleport_impl")
+	elif not (quote.changes as Dictionary).has("gold"): publish_wallet_hud("current523_map_teleport_impl")
 	return {"ok":true,"reason":"텔레포트 완료 · %s · %s %s" % [str(row.name), preload("res://scripts/ui/renewal_theme.gd").number_text(int(row.price)), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
 
 func _aden_play_controller() -> RefCounted:
