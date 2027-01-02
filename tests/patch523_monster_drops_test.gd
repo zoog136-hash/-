@@ -221,7 +221,8 @@ func world_checks() -> void:
 	await QA.wait_for_aden_source(self, world)
 	# The admitted field records as spawned now (the save reloads below
 	# rebuild the field population without them).
-	for value: Variant in world.field_population.records.values():
+	for kind: String in world.field_population.record_kinds():
+		var value: Variant = world.field_population.record_of(kind)
 		if value is Dictionary and int(value.get("source_m_npc_id", 0)) > 0 and admitted_records.size() < 60: admitted_records.append((value as Dictionary).duplicate(true))
 	world.field_population.set_process(false)
 	world.player.set_auto_enabled(false)

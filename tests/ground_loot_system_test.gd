@@ -127,8 +127,8 @@ func field_actor() -> TwilightMonster:
 	var map_id: String = str(world.field_map.data.map_id)
 	var best: Dictionary = {}
 	var tried: int = 0
-	for name: String in population.records:
-		var resolved: Dictionary = population._patch523_resolved_admission(population.records[name])
+	for name: String in population.record_kinds():
+		var resolved: Dictionary = population._patch523_resolved_admission(population.record_of(name))
 		if not resolved.get("ok", false) or not resolved.get("applied", false): continue
 		var record: Dictionary = population.SOURCE_M_PORT.apply(resolved.record, map_id)
 		if record.is_empty(): continue

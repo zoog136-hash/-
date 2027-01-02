@@ -160,7 +160,7 @@ func installed(base: String) -> void:
 	names.sort()
 	# The report's monsters first (영웅/희귀 materials beside common ones).
 	var priority: Array = [59061, 92402, 92512, 75411]
-	var first: Array = names.filter(func(n: String) -> bool: return int(world.field_population.records.get(n, {}).get("source_m_npc_id", -1)) in priority)
+	var first: Array = names.filter(func(n: String) -> bool: return int(world.field_population.record_of(n).get("source_m_npc_id", -1)) in priority)
 	names = first + names.filter(func(n: String) -> bool: return not first.has(n))
 	var kills: int = 4000
 	var sampled: int = 0
@@ -169,7 +169,7 @@ func installed(base: String) -> void:
 	var total_kills: int = 0
 	var total_high: int = 0
 	for name_value: String in names:
-		var record: Dictionary = world.field_population.records.get(name_value, {})
+		var record: Dictionary = world.field_population.record_of(name_value)
 		var npc: int = int(record.get("source_m_npc_id", -1))
 		if npc < 0 or monsters.has(str(npc)): continue
 		var source: Dictionary = BASE508.npc_record(npc, record)
