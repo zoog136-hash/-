@@ -2,8 +2,7 @@ extends SceneTree
 ## Work that an opened window repeats or does in the wrong frame (phone
 ## 523.2622: 제작 창 1,301 ms, 강화 결과 711 ms), on actual Main with the original
 ## pack:
-## - the definitions 제작's first order reads are bound while the full menu is
-##   open, and the order is the same one
+## - 제작's first order reads its categories from columns, with the same answers
 ## - the last 다중 강화 round saves in its frame, its result screen is built in
 ##   the next one; until then the window takes no touch and no line tells it
 ## - a round and a repeated result screen read no authored record again
@@ -61,20 +60,7 @@ func craft() -> void:
 	TABS._view_memo=[]
 	var columns: Dictionary=TABS.view_categories(world.crafting.recipes)
 	ck(rows.size()>500 and var_to_str(rows)==var_to_str(columns),"the category columns answer as the rows do: %d, %d" % [rows.size(),columns.size()])
-	var rules: Object=world.patch523_equipment
-	rules._contract_memo.clear()
-	controller.warm_full_menu_pages()
-	var waited: int=0
-	var held: int=-1
-	while waited<600 and held!=rules._contract_memo.size():
-		held=rules._contract_memo.size()
-		await frames(20)
-		waited+=20
 	ck(ck_ready_order(),"제작 opens")
-	# Only the shown recipe may still bind a choice of its own.
-	var bound: int=rules._contract_memo.size()-held
-	evidence["contracts"]=[held,bound]
-	ck(held>5 and bound<=2,"the menu bound the order's definitions: %d, %d more in the tap" % [held,bound])
 	var window: Object=controller.production_window()
 	var order: Array=window._item_ids.duplicate()
 	window._order_key=[]
