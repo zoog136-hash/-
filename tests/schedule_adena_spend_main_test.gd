@@ -1,8 +1,8 @@
 extends "res://tests/schedule_every_ground_main_test.gd"
-## The adena a running 스케줄 spends on actual Main while the app goes to the
-## background again and again (found 2027-01-02), written down by what spent it:
+## The adena a running 스케줄 spends on actual Main (found 2027-01-02), written
+## down by what spent it (a time away stops it: schedule_away_stop_main_test):
 ## a ground is paid once a day, what
-## the time away drank is bought once, and nothing is paid for no hunting
+## hunting drank is bought once, and nothing is paid for no hunting
 ## (stored and bought again, too heavy after buying, a ground about to close).
 var ledger: Dictionary={}
 var trips: Array=[]
@@ -88,6 +88,14 @@ func pause(w,hours: float,uses: Dictionary) -> void:
 	print("SPEND_AWAY ",JSON.stringify({"seconds":offline.pending.get("seconds"),"stopped":offline.pending.get("stopped"),"gold":offline.pending.get("gold"),"hp":offline.pending.get("hp")}))
 	spend(w,"offline settle")
 
+## The hunted dungeon's hours are spent.
+func hours_over(w) -> void:
+	var run: Dictionary=w.dungeon_play.state.active
+	if run.is_empty():return
+	for id: Variant in run.groups:
+		var pool: Dictionary=w.dungeon_play.state.pools[str(int(id))]
+		pool.base=0;pool.bonus=0
+
 ## Frames of play after it, until the schedule hunts again or has ended.
 func play(w,m,frames_of: int=40) -> void:
 	for frame: int in frames_of:
@@ -111,13 +119,13 @@ func spent(name: String) -> Array:
 		if key.begins_with(name):sum=[sum[0]+int(ledger[key][0]),sum[1]+int(ledger[key][1])]
 	return sum
 
-## The time away uses up each dungeon's hours, and the run goes on with the next
-## ground: each is paid once, a spent one not again.
+## Each dungeon's hours are used up, and the run goes on with the next ground:
+## each is paid once, a spent one not again.
 func dungeons(w,h,m) -> void:
 	var list: Array=[594,604,624,732,782]
 	if not begin(w,h,m,"dungeons",list,[[239,10]]):return
 	for round: int in 5:
-		pause(w,3.0,{});play(w,m)
+		hours_over(w);play(w,m)
 	told(w,"dungeons")
 	var fees: int=0
 	for id: int in list.slice(1):fees+=price(id)
@@ -125,15 +133,15 @@ func dungeons(w,h,m) -> void:
 	check(spent("return")==[0,0] and spent("dungeon")==[0,0] and spent("offline")==[0,0] and spent("town")==[0,0],"nothing else is paid: %s" % ledger)
 	check(int(w.orim_current_land().get("land_id",-1))==4 and w.player.auto_enabled,"it hunts on the last ground")
 
-## Potions the time away drank are bought again, once for each time.
+## Potions that were drunk are bought again, once for each time.
 func potions(w,h,m) -> void:
 	if not begin(w,h,m,"potions",[104],[[236,200],[239,10]]):return
 	var key: String=str(m.schedule_settings().buy_list[0].key)
 	for round: int in 2:
-		pause(w,8.0,{key:20});play(w,m)
+		use(w,key,200);play(w,m)
 		check(int(w.inventory.get(key,0))==200 and w.player.auto_enabled,"%d: the bag is filled and it hunts: %s" % [round,w.inventory.get(key,0)])
 	told(w,"potions")
-	check(spent("buy ")[0]==2,"bought once for each time away: %s" % ledger)
+	check(spent("buy ")[0]==2,"bought once for each time: %s" % ledger)
 
 ## One item both stored and bought by the schedule.
 func stored(w,h,m) -> void:
@@ -167,7 +175,7 @@ func heavy(w,h,m) -> void:
 	var more: int=int(w.inventory.get(key,0))+int(free/w.carried_weight.unit(key,w.item_weight_index))
 	var put: Dictionary=m.schedule_register_buy(237,more)
 	check(put.get("ok",false),"%d registered: %s" % [more,put.get("reason","")])
-	pause(w,3.0,{});play(w,m)
+	hours_over(w);play(w,m)
 	told(w,"heavy")
 	check(spent("buy ")[1]>0 and spent("next_ground")==[0,0] and m.schedule_machine.last_step=="cancel" and not w.player.auto_enabled,"too heavy after buying: it stops in town, the ground unpaid: %s %s" % [ledger,m.schedule_machine.status])
 	w.offline_reward._debit(key,w.offline_reward._held(key))

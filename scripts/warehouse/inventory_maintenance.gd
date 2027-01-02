@@ -132,6 +132,7 @@ func automatic_enabled() -> bool:
 func try_automatic() -> bool:
 	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
 	if not schedule.get("enabled",false): return false
+	if _away_unsettled(): return false
 	if schedule.get("phase","idle") != "idle": return not schedule_machine.paused
 	if schedule_machine.paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
 	if Time.get_ticks_msec() < next_automatic_check_ms: return false
@@ -582,11 +583,23 @@ func schedule_has_potion() -> bool:
 func _schedule_tick() -> void:
 	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
 	if not schedule.get("enabled",false) or schedule.get("phase","idle") == "idle" or schedule_machine.paused or owner.busy: return
-	if Time.get_ticks_msec() < next_schedule_step_ms: return
+	if Time.get_ticks_msec() < next_schedule_step_ms or _away_unsettled(): return
 	# The "dead" phase is the resurrection itself (ReturnByDead).
 	if schedule.phase != "dead" and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
 	next_schedule_step_ms = Time.get_ticks_msec()+300
 	schedule_machine.advance(schedule_settings())
+
+func _away_unsettled() -> bool:
+	var offline: Variant = world.get("offline_reward")
+	return offline != null and offline.settling()
+
+## The app came back from a time away that was settled (offline_reward523): a
+## running schedule stops with its original report, its settings and list kept.
+## AUTO without a schedule hunts on.
+func schedule_stop_away() -> void:
+	var schedule: Dictionary = schedule_settings()
+	if not schedule.enabled or reconnect_wait or schedule_machine.paused or (schedule.phase == "idle" and not world.player.auto_enabled): return
+	schedule_machine.stopped_away(schedule)
 
 ## The next step of the running schedule revives the dead player.
 func schedule_will_revive() -> bool:

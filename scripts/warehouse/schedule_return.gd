@@ -84,10 +84,11 @@ const CANCEL_LACK_POTION: String = "CancelByLackPotion"
 const CANCEL_FULL: String = "CancelByFullInventory"
 const CANCEL_FAIL_TELEPORT: String = "CancelByFailTeleport"
 const CANCEL_LOCK_CURRENCY: String = "CancelByLockCurrency"
+const CANCEL_DISCONNECTED: String = "CancelByDisconnected"
 const JOIN_HUNTING: String = "JoinHunting"
 const STOP: String = "Stop"
 const PHASE2_REPORTS: Array[String] = [RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE,RETURN_DEAD,CANCEL_DEAD,RETURN_LACK_ITEMS,BUY_MERCHANT,AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM,BUY_MAGIC,AUTO_EQUIP_ITEM,RETURN_TIME_EXPIRED,
-	CANCEL_LACK_POTION,CANCEL_FULL,CANCEL_FAIL_TELEPORT,CANCEL_LOCK_CURRENCY,JOIN_HUNTING,STOP]
+	CANCEL_LACK_POTION,CANCEL_FULL,CANCEL_FAIL_TELEPORT,CANCEL_LOCK_CURRENCY,CANCEL_DISCONNECTED,JOIN_HUNTING,STOP]
 ## The reports each phase (a)-2 feature needs.
 const FEATURES: Dictionary = {
 	"save_life":[RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE],
@@ -841,14 +842,20 @@ func user_stopped(schedule: Dictionary) -> void:
 	var definitions: Dictionary = host.schedule_definitions()
 	_cancel(schedule,definitions,CANCEL_USER_INPUT)
 
-func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, detail: String = "") -> bool:
+## The app was away long enough for an offline reward: the run is over, wherever
+## it was. The caller's save writes it.
+func stopped_away(schedule: Dictionary) -> bool:
+	return _cancel(schedule,host.schedule_definitions(),CANCEL_DISCONNECTED,"",false)
+
+func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, detail: String = "", saves: bool = true) -> bool:
 	var text: String = report_text(definitions,report) if not report.is_empty() else ""
 	if not detail.is_empty(): text = detail if text.is_empty() else text+" · "+detail
 	var next: Dictionary = schedule.duplicate(true)
 	# A cancelled schedule is over: its category stops counting time.
 	next.merge({"phase":"idle","record":{},"report":report,"hunt_category":0},true)
 	ended(next)
-	host.schedule_save(next)
+	if saves: host.schedule_save(next)
+	else: host._schedule_in_memory(next)
 	host.schedule_set_auto(false)
 	_step("cancel",{"report":report,"text":text})
 	_pause(text)
