@@ -48,16 +48,22 @@ func links() -> void:
 
 func until_alive(slot: Dictionary,npc: int) -> String:
 	var until: int=Time.get_ticks_msec()+120000
-	while Time.get_ticks_msec()<until:
+	while true:
 		if is_instance_valid(slot.monster) and not slot.monster.dead and slot.monster.source_m_npc_id==npc:return ""
 		if slot.has("patch523_spawn_hold"):return "hold=%s port=%s"%[slot.patch523_spawn_hold,world.field_population.SOURCE_M_PORT.problem]
-		world.hp=world._effective_max_hp()
+		# The last frame can outlast the time and bring it: looked at above first.
+		if Time.get_ticks_msec()>=until:break
+		keep_alive()
 		await process_frame
 	return "not seen, slot has %s"%[slot.monster.source_m_npc_id if is_instance_valid(slot.monster) else slot.get("form","nothing")]
 
 func beat(monster: TwilightMonster) -> void:
 	monster.hp=1
 	monster.take_damage(1000000)
+	# Its fall is not looked at here. Without cooked pictures each step of the
+	# guardian's takes two seconds to draw, forty of them while the next form
+	# waits its second (pack run 53222411694: 120 s were not enough).
+	monster.set_physics_process(false)
 
 ## 에이션트 가디언 (NpcAttribute 421) loses no HP and is passed by AUTO until 골렘
 ## 추적자 카르엔 has given 죽음의 기운: free, 7,200 s, on this island only.
