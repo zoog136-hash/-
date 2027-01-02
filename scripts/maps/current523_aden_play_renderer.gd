@@ -44,11 +44,12 @@ const DELTA_LIMIT: float = 48.0
 const BLOCK: int = 512
 const BLOCK_SHIFT: int = 9 # BLOCK == 1 << BLOCK_SHIFT
 const TILE_PX: int = 24
-## Baked blocks kept (1 MiB RGBA8 each, 32 MiB at most); a phone screen with
-## the build margin uses ~12-20. Older blocks are freed and rebaked when seen
+## Baked blocks kept, 2 MiB each: 1 MiB of colour and, for every viewport of the
+## engine even without 3D, 1 MiB of depth. 32 MiB at most; a phone screen with
+## the build margin uses 9-12 (measured 2027-01-02, 2000x897). Older blocks are freed and rebaked when seen
 ## again (523.637 ran with only 178 MB of device memory free, so this stays
 ## close to one screen and its margin).
-const BLOCK_CACHE_LIMIT: int = 32
+const BLOCK_CACHE_LIMIT: int = 16
 ## Maximum new margin block images per refresh (also subject to the budget).
 const MARGIN_BAKES_PER_REFRESH: int = 6
 ## Longest a new on-screen block waits for worker decodes before decoding the
@@ -1881,6 +1882,7 @@ func _build_frame() -> bool:
 	# let go of the decoded atlases held for them. Bounded while blocks wait.
 	if _tile_pack != null and _tile_pack.has_method("release_held") and (not partial or int(_tile_pack.call("held_size")) > HELD_ATLAS_LIMIT):
 		_tile_pack.call("release_held")
+	else: _release_baked_atlases()
 	var source_owned: bool = bool(field.get_meta("current523_source_field",false))
 	var scope_metrics: Dictionary = field.scope_metrics() if bool(field.get_meta("current523_generic_field",false)) else {}
 	var registered: int = 0
@@ -2178,7 +2180,14 @@ func _bake_pending(budget_usec: int) -> int:
 		if is_instance_valid(_tile_ground): _tile_ground.queue_redraw()
 	if _pending_blocks.is_empty() and _tile_pack != null and _tile_pack.has_method("release_held"):
 		_tile_pack.call("release_held")
+	elif baked > 0: _release_baked_atlases()
 	return baked
+
+
+## The blocks still waiting keep the atlases they asked for; those of the blocks
+## just baked go.
+func _release_baked_atlases() -> void:
+	if _tile_pack != null and _tile_pack.has_method("release_baked"): _tile_pack.release_baked(self, _pending_blocks)
 
 
 # Leave the retry timer in place for idle, unrelated or still pending
