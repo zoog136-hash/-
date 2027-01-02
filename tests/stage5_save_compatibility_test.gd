@@ -173,6 +173,22 @@ func _run() -> void:
 	if fresh_ids.size() == 1 and (world.get("item_instances") as Dictionary).has(fresh_ids[0]):
 		_check(int(((world.get("item_instances") as Dictionary)[fresh_ids[0]] as Dictionary).get("level", -1)) == 0, "Save/load does not spread an older enchant to new copy")
 
+	# A save whose items have IDs keeps its attribute on the item: a load changes
+	# nothing of the items or of the consumable state.
+	if native:
+		var attributed: Dictionary = (world.get("item_instances") as Dictionary)[new_ids[1]]
+		attributed["element"] = "water"
+		attributed["element_level"] = 3
+		world.mark_ownership_changed()
+	world.call("_save_game", true)
+	var before: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	world.call("_load_game", true)
+	world.call("_save_game", true)
+	var after: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if native: _check(int(before.item_instances[new_ids[1]].get("element_level", 0)) == 3, "The attribute is saved on the item")
+	for key: String in ["inventory", "item_instances", "equipped_items", "enhancement_levels", "consumable_state", "warehouse"]:
+		_check(JSON.stringify(before.get(key)) == JSON.stringify(after.get(key)), "A current save loads and saves the same %s" % key)
+
 	# Malformed save should not replace a healthy in-memory character.
 	var preserved_gold: int = int(world.get("gold"))
 	_check(_write_save("{this-is-not-json"), "Can stage a corrupted save in isolated test directory")
