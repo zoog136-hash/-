@@ -78,8 +78,7 @@ static func _collect(value: Variant, refs: Dictionary) -> void:
 static func _frame_bytes(pack: RefCounted, reference: Dictionary) -> int:
 	var plist: String=str(reference.get("plistFile",""))
 	if plist.is_empty():return int(pack.manifest.get("files",{}).get(SOURCE_PACK._member(str(reference.path)),{}).get("bytes",0))*4
-	var frame: Variant=pack.manifest.get("atlases",{}).get(SOURCE_PACK._member(plist),{}).get("frames",{}).get(str(reference.path))
-	var size: Variant=frame.get("source_size") if frame is Dictionary else null
+	var size: Variant=SOURCE_PACK.FRAME_ROWS.row(pack.manifest.get("atlases",{}).get(SOURCE_PACK._member(plist),{}),str(reference.path)).get("source_size")
 	return int(size[0])*int(size[1])*4 if size is Array and size.size()==2 else 0
 
 static func _page_member(pack: RefCounted, reference: Dictionary) -> String:
