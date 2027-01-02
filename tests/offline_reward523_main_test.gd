@@ -480,12 +480,14 @@ func rare_grades() -> void:
 	hunted(600, {"exp":1}, {"npc":{str(MONSTER):600}})
 	offline.record.identities[str(MONSTER)] = identity
 	offline.export_state()
-	# In the background for eight hours, its save refused.
+	# In the background for longer than is paid, its save refused. The clock goes
+	# on while the frames settle it: past the bound the time is exact.
+	var longest_away: int = int(offline.rule("maximum_away_hours")) * HOUR
 	offline.mark = {}
 	world.source_save_blocked = true
 	world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	world.source_save_blocked = false
-	offline.mark.at = int(Time.get_unix_time_from_system()) - 8 * HOUR
+	offline.mark.at = int(Time.get_unix_time_from_system()) - longest_away - HOUR
 	offline.set("_alive", offline.mark.at)
 	# As a start does it: over frames, then one save and the window.
 	world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
@@ -499,10 +501,10 @@ func rare_grades() -> void:
 		longest = maxi(longest, Time.get_ticks_usec() - started)
 		turns += 1
 	evidence["rare_frames"] = [turns, longest]
-	check(offline._settled and offline.pending.get("seconds") == 8 * HOUR, "eight hours are settled: %s" % [offline.pending])
+	check(offline._settled and offline.pending.get("seconds") == longest_away, "the longest time is settled: %s" % [offline.pending])
 	var items: Dictionary = offline.pending.get("items", {})
 	evidence["rare"] = items
-	check(not items.is_empty(), "14400 kills bring a rare one")
+	check(not items.is_empty(), "%d kills bring a rare one" % (longest_away / 2))
 	check(items.keys().all(func(key: String) -> bool: return offline._rare(key)), "only rare grades: %s" % [items])
 
 ## A fast hunt of a whole day reaches the bound of the rolls: the frames go on.
