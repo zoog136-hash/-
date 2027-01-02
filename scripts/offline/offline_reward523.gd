@@ -51,6 +51,8 @@ var _second: float = 0.0
 ## the app went to the background, and that time was played, not away.
 var _alive: int = 0
 var _suspended: bool = false
+## The app came back and the time away is not settled yet.
+var _returned: bool = false
 var _boss_batches: Dictionary = {}
 
 static func rule(key: String) -> float:
@@ -209,6 +211,7 @@ func import_state(value: Variant, saved: Dictionary = {}) -> void:
 		elif pending[key] is Dictionary:
 			for name: String in pending[key]: pending[key][name] = int(pending[key][name])
 	_settled = false
+	_returned = false
 	_rolls = {}
 	_shown = false
 	_second = 0.0
@@ -256,9 +259,15 @@ func resumed() -> void:
 	if _settled and not mark.is_empty(): mark.at = maxi(int(mark.at), _alive)
 	_suspended = false
 	_settled = false
+	_returned = true
 	_rolls = {}
 	_shown = false
 	record.hunting = false
+
+## A running 스케줄 waits while this is true: what the time away took is not
+## known yet, and it may stop the run (_finish). A dead player is revived first.
+func settling() -> bool:
+	return _returned and not _settled and not world.death_recovery.blocked()
 
 func _welcome() -> void:
 	if not world._boot_loading_finished or world.MAP_LOADING.busy(world) or world.death_recovery.blocked(): return
@@ -281,6 +290,10 @@ func _roll_on(budget_usec: int) -> void:
 
 func _finish(settled: bool) -> void:
 	_settled = true
+	# 사용자 결정 2027-01-02: a run that was away stops here, before it goes home,
+	# buys or pays for a ground. Saved together with what the time away took.
+	if settled and _returned: world.inventory_automation.maintenance.schedule_stop_away()
+	_returned = false
 	# A failed write is tried again with the next one: the live state is whole.
 	if settled:
 		world._save_game_durable(true)
