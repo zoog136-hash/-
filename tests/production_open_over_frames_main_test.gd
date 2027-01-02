@@ -234,6 +234,17 @@ func exact(_archive: String) -> void:
 	w.inventory.erase("시험 물약");w.inventory.erase(arrows);w.equipped_ammo=worn[0];w.ammo_unequipped=worn[1];w.equipped_items["weapon"]=worn[2]
 	w._invalidate_equipment_static()
 	w._sync_item_instances();w.mark_ownership_changed()
+	# A bag that changes in every frame for over ten seconds: the fill still ends.
+	await again(x)
+	var since: int=Time.get_ticks_msec()
+	var long: Dictionary=await fill(x,"bag moves for long",func(at: int) -> void:
+		w.inventory["시험 물약"]=at
+		OS.delay_msec(1000))
+	evidence["moves_long"]=[long.frames,Time.get_ticks_msec()-since]
+	ck(Time.get_ticks_msec()-since>10000 and long.frames<60 and x._item_ids.size()>100,"over ten seconds of changes end whole: %s" % [evidence.moves_long])
+	w.inventory.erase("시험 물약")
+	w._sync_item_instances();w.mark_ownership_changed()
+	await touched(x)
 	# 8. A caller that wants all of it now.
 	await again(x)
 	ck(x.filling() and x.complete().get("recipes",0)==x._item_ids.size() and not x.filling(),"complete() gives the whole window")
@@ -246,6 +257,105 @@ func exact(_archive: String) -> void:
 	await process_frame
 	ck(x.filling(),"filling as the world goes")
 	print("PRODUCTION_OPEN_FRAMES_EVIDENCE ",JSON.stringify(evidence))
+
+## Counts the touches nobody took: those go to the field behind.
+class Behind extends Node:
+	var touches: int=0
+	func _unhandled_input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch:touches+=1
+
+func finger(at: Vector2,pressed: bool) -> void:
+	var event:=InputEventScreenTouch.new()
+	event.index=7;event.pressed=pressed;event.position=at
+	root.push_input(event,true)
+	await process_frame
+
+func escape() -> void:
+	for pressed: bool in [true,false]:
+		var event:=InputEventKey.new()
+		event.keycode=KEY_ESCAPE;event.physical_keycode=KEY_ESCAPE;event.pressed=pressed
+		root.push_input(event,true)
+	await process_frame
+
+## What a press could have done: owned things, other windows, the field.
+func world_state() -> Array:
+	return [(w.inventory as Dictionary).hash(),w.gold,(w.item_instances as Dictionary).hash(),h.active_section,h.get_node_or_null("Root/TwilightConfirmation")!=null,w.player.auto_enabled,controller.inventory_is_open(),controller.production_window_is_open()]
+
+## Fingers on the places of the recipe while they are empty, and the back key.
+func touched(x: Object) -> void:
+	w.set_process(false);w.player.set_physics_process(false)
+	await again(x)
+	await fill(x,"before the fingers")
+	var ready: String=""
+	for id: String in x._item_ids:
+		var recipe: Dictionary=w.crafting.recipes[id]
+		var rows: Array=recipe.get("material_slots",[]).map(func(slot: Dictionary) -> Dictionary:return slot.candidates[0])
+		if not ready.is_empty() or recipe.has("outcomes") or rows.is_empty() or rows.any(func(row: Dictionary) -> bool:return int(row.get("source_id",0))<=0 or row.get("physical",true) or row.get("wallet",false) or int(row.quantity)>=1000):continue
+		w.inventory={};w.item_instances={} # a full bag is too heavy for the product
+		w._sync_item_instances();w.mark_ownership_changed()
+		for row: Dictionary in rows:SUPPLY.commit(w,[{"item_class_id":int(row.source_id),"amount":int(row.quantity)*4,"bless_raw":1,"enchant":0}],{"kind":"qa_craft_open"})
+		w._sync_item_instances();w.mark_ownership_changed()
+		if w._craft_quote(id,2).get("ok",false):ready=id
+	if not ck(not ready.is_empty(),"a recipe can be crafted"):return
+	x._select(ready)
+	var places: Dictionary={}
+	for path: String in ["Btn_Production","Btn_Collection","ProgressBar/Btn_Arrow_Top","Nd_Count/Btn_Count_01","Nd_Count/Btn_Count_10","Nd_Count/Btn_Count_50"]:
+		var found: Dictionary=x._field_target(x.P_PROD+path)
+		if found.get("player")==null:continue
+		var control: Control=area(found.player.source_nodes[found.offset])
+		if is_instance_valid(control) and control.is_visible_in_tree():places[path]=control.get_global_transform_with_canvas()*(control.size*.5)
+	for index: int in x._item_rows:
+		var buttons: Array=x._item_rows[index].find_children("*","Control",true,false).filter(func(c: Control) -> bool:return c.is_visible_in_tree() and c.mouse_filter!=Control.MOUSE_FILTER_IGNORE)
+		if index<3 and not buttons.is_empty():places["row %d" % index]=buttons[0].get_global_transform_with_canvas()*(buttons[0].size*.5)
+	evidence["places"]=places.keys()
+	ck(places.has("Btn_Production") and places.has("ProgressBar/Btn_Arrow_Top") and places.has("Nd_Count/Btn_Count_50") and places.size()>=8,"the places of the buttons: %s" % [places])
+	var behind:=Behind.new()
+	root.add_child(behind)
+	# They do work once the window is whole.
+	await finger(places["ProgressBar/Btn_Arrow_Top"],true);await finger(places["ProgressBar/Btn_Arrow_Top"],false)
+	ck(x.count()==2,"whole: + raises the amount")
+	await finger(places.Btn_Production,true);await finger(places.Btn_Production,false)
+	ck(h.get_node_or_null("Root/TwilightConfirmation")!=null,"whole: 제작 asks: %s" % [world_state()])
+	evidence["asks"]=world_state().slice(3)
+	h._close_workspace();await shut()
+	# Without the window some of the same presses do reach the field: a leak
+	# would be counted.
+	behind.touches=0
+	for place: String in places:
+		await finger(places[place],true);await finger(places[place],false)
+	ck(behind.touches>0,"without the window presses reach the field: %d" % behind.touches)
+	h._close_workspace();await frames()
+	for place: String in places:
+		for held: bool in [false,true]:
+			await again(x)
+			x._selected=ready
+			await process_frame
+			behind.touches=0
+			var before: Array=world_state()
+			await finger(places[place],true)
+			if held:
+				while x.filling():await process_frame
+			ck(held or x.filling(),place+": still filling under the finger")
+			await finger(places[place],false)
+			while x.filling():await process_frame
+			await frames()
+			ck(world_state()==before and x.count()==1,"%s%s: nothing is crafted, counted or opened: %s %s %d" % [place," held until whole" if held else "",before,world_state(),x.count()])
+			ck(behind.touches==0,"%s%s: the field behind gets no touch: %d" % [place," held until whole" if held else "",behind.touches])
+			ck(x.selected()==ready,place+": the recipe is the same")
+	same("after the fingers",false)
+	# The back key closes the window alone, as it does a whole one.
+	var closed_as: Array=[]
+	for whole: bool in [true,false]:
+		await again(x)
+		if whole:await fill(x,"before back")
+		else:await process_frame
+		ck(x.filling()!=whole,"back: "+("whole" if whole else "filling"))
+		await escape();await frames()
+		ck(not x.is_open() and not x.filling() and not process_frame.is_connected(x._fill_frame),"back closes it and ends the fill")
+		closed_as.append(world_state())
+	ck(closed_as[0]==closed_as[1],"back leaves the same screen: %s" % [closed_as])
+	behind.queue_free()
+	w.set_process(true);w.player.set_physics_process(true)
 
 ## The 대장간 icons move: both windows are compared at the same frame of them.
 func fresh_of(shown: Object,kept_order: bool) -> Object:
