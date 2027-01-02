@@ -31,7 +31,7 @@ func run() -> void:
 			var ref: Dictionary={"path":key,"plistFile":plist,"resourceType":1}
 			var texture: Texture2D=source.texture(ref)
 			frames+=1
-			if source.manifest.atlases[plist].frames[key].rotated: rotated+=1
+			if PACK.FRAME_ROWS.row(source.manifest.atlases[plist],key).rotated: rotated+=1
 			check(texture!=null,"missing original frame: "+plist+":"+key)
 			if texture==null: continue
 			var spec: Dictionary=expected.get(plist+":"+key,{})

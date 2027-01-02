@@ -34,6 +34,8 @@ var _extras_asked: bool = false
 var _facing8: int = 2
 var _strikes: int = 0
 var _named: bool = false
+## The service has an enemy for it now.
+var fighting: bool = false
 
 ## `companion`: the original row (summon_body523.companion), {} when the skill
 ## calls no creature of its own.
@@ -108,6 +110,7 @@ func _draw_body(delta: float) -> void:
 		body.show()
 		body.play("appear", _facing8)
 	elif not _extras_asked: _extras_asked = body.extras_settled(_facing8)
+	body.fighting = fighting
 	body.advance(delta, "walk" if walking else "idle", _facing8, _strikes, false, false)
 	_name_it()
 

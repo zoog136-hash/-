@@ -25,6 +25,10 @@ var _extra_role: String = ""
 var _extra_first: PackedInt32Array = [] # pages of its first action's first picture
 var _extra_facing: int = -1
 var _extra_clock: float = 0.0
+## An enemy is before it: only then are its strikes' pictures read ahead. They
+## were read at every turn of a walk, drawn by nobody, and pushed the field's
+## monsters out of the shared reserve (phone 523.2622: 511 of 545 never drawn).
+var fighting: bool = false
 
 ## The Companion row a summoning spell calls at this level: the highest of its
 ## group and class. The client lets a wizard choose among the lower ones
@@ -91,7 +95,7 @@ func extras_settled(facing: int) -> bool:
 		if not is_instance_valid(_extra) or not _extra.cooked_actor(): return true
 		if _extra_facing != facing:
 			_extra_facing = facing
-			_extra_first = _pages_ahead(GROUP_ROLES[group], facing)
+			_extra_first = _pages_ahead([GROUP_ROLES[group][0]], facing)
 		else: STORE.pump_ahead_pages()
 		return Array(_extra_first).all(func(page: int) -> bool: return STORE.cached_page_texture(_extra._cooked, page) != null)
 	if BANK.LOADER.pending(_extra_waits): return false
@@ -124,7 +128,7 @@ func _pages_ahead(roles: Array, facing: int) -> PackedInt32Array:
 	var wanted: PackedInt32Array = []
 	var first: PackedInt32Array = []
 	for role: String in roles:
-		var pages: PackedInt32Array = STORE.next_pages(_extra._cooked, _extra._cooked_entry, role, stored_direction(facing), -1, 2)
+		var pages: PackedInt32Array = STORE.next_pages(_extra._cooked, _extra._cooked_entry, role, stored_direction(facing), -1, 1)
 		if first.is_empty(): first = pages
 		wanted.append_array(pages)
 	STORE.request_ahead(_extra._cooked, wanted)
@@ -157,7 +161,7 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 			_extra.look_ahead_cooked(stored_direction(facing), true)
 			return
 		_stop_extra()
-	elif is_instance_valid(_extra) and _extra_facing != facing and _extra.cooked_actor():
+	elif fighting and is_instance_valid(_extra) and _extra_facing != facing and _extra.cooked_actor():
 		_extra_facing = facing
 		_pages_ahead(GROUP_ROLES[group].filter(func(role: String) -> bool: return role != "appear"), facing)
 	super.advance(delta, state, facing, sequence, attacking, dead)

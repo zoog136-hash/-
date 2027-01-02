@@ -18,7 +18,7 @@ const KEPT_DATA = preload("res://scripts/boot/kept_data_sizes.gd")
 ## Samples that also list the largest mappings by name (allocator small and
 ## large blocks, graphics driver, each library and file): the whole map is read,
 ## so only a few of them, and the one when memory is short.
-const NAMED_AT_SECONDS: Array[int] = [0, 30, 60, 1710]
+const NAMED_AT_SECONDS: Array[int] = [0, 15, 30, 60, 390, 1710]
 const NAMED_ROWS: int = 14
 const MAX_MAP_BYTES: int = 32 * 1024 * 1024
 ## Part of a mapping's name -> group; the first match counts. Everything else is
@@ -303,21 +303,22 @@ static func note_available(kb: int) -> void:
 	if _low == 0 and kb >= 0 and kb < LOW_KB: _low = 1
 
 # --- Native heap over the run --------------------------------------------------
-## When the native heap in use changed by HEAP_STEP_KB (twice that for the first
-## HEAP_LOADING_ROWS) or more since the last row, and what the game was doing: [second of the run, label, MB]. Read with
+## When the native heap in use changed by HEAP_STEP_KB or more since the last
+## row, and what the game was doing: [second of the run, label, MB]. Read with
 ## each heartbeat and boot-log line, at most once in HEAP_MSEC, on the main
 ## thread; one number from the allocator. Elsewhere the engine's own count (0 in
 ## a release build, then nothing is kept).
-const HEAP_STEP_KB: int = 24 * 1024
+const HEAP_STEP_KB: int = 20 * 1024
 const HEAP_MSEC: int = 200
-const HEAP_ROWS: int = 90
+## Loading takes 1.5-2 GB, up and down: at most HEAP_LOADING_ROWS of the rows are
+## written before the first world is in play, so the rest is left for playing.
+const HEAP_ROWS: int = 240
 ## The phone's allocator walks its heap for the number: over COST_LIMIT_USEC on
 ## average it is read once per HEAP_SLOW_MSEC (the heartbeat) instead of ending
 ## for the run after 41 s, as in the 2027-01-01 record; over HEAP_STOP_USEC it ends.
 const HEAP_SLOW_MSEC: int = 4500
 const HEAP_STOP_USEC: int = 8000
-## Loading takes 1.5-2 GB: its rows are coarser, so they do not use up the list.
-const HEAP_LOADING_ROWS: int = 30
+const HEAP_LOADING_ROWS: int = 150
 static var _heap: Array = []
 static var _heap_kb: int = 0
 static var _heap_at: int = -HEAP_MSEC
@@ -327,6 +328,36 @@ static var _heap_slow: bool = false
 static var _heap_stopped: bool = false
 ## Tests only.
 static var _heap_reader: Callable = Callable()
+
+## The phone's model, Android version (API level) and memory page size, which
+## decide how the allocator rounds and returns memory. No serial number or other
+## identifier of the one device. {} elsewhere.
+static var _device: Variant = null
+
+static func device() -> Dictionary:
+	if _device is Dictionary: return _device
+	if not OS.has_feature("android") or not (Engine.has_singleton("AndroidRuntime") and Engine.has_singleton("JavaClassWrapper")): return {}
+	var java: Object = Engine.get_singleton("JavaClassWrapper")
+	_device = read_device(java.wrap("android.os.Build"), java.wrap("android.os.Build$VERSION"), java.wrap("android.system.Os"), java.wrap("android.system.OsConstants"))
+	return _device
+
+static func read_device(build: Variant, version: Variant, system: Variant, constants: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if build != null:
+		for row: Array in [["maker", build.get("MANUFACTURER")], ["model", build.get("MODEL")]]:
+			if row[1] is String and not (row[1] as String).is_empty(): result[row[0]] = map_name(row[1])
+	if version != null and version.get("SDK_INT") != null: result["sdk"] = int(version.get("SDK_INT"))
+	if system != null and constants != null and constants.get("_SC_PAGESIZE") != null: result["page_kb"] = int(system.sysconf(int(constants.get("_SC_PAGESIZE")))) / 1024
+	return result
+
+static func _clean_device(value: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if not value is Dictionary: return result
+	for name: String in ["maker", "model"]:
+		if value.get(name) is String and _heap_label().search(value[name]) != null: result[name] = value[name]
+	for name: String in ["sdk", "page_kb"]:
+		if value.get(name) is int or value.get(name) is float: result[name] = int(value[name])
+	return result
 
 static func _heap_now_kb() -> int:
 	if _heap_reader.is_valid(): return _heap_reader.call()
@@ -347,7 +378,7 @@ static func note_heap(label: String) -> void:
 	if _heap_cost[0] >= COST_CHECK_READS:
 		_heap_slow = _heap_cost[1] > _heap_cost[0] * COST_LIMIT_USEC
 		_heap_stopped = _heap_cost[1] > _heap_cost[0] * HEAP_STOP_USEC
-	if kb <= 0 or absi(kb - _heap_kb) < HEAP_STEP_KB * (2 if _heap.size() < HEAP_LOADING_ROWS else 1): return
+	if kb <= 0 or absi(kb - _heap_kb) < HEAP_STEP_KB or (_maps.is_empty() and _heap.size() >= HEAP_LOADING_ROWS): return
 	_heap_kb = kb
 	label = label.left(48)
 	_heap.append([now / 1000, label if _heap_label().search(label) != null else "other", kb / 1024])
@@ -464,6 +495,7 @@ static func summary() -> Dictionary:
 	if not kept.is_empty(): result["kept_kb"] = kept
 	if not _heap.is_empty(): result["heap_steps"] = _heap.duplicate(true)
 	if _heap_cost[0] > 0: result["heap_cost"] = _heap_cost.duplicate()
+	if not device().is_empty(): result["device"] = device().duplicate()
 	return result
 
 ## The same from a saved report: known names and numbers only.
@@ -502,6 +534,8 @@ static func clean(value: Variant) -> Dictionary:
 	if not steps.is_empty(): reasons["heap_steps"] = steps
 	var asked: Variant = value.get("heap_cost")
 	if asked is Array and asked.size() == 2 and asked.all(func(part: Variant) -> bool: return part is int or part is float): reasons["heap_cost"] = asked.map(func(part: Variant) -> int: return int(part))
+	var phone: Dictionary = _clean_device(value.get("device"))
+	if not phone.is_empty(): reasons["device"] = phone
 	if maps.is_empty() and slow.is_empty() and reasons.is_empty(): return {}
 	# [readings, total µs, longest µs]
 	var cost: Variant = value.get("read_cost")
@@ -543,6 +577,7 @@ static func reset_for_tests() -> void:
 	_heap_slow = false
 	_heap_stopped = false
 	_heap_reader = Callable()
+	_device = null
 	KEPT_DATA._sizes = {}
 	_result = {}
 	_watch = 0

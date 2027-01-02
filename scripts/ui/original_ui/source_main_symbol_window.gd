@@ -35,7 +35,7 @@ const GRADE_PART="Symbol_Listview_Buff/Symbol_Grade"
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const REOPEN_SECONDS: float=2.0
-const RELEASE_PROJECT_NODES_PER_FRAME: int=64
+const IdleRelease=preload("res://scripts/ui/original_ui/source_idle_release.gd")
 ## UIStaticTextData_Korean SYMBOL_ALL\ND_BUTTON\BTN_UPGRADE\DISABLED\LABEL (the
 ## scene's own text is an older "제 작").
 const UPGRADE_LABEL="문양 강화"
@@ -128,32 +128,10 @@ func discard_parked_scene(slice_release: bool=false) -> void:
 	_scrolls.clear()
 	_open_trees={}
 	_clear_page()
-	if slice_release and retired.is_inside_tree():
-		_release_closed_page(retired)
+	if slice_release:
+		IdleRelease.retire(retired)
 	else:
 		retired.queue_free()
-
-## Release can start during gameplay or in another window's opening input.
-## Give that frame a chance to finish before scanning the hidden page, then
-## retire whole authored projects, deepest first, within each frame's batch.
-static func _release_closed_page(retired: Node2D) -> void:
-	var tree: SceneTree=retired.get_tree()
-	await tree.process_frame
-	if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
-	var projects: Array[Node]=retired.find_children("*","Node2D",true,false).filter(func(node: Node) -> bool:return node is Scene)
-	projects.reverse()
-	var used: int=0
-	for project: Node in projects:
-		if not is_instance_valid(project):continue
-		var authored: int=maxi(1,project.source_nodes.size())
-		if used>0 and used+authored>RELEASE_PROJECT_NODES_PER_FRAME:
-			await tree.process_frame
-			if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
-			used=0
-		if is_instance_valid(project):project.queue_free()
-		used+=authored
-	await tree.process_frame
-	if is_instance_valid(retired):retired.queue_free()
 
 func _resume_scene(parent: Node) -> bool:
 	if not is_instance_valid(_parked_scene):return false
