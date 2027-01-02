@@ -533,6 +533,9 @@ func close() -> void:
 		_search_editor.queue_free()
 	_search_editor=null
 	super.close()
+	# 16 MB of rows; opening and every change read them anew (_spec).
+	_rows=[]
+	_filtered_rows=[]
 
 func _apply_effects(selected: Array[String]) -> Dictionary:
 	if not is_open():return _fail("source_collection_closed")
