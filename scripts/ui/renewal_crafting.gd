@@ -636,6 +636,9 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 	var report: Dictionary = game._craft_quote(id,count)
 	if not bool(report.get("ok",false)): return false
 	var recipe: Dictionary = game.crafting.recipes.get(id, {})
+	# What a failure takes stands with its chance, never on a later page.
+	var failure: Dictionary=recipe.get("missing_failure_policy",{})
+	var failing: String="" if failure.is_empty() else "\n"+failure_text(failure.consume_materials_on_failure,failure.consume_fee_on_failure and int(report.cost)>0)
 	var warning: String = "\n재료 장비의 속성 제련 효과는 계승되지 않습니다." if int(recipe.get("popup_text_id", 0)) != 0 else ""
 	if report.has("material_choices"):
 		var choices: Dictionary=report.material_choices
@@ -644,14 +647,16 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 			if choices.has(str(int(material.get("slot_index",-1)))) and not material.get("wallet",false):
 				selected.append("%s ×%d" % [str(material.item).get_slice(" · 원본#",0),int(material.quantity)*count])
 		if not selected.is_empty():warning+="\n선택된 재료: "+", ".join(selected)
-	if id.begins_with("patch523:") and int(report.cost)>0: warning += "\n아데나 소모: %s" % UI.money_text(int(report.cost))
+	var cost: int=int(report.cost) if id.begins_with("patch523:") else 0
+	var before: String=craft_question(recipe,id,count)+success_text(recipe)+failing+warning
+	if cost>0: before+="\n아데나 소모: %s" % UI.money_text(cost)
+	var after: String=""
 	var developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()
 	var limit: String=craft_limit_text(game,recipe)
-	if not limit.is_empty(): warning+="\n"+limit
-	if developer: warning+=_developer_craft_notes(game,recipe)
-	var failure: Dictionary=recipe.get("missing_failure_policy",{})
-	if not failure.is_empty(): warning+="\n"+failure_text(failure.consume_materials_on_failure,failure.consume_fee_on_failure and int(report.cost)>0)
-	var body: String="%s%s%s" % [craft_question(recipe,id,count),success_text(recipe),warning]
+	if not limit.is_empty(): after+="\n"+limit
+	if developer: after+=_developer_craft_notes(game,recipe)
+	# The wallet grows while AUTO hunts behind the box: the line follows it.
+	var body: Callable=func() -> String:return before+(rest_text(int(game.gold),cost) if cost>0 else "")+after
 	var send: Callable = execute if execute.is_valid() else func(_amount: int) -> void: controller.emit_signal("craft_requested",id,count)
 	var confirmed: Callable = send
 	if report.has("material_choices"):
@@ -665,9 +670,15 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 				return
 			send.call(amount_value)
 	if controller.has_method("confirm_crafting_action"):
-		return controller.confirm_crafting_action("제작 확인",body,"제작",confirmed) != null
-	controller.confirm_action("제작 확인",body,"제작",confirmed)
+		var box: Control=controller.confirm_crafting_action("제작 확인",body.call(),"제작",confirmed)
+		if box!=null and cost>0 and box.has_method("keep_current"):box.keep_current(body)
+		return box != null
+	controller.confirm_action("제작 확인",body.call(),"제작",confirmed)
 	return true
+
+## The line under the cost (user decision 2027-01-02): what the wallet has left.
+static func rest_text(gold: int, cost: int) -> String:
+	return "\n제작 뒤 남는 아데나: %s" % UI.money_text(gold-cost) if gold>=cost else "\n아데나가 부족합니다."
 
 ## UITextData 60638 with the product: "{0}을(를) 제작 하시겠습니까?".
 static func craft_question(recipe: Dictionary, id: String, count: int) -> String:

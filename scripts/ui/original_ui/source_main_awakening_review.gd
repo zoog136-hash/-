@@ -19,6 +19,8 @@ var _action_label: Node2D
 var _action: String = "확인"
 var _refused: Callable
 var _cancel_label: Node2D
+var _live: Callable
+var _body: String
 
 ## Fixed-count original feature actions share the HUD's checked 523
 ## Common_MessageBox and its modal guard. Never retry a refused request
@@ -55,6 +57,8 @@ func configure(pack: RefCounted, design: Vector2, title: String, body: String, a
 	_pages = _paged(body)
 	if _pages.is_empty() or not _show_page(): return false
 	_callback = accept
+	_body = body
+	set_process(false)
 	_design = design
 	_height = kit._node_size(offsets, "Bg/Bg").y
 	name = "TwilightConfirmation"
@@ -74,6 +78,21 @@ func _paged(body: String) -> PackedStringArray:
 	for first: int in range(0,wrapped.lines.size(),per_page):
 		pages.append("\n".join(wrapped.lines.slice(first,first+per_page)))
 	return pages
+
+## The text follows `text` while the box is open, on the page being read.
+func keep_current(text: Callable) -> void:
+	_live = text
+	set_process(true)
+
+func _process(_delta: float) -> void:
+	var body: String = str(_live.call()) if _live.is_valid() else _body
+	if body == _body: return
+	_body = body
+	var pages: PackedStringArray = _paged(body)
+	if pages.is_empty(): return
+	_pages = pages
+	_page = mini(_page, _pages.size() - 1)
+	_show_page()
 
 ## A one-page question: `head`, then as many of `rows` as the page holds. When
 ## some are left out the last line is `rest(shown rows)`.
@@ -112,6 +131,8 @@ func _fit() -> void:
 
 func dismiss() -> void:
 	_callback = Callable()
+	_live = Callable()
+	set_process(false)
 	hide()
 	name = "CompletedConfirmation"
 	queue_free()
