@@ -226,6 +226,8 @@ var option_awakening_transaction_busy: bool = false
 const LOOT_DROP = preload("res://scripts/loot_drop.gd")
 const CURRENCY_DROP = preload("res://scripts/loot/currency_drops.gd")
 var _hunt_diamond_rng := RandomNumberGenerator.new()
+var _hunt_kept_rng := RandomNumberGenerator.new()
+const HUNT_DROP_RATES = preload("res://scripts/loot/hunt_drop_rates523.gd")
 const PROMO_CODES = preload("res://scripts/promo/promo_codes.gd")
 const QUEST_SERVICE = preload("res://scripts/quests/quest_service.gd")
 var quest_service = QUEST_SERVICE.new()
@@ -6296,6 +6298,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	var chance: float = float(monster.drop_factors.get("chance", 1.0))
 	var units: int = int(monster.drop_factors.get("quantity", 1))
 	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility, chance, int(monster.drop_factors.get("rolls", 1)))
+	earned = HUNT_DROP_RATES.kept(earned, _hunt_kept_rng, chance)
 	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
@@ -6329,11 +6332,12 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		spawned += 1
 	# Append to the same hunt after every existing roll and placement. The
 	# wallet uses neither an ItemClass nor the consumable Dragon's Diamond.
-	if paid_adena:
+	var diamonds: int = HUNT_DROP_RATES.diamonds(_hunt_diamond_rng, chance, units) if paid_adena else 0
+	if diamonds > 0:
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
 		diamond["hunt_reward"] = true
-		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10)*units, batch_id, {"item_record":diamond})
+		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, diamonds, batch_id, {"item_record":diamond})
 	var noted: int = FRAME_HITCH.now()
 	offline_reward.note_drops(monster, batch_id)
 	FRAME_HITCH.detail("drop.note", noted)
@@ -11326,6 +11330,8 @@ func publish_wallet_hud(by: String) -> void:
 
 func _try_publish_bag_change_hud(wallet_only: bool = false) -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
+	# An aura that started or ended since has not been shown yet.
+	if not aura_is_published(): return false
 	# The selected combination counts bag items: it must still be the shown one.
 	if _published_stat_inputs.is_empty() or combinations.active_now() != _published_combination: return false
 	var previous: Dictionary = hud.character_state
@@ -20215,6 +20221,7 @@ func _current523_source_restore_requested() -> bool:
 	return bool(options.enabled) and options.navigation_profile in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC]
 
 func _exit_tree() -> void:
+	death_recovery.leave()
 	# A background save still being written is waited for here (as every
 	# save-path reader does) instead of being left to the engine's worker
 	# pool shutdown (exit_task_drain.gd); the commit stays as before.

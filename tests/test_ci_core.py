@@ -1095,6 +1095,14 @@ class CorePackCheckInputsTest(unittest.TestCase):
             for key in entry.get('env', {}):
                 self.assertIn(key, source, name)
 
+    def test_checks_that_say_they_need_a_display_get_one(self):
+        # Such a check reports a skipped part in a headless run, which fails the full pack run.
+        display = CORE.load_pack_check_inputs(self.CONFIG, None)[1]
+        says = {name for name, _ in CORE.CHECKS
+                if '"a GL display' in (Path(__file__).parent / f'{name}.gd').read_text(encoding='utf-8')}
+        self.assertIn('ui_blend_root_destination_alpha_main_test', says)
+        self.assertEqual(says - display, set())
+
     def test_only_display_checks_leave_headless(self):
         self.assertEqual(CORE.check_command('godot', Path('/p'), 'a_test', False)[:2], ['godot', '--headless'])
         command = CORE.check_command('godot', Path('/p'), 'a_test', True)

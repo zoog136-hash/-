@@ -8,6 +8,7 @@ extends RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const Chrome=preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
+const Facts=preload("res://scripts/ui/original_ui/source_layout_facts.gd")
 const Slots=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
 const PARENT="UI/FloatingUiScene.csb"
@@ -81,6 +82,9 @@ var _row_scenes: Array[Node2D]=[]
 ## authored one (line 1 = _lines[0]); only lines near the view are built
 ## (_line_scenes: line -> row scene).
 var _lines: Array[Dictionary]=[]
+## The decoded records of the stage being built; null outside one. A whole
+## record (Inventory_All is 2 MB) never outlives the call that read it.
+var _stage_reads: Variant=null
 var _line_scenes: Dictionary={}
 ## The first line is part of the authored scene. Once one of its items changed
 ## under an open (or parked) window it is built like the others, as line 0,
@@ -177,6 +181,7 @@ func invalidate_parked_cache() -> void:
 
 func invalidate_cache() -> void:
 	_stop_opening_lines()
+	_stage_reads=null
 	var previous: Node2D=_scene
 	_parked_until=0
 	_scene=null
@@ -184,7 +189,6 @@ func invalidate_cache() -> void:
 	_inventory_scene=null
 	_bounds=null
 	_scroll_content=null
-	_scroll_view_height=-1.0
 	_hits.clear()
 	_row_scenes.clear()
 	_line_scenes.clear()
@@ -598,7 +602,12 @@ func _stage(parent: Node, initial_open: bool) -> Dictionary:
 	var previous_probe: bool=_slots.profile_icon_owner
 	_slots.profile_icon_owner=initial_open
 	var before: Array=_memory_now() if initial_open else []
-	var result: Dictionary=_stage_impl(parent,initial_open)
+	# Each record is decoded once for its binder, its renderer and the list's
+	# height.
+	var reads: Dictionary={}
+	_stage_reads=reads
+	var result: Dictionary=_stage_impl(parent,initial_open,reads)
+	_stage_reads=null
 	_slots.profile_icon_owner=previous_probe
 	FRAME_HITCH.detail("ui.inventory_stage",started)
 	if initial_open: record_build_memory(before,_memory_now())
@@ -622,7 +631,7 @@ static func record_build_memory(before: Array, after: Array) -> void:
 	memory_probe.uipage_kb=maxi(0,int(after[2])-int(before[2]))
 	memory_probe.uipage_kb_max=maxi(int(memory_probe.uipage_kb_max),int(memory_probe.uipage_kb))
 
-func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
+func _stage_impl(parent: Node, initial_open: bool, reads: Dictionary) -> Dictionary:
 	_stop_opening_lines()
 	_refreshing=true
 	var phase: int=FRAME_HITCH.now()
@@ -655,7 +664,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	# Build chrome from its own header only; the slot owner already provided
 	# the complete, independent filtered inventory model for this stage.
 	var chrome_started: int=FRAME_HITCH.now()
-	var chrome: Dictionary=_chrome.build({},model.expanded,false)
+	var chrome: Dictionary=_chrome.build({},model.expanded,false,reads)
 	FRAME_HITCH.detail("ui.inventory_chrome_bindings",chrome_started)
 	if not chrome.get("ok",false):
 		_refreshing=false
@@ -669,7 +678,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	var root_bindings: Dictionary={PROJECT:{"role":"project","source_node_offsets":scope,"bindings":bindings}}
 	phase=FRAME_HITCH.detail_next("ui.inventory_bindings",phase)
 	var next:=Scene.new()
-	var result: Dictionary=next.configure_nodes(_pack,PARENT,[PROJECT],root_bindings)
+	var result: Dictionary=next.configure_nodes(_pack,PARENT,[PROJECT],root_bindings,"",reads)
 	phase=FRAME_HITCH.detail_next("ui.inventory_authored_tree",phase)
 	if not result.get("ok",false):return _reject_staged(next,result)
 	var child: Dictionary=next.project_player([PROJECT])
@@ -1006,7 +1015,9 @@ var _row_y: float=0.0
 func _view_height() -> float:
 	if _scroll_view_height>=0.0:return _scroll_view_height
 	if _pack==null:return 0.0
-	var node: Dictionary=Scene._node_at_offset(_pack.scene(Slots.PARENT).get("nodeTree",{}),int(Slots.PARENTS.get(_line_slot_set,0)))
+	# Also asked outside a stage, when a small bag gains its second line.
+	var reads: Dictionary=_stage_reads if _stage_reads is Dictionary else {}
+	var node: Dictionary=Facts.node(_pack,Slots.PARENT,int(Slots.PARENTS.get(_line_slot_set,0)),reads)
 	var options: Dictionary=node.get("options",{})
 	var size: Array=options.get("widgetOptions",options.get("nodeOptions",{})).get("size",[0,0])
 	_scroll_view_height=float(size[1]) if size.size()>1 else 0.0
@@ -1106,10 +1117,12 @@ func _icon_in_view(icon: Node2D) -> bool:
 
 func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 	var assignments: Dictionary=_authored_assignments if line==0 else _lines[line-1]
+	var phase: int=FRAME_HITCH.now()
 	var authored_row: Variant=_inventory_scene.get("source_nodes").get(_line_slot_set)
 	if not authored_row is Node2D or authored_row.get_parent()==null:return {"ok":false,"code":"source_inventory_view_original_row_missing"}
 	var row_contract: Dictionary=_slots.build(_line_slot_set,assignments,{"role":"source_scroll","input":Callable(self,"_forward_scroll_input")},_line_variant,model)
 	if not row_contract.get("ok",false):return row_contract
+	phase=FRAME_HITCH.detail_next("ui.inventory_line_icons",phase)
 	var row_binding: Dictionary=row_contract.bindings[_line_slot_set]
 	var row_scope: Array[int]=[]
 	row_scope.assign(row_binding.source_node_offsets)
@@ -1118,6 +1131,7 @@ func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 	if not row_result.get("ok",false):
 		row_scene.free()
 		return row_result
+	phase=FRAME_HITCH.detail_next("ui.inventory_line_tree",phase)
 	var hits: Dictionary={}
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	for offset: int in _line_offsets:
@@ -1170,6 +1184,8 @@ func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 	_line_scenes[line]=row_scene
 	_row_scenes.append(row_scene)
 	stats.line_builds+=1
+	# A moving icon's own scene is mounted here.
+	FRAME_HITCH.detail("ui.inventory_line_slots",phase)
 	return {"ok":true,"line":line}
 
 static func _show_missing_icon_tooltip(control: Control, title: String) -> void:

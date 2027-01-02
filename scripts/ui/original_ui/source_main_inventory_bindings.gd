@@ -7,6 +7,7 @@ const CLOSE=31020
 const TABS={"전체":[41748,40288],"장비":[38868,37448],"소모품":[36028,34608],"기타":[33196,31784]}
 const GOLD_TEXT=13424
 const CAPACITY_TEXT=12476
+const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const FooterText=preload("res://scripts/ui/original_ui/source_text.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 ## Btn_Extension (펼치기) is not shown: user request 2027-01-01. Its authored
@@ -121,7 +122,17 @@ func snapshot(include_rows: bool=true) -> Dictionary:
 			model["capacity_text"]=fields[0].strip_edges()+"/"+fields[1].strip_edges()
 	return model
 
-func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=true) -> Dictionary:
+## Inventory_All's whole record (the largest of the bag's) was decoded at every
+## open only to learn which controls it has and what lies below the chosen
+## ones. A pinned pack's answers are kept: [pack id, SHA], {wanted: present}
+## and {chosen roots: [offsets, matches, root options]}.
+var _layout_pack: Array=[]
+var _layout_present: Dictionary={}
+var _layout_chosen: Dictionary={}
+
+## `reads`: this stage's own records (source_stage_tree_reads), so its renderer
+## does not decode them again.
+func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=true, reads: Dictionary={}) -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MEMBER,{}).get("sha256","")!=SHA256:return _fail("source_main_inventory_identity_mismatch")
 	var model: Dictionary=snapshot(include_rows)
 	if not model.get("ok",false):return model
@@ -129,9 +140,17 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	# of an in-memory tree. Resolve the active scene at most once here.
 	var layout: Dictionary=_pack.call("layout_source",MEMBER) if _pack.has_method("layout_source") else {}
 	var separate_layout: bool=layout.get("nodeTree") is Dictionary
-	var active: Dictionary={} if separate_layout else _pack.scene(MEMBER)
+	var sha: Variant=_pack.get("manifest_sha256")
+	var pinned: bool=not separate_layout and sha is String and (sha as String).length()==64
+	var layout_pack: Array=[_pack.get_instance_id(),sha]
+	if not pinned or layout_pack!=_layout_pack:
+		_layout_pack=layout_pack
+		_layout_present={}
+		_layout_chosen={}
+	# Known answers need no record; a question not asked before reads it below.
+	var active: Dictionary={} if separate_layout or not _layout_chosen.is_empty() else StageReads.scene_record(_pack,MEMBER,reads)
 	var tree: Dictionary=layout if separate_layout else active
-	if not tree.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
+	if _layout_chosen.is_empty() and not tree.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
 	# Received tab/close subtrees contain only their original Sprite icons
 	# and title textures; they serialize no Text/TextBMFont literal children.
 	# Do not manufacture text labels or bind nearby dynamic preview strings.
@@ -153,7 +172,13 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	# Full layout geometry and the permitted, filtered active scene may differ.
 	# UI affordances must be admitted by the latter, never by layout alone.
 	if separate_layout and wants!=0:active=_pack.scene(MEMBER)
-	var found: int=_control_presence(active.get("nodeTree",{}),wants)
+	if not _layout_present.has(wants):
+		if active.is_empty() and not separate_layout:
+			active=StageReads.scene_record(_pack,MEMBER,reads)
+			# A failed read is no answer to keep.
+			if not active.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
+		_layout_present[wants]=_control_presence(active.get("nodeTree",{}),wants)
+	var found: int=_layout_present[wants]
 	# This entry belongs specifically to the authored extension branch.
 	if found & HAS_SEARCH:
 		roots.append(SEARCH_BUTTON)
@@ -232,15 +257,23 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	if model.has("capacity_text"):
 		roots.append(CAPACITY_TEXT)
 		bindings[CAPACITY_TEXT]={"role":"source_text","text":model.capacity_text}
-	var selected: Array[int]=[]
-	var matches: Dictionary={}
-	for offset: int in roots:matches[offset]=0
-	_collect_offsets(tree.nodeTree,matches,selected,{},false)
+	var chosen: String=str(roots)
+	if not _layout_chosen.has(chosen):
+		if not separate_layout:
+			tree=StageReads.scene_record(_pack,MEMBER,reads)
+			if not tree.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
+		var below: Array[int]=[]
+		var counted: Dictionary={}
+		for offset: int in roots:counted[offset]=0
+		_collect_offsets(tree.nodeTree,counted,below,{},false)
+		_layout_chosen[chosen]=[below,counted,tree.nodeTree.get("options",{}).duplicate(true)]
+	var selected: Array[int]=_layout_chosen[chosen][0].duplicate()
+	var matches: Dictionary=_layout_chosen[chosen][1]
 	for offset: int in roots:
 		if int(matches.get(offset,0))!=1:return {"ok":false,"code":"source_main_inventory_core_node_not_unique","offset":offset}
 	for offset: int in selected:
 		if not bindings.has(offset) and remaining.has(offset):bindings[offset]=remaining[offset].duplicate(true)
-	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":selected,"bindings":bindings,"model":model,"expanded":expanded,"background_offset":frame.background,"branch_parent_offset":frame.parent,"original_variant_clip":{"name":"Fx_Extension_On","start_frame":40,"end_frame":70} if expanded else {},"native_parent_required":"original Inventory_All root and retained original ancestor chain","original_root_options":tree.nodeTree.get("options",{}).duplicate(true),"static_source_text_offsets":[],"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":[{"field":"original_inventory_rows_and_slot_placement","scroll_offsets":[55712,43832],"slot_project_offsets":[56036,44156],"slot_member":"UI/FloatingUi/Inventory_Slot_Set.csb","missing":"owned row reference to original slot instance and position"}]}
+	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":selected,"bindings":bindings,"model":model,"expanded":expanded,"background_offset":frame.background,"branch_parent_offset":frame.parent,"original_variant_clip":{"name":"Fx_Extension_On","start_frame":40,"end_frame":70} if expanded else {},"native_parent_required":"original Inventory_All root and retained original ancestor chain","original_root_options":_layout_chosen[chosen][2].duplicate(true),"static_source_text_offsets":[],"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":[{"field":"original_inventory_rows_and_slot_placement","scroll_offsets":[55712,43832],"slot_project_offsets":[56036,44156],"slot_member":"UI/FloatingUi/Inventory_Slot_Set.csb","missing":"owned row reference to original slot instance and position"}]}
 
 func bind_presented(scene: Node2D) -> Dictionary:
 	if not is_instance_valid(scene) or str(scene.get("source_member"))!=MEMBER:return _fail("source_main_inventory_scene_mismatch")

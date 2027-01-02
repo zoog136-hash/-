@@ -25,6 +25,11 @@ class Map extends Node2D:
 		parts -= 1
 		return parts < 0
 
+## The tile pack the next map goes on reading.
+class Tiles extends RefCounted:
+	var ended: Array = []
+	func release_baked(renderer: Node, waiting: Array[Vector2i]) -> void: ended.append([renderer.get_instance_id(), waiting.size()])
+
 func check(ok: bool, label: String) -> bool:
 	checks += 1
 	if not ok:
@@ -77,6 +82,15 @@ func plain() -> void:
 	check(most <= 15 and frames >= 8, "spread over the frames: at most %d of 60 in one, %d frames" % [most, frames])
 	check(spent < 2500, "within about a second: %d ms" % spent)
 	check(not release.is_processing(), "then it rests")
+	# The left map's blocks that still waited for tile pictures wait no more.
+	var left_map: Node2D = load("res://scripts/maps/current523_aden_play_renderer.gd").new()
+	var tiles := Tiles.new()
+	left_map._tile_pack = tiles
+	left_map._configured = true
+	left_map.retire_step()
+	check(tiles.ended == [[left_map.get_instance_id(), 0]], "its claims on the shared tile pictures end first: %s" % str(tiles.ended))
+	left_map._tile_pack = null
+	left_map.free()
 	# A world that goes takes the rest along.
 	var last := Actor.new()
 	release.take_actor(last)

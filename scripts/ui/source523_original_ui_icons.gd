@@ -303,11 +303,30 @@ static func _resolve_scene(info: Dictionary) -> Dictionary:
 	var manifest_sha256: Variant = selected_pack.get("manifest_sha256")
 	if not _sha256(manifest_sha256) or spec.reviewed_current523_manifest_sha256 != manifest_sha256:
 		return _unavailable("source_scene_version_unverified")
-	var source: Variant = selected_pack.scene(member)
-	if not source is Dictionary or source.is_empty() or source.get("_source_sha256") != spec.current523_scene_sha256:
+	var head: Dictionary = _scene_head(selected_pack,member)
+	if head.get("sha","") != spec.current523_scene_sha256:
 		return _unavailable("source_scene_version_unverified")
 	return {"ok":true,"canonical":canonical,"consumer":consumer.identity,"spec":spec,
-		"pack":selected_pack,"manifest_sha256":manifest_sha256,"source":source}
+		"pack":selected_pack,"manifest_sha256":manifest_sha256,"clips":head.clips}
+
+## {sha, clips: clip names} of an icon scene. Each moving icon decoded its whole
+## record for these two, then again to build it. A pinned pack's record does
+## not change; only these strings are kept.
+static var _scene_heads: Dictionary = {}
+const SCENE_HEAD_LIMIT: int = 512
+
+static func _scene_head(from: RefCounted, member: String) -> Dictionary:
+	var key: String = "%d|%s|%s" % [from.get_instance_id(),from.get("manifest_sha256"),member]
+	var kept: Variant = _scene_heads.get(key)
+	if kept is Dictionary and (kept.pack as WeakRef).get_ref() == from: return kept
+	var source: Variant = from.scene(member)
+	if not source is Dictionary or source.is_empty() or not source.get("_source_sha256") is String: return {}
+	var clips: Array = []
+	for clip: Variant in source.get("animationList",[]):
+		if clip is Dictionary: clips.append(clip.get("name"))
+	if _scene_heads.size() >= SCENE_HEAD_LIMIT: _scene_heads.clear()
+	_scene_heads[key] = {"pack":weakref(from),"sha":source._source_sha256,"clips":clips}
+	return _scene_heads[key]
 
 ## The client's common icon setter (LineageM 1.10.22.0, 0x00C381A0) is the one
 ## routine that puts an item/skill icon on a slot Sprite: a PNG icon becomes the
@@ -392,10 +411,7 @@ static func native_scene_descriptor(info: Dictionary, context: Dictionary) -> Di
 		var playback: Variant = declaration.playback
 		if not playback is Dictionary or not playback.get("clip") is String or playback.clip.is_empty() or not playback.get("repeat") is bool or not playback.get("original_repeat_declared") is bool or not playback.original_repeat_declared or not playback.get("original_policy_confirmed") is bool or not playback.original_policy_confirmed:
 			return _unavailable("source_scene_original_native_playback_pending",{"target":target})
-		var clips: Array = []
-		for clip: Variant in resolved.source.get("animationList",[]):
-			if clip is Dictionary and clip.get("name") == playback.clip: clips.append(clip)
-		if clips.size() != 1:
+		if (resolved.clips as Array).count(playback.clip) != 1:
 			return _unavailable("source_scene_original_native_clip_not_unique")
 		descriptor["playback"] = playback.duplicate(true)
 	# No playback means the UI owner's strict loader keeps serialized source

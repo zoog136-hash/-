@@ -320,6 +320,8 @@ func sample(times: Array) -> Array:
 		ordered.filter(func(t: int) -> bool: return t > 16000).size(),
 		ordered.filter(func(t: int) -> bool: return t > 50000).size()]
 
+const DROP_RATES = preload("res://scripts/loot/hunt_drop_rates523.gd")
+
 func field_series(width: int, after: bool) -> Array:
 	w.rng.seed = 221000 + width
 	w._hunt_diamond_rng.seed = 341000 + width
@@ -348,6 +350,10 @@ func field_series(width: int, after: bool) -> Array:
 				return results
 			var gold: int = w.gold
 			var xp: int = w.experience
+			# What the 다이아 stream gives these kills: a pile for some of them.
+			var dice := RandomNumberGenerator.new()
+			dice.state = w._hunt_diamond_rng.state
+			var due: Array = range(width).map(func(_i: int) -> int: return DROP_RATES.diamonds(dice)).filter(func(amount: int) -> bool: return amount > 0)
 			var started := Time.get_ticks_usec()
 			for actor: TwilightMonster in live: actor.take_damage(99999)
 			deaths.append(Time.get_ticks_usec()-started)
@@ -355,7 +361,7 @@ func field_series(width: int, after: bool) -> Array:
 			intervals.append(Time.get_ticks_usec()-started)
 			var amounts: Array = []
 			for row: Dictionary in w.ground_loot.records.values(): amounts.append([row.item_name,row.quantity,row.position])
-			check(w.gold>gold and w.experience>xp and amounts.size()==width and w.ground_loot.views.size()==width,"live field rewards")
+			check(w.gold>gold and w.experience>xp and amounts.map(func(row: Array) -> int: return int(row[1]))==due and w.ground_loot.views.size()==due.size() and w._hunt_diamond_rng.state==dice.state,"live field rewards: %s, due %s" % [amounts.size(),due])
 			results.append([w.rng.state,w._hunt_diamond_rng.state,w.gold-gold,w.experience-xp,amounts])
 			w._clear_drops()
 			for actor: TwilightMonster in live: check(pop.recycle(actor),"pooled field life")

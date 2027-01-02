@@ -5,6 +5,10 @@
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
   },
+  "card_bag_open_work_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 실제 Main에서 카드 목록 세 종류와 가방을 두 번씩 열어 원본 장면 기록을 다시 읽지 않는지, 보이는 줄만 만드는지, 화면이 같은지 확인한다."
+  },
   "impact_stat_keep_main_test": {
    "timeout": 600,
    "reason": "원본 팩에서는 원본 지도의 전투 자리에서 몬스터 6마리를 실제로 맞히며 능력치를 이어 쓴 결과와 새로 구한 결과를 비교한다. 비교할 때마다 상태 전체를 되돌리고 전체 갱신을 해 PC에서 약 4분 걸린다(팩 없이는 약 100초)."
@@ -1205,6 +1209,10 @@
    "display": true
   },
   "craft_result_stamp_position_main_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
+  "ui_blend_root_destination_alpha_main_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
