@@ -8,6 +8,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
 const WindowPrewarm=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const MEMORY_PRESSURE=preload("res://scripts/boot/memory_pressure.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const FRESH=preload("res://tests/support/fresh_start.gd")
 ## Time the original map and main UI get to open in the background (the
@@ -19,6 +20,8 @@ const OPEN_MSEC: int=180000
 const MOST_PICTURES: int=120
 const MOST_PAGES: int=10
 const MOST_BYTES: int=8*1024*1024
+## Its script state: a session that has not opened the popup yet.
+var popup_script: GDScript=DeathPopup
 var failures: Array[String]=[]
 var checks: int=0
 var evidence: Dictionary={}
@@ -153,12 +156,18 @@ func run() -> void:
 	var experience_before: int=world.experience
 	service.popup_delay_override=600.0
 	WindowPrewarm.last_run={}
+	# As on the phone: the session's first death, with little memory free.
+	popup_script.set("_opened",false)
+	popup_script.set("_scope_pack",null)
+	MEMORY_PRESSURE.observe(MEMORY_PRESSURE.LOW_KB-1)
 	world._on_player_poison_tick(2)
+	check(popup_script.get("_scope_pack")==null,"the frame of the death does not read and check the popup's pack itself")
 	check(service.blocked() and service.pending.is_empty(),"lethal tick saves the death")
 	check(not controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"nothing pops up at the moment of death")
 	await watch_preparation(controller)
 	# The same saved death shown again, now with the original delay.
 	service.popup_delay_override=-1.0
+	MEMORY_PRESSURE.reset()
 	var pack: RefCounted=DeathPopup.pack()
 	var cache: RefCounted=pack._texture_cache
 	var opening: Dictionary={"before":cache._cost.keys(),"made":null}
@@ -182,6 +191,7 @@ func run() -> void:
 	evidence["made by the opening frame"]=made
 	check(named.size()>50 and opening.made!=null and late.is_empty(),"the frame that opens the popup makes none of the %d pictures of its scenes: %s" % [named.size(),late])
 	check(made.size()<=1,"and no more than the picture of its particle: %s" % [made])
+	check(pack!=null and is_same(pack._fonts,controller._pack._fonts),"the popup writes with the main pack's fonts, not a second copy of the same files")
 	var popup: RefCounted=controller.death_popup()
 	var m: Dictionary=popup.last_result.model
 	var entry: Dictionary=service.state.records[-1]
@@ -250,6 +260,16 @@ func run() -> void:
 	service.begin_death("저장 재시도")
 	await frames()
 	check(service.pending.is_empty() and controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"retry success replaces the overlay with the popup")
+	# --- D: the popup's files turn out unusable while the worker reads them.
+	controller.close_death_popup()
+	service.popup_delay_override=600.0
+	popup_script.set("_opened",false)
+	popup_script.set("_scope_pack",null)
+	service.show_death()
+	while popup_script.call("reading"):OS.delay_msec(5)
+	popup_script.set("_read",{"scope":{}})
+	await frames(3)
+	check(is_instance_valid(service.death_overlay) and not controller.death_popup_is_open(),"unusable popup files show the overlay without waiting for the delay")
 	await finish(world)
 
 func opens_after_original_delay(controller: Variant, label: String) -> void:
@@ -261,9 +281,10 @@ func opens_after_original_delay(controller: Variant, label: String) -> void:
 ## Follows the preparation frame by frame. The run counts every frame it gives
 ## back, so a run that advances by one in every frame never pauses.
 func watch_preparation(controller: Variant) -> void:
-	await process_frame
-	await process_frame
-	check(WindowPrewarm.running() and not WindowPrewarm.last_run.is_empty(),"the preparation starts with the wait")
+	# The first death's pack is read by a worker before its pictures.
+	var begun: int=Time.get_ticks_msec()
+	while WindowPrewarm.last_run.is_empty() and Time.get_ticks_msec()-begun<30000:await process_frame
+	check(WindowPrewarm.running() and not WindowPrewarm.last_run.is_empty(),"the preparation starts with the wait, little free memory or not")
 	var paused: int=0
 	var most: int=0
 	var early: bool=false

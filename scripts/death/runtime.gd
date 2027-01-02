@@ -3,6 +3,7 @@ const Source = preload("res://scripts/death/source_rules.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const Progression = preload("res://scripts/experience_progression.gd")
 const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const KEY: String = "death_recovery523"
 var world
 var source = Source.new()
@@ -307,6 +308,8 @@ static func _staged_fields(fields: Dictionary) -> Dictionary:
 
 func begin_death(cause: String) -> void:
 	if not str(state.dead_id).is_empty(): return
+	# Frame hitch details, as the callers' (world._respawn_player).
+	var part: int = FRAME_HITCH.now()
 	if pending.is_empty():
 		world._sync_item_instances()
 		var p: Dictionary = death_policy()
@@ -345,20 +348,27 @@ func begin_death(cause: String) -> void:
 			if int(inventory[item_name]) == 0: inventory.erase(item_name)
 			instances.erase(str(item.id))
 		pending = {"state":next,"fields":{"hp":0,"experience":world.experience-lost,"inventory":inventory,"item_instances":instances}}
+	part = FRAME_HITCH.detail_next("death.stage",part)
 	world._clear_combat_actions()
+	part = FRAME_HITCH.detail_next("death.clear_actions",part)
 	world.player.set_auto_enabled(false)
 	world.player.set_physics_process(false)
 	world.player.clear_click_path()
 	world.loot_pickup.cancel()
+	part = FRAME_HITCH.detail_next("death.auto_off",part)
 	var fields: Dictionary = _staged_fields(pending.fields)
 	fields[KEY] = pending.state
-	if world._save_game(true,fields) == OK:
+	var saved: Error = world._save_game(true,fields)
+	part = FRAME_HITCH.detail_next("death.save",part)
+	if saved == OK:
 		state = pending.state
 		_publish(pending.fields)
 		pending.clear()
 		world.hud.append_log("복구 화면에서 잃은 경험치와 아이템을 확인하세요")
 		_refresh_alarm()
+	part = FRAME_HITCH.detail_next("death.publish",part)
 	show_death()
+	FRAME_HITCH.detail("death.show",part)
 
 func resume() -> void:
 	if blocked():
@@ -604,7 +614,9 @@ func resurrect() -> Dictionary:
 	# (Locations "[리스타트 좌표]" + TerritoriesVillage), as a return scroll
 	# chooses it; the travel saves the new Land with the death still pending,
 	# so a failure after it leaves a dead player in the village to revive.
+	var part: int = FRAME_HITCH.now()
 	var restarted: Dictionary = _restart_village()
+	part = FRAME_HITCH.detail_next("death.revive_travel",part)
 	if not restarted.is_empty() and not restarted.get("ok",false):
 		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
 	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
@@ -622,7 +634,9 @@ func resurrect() -> Dictionary:
 	var fields: Dictionary = {"hp":maxi(1,int(world._effective_max_hp()*hp_ratio)),"mp":int(world._effective_max_mp()*float(policy.get("restart_mp_fraction",0.2))),KEY:next}
 	var before: Vector2 = world.player.global_position
 	world.player.global_position = destination
+	part = FRAME_HITCH.now()
 	var result: Error = world._save_game(true,fields)
+	part = FRAME_HITCH.detail_next("death.revive_save",part)
 	if result != OK:
 		world.player.global_position = before; busy = false
 		return fail("부활 저장 실패 · 위치·내역을 보존했습니다")
@@ -636,7 +650,9 @@ func resurrect() -> Dictionary:
 	_popup_serial += 1
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
+	part = FRAME_HITCH.detail_next("death.revive_publish",part)
 	world._update_hud("death.resurrect")
+	FRAME_HITCH.detail("death.revive_hud",part)
 	return {"ok":true,"message":"%s에서 부활했습니다" % (str(restarted.get("reason","")).trim_suffix("로 귀환했습니다.") if restarted.get("ok",false) else "현재 지역 시작 지점")}
 
 func _publish(fields: Dictionary) -> void:
@@ -671,22 +687,44 @@ func show_death() -> void:
 	_popup_serial += 1
 	# A saved death shows the original 사망 패널티 popup when the UI pack has
 	# it, after the original delay; an unsaved one keeps the retry overlay.
-	if pending.is_empty() and _original_popup_available():
-		var delay: float = popup_delay_override if popup_delay_override >= 0.0 else maxf(0.0,DeathPopup.show_delay())
-		var serial: int = _popup_serial
+	var part: int = FRAME_HITCH.now()
+	var delay: float = popup_delay_override if popup_delay_override >= 0.0 else maxf(0.0,DeathPopup.show_delay())
+	part = FRAME_HITCH.detail_next("death.popup_delay",part)
+	var serial: int = _popup_serial
+	if pending.is_empty() and delay > 0.0 and _popup_controller() != null and DeathPopup.read_ahead():
+		_wait_for_popup(serial,delay)
+		return
+	var original: bool = pending.is_empty() and _original_popup_available()
+	FRAME_HITCH.detail("death.popup_pack",part)
+	if original:
 		if delay <= 0.0: _open_original_popup(serial)
-		else:
-			# From the next frame on: this one holds the death's save.
-			if not world.get_tree().process_frame.is_connected(DeathPopup.prepare): world.get_tree().process_frame.connect(DeathPopup.prepare,CONNECT_ONE_SHOT)
-			world.get_tree().create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
+		else: _wait_for_popup(serial,delay)
 		return
 	_show_overlay()
 
 const DeathPopup = preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
 
-func _original_popup_available() -> bool:
+## The popup after its original delay. The frames in between prepare it, from
+## the next one on: this one holds the death's save. In the session's first death
+## a worker still reads its scope; unusable, the overlay comes as soon as that is
+## known.
+func _wait_for_popup(serial: int, delay: float) -> void:
+	var tree: SceneTree = world.get_tree()
+	tree.create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
+	await tree.process_frame
+	while DeathPopup.reading(): await tree.process_frame
+	if not is_instance_valid(world) or serial != _popup_serial: return
+	if _original_popup_available(): DeathPopup.prepare(self)
+	else:
+		_popup_serial += 1
+		_show_overlay()
+
+func _popup_controller() -> Variant:
 	var controller: Variant = world.hud.get("original_main_ui_controller")
-	if not is_instance_valid(controller) or not controller.has_method("try_open_death_popup") or controller.get("_pack") == null: return false
+	return controller if is_instance_valid(controller) and controller.has_method("try_open_death_popup") and controller.get("_pack") != null else null
+
+func _original_popup_available() -> bool:
+	if _popup_controller() == null: return false
 	var pack: RefCounted = DeathPopup.pack()
 	if pack == null: return false
 	for member: String in DeathPopup.REQUIRED:
@@ -696,8 +734,13 @@ func _original_popup_available() -> bool:
 ## Still the same unrevived death: the original popup, else the overlay.
 func _open_original_popup(serial: int) -> void:
 	if serial != _popup_serial or str(state.dead_id).is_empty() or not pending.is_empty(): return
+	if DeathPopup.reading(): # A very slow device: not in this frame either.
+		world.get_tree().process_frame.connect(_open_original_popup.bind(serial),CONNECT_ONE_SHOT)
+		return
 	var controller: Variant = world.hud.get("original_main_ui_controller")
+	var started: int = FRAME_HITCH.now()
 	var opened: Dictionary = controller.try_open_death_popup(self) if is_instance_valid(controller) else {"ok":false,"code":"source_death_popup_controller_missing"}
+	FRAME_HITCH.detail("death.popup",started)
 	world.hud.original_main_ui_status["death_popup"] = opened
 	if opened.get("handled",false): return
 	if world.hud.has_method("_report_original_fallback"): world.hud.call("_report_original_fallback","사망 패널티",opened)

@@ -40,24 +40,29 @@ static func cancel() -> void:
 ## its first page only).
 ## Members already warmed for this pack are skipped. Returns false when
 ## nothing was started. `largest`: the largest frame prepared (a caller that
-## is about to show the whole scene takes its backgrounds too).
-static func warm(pack: RefCounted, members: Array[String], largest: int=MAX_FRAME_BYTES) -> bool:
-	if pack==null or MEMORY_PRESSURE.low or not PAGE_CACHE.enabled or not Engine.get_main_loop() is SceneTree:return false
+## is about to show the whole scene takes its backgrounds too). `due`: the
+## scene opens in any case within moments, so little free memory does not stop
+## it: the frame that opens it would take the same memory and decode every page
+## (the death popup, 341 ms of one frame on the phone 523.2622). Its pages are
+## cut on the worker too and never kept, and what an earlier run prepared is
+## looked at again.
+static func warm(pack: RefCounted, members: Array[String], largest: int=MAX_FRAME_BYTES, due: bool=false) -> bool:
+	if pack==null or (MEMORY_PRESSURE.low and not due) or not PAGE_CACHE.enabled or not Engine.get_main_loop() is SceneTree:return false
 	if not pack.has_method("texture") or str(pack.get("manifest_sha256")).length()!=64:return false
 	var pending: Array[String]=[]
 	for member: String in members:
-		if not _done.has(_done_key(pack,member)):pending.append(member)
+		if due or not _done.has(_done_key(pack,member)):pending.append(member)
 	if pending.is_empty():return false
 	if _running:cancel()
 	_generation+=1
-	_run(weakref(pack),_generation,pending,largest)
+	_run(weakref(pack),_generation,pending,largest,due)
 	return true
 
 static func _done_key(pack: RefCounted, member: String) -> String:
 	return str(pack.get_instance_id())+"|"+member
 
-static func _current(pack_ref: WeakRef, generation: int) -> RefCounted:
-	if generation!=_generation or MEMORY_PRESSURE.low or not PAGE_CACHE.enabled:return null
+static func _current(pack_ref: WeakRef, generation: int, due: bool=false) -> RefCounted:
+	if generation!=_generation or (MEMORY_PRESSURE.low and not due) or not PAGE_CACHE.enabled:return null
 	return pack_ref.get_ref()
 
 ## Texture references of `tree` (node pictures and texture keyframes).
@@ -86,7 +91,7 @@ static func _page_member(pack: RefCounted, reference: Dictionary) -> String:
 	if plist.is_empty():return SOURCE_PACK._member(str(reference.path))
 	return str(pack.manifest.get("atlases",{}).get(SOURCE_PACK._member(plist),{}).get("page",""))
 
-static func _run(pack_ref: WeakRef, generation: int, members: Array[String], largest: int=MAX_FRAME_BYTES) -> void:
+static func _run(pack_ref: WeakRef, generation: int, members: Array[String], largest: int=MAX_FRAME_BYTES, due: bool=false) -> void:
 	_running=true
 	var tree: SceneTree=Engine.get_main_loop()
 	var stats: Dictionary={"members":0,"pages":0,"textures":0,"bytes":0,"frames":0,"slice_max_usec":0,"stopped":""}
@@ -98,7 +103,7 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 	var seen: Dictionary={}
 	var started: int=Time.get_ticks_usec()
 	for member: String in members:
-		var pack: RefCounted=_current(pack_ref,generation)
+		var pack: RefCounted=_current(pack_ref,generation,due)
 		if pack==null:break
 		if seen.has(member):continue
 		seen[member]=true
@@ -123,7 +128,7 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 			started=Time.get_ticks_usec()
 	# 2. Pages on a worker, frames cut on the main thread within the budget.
 	for page: String in order:
-		var pack: RefCounted=_current(pack_ref,generation)
+		var pack: RefCounted=_current(pack_ref,generation,due)
 		if pack==null or int(stats.bytes)>=MAX_BYTES:break
 		var entry: Dictionary=pack.manifest.get("files",{}).get(page,{})
 		var digest: String=str(entry.get("sha256",""))
@@ -138,6 +143,7 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 		if not leased:
 			var path: String=pack.root.path_join("originals").path_join(page)
 			var work: Dictionary={"key":key,"path":path,"bytes":int(entry.get("bytes",0)),"sha":digest,"modified":FileAccess.get_modified_time(path)}
+			if due:work["cut"]=missing.map(pack.cut_spec)
 			pack=null
 			var task: int=WorkerThreadPool.add_task(_load_page.bind(work),false,"Original window page")
 			if task<0:break
@@ -149,16 +155,40 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 				await tree.process_frame
 			EXIT_TASKS.untrack(task)
 			WorkerThreadPool.wait_for_task_completion(task)
-			pack=_current(pack_ref,generation)
+			pack=_current(pack_ref,generation,due)
 			var image: Image=work.get("image")
 			if pack==null:break
+			if due:
+				if image==null or FileAccess.get_modified_time(work.path)!=work.modified:continue
+				stats.pages+=1
+				image=null
+				work.erase("image")
+				started=Time.get_ticks_usec()
+				for index: int in range(missing.size()):
+					var cut: Image=work.cuts[index]
+					work.cuts[index]=null
+					if cut==null:continue
+					pack=_current(pack_ref,generation,due)
+					if pack==null or int(stats.bytes)>=MAX_BYTES:break
+					var phase: int=FRAME_HITCH.now()
+					pack.adopt_cut(missing[index],cut,bool(work.pma))
+					FRAME_HITCH.detail("ui.window_prewarm_texture",phase)
+					stats.textures+=1
+					stats.bytes+=cut.get_data_size()
+					pack=null
+					stats.slice_max_usec=maxi(int(stats.slice_max_usec),Time.get_ticks_usec()-started)
+					if Time.get_ticks_usec()-started>FRAME_BUDGET_USEC:
+						stats.frames+=1
+						await tree.process_frame
+						started=Time.get_ticks_usec()
+				continue
 			if image==null or FileAccess.get_modified_time(work.path)!=work.modified or image.get_data_size()>PAGE_CACHE.budget_bytes:continue
 			image.set_meta(PIXELS.OPAQUE_CROPS,{})
 			PAGE_CACHE.store_page(key,owner,image)
 			stats.pages+=1
 		started=Time.get_ticks_usec()
 		for reference: Dictionary in missing:
-			pack=_current(pack_ref,generation)
+			pack=_current(pack_ref,generation,due)
 			if pack==null or int(stats.bytes)>=MAX_BYTES:break
 			var phase: int=FRAME_HITCH.now()
 			var texture: Texture2D=pack.texture(reference,true)
@@ -173,7 +203,7 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String], lar
 				await tree.process_frame
 				started=Time.get_ticks_usec()
 		PAGE_CACHE.release(owner,[key])
-	var pack: RefCounted=_current(pack_ref,generation)
+	var pack: RefCounted=_current(pack_ref,generation,due)
 	if pack!=null:
 		for member: String in members:_done[_done_key(pack,member)]=true
 		stats.stopped="done"
@@ -187,9 +217,20 @@ static func _cached(pack: RefCounted, reference: Dictionary) -> bool:
 ## Worker: the cooked page when it matches, else the verified original PNG
 ## (cooked on the way, as the menu warm-up does). Touches no shared state.
 static func _load_page(work: Dictionary) -> void:
+	_read_page(work)
+	var page: Image=work.get("image")
+	if page==null or not work.has("cut"):return
+	page.set_meta(PIXELS.OPAQUE_CROPS,{})
+	work["pma"]=bool(page.get_meta("cocos_png_pma",false))
+	work["cuts"]=SOURCE_PACK.cut_frames(page,work.cut)
+
+static func _read_page(work: Dictionary) -> void:
 	var cooked: Image=PAGE_COOK.read(work.sha,work.path,false)
 	if cooked!=null:
 		work["image"]=cooked
 		return
 	if int(work.bytes)>=33 and int(work.bytes)<=SOURCE_PACK.BUFFERED_PNG_MAX_BYTES:
-		SOURCE_PACK._decode_menu_page(work)
+		# A due scene waits for these pages: packing the whole page for later
+		# sessions took longer than decoding it, and its pictures are kept one
+		# by one (source_frame_cook.gd).
+		SOURCE_PACK._decode_menu_page(work,not work.has("cut"))
