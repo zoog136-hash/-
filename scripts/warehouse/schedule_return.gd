@@ -749,6 +749,9 @@ func advance(schedule: Dictionary) -> bool:
 		if schedule.get("buy",false) and feature(definitions,"buy"):
 			if not _buy(schedule,definitions,"buy").ok: return true
 			if _lacks_potion(definitions): return _cancel(schedule,definitions,CANCEL_LACK_POTION)
+			# What was bought may be too heavy to hunt with: nothing is paid for a
+			# ground the run would end on at once.
+			if host.schedule_overweight(): return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
 		if expired: return _enter_next(schedule,definitions)
 		var entered: Dictionary = host.schedule_reenter(schedule.record)
 		if not entered.get("ok",false): return _cancel(schedule,definitions,"",str(entered.get("reason","사냥터 재입장 실패")))

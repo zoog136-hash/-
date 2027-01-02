@@ -376,6 +376,8 @@ func _stamp(mode: String) -> String:
 
 ## Names a running plan leaves in the bag (the schedule's way back).
 var held_names: Array[String] = []
+## How many of a name the running schedule keeps in the bag (name -> count).
+var held_counts: Dictionary = {}
 
 ## `splits`: parts of receipted stacks an earlier deposit plan of the same
 ## transaction (maintenance) moves after the save.
@@ -414,7 +416,7 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		if working.get("source_only",false) and not source_rules.eligible(source_rules.resolve(item_record(name),physical.get(id,{}) if id != "" else {}),mode):
 			skipped.append(name+" · 원본 대상·축복 상태 불일치")
 			continue
-		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))
+		var count: int = 1 if id != "" else maxi(0,available-maxi(int(rule.get("keep",0)),int(held_counts.get(name,0))))
 		if id != "" and int(rule.get("keep",0)) > 0: count = 0
 		if count == 0: continue
 		if mode == "sell":

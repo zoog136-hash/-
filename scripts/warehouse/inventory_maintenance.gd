@@ -491,6 +491,20 @@ func schedule_stop() -> void:
 const GROUND_STOPS: Dictionary = {"INSUFFICIENT_ADENA":SCHEDULE.CANCEL_LACK_COST,"INSUFFICIENT_GEM":SCHEDULE.CANCEL_LACK_COST,"GEM_LOCKED":SCHEDULE.CANCEL_LOCK_CURRENCY}
 const GROUND_WAITS: Array[String] = ["DEAD","MOVEMENT_STATE","SAVE_GUARD"]
 
+## TWILIGHT engineering bound (not an original value).
+const GROUND_SECONDS: int = 60
+
+## The seconds a ground may still be hunted: its category's today and, of a
+## 특수 던전, its own.
+func _ground_seconds(schedule: Dictionary, definitions: Dictionary, entry: Dictionary, assessed: Dictionary) -> int:
+	var left: int = SCHEDULE.time_left(schedule,definitions,schedule_day(),int(entry.category.ID))
+	if left < 0: left = GROUND_SECONDS
+	if assessed.has("special_dungeon_id"):
+		for group: Variant in world.dungeon_play.timed_land(int(entry.destinations[0].land.ID)).get("groups",[]):
+			var pool: Dictionary = world.dungeon_play.pool(int(group),_now())
+			left = mini(left,int(pool.base)+int(pool.bonus))
+	return left
+
 func schedule_list() -> Array:
 	var presets: Dictionary = schedule_settings().get("presets",{})
 	return [] if presets.is_empty() else presets.lists[int(presets.active)-1]
@@ -512,6 +526,8 @@ func schedule_next_ground(asking: bool = false) -> Dictionary:
 		var assessed: Dictionary = world.auto_hunting_movement_assessment(id,link,int(entry.teleport.get("TeleportCost",0)) if asking else int(gem_consent.get(id,-1)))
 		var ground: Dictionary = {"id":id,"link":link,"category":int(entry.category.ID),"name":load("res://scripts/ui/original_ui/source_main_schedule_window.gd").entry_name(entry)}
 		var code: String = str(assessed.get("code",""))
+		# The run never pays for a ground that closes right after the arrival.
+		if assessed.get("ok",false) and not asking and _ground_seconds(schedule,definitions,entry,assessed) < GROUND_SECONDS: continue
 		if assessed.get("ok",false): return ground
 		if code in GROUND_WAITS: return ground.merged({"wait":true})
 		if GROUND_STOPS.has(code): return ground.merged({"report":GROUND_STOPS[code],"reason":str(assessed.get("reason",""))})
@@ -615,12 +631,22 @@ func schedule_overweight(hunting: bool = false) -> bool:
 func schedule_handles_weight() -> bool:
 	return schedule_enabled() and not schedule_machine.paused and not reconnect_wait
 
+## What the town step stores and sells. The way back to a tower floor stays, and
+## so does the registered 자동 구매 count: stored or sold, the same visit bought
+## all of it again, every time.
+func _stock_plan(schedule: Dictionary, record: Dictionary, do_store: bool, do_sell: bool) -> Dictionary:
+	owner.held_names = TOWER_RETURN.held(world,record)
+	if schedule.get("buy",false) and SCHEDULE.feature(schedule_definitions(),"buy"):
+		for entry: Dictionary in schedule.get("buy_list",[]): owner.held_counts[str(entry.key)] = int(entry.count)
+	var plan: Dictionary = preview(do_store,do_sell)
+	owner.held_names.clear()
+	owner.held_counts.clear()
+	return plan
+
 ## Whether the town step would store or sell anything now.
 func schedule_stock_pending(schedule: Dictionary) -> bool:
 	if not (schedule.get("deposit",false) or schedule.get("sell",false)): return false
-	owner.held_names = TOWER_RETURN.held(world,schedule_record_position())
-	var plan: Dictionary = preview(bool(schedule.deposit),bool(schedule.sell))
-	owner.held_names.clear()
+	var plan: Dictionary = _stock_plan(schedule,schedule_record_position(),bool(schedule.deposit),bool(schedule.sell))
 	return plan.get("ok",false) and not plan.cart.is_empty()
 
 ## Occupied bag slots as the existing inventory readout counts them: one per
@@ -672,9 +698,7 @@ func schedule_use_return_scroll(key: String) -> Dictionary:
 func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) -> Dictionary:
 	var local: Dictionary = settings()
 	local["schedule"] = next_schedule
-	owner.held_names = TOWER_RETURN.held(world,next_schedule.get("record",{}))
-	var plan: Dictionary = preview(do_store,do_sell) if do_store or do_sell else {"ok":true,"cart":[]}
-	owner.held_names.clear()
+	var plan: Dictionary = _stock_plan(next_schedule,next_schedule.get("record",{}),do_store,do_sell) if do_store or do_sell else {"ok":true,"cart":[]}
 	if not plan.get("ok",false): return plan
 	if plan.cart.is_empty():
 		var next: Dictionary = owner.state.duplicate(true)
