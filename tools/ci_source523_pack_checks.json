@@ -1205,6 +1205,10 @@
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
+  "ui_blend_root_destination_alpha_main_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
   "left_land_release_main_test": {
    "reason": "원본 지역과 원본 몬스터가 필요합니다: 지역을 옮기면 떠난 지역의 몬스터와 지도를 도착한 프레임이 아니라 다음 프레임들에 나누어 놓아 주고, 그동안 아무도 쓸 수 없으며 약 1초 뒤에는 남지 않습니다."
   },
