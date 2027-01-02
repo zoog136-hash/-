@@ -2015,7 +2015,7 @@ func open_gacha_craft523(book_id: int = 0, book_uid: String = "") -> bool:
 func _open_original_production() -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_production_window"): return false
 	var target: String = CraftUI.pending_focus
-	var native: Dictionary = original_main_ui_controller.try_open_production_window(get_parent(),target)
+	var native: Dictionary = original_main_ui_controller.try_open_production_window(get_parent(),target,true)
 	original_main_ui_status["production_window"] = native
 	_production_bag = _bag_seen()
 	if not native.get("handled",false):return false

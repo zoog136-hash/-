@@ -187,6 +187,8 @@ func _run() -> void:
 	var controller: Object=hud.get("original_main_ui_controller")
 	var window: Object=controller.production_window() if controller!=null and controller.has_method("production_window") else null
 	var mounted: bool=window!=null and window.is_open()
+	# The player's open brings its lists over the next frames.
+	while mounted and window.filling():await process_frame
 	if mounted:
 		var fresh: Dictionary=window.last_result.duplicate()
 		var preview: Callable=world.production_preview_quote()

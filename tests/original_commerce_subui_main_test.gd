@@ -247,6 +247,8 @@ func _production() -> void:
 	await frames()
 	if not ck(c.production_window_is_open(),"HUD 제작 opens the original Production_All"):return
 	var production: RefCounted=c.production_window()
+	# The player's open brings its lists over the next frames.
+	while production.filling():await process_frame
 	var with_collection: String=""
 	var book: Object=w.get("item_book523")
 	for id: String in production._item_ids:

@@ -114,6 +114,8 @@ func _one_craft(id: String) -> void:
 	await frames()
 	if not ck(controller.production_window_is_open(),"craft UI"):return
 	production=controller.production_window()
+	# The player's open brings its lists over the next frames.
+	while production.filling():await process_frame
 	if not ck(production.selected()==id and production.last_result.get("quote_ok",false),"original recipe and payable stock: "+str(production.last_result.get("quote_reason",""))):return
 	var checkpoint:=hash_file()
 	if not await _craft_confirm(false,true):return

@@ -126,6 +126,7 @@ func shown(world: Node) -> Dictionary:
 	var native: bool = is_instance_valid(controller)
 	hud.open_crafting()
 	for i: int in 30: await process_frame
+	while native and controller.production_window() != null and controller.production_window().filling(): await process_frame
 	if native: check(controller.production_window_is_open(), "the original craft window is open")
 	out["craft window"] = texts(hud).filter(func(text: String) -> bool: return not text in base)
 	if native: out["craft recipes"] = controller.production_window()._recipes(world)

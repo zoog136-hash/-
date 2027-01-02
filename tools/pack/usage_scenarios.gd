@@ -144,6 +144,8 @@ func phase_windows() -> void:
 		hud.call(hud_entries[key])
 		await frames(20)
 		var view: Variant = ui.get("_" + key)
+		# 제작 brings its lists over the next frames.
+		while view is Object and view.has_method("filling") and view.filling(): await frames(1)
 		results[key] = "opened" if view is Object and view.has_method("is_open") and view.is_open() else "not_open"
 		hud._close_workspace()
 		await frames(3)
