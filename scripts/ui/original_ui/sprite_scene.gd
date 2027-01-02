@@ -64,6 +64,9 @@ var _audio_frame_offsets: Dictionary={}
 var _resolved_assets: Dictionary={}
 var _requested_source_nodes: Array[int]=[]
 var _stage_records: Variant=null
+## This member's whole record, freshly read and given away by the caller
+## (source_asset_scene checks it first); configure() takes it once.
+var _handed_record: Dictionary={}
 var _deferred_projects: Dictionary={}
 ## Node-scoped projections of pack scenes by "pack id|member|offsets" ->
 ## [WeakRef(pack), pristine projected tree]. Every bag slot, quickslot and
@@ -182,6 +185,9 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			var input: Dictionary=pack.scope_input(member)
 			tree=input.tree
 			owned_record=bool(input.owned)
+		elif not _handed_record.is_empty():
+			tree=_handed_record
+			_handed_record={}
 		else:tree=pack.scene(member)
 		if tree.is_empty(): return {"ok":false,"error":"source_scene_missing"}
 		if bool(tree.get("_partial_source_scene",false)):
@@ -768,7 +774,8 @@ func _build(source: Dictionary) -> Node2D:
 		var label=preload("res://scripts/ui/original_ui/source_text.gd").new()
 		label.name="OriginalText"
 		node.set_meta("source_text",label)
-		var text_options: Dictionary=options.duplicate(true)
+		# Only top-level fields change here; the label keeps its own deep copy.
+		var text_options: Dictionary=options.duplicate()
 		text_options.text=text_value
 		text_options["_cocos_wrap"]=text_binding.get("cocos_wrap",false)
 		var text_custom: Variant=_optional_dictionary(str(widget.get("customProperty","")))
@@ -1609,6 +1616,24 @@ func set_bound_source_asset_result(source_offset: int, owner_result: Dictionary)
 	MATERIAL.bind_display(sprite,node.get_meta("source_display_color",Color.WHITE))
 	return {"ok":true,"texture_assigned":true,"texture":texture,"evidence":consumed.evidence,"original_node_transform_retained":true,"image_info_registration_complete":false}
 
+## "pack id|SHA|member|node" -> [WeakRef(pack), contract]. Every moving icon put
+## in a slot decoded the slot's whole record for it. A pinned pack's only; the
+## caller gets its own copy.
+static var _slot_contracts: Dictionary={}
+const SLOT_CONTRACT_LIMIT: int=32
+
+static func _kept_slot_contract(pack: RefCounted, member: String, source_offset: int) -> Dictionary:
+	var sha: Variant=pack.get("manifest_sha256") if pack!=null else null
+	if not sha is String or (sha as String).length()!=64:return external_scene_slot_contract(pack,member,source_offset)
+	var key: String="%d|%s|%s|%d" % [pack.get_instance_id(),sha,member,source_offset]
+	var kept: Variant=_slot_contracts.get(key)
+	if kept is Array and (kept[0] as WeakRef).get_ref()==pack:return (kept[1] as Dictionary).duplicate(true)
+	var contract: Dictionary=external_scene_slot_contract(pack,member,source_offset)
+	if contract.get("ok",false):
+		if _slot_contracts.size()>=SLOT_CONTRACT_LIMIT:_slot_contracts.clear()
+		_slot_contracts[key]=[weakref(pack),contract.duplicate(true)]
+	return contract
+
 static func external_scene_slot_contract(pack: RefCounted, member: String, source_offset: int) -> Dictionary:
 	if pack==null or source_offset not in pack.manifest.get("externally_bound_texture_nodes",{}).get(member,[]):return {"ok":false,"error":"source_asset_slot_declaration_required"}
 	var tree: Dictionary=pack.layout_source(member)
@@ -1633,7 +1658,7 @@ func set_bound_source_scene_result(source_offset: int, descriptor: Dictionary) -
 	var registration: Variant=descriptor.get("registration")
 	if not registration is Dictionary:return {"ok":false,"error":"source_scene_original_target_registration_required"}
 	var target: Variant=registration.get("target")
-	var contract: Dictionary=external_scene_slot_contract(source_pack,source_member,source_offset)
+	var contract: Dictionary=_kept_slot_contract(source_pack,source_member,source_offset)
 	if not contract.get("ok",false):return contract
 	if not target is Dictionary or target.get("member")!=source_member or target.get("source_sha256")!=contract.source_sha256 or target.get("manifest_sha256")!=source_pack.manifest_sha256 or target.get("node_offset")!=source_offset:return {"ok":false,"error":"source_scene_original_target_registration_required","slot_contract":contract}
 	var prepared: Dictionary=preload("res://scripts/ui/original_ui/source_asset_scene.gd").prepare(descriptor)

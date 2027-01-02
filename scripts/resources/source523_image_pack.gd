@@ -24,6 +24,7 @@ var _icons: Dictionary = {}
 var _consumers: Dictionary = {}
 var _source_tables: Dictionary = {}
 # NEW PROPOSED CODE: bounded per-pack texture residency; not Android recovery.
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const TEXTURE_CACHE = preload("res://scripts/resources/source523_texture_cache.gd")
 var _texture_cache = TEXTURE_CACHE.new()
 var _dummy_assets: Dictionary = {}
@@ -609,7 +610,9 @@ func _read_texture(path: String, provenance: Dictionary, pending: Variant) -> Di
 	if not _has_member(path): return _failure("missing_current_member","Verified current member is absent.",provenance)
 	var member: Dictionary = _member(path)
 	provenance["member"] = member.duplicate(true)
+	var phase: int = FRAME_HITCH.now()
 	var checked: Dictionary = _bytes({"path":member.file,"bytes":member.plain_bytes,"sha256":member.sha256})
+	phase = FRAME_HITCH.detail_next("image.read",phase)
 	if not checked.ok:
 		checked.provenance = provenance
 		return checked
@@ -632,8 +635,10 @@ func _read_texture(path: String, provenance: Dictionary, pending: Variant) -> Di
 			"JPEG": error = image.load_jpg_from_buffer(data)
 			"BMP": error = image.load_bmp_from_buffer(data)
 		if error != OK or image.is_empty() or image.get_width() != int(member.width) or image.get_height() != int(member.height): return _failure("original_image_decode_failed","Original image format/dimensions failed.",provenance)
+		phase = FRAME_HITCH.detail_next("image.decode",phase)
 		texture = _upload(image)
 		_texture_cache.remember(path, texture, image.get_data_size())
+		FRAME_HITCH.detail("image.upload",phase)
 	return {"ok":true,"status":"verified_original_texture","status_type":"verified_original_texture",
 		"texture":texture,"provenance":provenance,"original_bytes_unchanged":true,
 		"actual_game_consumption_observed":false}

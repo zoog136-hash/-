@@ -17,6 +17,7 @@ extends RefCounted
 ## (docs/original_ui523_approx.md). A pack that lacks either scene or one of
 ## their textures leaves the card exactly as before (no fallback art).
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
+const Facts=preload("res://scripts/ui/original_ui/source_layout_facts.gd")
 const AMOUNT="UI/Change/Change_Card_A_Amount.csb"
 ## Change_Card_A_Amount: Panel and its Sp_Awaken.
 const AMOUNT_PANEL=188
@@ -46,19 +47,24 @@ static func panel_fx_scope(pack: RefCounted, member: String) -> Array[int]:
 	var scope: Array[int]=[]
 	if pack==null or not PANEL_FX.has(member):return scope
 	if not pack.manifest.get("scenes",{}).has(member):return scope
-	var node: Dictionary=Scene._node_at_offset(pack.scene(member).get("nodeTree",{}),int(PANEL_FX[member]))
+	# Every awakened card in the list decoded its whole prefab for this.
+	var reads: Dictionary={}
+	var panel: int=int(PANEL_FX[member])
+	var node: Dictionary=Facts.node(pack,member,panel,reads)
 	if node.get("classname")!="Panel" or _name(node)!="Panel_Fx":return scope
-	var found: Array[int]=[]
-	if not _textures_ready(pack,node,found):return scope
+	var found: Array[int]=Facts.subtree(pack,member,[panel],reads)
+	for offset: int in found:
+		node=Facts.node(pack,member,offset,reads)
+		if node.get("classname")=="Sprite" and pack.texture(node.get("options",{}).get("fileNameData",{}))==null:return scope
 	return found
 
 ## The Change_Card_A_Amount scene with only Sp_Awaken shown, placed on a
 ## Change_Card_A cell; null when the pack lacks the scene or its texture.
 static func mark(pack: RefCounted) -> Node2D:
 	if pack==null or not pack.manifest.get("scenes",{}).has(AMOUNT):return null
-	var tree: Dictionary=pack.scene(AMOUNT).get("nodeTree",{})
-	var panel: Dictionary=Scene._node_at_offset(tree,AMOUNT_PANEL)
-	var icon: Dictionary=Scene._node_at_offset(tree,AWAKEN_MARK)
+	var reads: Dictionary={}
+	var panel: Dictionary=Facts.node(pack,AMOUNT,AMOUNT_PANEL,reads)
+	var icon: Dictionary=Facts.node(pack,AMOUNT,AWAKEN_MARK,reads)
 	if _name(panel)!="Panel" or _name(icon)!="Sp_Awaken" or icon.get("classname")!="Sprite":return null
 	if pack.texture(icon.get("options",{}).get("fileNameData",{}))==null:return null
 	var scene:=Scene.new()
@@ -109,10 +115,3 @@ static func add_amount(pack: RefCounted, card: Node2D, count: int, reads: Dictio
 static func _name(node: Dictionary) -> String:
 	var options: Dictionary=node.get("options",{})
 	return str(options.get("widgetOptions",options.get("nodeOptions",options)).get("name",""))
-
-static func _textures_ready(pack: RefCounted, node: Dictionary, found: Array[int]) -> bool:
-	found.append(int(node.get("_offset",-1)))
-	if node.get("classname")=="Sprite" and pack.texture(node.get("options",{}).get("fileNameData",{}))==null:return false
-	for child: Dictionary in node.get("children",[]):
-		if not _textures_ready(pack,child,found):return false
-	return true

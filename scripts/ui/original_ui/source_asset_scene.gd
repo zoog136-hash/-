@@ -55,6 +55,9 @@ static func prepare(descriptor: Dictionary) -> Dictionary:
 	if renderer_script==null:return _fail("source_asset_scene_existing_renderer_unavailable")
 	var player: Node2D=renderer_script.new() as Node2D
 	if player==null:return _fail("source_asset_scene_existing_renderer_creation_failed")
+	# The record checked above is read for this player alone: hand it over
+	# instead of decoding the same member again.
+	player._handed_record=tree
 	var configured: Dictionary=player.configure(pack,member,false,bindings.duplicate(true))
 	if not configured.get("ok",false):
 		player.free()

@@ -220,6 +220,7 @@ CHECKS = [
     ('frame_hitch_probe_alive_test', []),
     ('ain_hud_report_field_test', []),
     ('icon_slot_contract_reuse_test', []),
+    ('source_layout_facts_test', []),
     ('card_gacha_face_rebind_test', []),
     ('inventory_build_memory_probe_test', []),
     ('world_render_scale_test', []),
@@ -1112,6 +1113,7 @@ CHECKS = [
     ('source_inventory_virtual_rows_test', []),
     ('source_inventory_reopen_test', []),
     ('inventory_reopen_relayout_main_test', []),
+    ('card_bag_open_work_main_test', []),
     ('source_inventory_class_fit_test', []),
     ('source_text_costs_test', []),
     ('source_material_display_updates_test', []),
@@ -1733,6 +1735,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Enters Main and opens the card windows and the bag: its own profile.
+    'card_bag_open_work_main_test',
     # Take quests, save and load again: their own profile.
     'quest_excluded_reward_main_test',
     'quest_source523_main_test',
@@ -3233,6 +3237,7 @@ def main():
                       'frame_hitch_draws_test':'FRAME_HITCH_DRAWS_RESULT',
                       'frame_hitch_probe_alive_test':'FRAME_HITCH_PROBE_ALIVE_RESULT', 'inventory_build_memory_probe_test':'INVENTORY_BUILD_MEMORY_RESULT',
                       'icon_slot_contract_reuse_test':'ICON_SLOT_CONTRACT_REUSE_RESULT',
+                      'source_layout_facts_test':'SOURCE_LAYOUT_FACTS_RESULT',
                       'ain_hud_report_field_test':'AIN_HUD_FIELD_RESULT',
                       'card_gacha_face_rebind_test':'CARD_GACHA_FACE_REBIND_RESULT',
                       'world_render_scale_test':'WORLD_RENDER_SCALE_RESULT',
@@ -4138,6 +4143,7 @@ def main():
                       'source_inventory_virtual_rows_test':'SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT',
                       'source_inventory_reopen_test':'SOURCE_INVENTORY_REOPEN_RESULT',
                       'inventory_reopen_relayout_main_test':'INVENTORY_RELAYOUT_RESULT',
+                      'card_bag_open_work_main_test':'CARD_BAG_OPEN_WORK_RESULT',
                       'source_inventory_class_fit_test':'SOURCE_INVENTORY_CLASS_FIT_RESULT',
                       'source_text_costs_test':'SOURCE_TEXT_COSTS_RESULT',
                       'source_material_display_updates_test':'SOURCE_MATERIAL_DISPLAY_UPDATES_RESULT',

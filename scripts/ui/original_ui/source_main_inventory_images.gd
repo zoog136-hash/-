@@ -1,12 +1,14 @@
 extends RefCounted
 ## UI-only bridge to the existing PR270 record/image presentation APIs.
 ## No ItemClass/Icon/Asset joins, exclusions, artwork or ownership rules here.
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const OWNER_API="res://scripts/ui/source523_image_assets.gd"
 
 static func resolve_owned(hud: Node, entry: Dictionary, native_context: Dictionary={}) -> Dictionary:
 	if not is_instance_valid(hud):return _fail("source_inventory_image_hud_unavailable")
 	var bag: Variant=hud.get("lineage_inventory_ui")
 	if not is_instance_valid(bag) or not bag.has_method("_item_visual_record") or not bag.has_method("_find_item_record"):return _fail("source_inventory_existing_visual_record_api_required")
+	var phase: int=FRAME_HITCH.now()
 	var reference: Variant=entry.get("reference")
 	if not reference is String or reference.is_empty():return _fail("source_inventory_exact_owned_image_reference_required")
 	var fallback: Variant=entry.get("record")
@@ -19,7 +21,9 @@ static func resolve_owned(hud: Node, entry: Dictionary, native_context: Dictiona
 	if not preload("res://scripts/resources/retired_assets.gd").usable(OWNER_API):return _fail("source_inventory_existing_image_owner_unavailable")
 	var api: Script=load(OWNER_API)
 	if api==null:return _fail("source_inventory_existing_image_owner_unavailable")
+	phase=FRAME_HITCH.detail_next("bag.icon_record",phase)
 	var info: Dictionary=api.describe_item(record,str(entry.get("name","")))
+	FRAME_HITCH.detail("bag.icon_picture",phase)
 	if info.get("reason")=="unsupported_csb":return preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd").request(hud,info,native_context)
 	# This is only normalization of the owner's successful descriptor for the
 	# shared original Sprite upload path. No old image path or sample fallback.

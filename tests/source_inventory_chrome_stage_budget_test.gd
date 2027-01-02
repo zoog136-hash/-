@@ -118,6 +118,24 @@ func run() -> void:
 	check(chrome.build({},false).get("code")=="source_main_inventory_original_layout_missing","invalid layout fails closed")
 	pack.manifest.files[CHROME.MEMBER].sha256="not-pinned"
 	check(chrome.build({},false).get("code")=="source_main_inventory_identity_mismatch","missing matching pin fails closed")
+	# Of a pinned pack the answers are kept, but none from a failed read.
+	pack.manifest.files[CHROME.MEMBER].sha256=SLOTS.PARENT_SHA
+	pack.manifest_sha256="a".repeat(64)
+	var whole: PackedByteArray=var_to_bytes(original_tree(0))
+	pack.scene_bytes=whole
+	check(chrome.build({},false).ok,"a pinned pack's chrome")
+	pack.scene_bytes=PackedByteArray()
+	check(chrome.build({},false).ok,"is built again without the record")
+	check(chrome.build({},true).get("code")=="source_main_inventory_original_layout_missing","a control question whose read fails is refused")
+	pack.scene_bytes=whole
+	var recovered: Dictionary=chrome.build({},true)
+	check(recovered.ok and recovered.get("bindings",{}).has(CHROME.SEARCH_BUTTON),"and asked again at the next build")
+	# The same controls below other roots.
+	chrome.set("_layout_chosen",{"another":[]})
+	pack.scene_bytes=PackedByteArray()
+	check(chrome.build({},true).get("code")=="source_main_inventory_original_layout_missing","so is a layout question")
+	pack.scene_bytes=whole
+	check(chrome.build({},true).source_node_offsets==recovered.source_node_offsets,"with the same answer after it")
 	f.hud.free()
 	var evidence: Dictionary={}
 	if "--benchmark" in args:evidence=measure()
