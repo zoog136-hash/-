@@ -41,6 +41,10 @@ var owner_ref:WeakRef
 var runtime:
 	get:return owner_ref.get_ref() if owner_ref!=null else null
 var document:Dictionary={}
+## The model's tickets (4,661 rows, asked one at a time), held compressed beside
+## `document`; null when `document` holds them itself. Read them with ticket().
+const PACKED_ROWS=preload("res://scripts/resources/packed_rows.gd")
+var _tickets:RefCounted
 var loaded_sha:String=""
 var model_input_identity:Dictionary={}
 var last_input_attempt:Dictionary={}
@@ -148,8 +152,31 @@ func _accept_input(data:Dictionary,actual_sha:String,input_identity:Dictionary) 
 			if not row is Dictionary or not runtime.integer(row.get("card_id")) or not runtime.integer(row.get("weight")) or not runtime.integer(row.get("grade_id")) or int(row.card_id)<1 or seen.has(int(row.card_id)):return _reject("티켓 풀 정수·중복 오류")
 			seen[int(row.card_id)]=true;total+=int(row.weight)
 		if total!=1000000:return _reject("티켓 원본 확률 총합 오류 · 재정규화 없음")
-	document=data;loaded_sha=actual_sha;model_input_identity=input_identity.duplicate(true);last_input_attempt={};problem=""
+	document=data.duplicate()
+	_tickets=PACKED_ROWS.of(data.tickets)
+	if _tickets!=null:document.erase("tickets")
+	loaded_sha=actual_sha;model_input_identity=input_identity.duplicate(true);last_input_attempt={};problem=""
 	return true
+
+## The model's row of a ticket item, {} when it has none.
+func ticket(id:int) -> Dictionary:
+	if document.has("tickets"):return document.tickets.get(str(id),{})
+	var row:Variant=_tickets.row(id) if _tickets!=null else null
+	return row if row is Dictionary else {}
+
+func has_ticket(id:int) -> bool:
+	return document.tickets.has(str(id)) if document.has("tickets") else _tickets!=null and _tickets.has_id(id)
+
+func ticket_count() -> int:
+	return document.tickets.size() if document.has("tickets") else (0 if _tickets==null else int(_tickets.size()))
+
+## Ascending item ids of the model's tickets.
+func ticket_ids() -> PackedInt32Array:
+	if not document.has("tickets"):return PackedInt32Array() if _tickets==null else _tickets._ids.duplicate()
+	var ids:=PackedInt32Array()
+	for key:String in document.tickets:ids.append(int(key))
+	ids.sort()
+	return ids
 
 func _reject(message:String) -> bool:
 	problem=message
@@ -168,8 +195,8 @@ static func claims(record:Dictionary) -> bool:
 func _prime_install() -> void:
 	var names: Dictionary = {}
 	for id: int in IDS:
-		if not RETIRED_ITEMS.item(id) and document.tickets.has(str(id)):
-			names[str(document.tickets[str(id)].name)] = true
+		if not RETIRED_ITEMS.item(id) and has_ticket(id):
+			names[str(ticket(id).name)] = true
 	preload("res://scripts/shop/source523_catalog_batch.gd").prime(runtime.world, names)
 
 func install() -> Dictionary:
@@ -177,8 +204,8 @@ func install() -> Dictionary:
 	if loaded_sha.is_empty() or not problem.is_empty():return bindings
 	_prime_install()
 	for id:int in IDS:
-		if RETIRED_ITEMS.item(id) or not document.tickets.has(str(id)):continue
-		var spec:Dictionary=document.tickets[str(id)];var item:Dictionary=runtime.catalog.record("ItemClass",id)
+		if RETIRED_ITEMS.item(id) or not has_ticket(id):continue
+		var spec:Dictionary=ticket(id);var item:Dictionary=runtime.catalog.record("ItemClass",id)
 		var name:String=str(spec.name)
 		var record:Dictionary=runtime.world._find_catalog_item_record(name)
 		if not record.is_empty() and (record.get("source")!="twilight-shop523-ticket" or int(record.get("source_item_class_id",0))!=id):continue
@@ -216,7 +243,7 @@ func quote(name:String,selection:Dictionary={},internal:bool=false,physical_id:S
 func supports_bag_record(name: String, record: Dictionary, physical_id: String) -> bool:
 	if loaded_sha.is_empty() or not problem.is_empty() or not claims(record):return false
 	var id: int=int(record.get("source_item_class_id",0))
-	var spec: Dictionary=document.tickets.get(str(id),{})
+	var spec: Dictionary=ticket(id)
 	if spec.is_empty() and model_input_identity.get("kind")=="twilight.source523.original-ticket-input.v1" and PermanentMileage.VARIANTS.has(id) and not physical_id.is_empty():
 		spec=PermanentMileage.spec(id,runtime.catalog.record("ItemClass",id))
 	return not spec.is_empty() and _identity(name,spec,record)
@@ -229,7 +256,7 @@ func _quote(name:String,selection:Dictionary,internal:bool,materialize_pool:bool
 	if not selection.is_empty():return runtime.fail("원본 뽑기권은 무작위 추첨입니다 · 선택 결과 지정 불가")
 	var record:Dictionary=runtime.world._find_catalog_item_record(name)
 	var id:int=int(record.get("source_item_class_id",0))
-	var spec:Dictionary=document.tickets.get(str(id),{})
+	var spec:Dictionary=ticket(id)
 	if spec.is_empty() and model_input_identity.get("kind")=="twilight.source523.original-ticket-input.v1" and PermanentMileage.VARIANTS.has(id):
 		spec=PermanentMileage.spec(id,runtime.catalog.record("ItemClass",id))
 		# New mileage use is a physical-only owner; an old name balance is not

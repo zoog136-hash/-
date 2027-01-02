@@ -281,6 +281,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	var npc_started: int = BOOT_LOG.begin("shop_npc_bind") if during_boot else 0
 	npc_definitions.configure(catalog)
 	_bindings.merge(_clan_merchant_goods())
+	CashPackages.seal()
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
 	if not catalog.record("ItemClass", DragonJade.ITEM).is_empty(): _bindings.merge(DragonJade.bindings(), true)
 	# A box the removal emptied (user decision 2026-12-08) is not sold through

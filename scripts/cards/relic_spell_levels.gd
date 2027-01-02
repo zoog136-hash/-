@@ -116,14 +116,22 @@ static func _build(path: String) -> Dictionary:
 		rows[card_id] = {"mapping":mapping, "card":cards[card_id], "effects":groups[int(mapping.TranscendenceGroupID)]}
 	return {"ok":true, "rows":rows, "groups":groups, "server_rows":server_rows, "source_sha256":SOURCE_SHA256, "spell_profiles":spell_profiles}
 
+## The accepted rules, without the whole ServerLimit table: only the sets the
+## mapped cards name are ever asked (the other rows were 12 MB held for nothing).
+static func _keep(candidate: Dictionary) -> void:
+	var named: Dictionary = {}
+	for row: Dictionary in candidate.rows.values(): named[int(row.card.ServerLimitSetID)] = true
+	_conditions.configure(candidate.server_rows.filter(func(row: Dictionary) -> bool: return named.has(int(row.get("ServerLimitSetID", -1)))))
+	_rules = candidate.duplicate()
+	_rules.erase("server_rows")
+
 static func load_source(path: String) -> Dictionary:
 	var candidate: Dictionary = _checked(path)
 	_default_checked = true
 	if not candidate.ok:
 		last_error = str(candidate.error)
 		return candidate
-	_rules = candidate
-	_conditions.configure(candidate.server_rows)
+	_keep(candidate)
 	last_error = ""
 	revision += 1
 	return {"ok":true, "cards":_rules.rows.size(), "groups":_rules.groups.size(), "source_sha256":SOURCE_SHA256}
@@ -150,8 +158,7 @@ static func install_source(path: String) -> Dictionary:
 			if FileAccess.file_exists(temporary): DirAccess.remove_absolute(temporary)
 			return {"ok":false, "error":"install_write_failed"}
 	# Use the validated candidate only after durable installation succeeds.
-	_rules = candidate
-	_conditions.configure(candidate.server_rows)
+	_keep(candidate)
 	_default_checked = true
 	last_error = ""
 	revision += 1

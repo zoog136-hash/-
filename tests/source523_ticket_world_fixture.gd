@@ -13,7 +13,7 @@ func install_proof_definitions() -> void:
 	for key:String in expedition_local.state.issued:
 		var parts:PackedStringArray=key.split(":")
 		if parts.size()!=3 or not parts[0].is_valid_int():continue
-		var spec:Dictionary=source_shop.inventory_tickets.document.get("tickets",{}).get(parts[0],{})
+		var spec:Dictionary=source_shop.inventory_tickets.ticket(int(parts[0]))
 		if spec.is_empty():continue
 		var name:String=str(expedition_local.state.issued[key])
 		if not _find_catalog_item_record(name).is_empty():continue

@@ -26,7 +26,7 @@ func run() -> void:
 	var gold:int=int(world.gold);var rng_before:int=world.card_draw_fusion.rng.state
 	var pity_before:Dictionary=world.card_draw_fusion.pity.duplicate(true)
 	for id:int in TicketRules.IDS:
-		var spec:Dictionary=consumer.document.tickets[str(id)]
+		var spec:Dictionary=consumer.ticket(id)
 		var key:String=str(id)+":1:0";var original:Dictionary=consumer.runtime.catalog.record("ItemClass",id);var name:String=str(original.Name)+" (탐험 "+key+")"
 		keys[id]=name
 		# QA-owned stock only, not a production ticket/card grant or expedition run.
