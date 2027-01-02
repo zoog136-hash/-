@@ -2258,6 +2258,12 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 		# clips mounted. Do not consume the committed result or block input.
 		end_presentation(_token)
 		return false
+	_end_by_itself()
+	return true
+
+## The in-window banner takes no touch to end: it is held once its clips ran,
+## or at once under reduced motion.
+func _end_by_itself() -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var settings: Variant = hud.get_parent().get("presentation_settings") if hud != null and hud.get_parent() != null else null
 	if settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0)) <= 0.0):
@@ -2267,7 +2273,6 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 		_hold_presentation(_token)
 	elif hud!=null and hud.is_inside_tree():
 		hud.get_tree().create_timer(PRESENT_SECONDS,true).timeout.connect(_hold_presentation.bind(_token))
-	return true
 
 ## Both original message clips fade their text to zero at the end. Keep
 ## the outcome on its fully opaque authored key until the player dismisses
@@ -2358,7 +2363,9 @@ func _show_outcome(token: int) -> void:
 		end_presentation(token)
 		return
 	if _screen!=null and _present_screen(detail):return
-	if _presents and _play_presentation():return
+	if _presents and _play_presentation():
+		_end_by_itself()
+		return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var text: String=str(_presentation.get("text",""))
 	end_presentation(token)

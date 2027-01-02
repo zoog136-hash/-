@@ -116,6 +116,30 @@ func rounds(window: Object, count: int) -> void:
 	window.end_presentation()
 	await frames(4)
 
+## The result screen that cannot open.
+class RefusedScreen extends "res://scripts/ui/original_ui/source_main_enchant_result_window.gd":
+	func open(_parent: Node, _outcome: Dictionary, _settings: Dictionary={}) -> Dictionary:return {"ok":false,"code":"refused"}
+
+## The in-window banner that stands in for it ends by itself.
+func banner_ends(window: Object, reduced: bool) -> void:
+	var label: String="a multi result without its screen%s " % (", reduced motion," if reduced else "")
+	var screen: Object=window._screen
+	var before: Variant=world.presentation_settings.get("reduced_motion",false)
+	world.presentation_settings.reduced_motion=reduced
+	window._screen=RefusedScreen.new()
+	var started: int=Time.get_ticks_msec()
+	ck(window.present("success","시험",{"multi":true,"after_round":true,"outcome":"success","from":1,"to":2,"rows":[]}),label+"is accepted")
+	await frames(3)
+	ck(window.is_presenting() and not window._presentation.get("screen",false) and window._presentation.get("players",[]).size()==2,label+"shows the banner")
+	ck(window._presentation.get("held",false)==reduced,label+"holds it at once only then")
+	while window.is_presenting() and Time.get_ticks_msec()-started<9000:await process_frame
+	ck(not window.is_presenting() and not is_instance_valid(window._blocker),label+"ends by itself")
+	evidence["banner_msec_reduced" if reduced else "banner_msec"]=Time.get_ticks_msec()-started
+	window.end_presentation()
+	window._screen=screen
+	world.presentation_settings.reduced_motion=before
+	await frames(4)
+
 func enchant() -> void:
 	var scroll: String=scroll_name()
 	world.hud.open_enhancement(scroll,world._enhancement_candidates(world._scroll_kind(scroll),world._scroll_mode(scroll),scroll))
@@ -127,6 +151,8 @@ func enchant() -> void:
 	var opened: int=reads(func() -> void:window.present("success","시험",{"multi":true,"outcome":"success","from":1,"to":2,"rows":[]}))
 	ck(window.result_screen().is_open() and opened==0,"a repeated result screen reads no authored record again: %d" % opened)
 	window.end_presentation()
+	await banner_ends(window,false)
+	await banner_ends(window,true)
 	window.close()
 	ck(window.result_screen().get("kept_trees")=={},"nothing of it is kept once the window closes")
 	world.hud._close_workspace()
