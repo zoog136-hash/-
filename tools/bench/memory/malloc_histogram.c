@@ -42,10 +42,10 @@ static void scan(FILE*o){size_t cap=1<<23,used=0;R*t=__libc_calloc(cap,sizeof(R)
  for(int i=0;i<260;i++){fprintf(o,"STR %u x%u ",t[i].n,t[i].len-1);uint32_t*c=(uint32_t*)t[i].p;for(int k=0;k<(int)t[i].len-1&&k<60;k++){uint32_t q=c[k];if(q<128)fputc(q<32?' ':q,o);else if(q<0x800)fprintf(o,"%c%c",0xC0|q>>6,0x80|(q&63));else fprintf(o,"%c%c%c",0xE0|q>>12,0x80|(q>>6&63),0x80|(q&63));}fputc('\n',o);}
  __libc_free(t);}
 static void*loop(void*x){const char*f=getenv("MHOUT");struct timespec t0,t;clock_gettime(CLOCK_MONOTONIC,&t0);
- int k=0;for(;;){usleep(1000000);k++;clock_gettime(CLOCK_MONOTONIC,&t);FILE*o=fopen(f,"a");if(!o)continue;
+ int k=0;for(;;){usleep(getenv("MHMS")?atoi(getenv("MHMS"))*1000:1000000);k++;clock_gettime(CLOCK_MONOTONIC,&t);FILE*o=fopen(f,"a");if(!o)continue;
   long n=0,b=0,sb=0,bn[6]={0},bb[6]={0};for(int i=0;i<4096;i++){long c=cnt[i];if(c<=0)continue;long req=i*16+8;n+=c;b+=c*req;int w=req+16;long z=w;for(int j=0;j<(int)(sizeof sc/sizeof*sc);j++)if(sc[j]>=w){z=sc[j];break;}sb+=c*z;int q=req<=40?0:req<=72?1:req<=136?2:req<=520?3:req<=4104?4:5;bn[q]+=c;bb[q]+=c*req;}
   struct mallinfo2 m=mallinfo2();
-  fprintf(o,"%ld live %ldk usable %.0f scudo~ %.0f big %ld/%.0f arena_used %.0f free %.0f mmap %.0f |",(long)(t.tv_sec-t0.tv_sec),n/1000,(b+big_b)/1048576.,(sb+big_b)/1048576.,(long)big_n,big_b/1048576.,m.uordblks/1048576.,m.fordblks/1048576.,m.hblkhd/1048576.);
+  fprintf(o,"%.1f live %ldk usable %.0f scudo~ %.0f big %ld/%.0f arena_used %.0f free %.0f mmap %.0f |",(t.tv_sec-t0.tv_sec)+(t.tv_nsec-t0.tv_nsec)/1e9,n/1000,(b+big_b)/1048576.,(sb+big_b)/1048576.,(long)big_n,big_b/1048576.,m.uordblks/1048576.,m.fordblks/1048576.,m.hblkhd/1048576.);
   for(int q=0;q<6;q++)fprintf(o," %ldk:%.0f",bn[q]/1000,bb[q]/1048576.);
   if(k%20==0){fprintf(o,"\nTOP");for(int r=0;r<14;r++){int bi=0;long bv=0;static long seen[NB];if(r==0)memset(seen,0,sizeof seen);for(int i=0;i<4096;i++)if(!seen[i]&&cnt[i]*(i*16+8)>bv){bv=cnt[i]*(i*16+8);bi=i;}seen[bi]=1;fprintf(o," %d:%ldk=%.0f",bi*16+8,cnt[bi]/1000,bv/1048576.);}}
   fprintf(o,"\n");if(access(getenv("MHGO")?getenv("MHGO"):"/nonexist",F_OK)==0){unlink(getenv("MHGO"));scan(o);}fclose(o);}return 0;}
