@@ -1208,6 +1208,10 @@
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
+  "ui_blend_root_destination_alpha_main_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
   "craft_result_window_layer_main_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
