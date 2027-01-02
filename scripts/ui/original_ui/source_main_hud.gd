@@ -805,6 +805,7 @@ func _process_step(_delta: float) -> void:
 	if _system_message_priority!=0:refresh_system_message()
 	stage=FRAME_HITCH.detail_next("hud.messages",stage)
 	if _inventory_view!=null:_inventory_view.expire_cache()
+	_idle_release.step(self)
 	if inventory_is_open():
 		if not _source_input_captured(hud):
 			var signature: int=_inventory_model_signature()
@@ -2073,6 +2074,12 @@ func close_probability_popup() -> bool:
 	if owner==null:return false
 	_cancel_native_buttons()
 	return owner.close_probability()
+
+var _idle_release: RefCounted=preload("res://scripts/ui/original_ui/source_idle_release.gd").new()
+
+## What closed windows left, given back behind the map loading screen.
+func release_closed_windows() -> void:
+	_idle_release.release_now(self)
 
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")
