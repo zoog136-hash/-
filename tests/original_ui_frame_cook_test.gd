@@ -117,7 +117,7 @@ func _run() -> void:
 func _packed_rows(base: String) -> void:
 	var root: String = base.path_join("rows")
 	var sha: String = _page(root.path_join("originals").path_join(PAGE), 3)
-	var plain: Dictionary = JSON.parse_string(JSON.stringify(FRAMES))
+	var plain: Dictionary = JSON.parse_string(JSON.stringify(FRAMES, "", false))
 	var odd: Dictionary = plain.duplicate(true)
 	odd.trimmed.rect[0] = 4.5
 	var short: Dictionary = {"plain": {"rect":[0.0, 0.0, 1.0, 1.0], "source_rect":[0.0, 0.0, 1.0, 1.0], "source_size":[1.0, 1.0]}}
