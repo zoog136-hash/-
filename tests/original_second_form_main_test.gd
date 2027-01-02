@@ -78,10 +78,11 @@ func guardian_buff(boss: TwilightMonster) -> bool:
 	world._open_town_npc_function(given[0])
 	check(not BUFF.held(world,55261),"not from far away")
 	world.player.global_position=there
+	check(world.hp>0,"the player is alive for it")
 	var gold: int=world.gold
 	world._open_town_npc_function(given[0])
 	var buff: Dictionary=world.active_item_buffs.get("죽음의 기운",{})
-	check(BUFF.held(world,55261) and world.gold==gold and is_equal_approx(float(buff.get("remaining",0)),7200.0) and buff.get("source_valid_land_ids")==[44544],"next to 카르엔 a tap gives it: free, 7,200 s, this island: %s"%[[buff.get("remaining"),buff.get("source_valid_land_ids")]])
+	if not check(BUFF.held(world,55261) and world.gold==gold and is_equal_approx(float(buff.get("remaining",0)),7200.0) and buff.get("source_valid_land_ids")==[44544],"next to 카르엔 a tap gives it: free, 7,200 s, this island: %s"%[[buff.get("remaining"),buff.get("source_valid_land_ids")]]):return false
 	buff["remaining"]=100.0
 	world._open_town_npc_function(given[0])
 	check(is_equal_approx(float(world.active_item_buffs["죽음의 기운"].remaining),7200.0),"again at full time")
@@ -130,6 +131,12 @@ func one_life(land: int,forms: Array,boss: bool) -> void:
 		population._spawn_slot(slot)
 		check(not is_instance_valid(slot.monster) and float(slot.remaining)>0.0 and absf(float(population.boss_director.state_for(map_id,slot.region).ready_at)-DUNGEON_BOSS.back_at(slot.region,Time.get_unix_time_from_system()))<60.0,"a hidden monster stays away for its hour (before a boss of the 월드 던전: until its day), on every visit")
 
+## Nobody tends the standing player while the world does not process: the first
+## read of a large body takes half a minute, in which the Land's own golems beat
+## them to death (pack run 53214255671: 카르엔 gives a dead player nothing).
+func keep_alive() -> void:
+	if is_instance_valid(world):world.hp=world._effective_max_hp()
+
 func play() -> void:
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
@@ -139,6 +146,7 @@ func play() -> void:
 	await QA.wait_for_aden_source(self,world)
 	world.level=99
 	world.set_process(false)
+	physics_frame.connect(keep_alive)
 	for life: Array in LIVES:
 		var land: int=life[0]
 		var entered: Dictionary=await enter(land,life[1][0])
@@ -148,6 +156,7 @@ func play() -> void:
 			if land!=44544:
 				world._tick_item_buffs(0.1)
 				check(not BUFF.held(world,55261),"Land %d: 죽음의 기운 does not leave its island"%land)
+	physics_frame.disconnect(keep_alive)
 	world.queue_free()
 	await process_frame
 
