@@ -3,7 +3,7 @@ extends SceneTree
 ## Missing catalog registrations are supplied ONLY inside this test. This proves
 ## neither normal acquisition nor production catalog coverage/original artwork.
 const QA = preload("res://tests/qa_class_selection.gd")
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const Sets = preload("res://scripts/equipment523/set_effects.gd")
 const PROOF: String = "user://equipment523-set-host-proof.json"
 const SLOT: Dictionary = {1:"helmet",2:"body",4:"cloak",6:"boots",7:"gloves",9:"ring",10:"necklace",11:"belt",152:"bracelet"}

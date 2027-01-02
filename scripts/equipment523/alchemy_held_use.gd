@@ -2,7 +2,7 @@ extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Selected alchemy output -> the existing source use owner. No catalog rename,
 ## native flag conversion, regrant or live temporary ownership is performed.
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const Native = preload("res://scripts/equipment523/native_catalog.gd")
 const Legacy = preload("res://scripts/equipment523/alchemy_pending_migration.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -68,7 +68,7 @@ static func prepare(world: Node, physical_id: String) -> Dictionary:
 	var canonical: Dictionary=D.variant_item(definition.get("native_record",{}),bless)
 	if source.is_empty() or source.get("TestItem")!=false or definition.get("original_item")!=source or canonical.is_empty() or D.equipment(canonical): return _fail("정확한 일반 비장비 원본 정체가 필요합니다")
 	if record.get("source_m_native_item")==true:
-		if Native.resolve(store.pack,record).is_empty() or not D.matches(record,canonical) or entry.get("name")!=canonical.get("name"): return _fail("현재 원본 비장비 정체 불일치")
+		if Native.resolve(C.item_view(store.pack,item_id),record).is_empty() or not D.matches(record,canonical) or entry.get("name")!=canonical.get("name"): return _fail("현재 원본 비장비 정체 불일치")
 	else:
 		# Old output ownership is authenticated in its own namespace. The source
 		# record stays unchanged; canonical is solely an isolated effect input.

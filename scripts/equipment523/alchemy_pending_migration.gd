@@ -2,7 +2,7 @@ extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Rebind proven, untouched Amount=1 alchemy equipment; never grants or saves.
 ## The caller must recheck current() and commit overrides with its atomic writer.
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const Native = preload("res://scripts/equipment523/native_catalog.gd")
 const OWNER_PATH: String = Native.OWNER_PATH
 const OLD_SOURCE: String = "lineagem_current523"
@@ -103,7 +103,7 @@ static func _reason(pack: Dictionary, physical: Dictionary, id: String, referenc
 		if proof.get("kind") != "alchemy" or proof.get("source_sha256") != C.SOURCE_SHA or proof.get("consumer_data_sha256") != consumer_sha or _integer(proof.get("result_id"),1) != result_id: return "processing_proof_mismatch"
 		if proof.has("recipe_type") and _integer(proof.recipe_type,1) != _integer(result.RecipeTypeID,1): return "processing_recipe_mismatch"
 	if authority.is_empty(): return "native_catalog_unavailable"
-	var identity: Dictionary = Native.validate_identity(pack,authority.get("record",{}),authority.get("definition",{}),authority.get("expected",{}),authority.get("identity",{}),authority.get("equipment",false) == true)
+	var identity: Dictionary = Native.validate_identity(C.item_view(pack,Native.whole(authority.get("record",{}).get("source_item_class_id"))),authority.get("record",{}),authority.get("definition",{}),authority.get("expected",{}),authority.get("identity",{}),authority.get("equipment",false) == true)
 	if identity.is_empty() or int(identity.source_id) != source or int(identity.bless_code) != 1: return "native_definition_mismatch"
 	if not bool(identity.equipment): return "non_equipment_quantity_contract_pending"
 	if authority.get("registered") != true: return "native_catalog_not_registered"
@@ -186,7 +186,7 @@ static func stage(world: Node, pack: Dictionary, consumer_sha: String) -> Dictio
 				var record: Dictionary = owner.expected_variant(definition.get("native_record",{}),{"source_bless_raw":1}) if not definition.is_empty() else {}
 				var registered: bool = false
 				for candidate: Dictionary in by_source.get(id,[]):
-					if not Native.validate_identity(pack,candidate,definition,record,identity,bool(owner.equipment(record))).is_empty(): registered = true
+					if not Native.validate_identity(C.item_view(pack,id),candidate,definition,record,identity,bool(owner.equipment(record))).is_empty(): registered = true
 				authorities[key] = {"record":record,"definition":definition,"expected":record,"identity":identity,"equipment":bool(owner.equipment(record)),"registered":registered}
 				resolved[id] = authorities[key]
 	return stage_snapshot(pack,before,authorities,consumer_sha)

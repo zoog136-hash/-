@@ -1,7 +1,7 @@
 extends RefCounted
 ## Exact set membership and persistent additional weapon-invoke selections.
 ## Slot selection, cumulative thresholds and the level-zero fallback are host policy.
-const C = preload("res://scripts/equipment523/common.gd")
+const C = preload("res://scripts/equipment523/rule_rows.gd")
 const Debuff = preload("res://scripts/equipment523/invoke_debuff.gd")
 const SetEffects = preload("res://scripts/equipment523/set_effects.gd")
 const TICKET_IDS: Array[int] = [169994,170004]
@@ -23,7 +23,7 @@ static func valid_state(value: Variant) -> bool:
 
 static func replacement_id(pack: Dictionary, source_id: String) -> int:
 	var found: int = 0
-	for row: Dictionary in C.rows(pack,"ItemBonus"):
+	for row: Dictionary in C.matching(pack,"ItemBonus",{"ItemClassID":int(source_id)}):
 		if str(int(row.get("ItemClassID",0))) != source_id or bool(row.get("IsPossession",false)): continue
 		var value: Dictionary = C.bonus(pack,int(row.get("BonusID",0)))
 		if value.get("type",{}).get("Name","") != "ItemInvokeReplacementID": continue
@@ -172,7 +172,7 @@ static func effects(pack: Dictionary, target: Dictionary, policy: Dictionary = {
 		var bless: int = int(target.get("bless_code",1))
 		var exact: Array[Dictionary] = []
 		var defaults: Array[Dictionary] = []
-		for link: Dictionary in C.rows(pack,"ItemInvokeReplacementBonus"):
+		for link: Dictionary in C.matching(pack,"ItemInvokeReplacementBonus",{"ItemInvokeReplacementBonusGroupID":group_id}):
 			if int(link.get("ItemInvokeReplacementBonusGroupID",0)) != group_id: continue
 			if int(link.get("BlessCode",-1)) != bless and not (int(link.get("BlessCode",-1)) == 0 and bool(policy.get("invoke_zero_bless_selector",true))): continue
 			if int(link.get("EnchantLevel",-1)) == level: exact.append(link)

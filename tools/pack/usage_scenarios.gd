@@ -429,7 +429,8 @@ func phase_equipment523() -> void:
 	var pack: Variant = store.get("pack") if store != null else null
 	if pack is Dictionary:
 		for key: Variant in pack:
-			if pack[key] is Array or pack[key] is Dictionary: rows[str(key)] = (pack[key] as Variant).size()
+			# The large parts are packed (scripts/equipment523/packed_rules.gd).
+			if pack[key] is Array or pack[key] is Dictionary or (pack[key] is Object and pack[key].has_method("size")): rows[str(key)] = (pack[key] as Variant).size()
 	say("equipment523", {"ok": bool(started.get("ok", false)), "status": str(store.get("status")) if store != null else "",
 		"rules_sha256": str(store.get("sha256")) if store != null else "", "effects_sha256": str(store.get("effects_sha256")) if store != null else "",
 		"rows": rows})
