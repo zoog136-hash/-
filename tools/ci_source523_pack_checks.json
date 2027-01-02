@@ -988,6 +988,9 @@
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
+  "craft_enchant_open_work_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: the full menu binds the definitions the first craft order reads and the order stays the same, a multi enhancement's last round saves in its frame and shows its result screen in the next one, rounds and repeated result screens read no authored record again, and the item book reads the bag once for rows and red dots. Without the pack only actual Main starts (partial)."
+  },
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
   },
