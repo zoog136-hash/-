@@ -57,12 +57,33 @@ static func view_categories(registry: Dictionary, reader: RefCounted = null) -> 
 	if reader == null and COMMON_SOURCE.not_installed(): return found
 	var source: RefCounted = _reader(reader)
 	var ids: Dictionary = registry_ids(registry)
+	if reader == null and _read_view_columns(ids, found):
+		_view_memo = [registry, registry.size(), found]
+		return found
 	for craft_id: int in ids:
 		var views: Array = source.related("ItemCraftView", "ItemCraftID", craft_id)
 		if views.is_empty(): continue
 		found[str(ids[craft_id])] = [int(views[0].get("MainCategoryID", 0)), int(views[0].get("SubCategoryID", 0)), int(views[0].get("Sub2CategoryID", 0))]
 	if reader == null: _view_memo = [registry, registry.size(), found]
 	return found
+
+## The same from the table's four columns: one pass instead of a whole row
+## record per recipe (~1,400 rows on the first 제작 open). False when a column
+## is not all integers; the rows then answer as before.
+static func _read_view_columns(ids: Dictionary, found: Dictionary) -> bool:
+	var columns: Array = []
+	for field: String in ["ItemCraftID", "MainCategoryID", "SubCategoryID", "Sub2CategoryID"]:
+		if not COMMON_SOURCE.integer_field("ItemCraftView", field): return false
+		columns.append(COMMON_SOURCE.column("ItemCraftView", field))
+	var first: Dictionary = {}
+	for index: int in columns[0].size():
+		var craft_id: int = int(columns[0][index])
+		if ids.has(craft_id) and not first.has(craft_id): first[craft_id] = index
+	for craft_id: int in ids:
+		if not first.has(craft_id): continue
+		var at: int = first[craft_id]
+		found[str(ids[craft_id])] = [int(columns[1][at]), int(columns[2][at]), int(columns[3][at])]
+	return true
 
 ## [SortOrder, name] of an ItemCraftSubCategory / ItemCraftSub2Category row
 ## (its DescData_Korean text); [large, ""] for an unknown ID.

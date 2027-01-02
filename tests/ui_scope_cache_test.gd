@@ -48,6 +48,7 @@ func _tracks() -> void:
 		results.append(made)
 		if made.get("ok", false):
 			scene.seek_frame(0.0)
+			check(is_same(scene.source_tree.nodeTree, SCENE._scoped_trees.values()[0][1].nodeTree), "scene %d reads the kept projection, not a second deep copy of it" % turn)
 			shown.append([scene.source_nodes[2].visible, scene.excluded_audio_events.duplicate(true), scene._audio_frame_offsets.duplicate(), scene._indexed_keyframes.keys()])
 		scene.free()
 	check(results.all(func(made: Dictionary) -> bool: return made.get("ok", false)), "the scene with a timeline builds: %s" % [results[0]])

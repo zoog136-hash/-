@@ -63,6 +63,8 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const Forge=preload("res://scripts/ui/renewal_forge.gd")
 const ENCHANT=preload("res://scripts/original_enhancement.gd")
+const Prewarm=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const IdleRelease=preload("res://scripts/ui/original_ui/source_idle_release.gd")
 const ResultScreen=preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd")
 const ROOT="UI/EnchantScene.csb"
 const ALL="UI/FloatingUi/Enchant_All.csb"
@@ -217,6 +219,8 @@ var last_result: Dictionary={}
 var _presents: bool=false
 ## The 강화 결과 screen (null: the pack lacks Enchant_Result or its effects).
 var _screen: RefCounted
+## IdleRelease.picture_releases when the result screen's pictures were prepared.
+var _warmed_after: int=0
 ## {kind: "success" | "fail", text, token} while the result plays.
 var _presentation: Dictionary={}
 ## The result screen's data while Fx_Enchant_Start plays before it.
@@ -333,7 +337,16 @@ func open(parent: Node, scroll: String, candidates: Array, blessing: bool=false,
 	_picked.clear()
 	_goal=0
 	_bag_target=bag_target
-	return update(scroll,candidates,blessing)
+	var opened: Dictionary=update(scroll,candidates,blessing)
+	# The pictures of the 강화 결과 screen are cut while an item is picked, not in
+	# the first roll's frame.
+	# Closed windows give their pictures back after a minute; then again.
+	if _screen!=null and opened.get("ok",false):
+		var members: Array[String]=_screen.required_members()
+		if _warmed_after!=IdleRelease.picture_releases:Prewarm.forget(_pack,members)
+		_warmed_after=IdleRelease.picture_releases
+		Prewarm.warm(_pack,members)
+	return opened
 
 ## The native inventory chose this exact physical material. The source
 ## EnchantScene still owns the layout and touch controls; only its confirmed
@@ -442,6 +455,7 @@ func close() -> void:
 	_scene=null
 	_drawn={}
 	_reads={}
+	if _screen!=null:_screen.kept_trees={}
 	_bag.content=null
 	_text.content=null
 	_picks.content=null
@@ -1341,7 +1355,7 @@ func _fill_picks(hud: Node, root: Node2D, out: Dictionary) -> Dictionary:
 		_drawn.picks=wanted
 		if is_instance_valid(_picks.content):_picks.content.position.y=_picks.top
 	_pick_scenes=kept
-	var size: Vector2=NamedTree.list_size(out,_pack,ALL,P_MULTI+"ListView_Item")
+	var size: Vector2=NamedTree.list_size(out,_pack,ALL,P_MULTI+"ListView_Item",_reads)
 	var index: int=0
 	for id: String in _picked:
 		var entry: Dictionary=_listed(id)
@@ -1932,7 +1946,7 @@ func _series_ended(run: Dictionary, outcome: Dictionary) -> void:
 		_banner_next={"kind":"success" if won else "fail","text":text,"message":""}
 		_start_banner()
 		return
-	present("success" if won else "fail",text,_multi_detail(hud,run.before,outcome))
+	present("success" if won else "fail",text,_multi_detail(hud,run.before,outcome).merged({"after_round":true}))
 
 ## The item's level now (-1: gone). Read from the item, not from the list:
 ## the list is empty once the scroll is used up.
@@ -2061,7 +2075,7 @@ var _telling: bool=false
 ## waits for it.
 func revealing() -> bool:
 	if not is_open():return false
-	return _telling or _presentation.get("beam",false) or not _banner_next.is_empty()
+	return _telling or _presentation.get("beam",false) or _presentation.get("opening",false) or not _banner_next.is_empty()
 
 ## The committed result `result` (success / maintain / decrease / destroy)
 ## of a roll from +from_level to +to_level, shown by the window's own
@@ -2242,6 +2256,7 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 	# beam no longer played.
 	# The 다중 강화 page has no 대상 slot for it to run to; Nd_Gauge is its progress.
 	if _screen!=null and not detail.get("multi",false) and _start_beam(detail):return true
+	if _screen!=null and detail.get("after_round",false) and _open_next_frame(detail):return true
 	if _screen!=null and _present_screen(detail):return true
 	if not _presents:
 		_presentation={}
@@ -2251,6 +2266,12 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 		# clips mounted. Do not consume the committed result or block input.
 		end_presentation(_token)
 		return false
+	_end_by_itself()
+	return true
+
+## The in-window banner takes no touch to end: it is held once its clips ran,
+## or at once under reduced motion.
+func _end_by_itself() -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var settings: Variant = hud.get_parent().get("presentation_settings") if hud != null and hud.get_parent() != null else null
 	if settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0)) <= 0.0):
@@ -2260,7 +2281,6 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 		_hold_presentation(_token)
 	elif hud!=null and hud.is_inside_tree():
 		hud.get_tree().create_timer(PRESENT_SECONDS,true).timeout.connect(_hold_presentation.bind(_token))
-	return true
 
 ## Both original message clips fade their text to zero at the end. Keep
 ## the outcome on its fully opaque authored key until the player dismisses
@@ -2311,13 +2331,28 @@ func _start_beam(detail: Dictionary) -> bool:
 	_block()
 	return true
 
+## 다중 강화 shows its screen in the frame after the last round: that round's
+## rolls and save are a long frame of their own (phone 523.2622: 711 ms with the
+## screen built in it). The window takes no touch meanwhile.
+func _open_next_frame(detail: Dictionary) -> bool:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.is_inside_tree():return false
+	_beam_detail=detail
+	_presentation["opening"]=true
+	_block()
+	hud.get_tree().process_frame.connect(_open_screen.bind(int(_presentation.token)),CONNECT_ONE_SHOT)
+	return true
+
+func _open_screen(token: int) -> void:
+	if token!=int(_presentation.get("token",-1)) or not _presentation.get("opening",false):return
+	_presentation.erase("opening")
+	_show_outcome(token)
+
 ## The streak ended: hide it and open the 강화 결과 screen on the committed
 ## outcome (the in-window banner if the screen cannot open).
 func _finish_beam(token: int) -> void:
 	if _presentation.is_empty() or token!=int(_presentation.get("token",-1)) or not _presentation.get("beam",false):return
 	_presentation.erase("beam")
-	var detail: Dictionary=_beam_detail
-	_beam_detail={}
 	for player: Variant in _presentation.get("players",[]):
 		if is_instance_valid(player):player.stop()
 	if is_open():
@@ -2326,8 +2361,19 @@ func _finish_beam(token: int) -> void:
 	if not is_open() or _presentation.get("beam_only",false):
 		end_presentation(token)
 		return
+	_show_outcome(token)
+
+## The 강화 결과 screen, or the in-window banner when it cannot open.
+func _show_outcome(token: int) -> void:
+	var detail: Dictionary=_beam_detail
+	_beam_detail={}
+	if not is_open():
+		end_presentation(token)
+		return
 	if _screen!=null and _present_screen(detail):return
-	if _presents and _play_presentation():return
+	if _presents and _play_presentation():
+		_end_by_itself()
+		return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var text: String=str(_presentation.get("text",""))
 	end_presentation(token)
@@ -2436,7 +2482,7 @@ func _block() -> void:
 		# Fx_Enchant_Start streak has no skip; this only keeps them off the
 		# window's buttons. Read the live state: the streak hands over to
 		# the screen without a new blocker.
-		var owned: bool=_presentation.get("screen",false) or _presentation.get("beam",false)
+		var owned: bool=_presentation.get("screen",false) or _presentation.get("beam",false) or _presentation.get("opening",false)
 		if not event is InputEventScreenTouch or not event.pressed or owned:return
 		TouchGuard.hold(_hud.get_ref())
 		if _pending_result_refresh.get("close",false) and not is_presenting():_end_banner()

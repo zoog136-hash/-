@@ -118,6 +118,8 @@ func _build_stage() -> Dictionary:
 	var out: Dictionary={}
 	var phase: int=FRAME_HITCH_LOG.now()
 	var spec: Dictionary=_spec()
+	# A slow one also says which window it was.
+	if FRAME_HITCH_LOG.now()-phase>=FRAME_HITCH_LOG.DETAIL_SPAN_USEC:FRAME_HITCH_LOG.detail("ui.window_spec."+_window_name(),phase)
 	phase=FRAME_HITCH_LOG.detail_next("ui.window_spec",phase)
 	var built: Dictionary=_scene_of(_root_member(),spec,out)
 	phase=FRAME_HITCH_LOG.detail_next("ui.window_root",phase)
@@ -148,6 +150,10 @@ func _build_stage() -> Dictionary:
 	FRAME_HITCH_LOG.detail("ui.window_attach",phase)
 	last_result={"ok":true,"handled":true,"member":_root_member(),"filled":filled}
 	return last_result
+
+## "item_book" of source_main_item_book_window.gd.
+func _window_name() -> String:
+	return str((get_script() as Script).resource_path.get_file().get_basename()).trim_prefix("source_main_").trim_suffix("_window")
 
 ## --- Original-tree binding ---------------------------------------------------
 

@@ -459,6 +459,8 @@ func world_changes() -> void:
 	world.hp=0
 	roll(lucky)
 	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-10,"death ends the series: "+str(window.last_series))
+	# Built in the frame after the round that was saved.
+	await process_frame
 	check(window.result_screen().is_open() and str(window.result_screen().result.get("text",""))=="다중 강화 중단 · 목표 달성 1/6","the one result at the end counts the reached goals: "+str(window.result_screen().result.get("text","")))
 	window.end_presentation()
 	await frames()

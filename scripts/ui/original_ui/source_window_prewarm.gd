@@ -62,6 +62,10 @@ static func warm(pack: RefCounted, members: Array[String], largest: int=MAX_FRAM
 	_run(weakref(pack),_generation,pending,largest,wanted)
 	return true
 
+## `members` are prepared again by the next warm(): their pictures were let go.
+static func forget(pack: RefCounted, members: Array[String]) -> void:
+	for member: String in members:_done.erase(_done_key(pack,member))
+
 static func _done_key(pack: RefCounted, member: String) -> String:
 	return str(pack.get_instance_id())+"|"+member
 

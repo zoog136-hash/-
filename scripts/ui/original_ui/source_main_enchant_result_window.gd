@@ -73,6 +73,18 @@ func _root_member() -> String:
 func _share_stage_records() -> bool:
 	return true
 
+## The authored node trees of this screen (without their timelines, which the
+## renderer keeps), held while the enchant window is open: every roll read the
+## same six records again (~14 ms on PC).
+var kept_trees: Dictionary={}
+
+func _first_stage_trees() -> Dictionary:
+	return kept_trees.duplicate()
+
+func _keep_trees() -> void:
+	for key: String in _stage_trees:
+		if key.begins_with("scene|"):kept_trees[key.trim_prefix("scene|")]=_stage_trees[key].get("nodeTree",{})
+
 ## Opens on the committed `outcome` (see `result`); `settings` is the world's
 ## presentation_settings (reduced motion enters each settled frame at once).
 func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Dictionary:
@@ -122,6 +134,7 @@ func _spec() -> Dictionary:
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	pictures=0
+	_keep_trees()
 	# The outcome layers rest hidden until their clips start (their authored
 	# rest frames are another moment). Fx_Enchant_Result.csb has an inner
 	# node of the same name, so only the scene's own top-level node is used.
