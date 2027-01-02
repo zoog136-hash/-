@@ -11330,6 +11330,8 @@ func publish_wallet_hud(by: String) -> void:
 
 func _try_publish_bag_change_hud(wallet_only: bool = false) -> bool:
 	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
+	# An aura that started or ended since has not been shown yet.
+	if not aura_is_published(): return false
 	# The selected combination counts bag items: it must still be the shown one.
 	if _published_stat_inputs.is_empty() or combinations.active_now() != _published_combination: return false
 	var previous: Dictionary = hud.character_state
@@ -20219,6 +20221,7 @@ func _current523_source_restore_requested() -> bool:
 	return bool(options.enabled) and options.navigation_profile in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC]
 
 func _exit_tree() -> void:
+	death_recovery.leave()
 	# A background save still being written is waited for here (as every
 	# save-path reader does) instead of being left to the engine's worker
 	# pool shutdown (exit_task_drain.gd); the commit stays as before.
