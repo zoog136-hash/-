@@ -36,7 +36,7 @@ func check(ok: bool, label: String) -> bool:
 func frames(count: int = 4) -> void:
 	for i: int in count: await process_frame
 
-const CASES := ["recording", "refusals", "reward", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "rare_without_blessing", "background_play", "saves", "full_bag", "gaps", "characters", "screens", "cost"]
+const CASES := ["recording", "refusals", "reward", "a_day", "potions_end", "arrows_end", "blessing_end", "timed_dungeon", "rare_grades", "most_kills", "rare_without_blessing", "background_play", "saves", "full_bag", "gaps", "characters", "screens", "cost"]
 func run() -> void:
 	if PRESENCE.definitions():
 		root.size = Vector2i(2000, 897)
@@ -276,7 +276,8 @@ func reward() -> void:
 	check(offline.record.slots.is_empty(), "the record is used up")
 	await fresh()
 	hunted(600, {"exp":600000})
-	check(settle(40 * HOUR) and offline.pending.seconds == 8 * HOUR and near(offline.pending.exp, 500 * 8 * HOUR), "forty hours pay eight: %s" % [offline.pending])
+	var longest: int = int(offline.rule("maximum_away_hours")) * HOUR
+	check(settle(longest + 16 * HOUR) and offline.pending.seconds == longest and near(offline.pending.exp, 500.0 * longest), "more than the longest time pays the longest: %s" % [offline.pending])
 	# Half of the window in a village pays half of the rate.
 	await fresh()
 	hunted(300, {"exp":300000})
@@ -301,6 +302,21 @@ func reward() -> void:
 	hunted(600, {"exp":float(need)})
 	check(settle(2 * HOUR) and offline.claim().ok and world.level > level, "a level up from the reward: %d -> %d" % [level, world.level])
 	check(offline.claim().ok == false, "nothing is paid twice")
+
+## User decision 2027-01-02: up to 24 hours.
+func a_day() -> void:
+	check(int(offline.rule("maximum_away_hours")) == 24, "a day at most")
+	for hours: Array in [[20, 20], [30, 24]]:
+		await fresh()
+		hunted(600, {"exp":600000, "gold":60000}, {"items":{"%d:1" % MATERIAL:600}})
+		var due: int = int(hours[1]) * HOUR
+		check(settle(int(hours[0]) * HOUR) and offline.pending.seconds == due and near(offline.pending.exp, 500.0 * due) and near(offline.pending.gold, 50.0 * due) and near(offline.pending.items.get("%d:1" % MATERIAL, 0), 0.5 * due), "%d hours away pay %d: %s" % [hours[0], hours[1], offline.pending])
+	# 0.05 potions a second away: 1,800 last ten hours of the thirty.
+	await fresh()
+	var potion: String = set_held(POTION, 1800)
+	hunted(600, {"exp":600000}, {"hp":{potion:60}})
+	check(settle(30 * HOUR) and near(offline.pending.seconds, 10 * HOUR) and offline.pending.stopped == "물약 소진" and near(offline.pending.exp, 500.0 * 10 * HOUR, 600) and held(POTION) <= 1, "the potions end it after ten hours: %s, %d left" % [offline.pending, held(POTION)])
+	check(world._save_game(true) == OK, "and the bag is whole")
 
 func potions_end() -> void:
 	var potion: String = set_held(POTION, 30)
@@ -488,6 +504,28 @@ func rare_grades() -> void:
 	evidence["rare"] = items
 	check(not items.is_empty(), "14400 kills bring a rare one")
 	check(items.keys().all(func(key: String) -> bool: return offline._rare(key)), "only rare grades: %s" % [items])
+
+## A fast hunt of a whole day reaches the bound of the rolls: the frames go on.
+func most_kills() -> void:
+	var most: int = int(offline.rule("rare_kills_maximum"))
+	hunted(600, {"exp":1, "kills":1000, "open":1000}, {"npc":{str(MONSTER):1000}})
+	offline.record.identities[str(MONSTER)] = drop_identity()
+	offline.export_state()
+	var plan: Dictionary = offline._plan(int(offline.mark.at) + 24 * HOUR)
+	var job: Dictionary = offline._rare_rolls(plan, int(offline.mark.at) + 24 * HOUR)
+	check(near(1000.0 * plan.factor, 72000, 2) and job.queue.size() == 1 and int(job.queue[0].kills) == most, "no more than %d rolls: %s" % [most, job.queue.map(func(row: Dictionary) -> int: return row.kills)])
+	var turns: int = 0
+	var longest: int = 0
+	var begun: int = Time.get_ticks_usec()
+	var done: bool = false
+	while not done and turns < 20000:
+		var started: int = Time.get_ticks_usec()
+		done = offline._roll(job, offline.ROLL_BUDGET_USEC)
+		longest = maxi(longest, Time.get_ticks_usec() - started)
+		turns += 1
+	evidence["most_kills"] = {"kills":most, "frames":turns, "longest_us":longest, "total_ms":(Time.get_ticks_usec() - begun) / 1000, "kinds":job.items.size()}
+	check(done and job.queue.is_empty(), "all are rolled: %s" % [evidence.most_kills])
+	offline.record.clear()
 
 ## Without the blessing the real kills drop only what needs none; the rolls for
 ## the time away do the same.
