@@ -118,6 +118,8 @@ func craft() -> void:
 	for i: int in 6: await process_frame
 	var x: Object = ui.production_window()
 	if not check(x != null and x.is_open(), "제작 opens"): return
+	# The player's open brings its lists over the next frames.
+	while x.filling(): await process_frame
 	x._set_tab("other")
 	var recipe: String = ""
 	for id: String in x._item_ids:

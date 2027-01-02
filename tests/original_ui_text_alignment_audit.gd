@@ -234,6 +234,7 @@ func run() -> void:
 			skipped = false
 			if open_window(name):
 				await frames(20)
+				while controller.production_window() != null and controller.production_window().filling(): await process_frame
 				await RenderingServer.frame_post_draw
 				result = measure(name)
 				var shot: String = arg("shot")

@@ -191,7 +191,9 @@ var _parked_until: int=0
 ## Reopens served from the kept window (the in-place refresh or its fallback).
 var reopens: int=0
 
-func open(parent: Node, world: Node, focus_id: String="") -> Dictionary:
+## `sliced`: the player's own open. Its lists and recipe come over the next
+## frames (_begin_fill); every other caller gets the whole window at once.
+func open(parent: Node, world: Node, focus_id: String="", sliced: bool=false) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_production_window_host_unavailable")
 	_parent=weakref(parent)
 	_world=weakref(world)
@@ -204,15 +206,23 @@ func open(parent: Node, world: Node, focus_id: String="") -> Dictionary:
 	if focus:_prepare_recipe(world,focus_id)
 	elif SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
 	var kept: bool=_take_parked(parent)
+	sliced=sliced and (kept or filling() or not is_open())
 	# Opened again, or shown again from its old place: over every other window.
 	if is_open():_scene.move_to_front()
 	for scroll: ListScroll in _scrolls.values():
 		scroll.y=0.0
 		if kept and is_instance_valid(scroll.content):scroll.content.position.y=0.0
 	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
-	if not kept:return _stage()
+	if not kept:return _begin_fill() if sliced else _stage()
 	reopens+=1
-	if focus and last_result.get("selected")!=focus_id:return _stage()
+	if focus and last_result.get("selected")!=focus_id:return _begin_fill() if sliced else _stage()
+	# The kept tree draws another tab or category: it is built anew.
+	if sliced and (last_result.get("tab")!=_tab or last_result.get("category")!=_category or last_result.get("sub2")!=_sub2):return _begin_fill()
+	# Another bag than the kept order was made with.
+	if sliced and _ready_first and _order_inputs(world)!=_order_key:return _begin_fill(not str(last_result.get("selected","")).is_empty())
+	return _show_kept()
+
+func _show_kept() -> Dictionary:
 	# The kept rows were mounted for the scroll at close; mount the top ones.
 	var synced: Dictionary=_sync_item_rows()
 	if not synced.get("ok",false):
@@ -261,6 +271,8 @@ func refresh() -> Dictionary:
 	if not _progress.is_empty():
 		_progress["deferred"]=true
 		return {"ok":true,"handled":true,"deferred":true}
+	# Each step of the fill looks at the bag itself.
+	if filling():return last_result
 	_refresh_keeps_order=true
 	_keeps_place=true
 	var result: Dictionary=_stage(true)
@@ -306,13 +318,17 @@ var _ready_key: Array=[]
 var _ready_answers: Dictionary={}
 
 func _ready_sorted(world: Node, ids: Array[String]) -> Array[String]:
-	var key: Array=_character_inputs(world)
-	if key!=_ready_key:
-		_ready_key=key
-		_ready_answers={}
-	return ready_first(ids,func(id: String) -> bool:
-		if not _ready_answers.has(id):_ready_answers[id]=_craftable(world,id)
-		return _ready_answers[id])
+	_ready_answers_for(_character_inputs(world))
+	return ready_first(ids,_ready_answer.bind(world))
+
+func _ready_answers_for(key: Array) -> void:
+	if key==_ready_key:return
+	_ready_key=key
+	_ready_answers={}
+
+func _ready_answer(id: String, world: Node) -> bool:
+	if not _ready_answers.has(id):_ready_answers[id]=_craftable(world,id)
+	return _ready_answers[id]
 
 func _order_inputs(world: Node) -> Array:
 	return [_tab,_category,_sub2,_pinned,_query,_search_kind,_ready_first,_source_ids.hash(),_favorites(world).hash() if _tab=="favorites" else 0]+_character_inputs(world)
@@ -339,6 +355,11 @@ func _cached_order(world: Node) -> Array[String]:
 func close(keep_warm: bool=true) -> void:
 	# Closing while the bar runs shows the (already saved) result at once.
 	if not _progress.is_empty():_end_progress()
+	# A window that is still being filled has nothing worth keeping.
+	if filling():
+		if _opening.moved:_order_key=[]
+		_stop_fill()
+		keep_warm=false
 	close_search()
 	if is_instance_valid(_query_editor): _query_editor.queue_free()
 	_query_editor=null
@@ -593,6 +614,29 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	var world: Node=_world.get_ref() if _world!=null else null
+	_build_begin(world)
+	# Whatever asks for the window gets all of it, from what the fill has ready.
+	var rows: Node=_stop_fill()
+	if rows!=null:
+		for row: Node in rows.get_children():_offer_spare(row)
+	# The bounded window trace (open / replace) and, after it, the built
+	# window's node and texture counts (source_action_timing.contents).
+	var timing: String=UI_TRACE.window(self,is_open())
+	var shown: Node2D=_scene
+	var result: Dictionary=_stage_built(quantity_only)
+	_free_spares()
+	if is_instance_valid(rows):rows.queue_free()
+	UI_TRACE.finish(timing)
+	if _scene!=shown or rows!=null:UI_TRACE.contents(timing,_scene)
+	_build_end(world)
+	_keeps_place=false
+	FRAME_HITCH.add_self("ui_crafting",started,nested)
+	return result
+
+var _build_stock: Array=[]
+var _build_memo: bool=false
+
+func _build_begin(world: Node) -> void:
 	var memo: bool=world!=null and world.has_method("_stat_memo_begin") and world.has_method("_stat_memo_end")
 	if memo:world.call("_stat_memo_begin")
 	if world!=null and world.has_method("production_preview_quote"):
@@ -606,23 +650,230 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	STOCK_MEMO.memo_begin()
 	RULES_MEMO.names_memo_begin()
 	if not stock.is_empty() and stock==_stock_key:STOCK_MEMO._memo[world.get_instance_id()]=_stock
-	# The bounded window trace (open / replace) and, after it, the built
-	# window's node and texture counts (source_action_timing.contents).
-	var timing: String=UI_TRACE.window(self,is_open())
-	var shown: Node2D=_scene
-	var result: Dictionary=_stage_built(quantity_only)
-	_free_spares()
-	UI_TRACE.finish(timing)
-	if _scene!=shown:UI_TRACE.contents(timing,_scene)
+	_build_stock=stock
+	_build_memo=memo
+
+func _build_end(world: Node) -> void:
+	var stock: Array=_build_stock
 	_stock_key=stock if STOCK_MEMO._memo.has(stock[0] if not stock.is_empty() else 0) else []
 	_stock=STOCK_MEMO._memo[stock[0]] if not _stock_key.is_empty() else {}
 	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false
-	_keeps_place=false
 	_preview_quote=Callable()
-	if memo and is_instance_valid(world):world.call("_stat_memo_end")
+	if _build_memo and is_instance_valid(world):world.call("_stat_memo_end")
+
+## --- Opening over several frames ---------------------------------------------
+## The first 제작 open asked every quote of its order and built every row in the
+## frame of the tap (1,301 ms, phone 523.2622). The player's open now shows the
+## window with its list and recipe empty, asks the same quotes and builds the
+## same rows, FILL_USEC a frame, and then runs the ordinary stage, which finds
+## them ready: what it shows never depends on what the steps prepared. Nothing
+## is drawn before that stage, and whatever else stages the window meanwhile (an
+## order or category tap, a chosen recipe) finishes it at once the same way.
+## Nothing prepared outlives the fill.
+const FILL_USEC: int=24000
+## A bag that changed under the fill starts its answers again, this many times.
+## After that, and when only the adena or the worn arrows moved (every kill and
+## every shot), the fill goes on: the list keeps the order its answers gave, as
+## an open window does when the bag changes (_kept_order), and the stage that
+## ends the fill asks every shown mark, amount and the chosen recipe afresh.
+const FILL_RESTARTS: int=1
+## {frame: begun in, at: next step, key, seen, ids, next, restarts, moved, kept, reads, jobs, rows}
+var _opening: Dictionary={}
+## The window _stage_empty made, until the stage that fills it.
+var _empty_scene: Node2D
+
+func filling() -> bool:
+	return not _opening.is_empty()
+
+## The whole window now, for a caller that cannot wait for the fill.
+func complete() -> Dictionary:
+	if not filling():return last_result
+	return _show_kept() if _opening.kept else _stage()
+
+func _begin_fill(kept: bool=false) -> Dictionary:
+	# 메인 and 검색 are drawn with other parts, 즐겨찾기 is short.
+	if _tab in ["main","favorites","search"]:return _show_kept() if kept else _stage()
+	var reused: bool=filling() and not _opening.kept
+	if filling() and _opening.moved:_order_key=[]
+	var rows: Node=_stop_fill()
+	if rows!=null:rows.queue_free()
+	_in_place=""
+	var timing: String=UI_TRACE.window(self,is_open())
+	if reused:reused=_write_quantity_fields(_field_rules([_tab_spec(),_order_spec()]))
+	if not kept and not reused:
+		var shown: Dictionary=_stage_empty()
+		if not shown.get("ok",false):return shown
+	UI_TRACE.finish(timing)
+	if not _cover(true):
+		_cover(false)
+		return _stage()
+	_empty_scene=null
+	_opening={"frame":Engine.get_process_frames(),"at":"book","key":[],"seen":[],"ids":[],"next":0,"restarts":-1,"moved":false,"kept":kept,"reads":{},"jobs":[],"rows":null}
+	(Engine.get_main_loop() as SceneTree).process_frame.connect(_fill_frame)
+	_publish_stage(0,0,{},0,0)
+	last_result["filling"]=true
+	return last_result
+
+## The place of the recipe (and a kept recipe list) is empty while covered.
+func _cover(covered: bool) -> bool:
+	if is_instance_valid(_item_content):_item_content.visible=not covered
+	return _write_quantity_fields({P_PROD.trim_suffix("/"):{"visible":not covered}})
+
+## The window of this tab without its rows, its recipe's texts unwritten.
+func _stage_empty() -> Dictionary:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	var world: Node=_world.get_ref() if _world!=null else null
+	if parent==null or world==null:return _fail("source_production_window_host_unavailable")
+	var started: int=FRAME_HITCH.now()
+	var quantity: Dictionary=_quantity_spec(0,1,false)
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,_spec(world,[],{},quantity,true),out,{})
+	if not built.get("ok",false):
+		last_result=built
+		return built
+	_clear_rows()
+	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
+	_windows.erase("sort")
+	_item_ids=[]
+	_shown_recipe={}
+	_shown_quantity=quantity
+	_shown_duplicates=_tree.duplicate_paths.duplicate()
+	_mount(parent,built.scene,out)
+	FRAME_HITCH.detail("craft.window_root",started)
+	return {"ok":true}
+
+## Ends the fill and uncovers the window; the rows made so far are the caller's.
+func _stop_fill() -> Node:
+	if not filling():return null
+	var rows: Variant=_opening.rows
+	var kept: bool=_opening.kept
+	# Answers of more than one state of the bag are this fill's only.
+	if _opening.moved:_ready_key=[]
+	_opening={}
+	(Engine.get_main_loop() as SceneTree).process_frame.disconnect(_fill_frame)
+	if is_open():
+		_cover(false)
+		if not kept:_empty_scene=_scene
+	return rows if is_instance_valid(rows) else null
+
+func _fill_frame() -> void:
+	# The frame of the tap has done its part.
+	if int(_opening.frame)==Engine.get_process_frames():return
+	var world: Variant=_world.get_ref() if _world!=null else null
+	if not is_instance_valid(world) or not is_open():
+		_stop_fill()
+		return
+	var key: Array=_character_inputs(world)
+	if key!=_opening.key:
+		var seen: Array=_fill_inputs(world,key)
+		if seen!=_opening.seen and int(_opening.restarts)<FILL_RESTARTS:
+			_opening.restarts+=1
+			_opening.moved=false
+			_opening.next=0
+			if _opening.at!="book":_opening.at="list"
+			if is_instance_valid(_opening.rows):_opening.rows.free()
+		else:
+			_opening.moved=true
+			_ready_key=key
+			if _opening.at in ["rows","done"] and _ready_first:_order_key=_order_inputs(world)
+		_opening.key=key
+		_opening.seen=seen
+	# The finished window has a frame of its own.
+	if _opening.at=="done":
+		var result: Dictionary=complete()
+		var hud: Variant=_hud.get_ref() if _hud!=null else null
+		if is_instance_valid(hud) and hud.get("original_main_ui_status") is Dictionary:hud.original_main_ui_status["production_window"]=result
+		if not result.get("ok",false):
+			close(false)
+			closed.emit()
+		return
+	var started: int=FRAME_HITCH.now()
+	var nested: int=FRAME_HITCH.nested()
+	var until: int=Time.get_ticks_usec()+FILL_USEC
+	_build_begin(world)
+	_ready_answers_for(key)
+	while _opening.at!="done":
+		_fill_step(world)
+		if Time.get_ticks_usec()>=until:break
+	_build_end(world)
+	FRAME_HITCH.detail("craft.fill",started)
 	FRAME_HITCH.add_self("ui_crafting",started,nested)
+
+## _character_inputs without what fighting moves: the adena, and how many of the
+## worn arrows are left.
+static func _fill_inputs(world: Node, key: Array) -> Array:
+	var seen: Array=key.duplicate()
+	seen[1]=0
+	var arrows: String=world._current_ammo_name() if world.has_method("_current_ammo_name") else ""
+	if int((world.inventory as Dictionary).get(arrows,0))>0:
+		var bag: Dictionary=(world.inventory as Dictionary).duplicate()
+		bag[arrows]=1
+		seen[0]=bag.hash()
+	return seen
+
+## One piece of work for the coming stage.
+func _fill_step(world: Node) -> void:
+	match str(_opening.at):
+		"book":
+			# The product's 컬렉션 numbers read the item book (once a run).
+			_opening.at="list"
+			var book: Object=world.get("item_book523")
+			if book!=null and book.has_method("production_collections"):book.ready()
+		"list":
+			_opening.ids=_recipes(world,false)
+			_opening.at="ask" if _ready_first else "order"
+		"ask":
+			if int(_opening.next)<(_opening.ids as Array).size():
+				_ready_answer(_opening.ids[_opening.next],world)
+				_opening.next+=1
+			else:_opening.at="order"
+		"order":
+			_opening.jobs=_fill_jobs(world,_cached_order(world))
+			_opening.at="rows"
+		"rows":
+			var job: Variant=(_opening.jobs as Array).pop_front()
+			var built: Dictionary=_row_scene((job as Callable).call(),_opening.reads) if job!=null else {}
+			if not built.get("ok",false):
+				_opening.at="done"
+				return
+			if not is_instance_valid(_opening.rows):
+				_opening.rows=Node2D.new()
+				_opening.rows.hide()
+				_scene.add_child(_opening.rows)
+			_opening.rows.add_child(built.scene)
+
+## The rows the coming stage will ask for, each as the call that describes it.
+func _fill_jobs(world: Node, ids: Array[String]) -> Array:
+	var jobs: Array=[]
+	if ids.is_empty():return jobs
+	var chosen: String=_selected if ids.has(_selected) else ids[0]
+	var height: float=_item_height(_opening.reads)
+	if _opening.kept:
+		# Its rows are mounted for the scroll at close.
+		_sync_item_rows(_opening.reads)
+	else:
+		_item_size=_list_size(_last_out,TAB_LIST,"Nd_ItemList/ListView",_opening.reads)
+		for row: Dictionary in _sort_rows(world):jobs.append(func() -> Dictionary:return row)
+		for row: Dictionary in _as_chosen(chosen,func() -> Array:return _material_set_rows(world,_material_rows(world,_picked_quote(world,chosen,1)))):jobs.append(func() -> Dictionary:return row)
+	if height<=0.0:return jobs
+	# The first rows, or the ones from the chosen recipe on when it lies below.
+	var first: int=ids.find(chosen)
+	if float(first+1)*height<=_item_size.y:first=0
+	first=clampi(first,0,maxi(0,ids.size()-floori(_item_size.y/height)))
+	for index: int in range(maxi(0,first-ITEM_WINDOW_OVERSCAN),mini(ids.size(),first+ceili(_item_size.y/height)+ITEM_WINDOW_OVERSCAN)):
+		var id: String=ids[index]
+		var held: Variant=_item_rows.get(index)
+		if is_instance_valid(held) and str(held.get_meta("recipe_id",""))==id and bool(held.get_meta("row_ok",false))==_craftable(world,id):continue
+		jobs.append(func() -> Dictionary:return _as_chosen(chosen,_item_row.bind(world,id)))
+	return jobs
+
+func _as_chosen(id: String, call: Callable) -> Variant:
+	var selected_before: String=_selected
+	_selected=id
+	var result: Variant=call.call()
+	_selected=selected_before
 	return result
 
 ## The bag's receipted stacks as the last stage scanned them (quest_material_inputs
@@ -678,6 +929,8 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		_reuse_except.clear()
 	var in_place: String=_in_place
 	_in_place=""
+	var empty: bool=is_open() and _empty_scene==_scene and _tab!="search"
+	_empty_scene=null
 	if _tab=="main" and _main_supported:return _stage_main(parent,world)
 	var started: int=FRAME_HITCH.now()
 	var ids: Array[String]=_kept_order(world)
@@ -689,6 +942,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	started=FRAME_HITCH.detail_next("craft.recipe_order",started)
 	if not ids.has(_selected):_selected=ids[0] if not ids.is_empty() else ""
 	_fresh_detail_choices(world,_selected)
+	empty=empty and not _selected.is_empty()
 	_count=clampi(_count,1,_max_count(world))
 	var quote: Dictionary=_picked_quote(world,_selected,_count) if not _selected.is_empty() else {}
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
@@ -697,7 +951,8 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var product: Dictionary=recipe.get("result",{})
 	var quantity: Dictionary=_quantity_spec(int(product.get("quantity",0))*_count,_max_count(world),bool(quote.get("ok",false)))
 	started=FRAME_HITCH.detail_next("craft.recipe_detail",started)
-	if quantity_only:
+	if empty:in_place="lists"
+	elif quantity_only:
 		if _can_refresh_quantity(world,ids,recipe):
 			var updated: Dictionary=_refresh_quantity(world,quantity,materials)
 			if updated.get("ok",false) and not _stale_rows.is_empty():updated=_rebuild_stale_rows(updated)
@@ -707,7 +962,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		_reuse_by_state=true
 		# The order or the recipe changed: the same lists are written again.
 		in_place="lists"
-	if not in_place.is_empty() and _can_refresh_list(ids,in_place):
+	if not in_place.is_empty() and (empty or _can_refresh_list(ids,in_place)):
 		var updated: Dictionary=_refresh_list(world,ids,recipe,quantity,materials,in_place!="select")
 		if updated.get("ok",false):
 			FRAME_HITCH.detail("craft.quantity_nodes",started)
@@ -742,15 +997,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		pictures+=int(filled.get("pictures",0))
 	FRAME_HITCH.detail("craft.window_lists",list_started)
 	FRAME_HITCH.detail("craft.window_nodes",started)
-	var previous: Node2D=_scene
-	next.position=LAYOUT_POSITION
-	parent.add_child(next)
-	# Keeps its place: a window opened over this one stays over it (HUD touches
-	# follow the tree order, not z).
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
-	next.z_index=150
-	_scene=next
-	_last_out=out
+	_mount(parent,next,out)
 	if _selected.is_empty():
 		_fill_rows.erase("materials")
 		var scroll: ListScroll=_scrolls.materials
@@ -761,10 +1008,21 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	_shown_recipe=recipe.duplicate(true)
 	_shown_quantity=quantity
 	_shown_duplicates=duplicates
+	return _publish_stage(ids.size(),materials.size(),quote,pictures,reused)
+
+func _mount(parent: Object, next: Node2D, out: Dictionary) -> void:
+	var previous: Node2D=_scene
+	next.position=LAYOUT_POSITION
+	parent.add_child(next)
+	# Keeps its place: a window opened over this one stays over it (HUD touches
+	# follow the tree order, not z).
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
+	next.z_index=150
+	_scene=next
+	_last_out=out
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	return _publish_stage(ids.size(),materials.size(),quote,pictures,reused)
 
 func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: int, reused: int) -> Dictionary:
 	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"category":_category,"sub2":_sub2,"recipes":recipes,"selected":_selected,"count":_count,
@@ -806,12 +1064,8 @@ func _can_refresh_list(ids: Array[String], change: String) -> bool:
 ## Shows the selected recipe (and, for `lists`, the category and recipe lists)
 ## in the kept window: only the changed rows, texts and pictures are made.
 func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictionary, materials: Array[Dictionary], lists: bool) -> Dictionary:
-	var fields: Dictionary={}
 	var reads: Dictionary={}
-	for part: Dictionary in [_tab_spec(),_order_spec(),_recipe_spec(world,recipe),quantity]:
-		for path: String in part:
-			if part[path].has("exclude"):continue
-			if part[path].has("text") or part[path].has("visible") or part[path].has("displaystate"):fields[path]=part[path]
+	var fields: Dictionary=_field_rules([_tab_spec(),_order_spec(),_recipe_spec(world,recipe),quantity])
 	if not _write_quantity_fields(fields):return {"ok":false}
 	var product: Dictionary=recipe.get("result",{})
 	var icon: String="Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample"
@@ -833,6 +1087,15 @@ func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity
 	var categories: Dictionary=_fill_windowed(_scene,_last_out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads)
 	if not categories.get("ok",false):return categories
 	return {"ok":true,"pictures":pictures+int(listed.pictures),"reused":int(listed.get("reused",0))}
+
+## What a mounted tree can be told of these specs.
+static func _field_rules(parts: Array) -> Dictionary:
+	var fields: Dictionary={}
+	for part: Dictionary in parts:
+		for path: String in part:
+			if part[path].has("exclude"):continue
+			if part[path].has("text") or part[path].has("visible") or part[path].has("displaystate"):fields[path]=part[path]
+	return fields
 
 ## Mounted rows _can_refresh_quantity found out of date.
 var _stale_rows: Array[int]=[]
@@ -893,7 +1156,8 @@ func _write_quantity_fields(spec: Dictionary) -> bool:
 			if not result.get("ok",false):return false
 	return true
 
-func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictionary) -> Dictionary:
+## `empty`: the list and the recipe follow (_begin_fill).
+func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictionary, empty: bool=false) -> Dictionary:
 	var spec: Dictionary={}
 	# Frame.
 	spec[P_ALL+"FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
@@ -906,7 +1170,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	if _tab=="search" and _search_supported:spec.merge(_search_spec())
 	else:spec[P_ALL+"Nd_SearchBar"]={"exclude":true}
 	spec[P_ALL+"Production_Popup_Keypad_Layout"]={"exclude":true}
-	spec[P_ALL+"Nd_Notice"]={"visible":true,"exclude":not ids.is_empty()}
+	spec[P_ALL+"Nd_Notice"]={"visible":true,"exclude":empty or not ids.is_empty()}
 	# Tab_List: lists.
 	for name: String in ["Nd_Block","Btn_Back","Nd_List/Nd_Button_List","Nd_ItemList/Common_ButtonSet_Class"]:spec[P_LIST+name]={"exclude":true}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
@@ -923,7 +1187,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	var list_notice: bool=_selected.is_empty() and not ids.is_empty()
 	spec[P_LIST+"Label_Notice"]={"visible":list_notice,"exclude":not list_notice}
 	# Nd_Production: the selected recipe.
-	if _selected.is_empty():
+	if _selected.is_empty() and not empty:
 		spec[P_LIST+"Nd_Production"]={"exclude":true}
 		return spec
 	spec[P_LIST+"Nd_Production"]={"visible":true}
@@ -1098,15 +1362,7 @@ func _stage_main(parent: Object, world: Node) -> Dictionary:
 		next.free()
 		last_result=filled
 		return filled
-	var previous: Node2D=_scene
-	next.position=LAYOUT_POSITION
-	parent.add_child(next)
-	# Keeps its place: a window opened over this one stays over it (HUD touches
-	# follow the tree order, not z).
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
-	next.z_index=150
-	_scene=next
-	_last_out=out
+	_mount(parent,next,out)
 	_fill_rows.clear()
 	_item_rows={}
 	_item_content=null
@@ -1116,9 +1372,6 @@ func _stage_main(parent: Object, world: Node) -> Dictionary:
 		scroll.content=null
 		scroll.drag=false
 		scroll.moved=0.0
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
-		previous.hide()
-		previous.queue_free()
 	return _publish_stage(_item_ids.size(),0,{},pictures,0)
 
 ## The two lists and every star of 메인 (a star press changes only these).
@@ -1667,6 +1920,7 @@ func _set_tab(value: String) -> Dictionary:
 	_count=1
 	_source_ids=source_tab_ids(_world.get_ref() if _world!=null else null,value)
 	for scroll: ListScroll in _scrolls.values():scroll.y=0.0
+	if filling():return _begin_fill()
 	_in_place="tab"
 	return _stage()
 

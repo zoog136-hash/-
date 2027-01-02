@@ -79,6 +79,8 @@ func run() -> void:
 		await process_frame
 		var view: RefCounted=controller.get("_"+key)
 		if view!=null and view.is_open():
+			# 제작 brings its lists over the next frames.
+			if view.has_method("complete"):view.complete()
 			results[key]="opened"
 			record_buttons(view._scene,key)
 		else:
@@ -122,6 +124,7 @@ func audit_navigation(hud: Node, controller: Node, world: Node) -> Dictionary:
 	for section: String in entries:
 		hud._navigate(section)
 		await process_frame
+		if section=="crafting" and controller.production_window_is_open():controller.production_window().complete()
 		results[section]=route_result(hud,controller,entries[section],section)
 		hud._close_workspace()
 		await process_frame

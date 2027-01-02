@@ -277,7 +277,7 @@ func _sources() -> void:
 	check(hud_text.contains("if _open_original_production(): return"),"제작 opens the original window first")
 	check(hud_text.contains("_hold_original_inventory_window(\"제작\","),"a rejected selected pack holds the crafting screen and reports the reason")
 	check(hud_text.contains("refresh_production_window()") and hud_text.contains("close_production_window()"),"a craft refreshes and closing the workspace closes the window")
-	check(hud_text.contains("CraftUI.pending_focus") and hud_text.contains("try_open_production_window(get_parent(),target)"),"획득처 → 제작 selects the recipe in the original window")
+	check(hud_text.contains("CraftUI.pending_focus") and hud_text.contains("try_open_production_window(get_parent(),target,true)"),"획득처 → 제작 selects the recipe in the original window")
 	var main_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")
 	for method: String in ["func try_open_production_window","func production_window_is_open","func close_production_window"," or production_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
@@ -299,6 +299,9 @@ class RootProbe extends RefCounted:
 		return {"ok":true,"scene":scene}
 
 class ProbeWindow extends WINDOW:
+	# The probe tree has no named nodes to write.
+	func _write_quantity_fields(_spec_data: Dictionary) -> bool:
+		return true
 	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title_text: String) -> bool:
 		return false
 	func _fill_items(_root: Node2D,_out: Dictionary,_ids: Array[String],_reads: Dictionary) -> Dictionary:
@@ -349,6 +352,7 @@ func _focus_main() -> void:
 		check(window.is_open() and window._scene.visible and CRAFT.pending_focus.is_empty(),"mounted and consumed")
 		print("CRAFT_FOCUS_PROBE ",id," builds=",probe.roots.size()," mounted=",controller._coordinates.get_child_count())
 		check(probe.roots.size()==1 and probe.roots[0]==window._scene and not window._scene.is_queued_for_deletion(),"mount only the requested recipe "+id)
+		check(window.filling() and window.complete().get("selected","")==id and not window.filling() and probe.roots.size()==1 and probe.roots[0]==window._scene,"its lists are filled in the same tree "+id)
 		hud._close_workspace()
 		check(not window.is_open(),"close "+id)
 		await process_frame
