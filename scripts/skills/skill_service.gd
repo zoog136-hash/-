@@ -196,7 +196,7 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	elif catalog != null and _prepare_hit_step():
 		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
-	elif KEPT_TABLES.step(world):
+	elif KEPT_TABLES.step(world, KEPT_TABLES.budget(delta)):
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)
 	elif COOKED_ACTORS.compact_effect_index_step():
 		stage = FRAME_HITCH.detail_next("skills.share_tables", stage)

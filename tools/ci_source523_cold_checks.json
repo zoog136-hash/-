@@ -35,6 +35,7 @@
     "original_ui_bake_key_test",
     "patch523_equipment_test",
     "patch523_rules_cold_bake_test",
+    "kept_table_sharing_test",
     "quest_category_entries_test",
     "equipment_rules_packed_test",
     "quest_category_record_reads_test",
