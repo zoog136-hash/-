@@ -267,6 +267,9 @@ func safe_point() -> Variant:
 # --- the amounts ----------------------------------------------------------------------
 
 func reward() -> void:
+	# 퓨어 엘릭서 and 다이아 come from the sample, which the hunt's own lower
+	# rates (hunt_drop_rates523) have already thinned: not from the rolls.
+	check(not offline._rare("4141:1") and not offline._rare(offline.DIAMOND), "퓨어 엘릭서 and 다이아 are counted, not rolled")
 	hunted(600, {"exp":600000, "ord":80000, "gold":60000, "coin":20000, "blessing":100}, {"items":{"%d:1" % MATERIAL:60}})
 	check(settle(2 * HOUR), "two hours away")
 	var paid: Dictionary = offline.pending
