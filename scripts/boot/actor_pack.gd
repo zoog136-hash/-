@@ -14,6 +14,8 @@ var needed: bool = false
 var removed: bool = false
 
 func _init() -> void:
+	# The first script of an update pack to run: no cache has been read yet.
+	preload("res://scripts/boot/boot_guard_exits.gd").review()
 	if not OS.has_feature("template"): return
 	if FileAccess.file_exists(PACK_PATH):
 		removed = DirAccess.remove_absolute(PACK_PATH) == OK
