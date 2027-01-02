@@ -10,6 +10,7 @@ signal actor_position_recovered(detail: Dictionary)
 const RETIRED_MAP_JOBS = preload("res://scripts/maps/current523_retired_map_jobs.gd")
 const RAW = preload("res://scripts/maps/current523_aden_pack.gd")
 const GENERIC_RAW = preload("res://scripts/maps/current523_source_pack.gd")
+const PACKED_RAW = preload("res://scripts/maps/current523_source_pack_packed.gd")
 const GENERIC_TILES = preload("res://scripts/maps/current523_tile_pack.gd")
 const TILES = preload("res://scripts/maps/current523_tile_review_pack.gd")
 const REVIEW = preload("res://scripts/maps/current523_aden_review.gd")
@@ -44,11 +45,12 @@ const DELTA_LIMIT: float = 48.0
 const BLOCK: int = 512
 const BLOCK_SHIFT: int = 9 # BLOCK == 1 << BLOCK_SHIFT
 const TILE_PX: int = 24
-## Baked blocks kept (1 MiB RGBA8 each, 32 MiB at most); a phone screen with
-## the build margin uses ~12-20. Older blocks are freed and rebaked when seen
+## Baked blocks kept, 2 MiB each: 1 MiB of colour and, for every viewport of the
+## engine even without 3D, 1 MiB of depth. 32 MiB at most; a phone screen with
+## the build margin uses 9-12 (measured 2027-01-02, 2000x897). Older blocks are freed and rebaked when seen
 ## again (523.637 ran with only 178 MB of device memory free, so this stays
 ## close to one screen and its margin).
-const BLOCK_CACHE_LIMIT: int = 32
+const BLOCK_CACHE_LIMIT: int = 16
 ## Maximum new margin block images per refresh (also subject to the budget).
 const MARGIN_BAKES_PER_REFRESH: int = 6
 ## Longest a new on-screen block waits for worker decodes before decoding the
@@ -128,6 +130,9 @@ var _legacy_origins: Dictionary = {}
 var _chunk_rects: Dictionary = {}
 var _indexed_members: Array[String] = []
 var _chunk_buckets: Dictionary = {}
+## member -> {layer: PackedInt32Array(x, y, tile reference, ...)}. A reference is
+## an unsigned 32-bit number: read it with & RECORD_REF (4294967295 = no tile).
+const RECORD_REF: int = 0xFFFFFFFF
 var _raw_chunks: Dictionary = {}
 var _raw_recent: Array[String] = []
 var _frame_commands: Dictionary = {}
@@ -259,10 +264,10 @@ func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_r
 			if value.has_method("selected_source_reader"):
 				originals = value.selected_source_reader(raw_root, str(value.get("catalog_sha256")))
 			if originals == null:
-				originals = verified_catalog.fork_catalog()
+				originals = PACKED_RAW.of(verified_catalog)
 				if not originals.select_asset(str(value.get("source_asset"))): return _fail(originals.problem)
 		else:
-			originals=GENERIC_RAW.new()
+			originals=PACKED_RAW.new()
 			if not originals.load_pack(raw_root,str(value.get("catalog_sha256")),str(value.get("source_asset"))): return _fail(originals.problem)
 		if verified_tiles!=null:
 			if verified_tiles.get_script()!=GENERIC_TILES or verified_tiles.verified_identity()!={"root":tile_root,"manifest_sha256":tile_manifest_sha256}: return _fail("표시 타일팩의 원문 identity가 다릅니다.")
@@ -653,7 +658,7 @@ func _prefetch_chunk(member: String) -> bool:
 	if _raw_sources == null or not _raw_sources.has_method("read_member_job"): return true
 	if not RETIRED_MAP_JOBS.accept_new_work(): return false
 	var job: Dictionary = _chunk_params(member)
-	if job.generic and _raw_sources.get_script()==GENERIC_RAW and field.has_method("verified_navigation_chunk_for_renderer"):
+	if job.generic and _raw_sources is GENERIC_RAW and field.has_method("verified_navigation_chunk_for_renderer"):
 		job["catalog_root"] = _raw_sources.catalog_directory()
 		job["catalog_pin"] = _raw_sources.catalog_identity().get("manifest_sha256","")
 		job["asset_path"] = str(_raw_sources.source_asset)
@@ -769,11 +774,11 @@ static func _decode_chunk_with_floor(params: Dictionary, decoded: Dictionary, di
 
 ## Same basis and operation order as _project_static. Both halves share the
 ## float32 cell anchor; apply the half-column offset only to the second.
-static func _project_s32_floor(params: Dictionary, source: PackedByteArray) -> PackedInt64Array:
+static func _project_s32_floor(params: Dictionary, source: PackedByteArray) -> PackedInt32Array:
 	var origin: Vector2i=params.origin;var grid: Vector2i=params.grid_origin
 	var bx: Vector2=params.basis_x;var by: Vector2=params.basis_y;var shift: Vector2=params.shift
 	var odd: Vector2=(bx+by)*0.5
-	var lane:=PackedInt64Array();lane.resize(8192*3)
+	var lane:=PackedInt32Array();lane.resize(8192*3)
 	var pos:=0;var byte_at:=0
 	for y: int in 64:
 		var gy: float=float(origin.y+y)-grid.y+0.5
@@ -829,7 +834,7 @@ func _project_records(origin: Vector2i, halves: PackedInt32Array, rows: PackedIn
 		var slow: Dictionary = {}
 		for index: int in halves.size(): _append(slow, origin, halves[index], rows[index], refs[index], kinds[index])
 		var lanes: Dictionary = {}
-		for layer: int in slow: lanes[layer] = PackedInt64Array(slow[layer])
+		for layer: int in slow: lanes[layer] = PackedInt32Array(slow[layer])
 		return lanes
 	var params: Dictionary = {"origin": origin, "overlap": _overlap, "generic": bool(field.get_meta("current523_generic_field",false)),
 		"basis_x": coordinates.basis_x, "basis_y": coordinates.basis_y, "shift": coordinates.translation, "grid_origin": coordinates.origin}
@@ -884,7 +889,7 @@ static func _project_static(params: Dictionary, halves: PackedInt32Array, rows: 
 		var items: Array = lane
 		items.append(int(point.x)); items.append(int(point.y)); items.append(refs[index])
 	var packed: Dictionary = {}
-	for layer: int in lanes: packed[layer] = PackedInt64Array(lanes[layer])
+	for layer: int in lanes: packed[layer] = PackedInt32Array(lanes[layer])
 	return {"packed": packed, "clipped": clipped, "off_floor": off_floor}
 
 
@@ -910,7 +915,7 @@ func _append(layers: Dictionary, origin: Vector2i, half_x: int, row_y: int, raw_
 static func _bin_chunk(packed: Dictionary) -> Dictionary:
 	var bins: Dictionary = {}
 	for layer: int in packed:
-		var records: PackedInt64Array = packed[layer]
+		var records: PackedInt32Array = packed[layer]
 		if records.is_empty(): continue
 		# Shifts floor-divide negative coordinates too. Adjacent records
 		# often belong to the same 512 px block.
@@ -984,9 +989,9 @@ func _block_commands(cell: Vector2i) -> Dictionary:
 		var bins: Dictionary = (_chunk_bins[member] as Dictionary).get(cell, {})
 		for layer: int in bins:
 			if not include_objects and layer >= 0: continue
-			var records: PackedInt64Array = layers[layer]
+			var records: PackedInt32Array = layers[layer]
 			for index: int in (bins[layer] as PackedInt32Array):
-				var ref: int = records[index + 2]
+				var ref: int = records[index + 2] & RECORD_REF
 				var owned: bool = floori(float(records[index]) / BLOCK) == cell.x and floori(float(records[index + 1]) / BLOCK) == cell.y
 				if ref == 4294967295:
 					if owned: raw_ff += 1
@@ -1079,11 +1084,11 @@ static func _block_job(job: Dictionary) -> void:
 		var bins: Dictionary = input[1]
 		for layer: int in bins:
 			if not job.include_objects and layer >= 0: continue
-			var records: PackedInt64Array = layers[layer]
+			var records: PackedInt32Array = layers[layer]
 			# Append to the final layer buffer in the existing member/record order.
 			var target: PackedInt64Array = commands.get(layer, PackedInt64Array())
 			for index: int in (bins[layer] as PackedInt32Array):
-				var ref: int = records[index + 2]
+				var ref: int = records[index + 2] & RECORD_REF
 				var x: int = records[index]
 				var y: int = records[index + 1]
 				var owned: bool = (x >> BLOCK_SHIFT) == cell.x and (y >> BLOCK_SHIFT) == cell.y
@@ -1268,11 +1273,11 @@ func _member_block_tiles(member: String, cell: Vector2i, layers: Dictionary) -> 
 	var record_count: int = 0
 	for layer: int in bins:
 		if not include_objects and layer >= 0: continue
-		var records: PackedInt64Array = layers[layer]
+		var records: PackedInt32Array = layers[layer]
 		var indices: PackedInt32Array = bins[layer]
 		record_count += indices.size()
 		for index: int in indices:
-			var ref: int = records[index+2]
+			var ref: int = records[index+2] & RECORD_REF
 			if ref != 4294967295: asked[ref >> 8] = true
 	# The first request already collected these IDs in source order. Keep only
 	# compact lists; misses, sparse bins and overflow use the same discovery.
@@ -1881,6 +1886,7 @@ func _build_frame() -> bool:
 	# let go of the decoded atlases held for them. Bounded while blocks wait.
 	if _tile_pack != null and _tile_pack.has_method("release_held") and (not partial or int(_tile_pack.call("held_size")) > HELD_ATLAS_LIMIT):
 		_tile_pack.call("release_held")
+	else: _release_baked_atlases()
 	var source_owned: bool = bool(field.get_meta("current523_source_field",false))
 	var scope_metrics: Dictionary = field.scope_metrics() if bool(field.get_meta("current523_generic_field",false)) else {}
 	var registered: int = 0
@@ -2178,7 +2184,14 @@ func _bake_pending(budget_usec: int) -> int:
 		if is_instance_valid(_tile_ground): _tile_ground.queue_redraw()
 	if _pending_blocks.is_empty() and _tile_pack != null and _tile_pack.has_method("release_held"):
 		_tile_pack.call("release_held")
+	elif baked > 0: _release_baked_atlases()
 	return baked
+
+
+## The blocks still waiting keep the atlases they asked for; those of the blocks
+## just baked go.
+func _release_baked_atlases() -> void:
+	if _tile_pack != null and _tile_pack.has_method("release_baked"): _tile_pack.release_baked(self, _pending_blocks)
 
 
 # Leave the retry timer in place for idle, unrelated or still pending

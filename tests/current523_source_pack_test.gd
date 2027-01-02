@@ -3,6 +3,7 @@ extends SceneTree
 ## Optional: --pack-root=<private pack> --manifest-sha=<explicit pin> --asset=1/
 ## adds metadata and every available original S32 read, with no render claim.
 const PACK = preload("res://scripts/maps/current523_source_pack.gd")
+const PACKED = preload("res://scripts/maps/current523_source_pack_packed.gd")
 const FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
 const FIELD = preload("res://scripts/maps/current523_source_field.gd")
 const LANDING = preload("res://scripts/maps/current523_landing_availability.gd")
@@ -217,6 +218,7 @@ func _verify_selection() -> void:
 	var next: RefCounted = catalog.fork_catalog()
 	check(next.select_asset(asset) and next.supported_s32_members() == [second]
 		and next.source_metadata(first).runtime_status == "missing_or_wrong_size", "fresh selection refuses a damaged leaf and accepts its sibling")
+	_verify_packed(catalog, asset, [first, second])
 	check(reader.read_member_job(first).has("_problem"), "worker rechecks the file after the selection")
 	if OS.get_name() in ["Linux", "macOS"]:
 		var directory := DirAccess.open(first_path.get_base_dir())
@@ -245,6 +247,23 @@ func _verify_selection() -> void:
 	file.close()
 	check(next.select_asset(asset) and next.supported_s32_members() == [first, second]
 		and not next.source_metadata(first).has("runtime_status"), "fresh selection recovers without changing the parent catalog")
+	_verify_packed(catalog, asset, [first, second])
+
+## A map keeps its member rows as bytes: every answer equals the plain reader's.
+func _verify_packed(catalog: RefCounted, asset: String, read: Array) -> void:
+	var plain: RefCounted = catalog.fork_catalog()
+	var packed: RefCounted = PACKED.of(catalog)
+	check(plain.select_asset(asset) == packed.select_asset(asset) and plain.loaded == packed.loaded, "packed rows select the same asset")
+	var members: Array = plain.source_members()
+	check(packed.source_members() == members and packed.supported_s32_members() == plain.supported_s32_members()
+		and var_to_bytes(packed.read_metadata()) == var_to_bytes(plain.read_metadata()), "packed rows name the same members")
+	var same: bool = packed._members.is_empty() and not members.is_empty()
+	for member: String in members + ["Map/none/00000000.s32"]:
+		same = same and var_to_bytes(packed.source_metadata(member)) == var_to_bytes(plain.source_metadata(member))
+	check(same, "each packed row comes back with the same keys, order and number types")
+	for member: String in read + ["Map/none/00000000.s32"]:
+		check(packed.read_member_job(member) == plain.read_member_job(member), "packed rows read or refuse the same chunk: " + member)
+		check(packed.read_member(member) == plain.read_member(member) and packed.problem == plain.problem, "and give the same problem text: " + member)
 
 func _verify_streamed_manifest() -> void:
 	var path: String = "user://source_manifest_digest_fixture"
@@ -286,6 +305,8 @@ func _actual_sources(root: String, pin: String, asset: String) -> void:
 	check(first!=null and second!=null and first.select_asset("1/") and second.select_asset("3/"),"verified snapshot creates independent source selections")
 	check(first.source_asset=="1/" and second.source_asset=="3/" and pack.source_asset.is_empty(),"selecting a copied catalog does not change parent or sibling")
 	check(not first.load_catalog(root,"0".repeat(64)) and pack.catalog_identity().manifest_sha256==pin and second.source_asset=="3/" and not second.source_members().is_empty(),"failed copied-catalog reset cannot clear parent or sibling registry")
+	for other: String in ["Aden/", "13225/"]:
+		_verify_packed(pack, other, second.source_members().slice(0, 1))
 	check(pack.load_pack(root,pin,asset),"selected exact native AssetPath loads supported sources: "+pack.problem)
 	if not pack.loaded: return
 	check(pack.source_asset == asset and pack.format_root() == PACK._asset_root(asset),"selected source binding stays literal")

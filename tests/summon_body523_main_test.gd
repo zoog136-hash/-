@@ -104,6 +104,7 @@ func life() -> void:
 		if actor._extras_asked: break
 		await frames(1)
 	check(actor.body._extra != null, "and the actions of its own")
+	turn_reads(actor)
 	var target: TwilightMonster = enemy(Vector2(60, 20))
 	var poses: Dictionary = {}
 	for part: Array in [[{"weight":95, "base":38}, "attack"], [{"weight":5, "base":43, "motion":31}, "alt"], [{"kind":"ranged", "motion":9}, "cast"]]:
@@ -135,6 +136,21 @@ func life() -> void:
 	check(not is_instance_valid(actor) and not summons.active(), "dismissed: gone with its pictures")
 	await frames(3)
 	check(not summons.called(), "and it stays away")
+
+## Turning on a walk reads no picture of its strikes; before an enemy the one it
+## would strike with that way is read (cooked pictures only).
+func turn_reads(actor: Node2D) -> void:
+	if actor.body._extra == null or not actor.body._extra.cooked_actor(): return
+	var asked: Array[int] = []
+	for fights: bool in [false, true]:
+		actor.fighting = fights
+		STORE._ahead_active.erase(actor.body._extra._cooked.path)
+		for facing: int in 8:
+			actor._facing8 = facing
+			actor._draw_body(0.02)
+		asked.append(int(STORE._ahead_active.has(actor.body._extra._cooked.path)))
+	actor.fighting = false
+	check(asked == [0, 1], "its strikes are read ahead only before an enemy: %s" % [asked])
 
 ## Its buff row ends with its time or a death only: it goes where the player goes.
 func travel() -> void:
