@@ -6,7 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
-##   --only=<bag,windows,ticket,fusion,craft,store> --bag_change=<kinds picked up between opens> --fusion_grade=<grade, default 영웅> --fusion_count=<batch, default 1> --tj_history=<n>
+##   --only=<bag,cards,windows,ticket,fusion,craft,store> --bag_change=<kinds picked up between opens> --fusion_grade=<grade, default 영웅> --fusion_count=<batch, default 1> --tj_history=<n>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -121,6 +121,13 @@ func run() -> void:
 		await measure("bag_rebuild#%d" % i,bag_toggle,30)
 		await measure("bag_close_r#%d" % i,bag_toggle,10)
 		await settle(30)
+	if "cards" in only:
+		for category: String in ["성물","마법인형","변신"]:
+			for i: int in range(repeat):
+				await measure("cards:%s#%d" % [category,i],func() -> Variant: world.hud.open_catalog(category); return controller.change_window_is_open(),12)
+				controller.close_change_window()
+				world.hud._close_workspace()
+				await settle(30)
 	for key: String in (arg("windows","item_book,options,weapon_mastery") if "windows" in only else "").split(",",false):
 		for i: int in range(repeat):
 			await measure("window:%s#%d" % [key,i],func() -> Variant: return controller.try_open_feature_window(key),30)
