@@ -8,6 +8,7 @@ extends SceneTree
 ## its count. Needs the private UI pack (--source523-pack); without it only the
 ## rule text is checked. Test-only bag edits are never saved.
 const QA=preload("res://tests/qa_class_selection.gd")
+const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var world: Node
@@ -75,9 +76,58 @@ func materials_of_selected() -> Array:
 		if not str(row.get("item","")).is_empty():names.append(str(row.item))
 	return names
 
+func kept_count() -> int:
+	return SCENE._scoped_trees.size()+SCENE._released_parts.size()
+
+## What closed windows leave is given back by itself (phone 2622: 11,896 nodes).
+func given_back(rows: int) -> void:
+	var w: Object=window()
+	await open_window()
+	await close_window()
+	var kept: WeakRef=weakref(w._parked)
+	check(kept.get_ref()!=null,"the window is kept for its minute")
+	w._parked_until=0
+	var started: int=Time.get_ticks_msec()
+	while kept.get_ref()!=null and Time.get_ticks_msec()-started<20000:await process_frame
+	check(kept.get_ref()==null and w._parked==null,"and freed after it without being opened again")
+	await open_window()
+	check(w.is_open() and snapshot().ids.size()==rows,"it opens as before")
+	# A minute without a window gives the scene records back, none earlier.
+	var idle: RefCounted=controller._idle_release
+	idle._checked=0
+	idle.step(controller)
+	check(kept_count()>0,"an open window keeps the scene records")
+	await close_window()
+	world.hud.toggle_inventory()
+	for i: int in range(5):await process_frame
+	idle.step(controller,idle._last_open+idle.IDLE_MSEC-1)
+	check(kept_count()>0,"they stay within the minute")
+	started=Time.get_ticks_msec()
+	while idle._due and Time.get_ticks_msec()-started<20000:
+		idle.step(controller,idle._last_open+idle.IDLE_MSEC)
+		await process_frame
+	check(kept_count()==0 and controller.inventory_is_open(),"and go after it while the bag is open")
+	check(controller._pack.texture_cache_resident_bytes()==0 and controller._inventory_view._scene.is_visible_in_tree(),"with the windows' pictures; the open bag holds its own")
+	world.hud.toggle_inventory()
+	await open_window()
+	check(snapshot().ids.size()==rows,"and the window opens from the pack again")
+	await close_window()
+	# The map loading screen gives all of it back before the new map is built.
+	kept=weakref(w._parked)
+	var seen: Array=[]
+	var moved: Dictionary=await load("res://scripts/boot/dungeon_loading.gd").run(world,func() -> Dictionary:
+		seen.assign([w._parked==null,kept_count()])
+		return {"ok":true})
+	for i: int in range(3):await process_frame
+	check(moved.get("ok",false) and seen==[true,0] and kept.get_ref()==null,"a map move frees them first: "+str(seen))
+	await open_window()
+	controller.release_closed_windows()
+	check(w.is_open() and snapshot().ids.size()==rows,"an open window is left alone")
+	await close_window()
+
 func run() -> void:
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_production_window.gd")
-	check(source.contains("func discard_parked()") and source.contains("return _stage(true)"),"a kept window reopens through the in-place refresh")
+	check(source.contains("func discard_parked(") and source.contains("return _stage(true)"),"a kept window reopens through the in-place refresh")
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	check(QA.enter_game(world),"actual Main entry")
@@ -128,6 +178,7 @@ func run() -> void:
 	reopened=snapshot()
 	await close_window()
 	compare(reopened,await cold_snapshot(),"another recipe selected")
+	await given_back(first.ids.size())
 	print("PRODUCTION_REOPEN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":true,"reopens":w.reopens,"materials":gained.size()}))
 	world.queue_free();await process_frame
 	quit(0 if failures.is_empty() else 1)

@@ -27,6 +27,10 @@ var compress_for_gpu: bool = true
 ## 1453 ms x90 in one frame).
 var hold_published: bool = false
 var _held: Dictionary = {}
+## Which blocks asked for an atlas: tile ID -> renderer instance ID -> cells.
+## A held atlas goes once none of them waits for it any more (release_baked):
+## a walk kept those of every block it had passed, up to 140 (79 MB).
+var _askers: Dictionary = {}
 ## The live map polls readiness before taking an atlas. A pending atlas must
 ## never turn into a blocking worker join or inline decode in that renderer.
 var background_only: bool = false
@@ -315,6 +319,11 @@ func prefetch_for_block(tile_id: int, renderer: Node, cell: Vector2i, arrival: b
 	return _offer_atlas(tile_id, renderer.get_instance_id(), cell, arrival)
 
 func _offer_atlas(tile_id: int, owner: int, cell: Vector2i, arrival: bool = false) -> bool:
+	if hold_published and owner != 0:
+		if not _askers.has(tile_id): _askers[tile_id] = {}
+		var asked: Dictionary = _askers[tile_id]
+		if not asked.has(owner): asked[owner] = {}
+		asked[owner][cell] = true
 	if _cache.has(tile_id) or _held.has(tile_id): return true
 	# Ready means the request finished, including a verified read failure.
 	# The block assembler can then report it and skip only the failed tiles.
@@ -521,8 +530,23 @@ func cache_size() -> int:
 ## Lets go of the atlases kept by hold_published.
 func release_held() -> void:
 	_held.clear()
+	_askers.clear()
 	# Failed files can be tried again in the next set of block requests.
 	_prefetch_errors.clear()
+
+## Lets go of the held atlases that only blocks of `renderer` outside `waiting`
+## asked for: those are baked or no longer wanted.
+func release_baked(renderer: Node, waiting: Array[Vector2i]) -> void:
+	var owner: int = renderer.get_instance_id()
+	for tile_id: int in _askers.keys():
+		var asked: Dictionary = _askers[tile_id]
+		if asked.has(owner):
+			var cells: Dictionary = asked[owner]
+			if waiting.any(func(cell: Vector2i) -> bool: return cells.has(cell)): continue
+			asked.erase(owner)
+		if asked.is_empty():
+			_askers.erase(tile_id)
+			_held.erase(tile_id)
 
 func held_size() -> int:
 	return _held.size()

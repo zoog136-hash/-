@@ -99,6 +99,7 @@ func _run() -> void:
 	_page(file, 9)
 	pack = _open(base, sha)
 	check(pack.texture({"path":"plain","plistFile":PLIST,"resourceType":1}, true) == null and int(COOK.counters.get("original_changed", 0)) == 1, "a changed page fails closed")
+	_packed_rows(base)
 	_limits(base)
 	PAGES.enabled = false
 	check(not COOK.enabled() and COOK.read(identity, file) == null, "off with the page cook")
@@ -112,6 +113,31 @@ func _run() -> void:
 
 ## The files stay under the limit, oldest first, this session's last; a device
 ## without room gets none, and a write that fails leaves nothing behind.
+## Frames kept as whole numbers give back the same rows; any other shape stays.
+func _packed_rows(base: String) -> void:
+	var root: String = base.path_join("rows")
+	var sha: String = _page(root.path_join("originals").path_join(PAGE), 3)
+	var plain: Dictionary = JSON.parse_string(JSON.stringify(FRAMES, "", false))
+	var odd: Dictionary = plain.duplicate(true)
+	odd.trimmed.rect[0] = 4.5
+	var short: Dictionary = {"plain": {"rect":[0.0, 0.0, 1.0, 1.0], "source_rect":[0.0, 0.0, 1.0, 1.0], "source_size":[1.0, 1.0]}}
+	var given: Dictionary = {PLIST:{"page":PAGE,"frames":plain,"page_sha256":"x"}, "UI/odd.plist":{"page":PAGE,"frames":odd}, "UI/short.plist":{"page":PAGE,"frames":short}, "UI/none.plist":{"page":PAGE}}
+	var before: PackedByteArray = var_to_bytes(given)
+	var packed: Dictionary = PACK.FRAME_ROWS.pack(given)
+	check(var_to_bytes(given) == before and packed.keys() == given.keys() and packed[PLIST].frame_rows is PackedInt32Array, "packing leaves the given atlases as they are")
+	check(is_same(packed["UI/odd.plist"], given["UI/odd.plist"]) and is_same(packed["UI/short.plist"], given["UI/short.plist"]) and is_same(packed["UI/none.plist"], given["UI/none.plist"]), "a frame of another shape keeps its atlas unpacked")
+	check(is_same(PACK.FRAME_ROWS.pack(packed)[PLIST], packed[PLIST]) and packed[PLIST].frames.has("rotated") and not packed[PLIST].frames.has("absent"), "packing twice changes nothing and names are still asked")
+	var same: bool = PACK.FRAME_ROWS.row(packed[PLIST], "absent").is_empty() and PACK.FRAME_ROWS.row({}, "plain").is_empty()
+	for plist: String in given:
+		for name: String in given[plist].get("frames", {}):
+			same = same and var_to_bytes(PACK.FRAME_ROWS.row(packed[plist], name)) == var_to_bytes(given[plist].frames[name])
+	check(same, "each row comes back with the same keys, order and number types")
+	var pack: RefCounted = _open(root, sha)
+	var expected: Dictionary = _pictures(pack)
+	pack = _open(root, sha)
+	pack.manifest.atlases = PACK.FRAME_ROWS.pack({PLIST:{"page":PAGE,"frames":plain}})
+	check(pack.manifest.atlases[PLIST].has("frame_rows") and _pictures(pack) == expected and not [] in expected.values(), "packed frames cut the same pictures")
+
 func _limits(base: String) -> void:
 	PAGES.root_override = base.path_join("limits")
 	var page: String = base.path_join("originals").path_join(PAGE)
@@ -197,3 +223,15 @@ func _real(base: String) -> void:
 		check(not references.is_empty() and cut == again and not [] in cut and int(COOK.counters.get("hit", 0)) == references.size(), "%s: %d cooked frames are the cut ones: %s" % [plist.get_file(), references.size(), str(COOK.counters)])
 		compared += references.size()
 	check(compared > 100, "enough real frames were compared: %d" % compared)
+	# Every frame of the pack comes back as the bake holds it.
+	var meta: Variant = pack._records.read("meta") if pack._records != null else null
+	if not check(meta is Dictionary, "the baked manifest reads"): return
+	var frames: int = 0
+	var wrong: Array = []
+	for plist: String in meta.atlases:
+		var held: Dictionary = pack.manifest.atlases[plist]
+		if not held.has("frame_rows") or held.frames.keys() != meta.atlases[plist].frames.keys(): wrong.append(plist)
+		for name: String in meta.atlases[plist].frames:
+			frames += 1
+			if var_to_bytes(PACK.FRAME_ROWS.row(held, name)) != var_to_bytes(meta.atlases[plist].frames[name]): wrong.append(plist + ":" + name)
+	check(frames > 6000 and wrong.is_empty(), "%d packed frames equal the originals: %s" % [frames, str(wrong.slice(0, 5))])

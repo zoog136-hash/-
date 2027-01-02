@@ -139,6 +139,35 @@ func publish_frames() -> void:
 	pack.release_held()
 	check(is_instance_valid(held) and held.get_instance_id() == identity and held.get_size() == Vector2(384,384) and pack.cache_size() == PACK.MAX_CACHED_ATLASES, "cache eviction and held release do not invalidate a retained texture")
 
+## The atlases held for blocks that wait: those only the baked blocks asked for
+## go at once, a shared one and another renderer's stay.
+func held_for_waiting_blocks() -> void:
+	var pack := PACK.new()
+	pack.loaded = true
+	pack.background_only = true
+	pack.hold_published = true
+	pack.compress_for_gpu = false
+	var walk := Node.new()
+	var arrival := Node.new()
+	# 1..40 for the block (0,0), 40..60 for (1,0), 60 and 61 for the arrival.
+	var asked: Array = [[walk, Vector2i(0,0), range(1,41)], [walk, Vector2i(1,0), range(40,61)], [arrival, Vector2i(0,0), [60,61]]]
+	for id: int in range(1,62): pack._cache[id] = null
+	for row: Array in asked:
+		for id: int in row[2]: pack.prefetch_for_block(id, row[0], row[1])
+	pack._cache.clear()
+	for id: int in range(1,62): pack._publish(id, {"image":Image.create_empty(384,384,false,Image.FORMAT_RGBA8)})
+	check(pack.held_size() == 61, "every atlas a waiting block asked for is held past the recent %d" % PACK.MAX_CACHED_ATLASES)
+	var waiting: Array[Vector2i] = [Vector2i(1,0)]
+	pack.release_baked(walk, waiting)
+	check(pack.held_size() == 22 and not pack._held.has(39) and range(40,62).all(func(id: int) -> bool: return pack._held.has(id)), "a baked block's own atlases go, a shared one stays: %d" % pack.held_size())
+	waiting.clear()
+	pack.release_baked(walk, waiting)
+	check(pack._held.keys() == [60,61], "the other renderer's stay: %s" % [pack._held.keys()])
+	pack.release_baked(arrival, waiting)
+	check(pack.held_size() == 0 and pack._askers.is_empty() and pack.cache_size() == PACK.MAX_CACHED_ATLASES, "nothing is left but the recent ones")
+	walk.free()
+	arrival.free()
+
 func fairness_and_time() -> void:
 	var pack := PACK.new()
 	pack.loaded = true
@@ -308,6 +337,7 @@ func shared_page_budget() -> void:
 
 func _run() -> void:
 	await publish_frames()
+	held_for_waiting_blocks()
 	await arrival_burst_frames()
 	await fairness_and_time()
 	await swaps()

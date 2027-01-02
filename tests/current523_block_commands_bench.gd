@@ -13,7 +13,7 @@ func _initialize() -> void: run.call_deferred()
 func input_for(members: int, rows: int, blank: bool) -> Array:
 	var inputs: Array = []
 	for member: int in members:
-		var lane := PackedInt64Array()
+		var lane := PackedInt32Array()
 		var indices := PackedInt32Array()
 		for i: int in rows:
 			var ref: int = ((1 + i % 9) << 8) | ((i * 7 + member) & 255)

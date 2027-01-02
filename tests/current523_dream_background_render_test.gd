@@ -75,7 +75,7 @@ func _check_source_block(raw: PackedByteArray, layers: Dictionary, directory: St
 	for key: Vector2i in bins:
 		var lane:=PackedInt64Array()
 		for idx: int in bins[key][-2]:
-			var ref: int=projected[-2][idx+2]
+			var ref: int=projected[-2][idx+2] & RENDERER.RECORD_REF
 			if BG.dream_floor_background(-2,ref):
 				lane.append(projected[-2][idx]); lane.append(projected[-2][idx+1]); lane.append(ref)
 		if lane.size()>best.size(): best=lane; cell=key

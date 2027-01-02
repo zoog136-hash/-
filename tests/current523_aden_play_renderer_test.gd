@@ -222,7 +222,7 @@ func run() -> void:
 			renderer._scope_clipped_records = 0; renderer._off_floor_decoration_records = 0
 			var fast: Dictionary = renderer._project_records(origin, halves, rows, kinds, raw_refs)
 			var same: bool = fast.size() == slow.size() and [renderer._scope_clipped_records, renderer._off_floor_decoration_records] == slow_counts
-			for layer: int in slow: same = same and fast.has(layer) and fast[layer] == PackedInt64Array(slow[layer])
+			for layer: int in slow: same = same and fast.has(layer) and fast[layer] == PackedInt32Array(slow[layer])
 			check(same, "one-pass chunk projection equals the per-record path (generic=%s origin=%s)" % [generic, origin])
 	_check_chunk_bins()
 	# A chunk read on a worker installs the same lanes, bins, tail and counters
@@ -261,7 +261,7 @@ func run() -> void:
 	var tiles := FakeTiles.new()
 	renderer._tile_pack = tiles
 	renderer._chunk_rects = {"synthetic":Rect2(-32,-32,64,64)}
-	renderer._raw_chunks = {"synthetic":{-2:PackedInt64Array([0,0,2147483903,0,0,4294967295])}}
+	renderer._raw_chunks = {"synthetic":{-2:PackedInt32Array([0,0,2147483903,0,0,4294967295])}}
 	check(renderer._build_frame(), "synthetic bounded frame builds")
 	check(tiles.loads == [8388608], "upper24 bits are preserved; all-ones word is not an asset lookup")
 	check(renderer._build_frame() and tiles.loads.size() == 1, "visible frame textures reused across refreshes")
@@ -270,7 +270,7 @@ func run() -> void:
 	check(renderer.frame_metrics().visible_blocks >= 1 and first_block is SubViewport and renderer._visible_blocks.has(Vector2i.ZERO), "ground tiles are baked into a 512 px block image")
 	check(renderer._build_frame() and (renderer._blocks[Vector2i.ZERO] as Dictionary).viewport == first_block, "an unchanged block image is reused, not baked again")
 	renderer._chunk_rects = {"synthetic":Rect2(480,-32,64,64)}
-	renderer._raw_chunks = {"synthetic":{-2:PackedInt64Array([500,0,2147483903])}}
+	renderer._raw_chunks = {"synthetic":{-2:PackedInt32Array([500,0,2147483903])}}
 	renderer._chunk_bins.clear(); renderer._clear_blocks()
 	check(renderer._build_frame() and renderer.frame_metrics().draw_commands == 1 and renderer.frame_metrics().block_draw_commands == 2, "a tile across a block edge is drawn in both blocks but counted once")
 	renderer._chunk_rects = {"synthetic":Rect2(-32,-32,64,64)}
@@ -285,7 +285,7 @@ func run() -> void:
 	var here := Vector2i(view_now.get_center())
 	var margin_point := Vector2i(1540, here.y)
 	renderer._chunk_rects = {"synthetic":Rect2(Vector2(here) - Vector2(32, 32), Vector2(64, 64)), "margin":Rect2(Vector2(margin_point) - Vector2(32, 32), Vector2(64, 64))}
-	renderer._raw_chunks = {"synthetic":{-2:PackedInt64Array([here.x,here.y,2147483903])}, "margin":{-2:PackedInt64Array([margin_point.x,margin_point.y,(7 << 8) | 1])}}
+	renderer._raw_chunks = {"synthetic":{-2:PackedInt32Array([here.x,here.y,2147483903])}, "margin":{-2:PackedInt32Array([margin_point.x,margin_point.y,(7 << 8) | 1])}}
 	renderer._chunk_bins.clear(); renderer._clear_blocks()
 	var near_cell := Vector2i(here.x >> PLAY.BLOCK_SHIFT, here.y >> PLAY.BLOCK_SHIFT)
 	var far_cell := Vector2i(margin_point.x >> PLAY.BLOCK_SHIFT, margin_point.y >> PLAY.BLOCK_SHIFT)
@@ -298,7 +298,7 @@ func run() -> void:
 	renderer._clear_blocks()
 	check(renderer._build_frame() and renderer._blocks.has(far_cell), "a frame build bakes a ready margin block itself")
 	# A new on-screen block waits briefly for its decode, then bakes regardless.
-	renderer._raw_chunks["synthetic"] = {-2:PackedInt64Array([here.x,here.y,(8 << 8) | 1])}
+	renderer._raw_chunks["synthetic"] = {-2:PackedInt32Array([here.x,here.y,(8 << 8) | 1])}
 	renderer._chunk_bins.clear(); renderer._clear_blocks()
 	renderer._refresh_clock = 0.25
 	var waited_ok: bool = renderer._build_frame()
@@ -307,7 +307,7 @@ func run() -> void:
 	check(renderer._build_frame() and renderer._blocks.has(near_cell), "after the wait limit it bakes with what the pack gives")
 	# Worker draw lists (real pack): the first refresh starts the pass, a later
 	# one bakes the same commands the synchronous pass builds.
-	renderer._raw_chunks["synthetic"] = {-2:PackedInt64Array([here.x,here.y,(9 << 8) | 1, here.x + 24,here.y,2147483903])}
+	renderer._raw_chunks["synthetic"] = {-2:PackedInt32Array([here.x,here.y,(9 << 8) | 1, here.x + 24,here.y,2147483903])}
 	async_tiles.ready[9] = true
 	renderer._chunk_bins.clear(); renderer._clear_blocks()
 	var sync_built: Dictionary = renderer._block_commands(near_cell)
@@ -327,11 +327,11 @@ func run() -> void:
 	root.canvas_transform = saved_canvas
 	renderer._tile_pack = tiles
 	renderer._chunk_rects = {"synthetic":Rect2(-32,-32,64,64)}
-	renderer._raw_chunks = {"synthetic":{-2:PackedInt64Array([0,0,2147483903,0,0,4294967295])}}
+	renderer._raw_chunks = {"synthetic":{-2:PackedInt32Array([0,0,2147483903,0,0,4294967295])}}
 	renderer._chunk_bins.clear(); renderer._clear_blocks()
 	var requested: Array[String] = []
 	renderer.safe_return_requested.connect(func(reason: String) -> void: requested.append(reason))
-	var too_many := PackedInt64Array()
+	var too_many := PackedInt32Array()
 	too_many.resize((PLAY.DRAW_COMMAND_LIMIT + 1) * 3)
 	for index: int in range(0, too_many.size(), 3): too_many[index + 2] = 2147483903
 	renderer._raw_chunks = {"synthetic":{-2:too_many}}
@@ -354,8 +354,8 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _check_chunk_bins() -> void:
-	var floor_lane := PackedInt64Array([-24,-24,1, -23,-23,2, 0,0,3, 489,489,4, 488,488,5, 512,512,6])
-	var bins: Dictionary = PLAY._bin_chunk({-2:floor_lane, 7:PackedInt64Array([489,489,7])})
+	var floor_lane := PackedInt32Array([-24,-24,1, -23,-23,2, 0,0,3, 489,489,4, 488,488,5, 512,512,6])
+	var bins: Dictionary = PLAY._bin_chunk({-2:floor_lane, 7:PackedInt32Array([489,489,7])})
 	var expected: Dictionary = {
 		Vector2i(-1,-1): {-2:PackedInt32Array([0,3])},
 		Vector2i(-1,0): {-2:PackedInt32Array([3])},
@@ -366,7 +366,7 @@ func _check_chunk_bins() -> void:
 		Vector2i(1,1): {-2:PackedInt32Array([9,15]), 7:PackedInt32Array([0])},
 	}
 	check(bins == expected, "negative and positive seams preserve packed indices, order, and layer separation")
-	check(PLAY._bin_chunk({-2:PackedInt64Array()}).is_empty(), "an empty layer creates no block")
+	check(PLAY._bin_chunk({-2:PackedInt32Array()}).is_empty(), "an empty layer creates no block")
 
 
 func _check_block_reference_work(renderer: Node2D) -> void:
@@ -375,14 +375,14 @@ func _check_block_reference_work(renderer: Node2D) -> void:
 	var good: int = (7 << 8) | 1
 	var bad_frame: int = (7 << 8) | 2
 	var absent: int = (8 << 8) | 1
-	var first: PackedInt64Array = PackedInt64Array()
+	var first: PackedInt32Array = PackedInt32Array()
 	var expected: PackedInt64Array = PackedInt64Array()
 	for index: int in 512:
-		first.append_array(PackedInt64Array([index, 0, good, index, 1, bad_frame, index, 2, absent]))
+		first.append_array(PackedInt32Array([index, 0, good, index, 1, bad_frame, index, 2, absent]))
 		expected.append_array(PackedInt64Array([index, 0, good]))
 	# Reverse member insertion order. Command ordering still follows member name.
 	renderer._chunk_rects = {"z": Rect2(0, 0, 512, 32), "a": Rect2(0, 0, 512, 32)}
-	renderer._raw_chunks = {"z": {-2: PackedInt64Array([0, 3, good, 0, 4, 4294967295])}, "a": {-2: first}}
+	renderer._raw_chunks = {"z": {-2: PackedInt32Array([0, 3, good, 0, 4, 4294967295])}, "a": {-2: first}}
 	renderer._chunk_bins.clear()
 	expected.append_array(PackedInt64Array([0, 3, good]))
 	var block: Dictionary = renderer._block_commands(Vector2i.ZERO)

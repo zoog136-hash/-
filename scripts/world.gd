@@ -13144,7 +13144,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	stage = FRAME_HITCH.detail_next("load.equipment_slots", stage)
 	_refresh_patch523_equipment_options()
 	stage = FRAME_HITCH.detail_next("load.equipment_options", stage)
-	consumable_service.call("migrate_legacy_elemental")
+	consumable_service.call("migrate_legacy_elemental", legacy_items.get("renamed", {}))
 	_enforce_patch523_equipment_use()
 	_enforce_weapon_class_compatibility(true)
 	_enforce_patch523_equipment_requirements()

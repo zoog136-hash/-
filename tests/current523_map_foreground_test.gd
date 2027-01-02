@@ -92,8 +92,8 @@ func block_arrivals() -> void:
 	renderer._background_atlases = true
 	renderer.block_jobs_enabled = true
 	var cell := Vector2i.ZERO
-	var lane := PackedInt64Array([0,0,257, 24,0,513, 500,0,513, 48,0,257])
-	renderer._raw_chunks["a"] = {-2: lane, 0: PackedInt64Array([48,24,513, 72,24,257])}
+	var lane := PackedInt32Array([0,0,257, 24,0,513, 500,0,513, 48,0,257])
+	renderer._raw_chunks["a"] = {-2: lane, 0: PackedInt32Array([48,24,513, 72,24,257])}
 	renderer._chunk_rects["a"] = Rect2(-32,-32,600,100)
 	check(renderer._ready_block_commands(cell, true, true).is_empty() and renderer.sync_calls == 0, "an expired foreground deadline still dispatches the worker")
 	for _step: int in 100:

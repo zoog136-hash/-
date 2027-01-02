@@ -295,7 +295,9 @@ func import_state(input: Variant) -> void:
 func permanent_damage_bonus(bonus_name: String) -> int:
 	return int(permanent_damage_bonuses.get(bonus_name, 0))
 
-func migrate_legacy_elemental() -> void:
+## `renamed`: old name -> the original item a load has just given for it
+## (legacy_item_migration523), which is then the name of the copies.
+func migrate_legacy_elemental(renamed: Dictionary = {}) -> void:
 	# Old consumables used item *names* as elemental keys. Migrate that one
 	# shared enchant to ONE stable physical instance instead of all duplicates.
 	var instances: Dictionary = world.get("item_instances") as Dictionary
@@ -310,7 +312,7 @@ func migrate_legacy_elemental() -> void:
 			continue
 		var instance_id: String = old_key if instances.has(old_key) else ""
 		if instance_id.is_empty():
-			instance_id = str(world.call("_chosen_instance", old_key))
+			instance_id = str(world.call("_chosen_instance", str(renamed.get(old_key, old_key))))
 		if not instances.has(instance_id):
 			continue
 		var item: Dictionary = instances[instance_id] as Dictionary
