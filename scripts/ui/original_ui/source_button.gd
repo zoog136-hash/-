@@ -88,7 +88,7 @@ func _configure_states(pack: RefCounted, options: Dictionary, omit_invisible_tit
 			if not title[index].strip_edges().is_empty() and not font.has_char(title.unicode_at(index)):return {"ok":false,"error":"original_button_glyph_missing"}
 		var label=preload("res://scripts/ui/original_ui/source_text.gd").new()
 		_title=label
-		var text_options: Dictionary=options.duplicate(true)
+		var text_options: Dictionary=options.duplicate()
 		text_options.hAlignment=1
 		text_options.vAlignment=1
 		var text_result: Dictionary=label.configure(font,text_options,extent)
