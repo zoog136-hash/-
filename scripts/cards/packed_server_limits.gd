@@ -3,11 +3,10 @@ extends "res://scripts/cards/source_collection_conditions.gd"
 ## stays as it is) without a Dictionary per ServerLimit row. Each of the seven
 ## owners held its own deep copy of thousands of rows (~14 MB together). A row
 ## is three integers here: its region's place in `_regions`, WorldNo and ID.
-## Rows that do not fit (another type, a broken or huge number) keep the full
+## No static variable: a script that has one stays loaded at exit, and all that
+## it loads with it. Rows that do not fit (another type, a broken or huge number) keep the full
 ## form in `profiles`, which is empty otherwise.
 const INT32_MAX: int = 2147483647
-## Test switch: false keeps every row as before.
-static var enabled: bool = true
 var _sets: PackedInt32Array = PackedInt32Array() # limit set IDs, ascending
 var _starts: PackedInt32Array = PackedInt32Array() # first row of each set, one more for the end
 var _rows: PackedInt32Array = PackedInt32Array() # region, WorldNo, ID; a set keeps its row order
@@ -18,7 +17,7 @@ var _empties_rows: bool = false # pack_relics
 func configure(rows: Array) -> void:
 	profiles.clear()
 	_clear()
-	if not enabled or not _pack(rows):
+	if not _pack(rows):
 		_clear()
 		super.configure(rows)
 	elif _empties_rows and not rows.is_read_only(): rows.clear()
@@ -120,7 +119,7 @@ func servers() -> Array[Dictionary]:
 ## configure() reads: it is emptied once packed.
 static func pack_relics(levels: GDScript) -> void:
 	var current: Variant = levels.get("_conditions")
-	if not enabled or not current is RefCounted or current.get("_empties_rows") == true: return
+	if not current is RefCounted or current.get("_empties_rows") == true: return
 	var conditions: RefCounted = new()
 	conditions._empties_rows = true
 	# Rules loaded before this world: theirs are packed now.

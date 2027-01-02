@@ -8,8 +8,6 @@ const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 const PackedRows = preload("res://scripts/shop/packed_relation_rows.gd")
 
 static var _session: RefCounted
-## Test switch: false keeps the relation tables as source523_shop_input.gd does.
-static var packed_relations: bool = true
 ## JOINS table -> its rows in columns (packed_relation_rows.gd). A table that
 ## does not fit stays in the form of source523_shop_input.gd, whose file is a
 ## bake key input and therefore unchanged.
@@ -19,13 +17,12 @@ func _activate(tables: Dictionary, indices: Dictionary, actual: String, input_id
 	var packed: Dictionary = {}
 	var other_tables: Dictionary = tables.duplicate(false)
 	var other_indices: Dictionary = indices.duplicate(false)
-	if packed_relations:
-		for table: String in JOINS:
-			var columns: RefCounted = PackedRows.pack(tables[table], JOINS[table], indices.get(table))
-			if columns == null: continue
-			packed[table] = columns
-			other_tables[table] = []
-			other_indices[table] = {}
+	for table: String in JOINS:
+		var columns: RefCounted = PackedRows.pack(tables[table], JOINS[table], indices.get(table))
+		if columns == null: continue
+		packed[table] = columns
+		other_tables[table] = []
+		other_indices[table] = {}
 	if not super._activate(other_tables, other_indices, actual, input_identity, shared): return false
 	_packed = packed
 	return true
