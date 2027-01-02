@@ -150,6 +150,47 @@ func bag() -> void:
 		await frames(2)
 	check(shown[0]==shown[1] and not shown[0].is_empty(),"bag: and the screen is the same: "+difference(shown[0],shown[1]))
 
+## After a minute without a window its projected scenes are given back
+## (source_idle_release); the kept numbers hold none of them. The next open
+## decodes each record once more, for the renderer only.
+func after_release(category: String) -> void:
+	var first: Dictionary=await open_cards(category)
+	await close_cards()
+	while Scene.release_scoped_tree():pass
+	check(Scene._scoped_trees.is_empty() and not Facts._members.is_empty(),"the scenes are given back, the numbers stay")
+	var again: Dictionary=await open_cards(category)
+	var twice: Array=again.reads.filter(func(member: String) -> bool:return again.reads.count(member)>1)
+	check(not again.reads.is_empty() and twice.is_empty(),category+": opened after that, each record is decoded once: "+str(again.reads))
+	check(again.drawn==first.drawn,category+": and the screen is the same: "+difference(first.drawn,again.drawn))
+	await close_cards()
+
+## A bag of one row asks its list's height only when it gains a second row,
+## outside a stage: the decoded window record is not kept for that.
+func small_bag() -> void:
+	var view: RefCounted=controller._inventory_view
+	view.invalidate_cache()
+	world.inventory.clear()
+	world.item_instances.clear()
+	var ids: Array=world.catalog_item_by_source_id.keys()
+	ids.sort()
+	for i: int in 2:world._grant_playtest_catalog_variant(str(ids[i*7]),1)
+	world._update_hud()
+	await frames(5)
+	forget()
+	view._scroll_view_height=-1.0
+	world.hud.toggle_inventory()
+	await frames(10)
+	var stages: int=int(view.stats.stages)
+	check(view.is_open() and view._lines.is_empty() and view._scroll_view_height<0.0,"small bag: one row, its height not asked: %d lines" % view._lines.size())
+	for i: int in range(2,16):world._grant_playtest_catalog_variant(str(ids[i*7]),1)
+	world._update_hud()
+	await frames(20)
+	check(int(view.stats.stages)==stages and not view._lines.is_empty() and view._scroll_view_height>0.0,"small bag: more rows come without a stage: %d lines" % view._lines.size())
+	check(not view._stage_reads,"small bag: no decoded record is kept")
+	world.hud.toggle_inventory()
+	view.invalidate_cache()
+	check(not view._stage_reads,"small bag: nor after it is closed")
+
 func run() -> void:
 	if PRESENCE.absent(self,"CARD_BAG_OPEN_WORK_RESULT","the original card windows and bag on actual Main"):return
 	seed(20270101)
@@ -166,7 +207,9 @@ func run() -> void:
 	controller._pack._records=records
 	check(controller._inventory_view!=null,"the original bag view is connected")
 	for category: String in ["성물","마법인형","변신"]:await cards(category)
+	await after_release("성물")
 	await bag()
+	await small_bag()
 	controller._pack._records=records.file
 	world.queue_free()
 	await process_frame

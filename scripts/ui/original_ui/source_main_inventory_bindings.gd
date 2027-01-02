@@ -173,7 +173,10 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	# UI affordances must be admitted by the latter, never by layout alone.
 	if separate_layout and wants!=0:active=_pack.scene(MEMBER)
 	if not _layout_present.has(wants):
-		if active.is_empty() and not separate_layout:active=StageReads.scene_record(_pack,MEMBER,reads)
+		if active.is_empty() and not separate_layout:
+			active=StageReads.scene_record(_pack,MEMBER,reads)
+			# A failed read is no answer to keep.
+			if not active.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
 		_layout_present[wants]=_control_presence(active.get("nodeTree",{}),wants)
 	var found: int=_layout_present[wants]
 	# This entry belongs specifically to the authored extension branch.
@@ -256,7 +259,9 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 		bindings[CAPACITY_TEXT]={"role":"source_text","text":model.capacity_text}
 	var chosen: String=str(roots)
 	if not _layout_chosen.has(chosen):
-		if not separate_layout:tree=StageReads.scene_record(_pack,MEMBER,reads)
+		if not separate_layout:
+			tree=StageReads.scene_record(_pack,MEMBER,reads)
+			if not tree.get("nodeTree") is Dictionary:return _fail("source_main_inventory_original_layout_missing")
 		var below: Array[int]=[]
 		var counted: Dictionary={}
 		for offset: int in roots:counted[offset]=0

@@ -82,7 +82,9 @@ var _row_scenes: Array[Node2D]=[]
 ## authored one (line 1 = _lines[0]); only lines near the view are built
 ## (_line_scenes: line -> row scene).
 var _lines: Array[Dictionary]=[]
-var _stage_reads: Dictionary={}
+## The decoded records of the stage being built; null outside one. A whole
+## record (Inventory_All is 2 MB) never outlives the call that read it.
+var _stage_reads: Variant=null
 var _line_scenes: Dictionary={}
 ## The first line is part of the authored scene. Once one of its items changed
 ## under an open (or parked) window it is built like the others, as line 0,
@@ -179,6 +181,7 @@ func invalidate_parked_cache() -> void:
 
 func invalidate_cache() -> void:
 	_stop_opening_lines()
+	_stage_reads=null
 	var previous: Node2D=_scene
 	_parked_until=0
 	_scene=null
@@ -599,8 +602,12 @@ func _stage(parent: Node, initial_open: bool) -> Dictionary:
 	var previous_probe: bool=_slots.profile_icon_owner
 	_slots.profile_icon_owner=initial_open
 	var before: Array=_memory_now() if initial_open else []
-	var result: Dictionary=_stage_impl(parent,initial_open)
-	_stage_reads={}
+	# Each record is decoded once for its binder, its renderer and the list's
+	# height.
+	var reads: Dictionary={}
+	_stage_reads=reads
+	var result: Dictionary=_stage_impl(parent,initial_open,reads)
+	_stage_reads=null
 	_slots.profile_icon_owner=previous_probe
 	FRAME_HITCH.detail("ui.inventory_stage",started)
 	if initial_open: record_build_memory(before,_memory_now())
@@ -624,7 +631,7 @@ static func record_build_memory(before: Array, after: Array) -> void:
 	memory_probe.uipage_kb=maxi(0,int(after[2])-int(before[2]))
 	memory_probe.uipage_kb_max=maxi(int(memory_probe.uipage_kb_max),int(memory_probe.uipage_kb))
 
-func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
+func _stage_impl(parent: Node, initial_open: bool, reads: Dictionary) -> Dictionary:
 	_stop_opening_lines()
 	_refreshing=true
 	var phase: int=FRAME_HITCH.now()
@@ -657,10 +664,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	# Build chrome from its own header only; the slot owner already provided
 	# the complete, independent filtered inventory model for this stage.
 	var chrome_started: int=FRAME_HITCH.now()
-	# The records of this stage, each decoded once for its binder, its renderer
-	# and the list's height.
-	_stage_reads={}
-	var chrome: Dictionary=_chrome.build({},model.expanded,false,_stage_reads)
+	var chrome: Dictionary=_chrome.build({},model.expanded,false,reads)
 	FRAME_HITCH.detail("ui.inventory_chrome_bindings",chrome_started)
 	if not chrome.get("ok",false):
 		_refreshing=false
@@ -674,7 +678,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	var root_bindings: Dictionary={PROJECT:{"role":"project","source_node_offsets":scope,"bindings":bindings}}
 	phase=FRAME_HITCH.detail_next("ui.inventory_bindings",phase)
 	var next:=Scene.new()
-	var result: Dictionary=next.configure_nodes(_pack,PARENT,[PROJECT],root_bindings,"",_stage_reads)
+	var result: Dictionary=next.configure_nodes(_pack,PARENT,[PROJECT],root_bindings,"",reads)
 	phase=FRAME_HITCH.detail_next("ui.inventory_authored_tree",phase)
 	if not result.get("ok",false):return _reject_staged(next,result)
 	var child: Dictionary=next.project_player([PROJECT])
@@ -1011,7 +1015,9 @@ var _row_y: float=0.0
 func _view_height() -> float:
 	if _scroll_view_height>=0.0:return _scroll_view_height
 	if _pack==null:return 0.0
-	var node: Dictionary=Facts.node(_pack,Slots.PARENT,int(Slots.PARENTS.get(_line_slot_set,0)),_stage_reads)
+	# Also asked outside a stage, when a small bag gains its second line.
+	var reads: Dictionary=_stage_reads if _stage_reads is Dictionary else {}
+	var node: Dictionary=Facts.node(_pack,Slots.PARENT,int(Slots.PARENTS.get(_line_slot_set,0)),reads)
 	var options: Dictionary=node.get("options",{})
 	var size: Array=options.get("widgetOptions",options.get("nodeOptions",{})).get("size",[0,0])
 	_scroll_view_height=float(size[1]) if size.size()>1 else 0.0

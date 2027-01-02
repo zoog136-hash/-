@@ -6,6 +6,7 @@ extends SceneTree
 const Facts=preload("res://scripts/ui/original_ui/source_layout_facts.gd")
 const CardWindow=preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
+const BagView=preload("res://scripts/ui/original_ui/source_main_inventory_view.gd")
 const Icons=preload("res://scripts/ui/source523_original_ui_icons.gd")
 const M="UI/fixture/Window.csb"
 var checks: int=0
@@ -16,8 +17,10 @@ class Pack extends RefCounted:
 	var manifest: Dictionary={"externally_bound_texture_nodes":{M:[40]}}
 	var bytes: PackedByteArray
 	var reads: int=0
+	var broken: bool=false
 	func scene(_member: String) -> Dictionary:
 		reads+=1
+		if broken:return {}
 		return bytes_to_var(bytes)
 	func layout_source(_member: String) -> Dictionary:return {}
 
@@ -82,6 +85,24 @@ func _run() -> void:
 	Facts.subtree(loose,M,[1])
 	loose.bytes=fixture(2).bytes
 	check(Facts.subtree(loose,M,[1]).has(101),"a pack without a pin is read again")
+	# A failed read is no answer: the next question reads the record again.
+	for ask: Callable in [func(from: Pack) -> Variant:return Facts.node(from,M,13),func(from: Pack) -> Variant:return Facts.subtree(from,M,[10] as Array[int]),
+			func(from: Pack) -> Variant:
+				var bound: Dictionary={}
+				Facts.complete_bindings(from,M,[10,11] as Array[int],bound)
+				return bound]:
+		var failing:=fixture()
+		failing.broken=true
+		check(ask.call(failing).is_empty(),"a failed read has no answer")
+		failing.broken=false
+		check(ask.call(failing)==ask.call(fixture()) and not ask.call(failing).is_empty(),"and it is not kept: "+str(ask.call(failing)))
+	# The bag asks its list's height outside a stage too (a small bag grew).
+	var view:=BagView.new()
+	var bag_pack:=fixture()
+	view._pack=bag_pack
+	view._view_height()
+	check(bag_pack.reads==1 and not view._stage_reads,"the height read outside a stage leaves no record in the view")
+	view=null
 	# The slot contract of a picture, and the head of a moving icon.
 	pack.reads=0
 	var first: Dictionary=Scene._kept_slot_contract(pack,M,40)

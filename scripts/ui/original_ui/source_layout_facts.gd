@@ -4,7 +4,8 @@ extends RefCounted
 ## A binder asked the whole record for them at every open and every restage of
 ## the window, and decoding the card window's records took longer than using
 ## them. A pinned pack's scenes do not change, so the answers are kept as
-## numbers; any other pack is read again each time. The record is not kept.
+## numbers; any other pack is read again each time. The record is not kept, and
+## a read that gave no tree (a storage error) is no answer: the next one reads.
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const TOUCH=1
 const TEXT=2
@@ -32,8 +33,10 @@ static func subtree(pack: RefCounted, member: String, roots: Array[int], reads: 
 	var result: Array[int]=[]
 	for root: int in roots:
 		if not below.has(root):
+			var tree: Dictionary=StageReads.node_tree(pack,member,reads,true)
+			if tree.is_empty():continue
 			var found: PackedInt32Array=[]
-			_collect(_at(StageReads.node_tree(pack,member,reads,true),root),found)
+			_collect(_at(tree,root),found)
 			below[root]=found
 		for offset: int in below[root]:
 			if offset not in result:result.append(offset)
@@ -50,8 +53,10 @@ static func _collect(node: Dictionary, result: PackedInt32Array) -> void:
 static func complete_bindings(pack: RefCounted, member: String, scope: Array[int], bindings: Dictionary, reads: Dictionary={}) -> void:
 	var facts: Dictionary=_facts(pack,member)
 	if not facts.has("kinds"):
+		var tree: Dictionary=StageReads.node_tree(pack,member,reads,true)
+		if tree.is_empty():return
 		var all: Dictionary={}
-		_read_kinds(StageReads.node_tree(pack,member,reads,true),all)
+		_read_kinds(tree,all)
 		facts["kinds"]=all
 	var kinds: Dictionary=facts.kinds
 	for offset: int in scope:
@@ -77,7 +82,9 @@ static func _read_kinds(node: Dictionary, kinds: Dictionary) -> void:
 static func node(pack: RefCounted, member: String, offset: int, reads: Dictionary={}) -> Dictionary:
 	var nodes: Dictionary=_facts(pack,member).nodes
 	if not nodes.has(offset):
-		var found: Dictionary=_at(StageReads.node_tree(pack,member,reads,true),offset).duplicate()
+		var tree: Dictionary=StageReads.node_tree(pack,member,reads,true)
+		if tree.is_empty():return {}
+		var found: Dictionary=_at(tree,offset).duplicate()
 		found.erase("children")
 		nodes[offset]=found.duplicate(true)
 	return nodes[offset]
