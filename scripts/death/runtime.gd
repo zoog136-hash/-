@@ -33,6 +33,13 @@ var pvp_killer_death: int = 0
 ## DeathPenaltyPopupShowDelay); tests may shorten it.
 var popup_delay_override: float = -1.0
 var _popup_serial: int = 0
+## A worker still reads the popup's scope for this death.
+var _popup_reading: bool = false
+## A popup whose preparation could not start with the wait opens at most this
+## late (msec), or as soon as it is prepared.
+var _popup_open_by: int = 0
+## Part of the original delay such a preparation gets. It takes about 0.6 s on a PC.
+const PREPARE_SHARE: float = 0.75
 
 static func fresh() -> Dictionary:
 	return {"version":1,"revision":0,"next_id":1,"dead_id":"","last_time":0,"free_day":-1,"free_used":0,"records":[],"slot_expansions":{"exp":0,"item":0}}
@@ -648,6 +655,7 @@ func resurrect() -> Dictionary:
 	preload("res://scripts/animation/event_pictures523.gd").revive(world)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
+	DeathPopup.settle(false) # Revived without the popup (AUTO schedule).
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
 	part = FRAME_HITCH.detail_next("death.revive_publish",part)
@@ -685,6 +693,8 @@ func show_death() -> void:
 	preload("res://scripts/ui/back_key.gd").close_quit_prompt(world.hud)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
+	_popup_reading = false
+	_popup_open_by = 0
 	# A saved death shows the original 사망 패널티 popup when the UI pack has
 	# it, after the original delay; an unsaved one keeps the retry overlay.
 	var part: int = FRAME_HITCH.now()
@@ -711,13 +721,32 @@ const DeathPopup = preload("res://scripts/ui/original_ui/source_main_death_popup
 func _wait_for_popup(serial: int, delay: float) -> void:
 	var tree: SceneTree = world.get_tree()
 	tree.create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
+	_popup_reading = true
 	await tree.process_frame
+	var late: bool = DeathPopup.reading()
 	while DeathPopup.reading(): await tree.process_frame
-	if not is_instance_valid(world) or serial != _popup_serial: return
-	if _original_popup_available(): DeathPopup.prepare(self)
-	else:
+	if not awaits_popup(serial): return
+	_popup_reading = false
+	if not _original_popup_available():
 		_popup_serial += 1
 		_show_overlay()
+		return
+	# The AUTO schedule revives the player before the popup: nothing to prepare,
+	# unless that revival fails.
+	while _schedule_revives():
+		late = true
+		await tree.process_frame
+		if not awaits_popup(serial): return
+	if late: _popup_open_by = Time.get_ticks_msec() + int(delay * PREPARE_SHARE * 1000.0)
+	DeathPopup.prepare(self,awaits_popup.bind(serial))
+
+## The death of `serial` is not over and its popup not open yet.
+func awaits_popup(serial: int) -> bool:
+	return is_instance_valid(world) and serial == _popup_serial and not str(state.dead_id).is_empty()
+
+func _schedule_revives() -> bool:
+	var automation: Variant = world.get("inventory_automation")
+	return automation != null and automation.maintenance.schedule_will_revive()
 
 func _popup_controller() -> Variant:
 	var controller: Variant = world.hud.get("original_main_ui_controller")
@@ -734,13 +763,17 @@ func _original_popup_available() -> bool:
 ## Still the same unrevived death: the original popup, else the overlay.
 func _open_original_popup(serial: int) -> void:
 	if serial != _popup_serial or str(state.dead_id).is_empty() or not pending.is_empty(): return
-	if DeathPopup.reading(): # A very slow device: not in this frame either.
+	# A very slow device: not before the scope is read and its pictures had their
+	# share of time, both bounded.
+	if _popup_reading or (DeathPopup.preparing() and Time.get_ticks_msec() < _popup_open_by):
 		world.get_tree().process_frame.connect(_open_original_popup.bind(serial),CONNECT_ONE_SHOT)
 		return
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	var started: int = FRAME_HITCH.now()
 	var opened: Dictionary = controller.try_open_death_popup(self) if is_instance_valid(controller) else {"ok":false,"code":"source_death_popup_controller_missing"}
 	FRAME_HITCH.detail("death.popup",started)
+	_popup_serial += 1
+	DeathPopup.settle(opened.get("handled",false))
 	world.hud.original_main_ui_status["death_popup"] = opened
 	if opened.get("handled",false): return
 	if world.hud.has_method("_report_original_fallback"): world.hud.call("_report_original_fallback","사망 패널티",opened)

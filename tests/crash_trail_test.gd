@@ -2,6 +2,7 @@ extends SceneTree
 ## The crash trail prints sections only while armed after loading.
 ##   godot --headless --path <repo> --script res://tests/crash_trail_test.gd
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const TRANSFER = preload("res://scripts/ui/pointer_transfer.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -29,6 +30,21 @@ func _initialize() -> void:
 	var before_frame: int = HITCH._trail_seq
 	HITCH.trail("frame")
 	check(HITCH._trail_seq == before_frame + 1 and HITCH._trail_skipped == 0, "the frame boundary prints and reports the skipped lines")
+	# What runs on every input event is measured without a line: a drag would
+	# use up the lines of the frame.
+	HITCH._trail_frame = -1
+	var idle: Node = TRANSFER.new()
+	idle.hud = Node.new()
+	var dragged: int = HITCH._trail_seq
+	for index: int in range(4):
+		var drag := InputEventScreenDrag.new()
+		drag.position = Vector2(index, 0)
+		idle._input(drag)
+	check(HITCH._trail_seq == dragged and HITCH._details.get("input.slots", [0, 0])[1] == 4, "four drag events are four measured spans and no trail line: %d" % (HITCH._trail_seq - dragged))
+	idle.hud.free()
+	idle.free()
+	for path: String in ["ui/original_ui/source_main_hud.gd", "ui/pointer_transfer.gd", "input/world_interactions.gd"]:
+		check(not FileAccess.get_file_as_string("res://scripts/" + path).contains("FRAME_HITCH.detail(\"input."), "no input span of %s prints trail lines" % path)
 	HITCH._trail_until_msec = Time.get_ticks_msec() - 1
 	HITCH.trail("late")
 	check(HITCH._trail_until_msec == 0, "the window closes by itself")

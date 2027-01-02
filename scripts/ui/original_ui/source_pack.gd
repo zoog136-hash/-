@@ -95,6 +95,14 @@ func trim_texture_cache(target_bytes: int) -> void:
 	_texture_cache.trim_to(target_bytes)
 	_texture_cache.prune()
 
+## Lets go of the texture of `reference` (as texture(reference, true) keeps it);
+## one that is on the screen stays there and is found again.
+func release_texture(reference: Dictionary) -> void:
+	_texture_cache.release(_cocos_key(reference))
+
+static func _cocos_key(reference: Dictionary) -> String:
+	return str(reference.get("plistFile",""))+":"+str(reference.path)+":true"
+
 ## Screen/owner close: returns this instance's page leases so the pages become
 ## idle (evictable) unless another open screen still leases them. Textures
 ## already handed out stay valid; pages are re-acquired on the next decode.
@@ -664,13 +672,13 @@ static func cut_frames(page: Image, specs: Array) -> Array:
 ## The atlas frame of `reference` for cut_frames(); {} when there is none.
 func cut_spec(reference: Dictionary) -> Dictionary:
 	var plist: String=str(reference.get("plistFile",""))
-	return {"whole_page":true} if plist.is_empty() else manifest.get("atlases",{}).get(_member(plist),{}).get("frames",{}).get(str(reference.get("path","")),{})
+	return {"whole_page":true} if plist.is_empty() else FRAME_ROWS.row(manifest.get("atlases",{}).get(_member(plist),{}),str(reference.get("path","")))
 
 ## Takes one cut_frames() picture as texture(reference, true) would have made it.
 func adopt_cut(reference: Dictionary, original: Image, page_premultiplies: bool) -> Texture2D:
 	var plist: String=str(reference.get("plistFile",""))
 	var path: String=str(reference.path)
-	var key: String=plist+":"+path+":true"
+	var key: String=_cocos_key(reference)
 	var cached: Texture2D=_texture_cache.lookup(key)
 	if cached!=null:return cached
 	if not plist.is_empty() or page_premultiplies:

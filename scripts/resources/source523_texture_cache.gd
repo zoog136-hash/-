@@ -100,6 +100,13 @@ func trim_to(target_bytes: int) -> void:
 		_weak[oldest] = weakref(_resident[oldest])
 		_drop_resident(oldest)
 
+## Releases the cache's own reference to one texture.
+func release(key: String) -> void:
+	if not _resident.has(key): return
+	_weak[key] = weakref(_resident[key])
+	_drop_resident(key)
+	if _weak[key].get_ref() == null: _forget(key)
+
 func clear(forget_weak: bool = false) -> void:
 	if forget_weak:
 		# No future lookup can reuse these entries. Drop their owners directly.

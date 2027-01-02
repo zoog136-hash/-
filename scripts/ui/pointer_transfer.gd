@@ -6,7 +6,7 @@ signal capture_finished
 
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
-const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const INPUT_SPAN = preload("res://scripts/boot/input_span.gd")
 const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 var hud: Node
 var pointer: int = -2
@@ -181,9 +181,9 @@ func _source_at(point: Vector2) -> Dictionary:
 ## Taps and drags of the bag's and the quick slots (phone span "input.slots").
 func _input(event: InputEvent) -> void:
 	if hud == null: return
-	var started: int = FRAME_HITCH.now()
+	var started: int = Time.get_ticks_usec()
 	_take(event)
-	FRAME_HITCH.detail("input.slots", started)
+	INPUT_SPAN.detail("input.slots", started)
 
 func _take(event: InputEvent) -> void:
 	# The original and fallback reward choice must get their own touch while

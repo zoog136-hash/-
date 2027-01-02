@@ -118,17 +118,42 @@ static func _finish_read() -> Dictionary:
 ## milliseconds a frame during the original delay (2 s): the frame that opens
 ## the popup decoded all of them (PC 0.36 s). An earlier open finds what is ready.
 ## An AI user's kill also shows his message effect, from the main pack.
-static func prepare(service: Object) -> void:
-	PREWARM.warm(pack(),REQUIRED,PREWARM.MAX_BYTES,true)
+## `wanted` is true while this death still waits for its popup; false (revived,
+## opened, shown again) ends it.
+static func prepare(service: Object, wanted: Callable) -> void:
+	_preparation+=1
+	var own: int=_preparation
+	_preparing=true
+	PREWARM.warm(pack(),REQUIRED,PREWARM.MAX_BYTES,wanted)
+	await _prepare_message(service,wanted)
+	if own==_preparation:_preparing=false
+
+static var _preparation: int=0
+static var _preparing: bool=false
+static func preparing() -> bool:
+	return _preparing
+
+static func _prepared(wanted: Callable) -> bool:
+	var tree: SceneTree=Engine.get_main_loop()
+	while PREWARM.running() and PREWARM.is_wanted(wanted):await tree.process_frame
+	return PREWARM.is_wanted(wanted)
+
+static func _prepare_message(service: Object, wanted: Callable) -> void:
+	# One preparation runs at a time: the message's follows the popup's own.
+	if not await _prepared(wanted):return
 	var entry: Dictionary=service._entry(str(service.state.dead_id))
 	if not bool(entry.get("pvp",false)):return
 	var said: Dictionary=_killer_message(service.world,str(entry.get("pvp_killer","")))
 	var main: RefCounted=_main_pack(service.world.hud)
 	if said.is_empty() or main==null or not main.manifest.get("scenes",{}).has(_effect_member(said)):return
-	# One preparation runs at a time: this one follows the popup's own.
-	var tree: SceneTree=Engine.get_main_loop()
-	while PREWARM.running():await tree.process_frame
-	if is_instance_valid(service.world) and not str(service.state.dead_id).is_empty():PREWARM.warm(main,[_effect_member(said)] as Array[String],PREWARM.MAX_BYTES,true)
+	PREWARM.warm(main,[_effect_member(said)] as Array[String],PREWARM.MAX_BYTES,wanted)
+	await _prepared(wanted)
+
+## The popup is open: it holds its pictures itself. Without one, what was
+## prepared for it goes.
+static func settle(opened: bool) -> void:
+	if opened:PREWARM.keep_due()
+	else:PREWARM.release_due()
 
 ## The main pack's fonts are the same pinned files, already read and drawn with:
 ## its own copy cost the opening frame a read, a hash and every glyph again.
