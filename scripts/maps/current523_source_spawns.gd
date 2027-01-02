@@ -379,7 +379,9 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		field.set_meta("current523_spawn_summary",restored)
 		return restored
 	var server_sets: Dictionary = {}
-	for row: Dictionary in catalog.context_rows("ServerLimit"):
+	# Only the rows of the offline world: a full copy is 5,266 rows per entry.
+	var world_rows: Array = catalog.context_rows_where("ServerLimit", "WorldNo", int(MAP_CONTEXT.OFFLINE_PROFILE.WorldNo)) if catalog.has_method("context_rows_where") else catalog.context_rows("ServerLimit")
+	for row: Dictionary in world_rows:
 		if str(row.get("ServiceRegionCode", "")) == str(MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(MAP_CONTEXT.OFFLINE_PROFILE.WorldNo):
 			server_sets[int(row.get("ServerLimitSetID", -1))] = true
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()

@@ -20182,6 +20182,8 @@ func _release_shared_tables() -> void:
 	drops._index_catalog_size = -1
 	drops._indexes.clear()
 	drops._roll_memo.clear()
+	# The decoded minimap picture (Aden 25 MB) has no reader until a world opens.
+	preload("res://scripts/maps/current523_map_images.gd").clear_cache()
 
 func _boot_current523_aden_review() -> bool:
 	if not CURRENT523_ADEN_REVIEW.requested(): return false
