@@ -78,11 +78,49 @@ func first_second(target: TwilightMonster) -> void:
 	world._update_hud()
 	world._all_equipped_records()
 	changes = world._equipment_changes
-	world.unconfirmed523.worn_record = world.unconfirmed523.stat_record().merged({"atk":5}, true)
+	world.unconfirmed523.worn_bonuses = [{"str:flat":5.0}, {}]
 	world.unconfirmed523._expiry_signature = ""
 	world.unconfirmed523.advance_time()
 	check(world._equipment_changes == changes + 1, "a bonus the worn records still hold marks them")
 	world._update_hud()
+	bonus_ends(target)
+
+## Two earned bonuses and one runs out: the worn record stays equal when it does
+## not hold that kind (melee damage, SP), yet the sheet shows the sum.
+func bonus_ends(target: TwilightMonster) -> void:
+	var runtime: Object = world.unconfirmed523
+	var before: Array = runtime.state.bonus_rewards
+	for type: String in ["MeleeDamage", "SpellPower", "MPPlus", "PVPMeleeAdditionDamage"]:
+		var id: int = earned_bonus(type)
+		if not check(id > 0, "an original bonus of %s" % type): continue
+		runtime.state.bonus_rewards = [{"id":id, "expires_at":0}, {"id":id, "expires_at":runtime.effective_now() + 5}]
+		runtime.rebuild()
+		world._update_hud()
+		world._all_equipped_records()
+		runtime.advance_time()
+		world._update_hud()
+		world._all_equipped_records()
+		var changes: int = world._equipment_changes
+		var record: Dictionary = runtime.stat_record()
+		runtime.test_now = runtime.effective_now() + 10
+		runtime.advance_time()
+		check(runtime.stat_record() == record, "%s: no part of the worn record" % type)
+		check(world._equipment_changes == changes + 1, "%s: a bonus that ran out marks the equipment: %d" % [type, world._equipment_changes - changes])
+		shot(target, "%s ran out" % type, 1, 3)
+		runtime.test_now = 0
+	runtime.state.bonus_rewards = before
+	runtime.rebuild()
+	world._update_hud()
+
+func earned_bonus(type: String) -> int:
+	var source: Object = world.unconfirmed523.source
+	for row: Dictionary in source.rows("BonusType"):
+		if str(row.get("Name", "")) != type: continue
+		for bonus: Dictionary in source.rows("Bonus"):
+			if int(bonus.get("BonusTypeID", -1)) != int(row.ID) or int(bonus.get("Value", 0)) <= 0 or int(bonus.get("BonusApplicationTypeID", 0)) != 0: continue
+			var stats: Dictionary = source.bonus_stats([int(bonus.ID)], {})
+			if not stats.stats.is_empty() or not stats.conditional_stats.pvp.is_empty(): return int(bonus.ID)
+	return 0
 
 func give(id: int, amount: int, level: int) -> String:
 	var staged: Dictionary = SUPPLY.stage(world, [{"item_class_id":id, "amount":amount, "bless_raw":1, "enchant":level}], ORIGIN)

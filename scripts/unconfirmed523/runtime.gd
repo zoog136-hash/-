@@ -32,8 +32,8 @@ var _committing_plan: String = ""
 var _held_requests: Dictionary = {}
 var _held_consumption: Dictionary = {}
 var _expiry_signature: String = ""
-## stat_record() as the world's worn records last took it.
-var worn_record: Dictionary = {}
+## shown_bonuses() as the world's worn records last took them.
+var worn_bonuses: Array = []
 var _event_nonce: String = Crypto.new().generate_random_bytes(12).hex_encode()
 var _last_survival_tick: String = ""
 var time_policy: Dictionary = {}
@@ -163,7 +163,7 @@ func advance_time() -> void:
 		rebuild()
 		# The first look after a load and a new level alone change no bonus: marked
 		# as an equipment change, they made the next shot derive every stat again.
-		if stat_record() != worn_record and world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
+		if shown_bonuses() != worn_bonuses and world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
 
 func now() -> int:
 	return test_now if test_now > 0 else int(Time.get_unix_time_from_system())
@@ -1099,6 +1099,11 @@ func incoming_damage(amount: int, kind: String, attacker_context: Dictionary) ->
 	if amount <= 0: return amount
 	var scoped: Dictionary = combat_context(kind,attacker_context)
 	return maxi(1,int(round(float(amount)*(1.0-float(scoped.pvp_reduction_percent)/100.0))))
+
+## All the character sheet and the hits read from here: the worn record below is
+## only a part of it, the rest is read by key (bonus, catalog_bonus, combat_context).
+func shown_bonuses() -> Array:
+	return [totals.duplicate(), conditional_totals.duplicate(true)]
 
 func stat_record() -> Dictionary:
 	var result: Dictionary = StatAdapter.record(totals)
