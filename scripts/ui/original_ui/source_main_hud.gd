@@ -83,6 +83,7 @@ const GROWTH_WINDOW_WARM_MEMBERS: Array[String] = [
 	"UI/SkillTree/SkillTree_Card_Result.csb",
 ]
 const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const CRAFT_ORDER_WARM=preload("res://scripts/crafting/craft_order_warm.gd")
 const WINDOW_SCRIPT_WARM=preload("res://scripts/ui/original_ui/source_window_script_warm.gd")
 var _pack: RefCounted
 var _hud: WeakRef
@@ -209,6 +210,9 @@ func warm_full_menu_pages() -> void:
 		for key: String in ["emblems","guardians"]:
 			var path: String=FEATURE_WINDOW_PATHS[key]
 			if not _feature_windows.has(key) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:ResourceLoader.load_threaded_request(path)
+	# So does 제작: the definitions its order reads are bound over the next frames.
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null:CRAFT_ORDER_WARM.start(hud.get_parent())
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")

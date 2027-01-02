@@ -408,12 +408,17 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 			elif _matches_recipe(registry[id],id,needle,_search_kind):ids.append(id)
 		if _ready_first and sort:ids=_ready_sorted(world,ids)
 		return ids
+	var step: int=FRAME_HITCH.now()
 	var views: Dictionary=CraftTabs.view_categories(registry)
+	step=FRAME_HITCH.detail_next("craft.order_views",step)
 	for id: String in _tab_pool(world,views):
 		if not _category.is_empty() and _category_key(registry,views,id)!=_category:continue
 		if _sub2>0 and (not views.has(id) or int(views[id][2])!=_sub2):continue
 		ids.append(id)
-	if _ready_first and sort:ids=_ready_sorted(world,ids)
+	step=FRAME_HITCH.detail_next("craft.order_list",step)
+	if _ready_first and sort:
+		ids=_ready_sorted(world,ids)
+		FRAME_HITCH.detail("craft.order_ready",step)
 	if not _pinned.is_empty() and registry.has(_pinned) and not ids.has(_pinned):ids.push_front(_pinned)
 	return ids
 
@@ -708,6 +713,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 			FRAME_HITCH.detail("craft.quantity_nodes",started)
 			return _publish_stage(ids.size(),materials.size(),quote,int(updated.get("pictures",0)),int(updated.get("reused",0)))
 	var spec: Dictionary=_spec(world,ids,recipe,quantity)
+	FRAME_HITCH.detail("craft.window_spec",started)
 	var out: Dictionary={}
 	# Root projects and rows can share read-only source geometry this stage.
 	var reads: Dictionary={}

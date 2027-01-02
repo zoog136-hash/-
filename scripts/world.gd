@@ -10301,6 +10301,18 @@ func production_recipe_craftable(recipe_id: String, preview_quote: Callable) -> 
 	_preview_item_ids = []
 	return bool(result.get("ok", false))
 
+## Binds what the first quote of a recipe the bag may pay reads from the original
+## definitions (craft_order_warm.gd). Answers nothing about the recipe.
+func production_prepare_recipe(recipe_id: String) -> bool:
+	var recipe: Dictionary = patch523_equipment.recipes.get(recipe_id, {})
+	var issued: Variant = expedition_local.state.get("issued", {})
+	if not _production_can_meet_required_inputs(recipe, inventory, gold, issued) or not _production_holds_equipment(recipe): return false
+	_preview_item_ids = _production_needed_ids(recipe, issued)
+	_patch523_craft_items_for_recipe(recipe_id)
+	_preview_item_ids = []
+	patch523_equipment.material_selection(recipe_id, patch523_material_choices.get(recipe_id, {}), true)
+	return true
+
 ## Item IDs whose definitions a yes/no preview of one recipe reads ([] = all).
 ## A substitute the bag does not hold counts as zero with or without its
 ## definition; 각성서 조각 takes ~120 of them, and binding them all was most of
