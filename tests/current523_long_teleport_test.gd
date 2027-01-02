@@ -124,7 +124,7 @@ func recovery_contract() -> void:
 	actor.global_position = field.coordinates.to_world(Vector2(5, 5))
 	var here: Vector2 = actor.global_position
 	renderer._chunk_rects = {"synthetic": Rect2(here - Vector2(32, 32), Vector2(64, 64))}
-	renderer._raw_chunks = {"synthetic": {-2: PackedInt64Array([int(here.x), int(here.y), 1 << 8, int(here.x), int(here.y), 2 << 8])}}
+	renderer._raw_chunks = {"synthetic": {-2: PackedInt32Array([int(here.x), int(here.y), 1 << 8, int(here.x), int(here.y), 2 << 8])}}
 	var failed: Array = []
 	renderer.safe_return_requested.connect(func(reason: String) -> void: failed.append(reason))
 	var built: bool = renderer._build_frame()

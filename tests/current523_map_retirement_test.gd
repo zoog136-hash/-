@@ -47,7 +47,7 @@ func _run() -> void:
 	old._member_origins["slow"] = PLAY.GRID_ORIGIN
 	old._overlap[PLAY.GRID_ORIGIN] = "slow"
 	old._chunk_rects["ready"] = Rect2(0, 0, 1, 1)
-	old._raw_chunks["ready"] = {-2: PackedInt64Array([0, 0, 256])}
+	old._raw_chunks["ready"] = {-2: PackedInt32Array([0, 0, 256])}
 	old._chunk_bins["ready"] = {Vector2i.ZERO: {-2: PackedInt32Array([0])}}
 	check(not old._prefetch_chunk("slow") and old._chunk_jobs.has("slow"), "real chunk task scheduled")
 	check(old._start_block_job(Vector2i.ZERO, true) and old._block_jobs.has(Vector2i.ZERO), "real draw-list task scheduled")
