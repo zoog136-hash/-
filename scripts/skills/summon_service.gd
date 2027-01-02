@@ -250,6 +250,7 @@ func tick(delta: float) -> void:
 	if _converts_to_shield() and float(world.hp)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold):
 		convert_to_shield();return
 	var enemy := choose_target()
+	actor.fighting = enemy != null
 	var destination: Vector2 = world.player.global_position+Vector2(-48,32)
 	if order == "stay": destination = actor.global_position
 	if enemy != null: destination = enemy.global_position
