@@ -34,7 +34,10 @@ var _manifest_sha: String = ""
 var _manifest: Dictionary = {} # top-level fields; actors/members via _index
 var _index: RefCounted = null
 var _excluded_source_actors: Dictionary = {} # shared, read only (see _install_source_exclusions)
-static var _shared_exclusions: Dictionary = {} # manifest SHA -> [source registry, frozen copy]
+## manifest SHA -> the checked registry its index keeps: "sprite:<id>" -> the
+## one PackedRows that holds every row's evidence. Kept for every opened
+## manifest: the unpacked registry is gone, so it cannot be checked again.
+static var _shared_exclusions: Dictionary = {}
 var _actor_pins: Dictionary = {}
 var _recheck_pins_key: String = ""
 # This bank's working set: member -> shared read-only parse. Each entry holds
@@ -227,7 +230,9 @@ func source_actor_admission(source_actor_id: int) -> Dictionary:
 	# are scoped here; shared raw filenames never become a global exclusion.
 	var key: String = "sprite:" + str(source_actor_id)
 	if not _excluded_source_actors.has(key): return {"ok":true}
-	return {"ok":false,"error":"Source-declared dummy actor connection is excluded: " + key,"source_snapshot":"patch523","excluded_source_actor_id":source_actor_id,"source_exclusion":_excluded_source_actors[key].duplicate(true)}
+	var evidence: Variant = _excluded_source_actors[key]
+	evidence = evidence.row(source_actor_id) if evidence is BANK_INDEX.PackedRows else evidence.duplicate(true)
+	return {"ok":false,"error":"Source-declared dummy actor connection is excluded: " + key,"source_snapshot":"patch523","excluded_source_actor_id":source_actor_id,"source_exclusion":evidence}
 
 func _install_source_exclusions() -> Dictionary:
 	var registry: Variant = _manifest.get("excluded_source_actors",{})
@@ -236,9 +241,8 @@ func _install_source_exclusions() -> Dictionary:
 	# below (the memo is only written after they pass): every bank load used
 	# to re-check all declarations again (~41,000 SHA checks in 40 s of
 	# auto-hunting).
-	var validated: Variant = _shared_exclusions.get(_manifest_sha)
-	if validated is Array and is_same(validated[0], registry):
-		_excluded_source_actors = validated[1]
+	if is_same(_shared_exclusions.get(_manifest_sha), registry):
+		_excluded_source_actors = registry
 		return {"ok":true}
 	var source_file_pattern := RegEx.new()
 	source_file_pattern.compile("^list_[0-9]+\\.spr$")
@@ -258,15 +262,20 @@ func _install_source_exclusions() -> Dictionary:
 		if not paths is Array or paths.is_empty(): return fail("Missing exact source dummy declaration path.")
 		for path: Variant in paths:
 			if not path is Dictionary or path.get("kind") != "source_declared_root" or not path.get("sprite_ids") is Array or path.sprite_ids.size() != 1 or path.sprite_ids[0] != sprite_id: return fail("Source dummy registry must name only the actual literal declaration.")
-	# Every bank of one pinned manifest validates the same registry. They share
-	# one frozen copy (read only; ~3 MB each when every monster kept its own).
-	var memo: Variant = _shared_exclusions.get(_manifest_sha)
-	if not memo is Array or not (is_same(memo[0], registry) or memo[1] == registry):
-		var copy: Dictionary = registry.duplicate(true)
-		PREPARED.freeze(copy)
-		memo = [registry, copy]
-		_shared_exclusions = {_manifest_sha: memo}
-	_excluded_source_actors = memo[1]
+	# Every bank of one pinned manifest shares one frozen registry, and the
+	# manifest itself keeps that one too (it was held twice, ~11 MB). Its keys
+	# stay a Dictionary for recheck_layers; the evidence is packed.
+	var packed: RefCounted = BANK_INDEX.PackedRows.of(registry, "sprite:") if BANK_INDEX.compact else null
+	if packed != null:
+		var kept: Dictionary = {}
+		for key: String in registry: kept[key] = packed
+		registry = kept
+	PREPARED.freeze(registry)
+	# A manifest without the registry stays without it (see _load_bank).
+	if _manifest.has("excluded_source_actors"):
+		_manifest["excluded_source_actors"] = registry
+		_shared_exclusions[_manifest_sha] = registry
+	_excluded_source_actors = registry
 	return {"ok":true}
 
 func _source_graph_admission(proof: Dictionary) -> Dictionary:
@@ -611,15 +620,26 @@ func _open_static(manifest_path: String, expected_sha: String) -> Dictionary:
 	if _manifest.get("schema") != 1 or _manifest.get("kind") != "current523_reference_sp2_action_bank" or _manifest.get("source_snapshot") != "patch523": return fail("Not an exact current523 reference source bank.")
 	var contract: Variant = _manifest.get("static_picture_contract")
 	if not contract is Dictionary or contract.get("branch") != "client_static_no_action_descriptor" or contract.get("frame") != "direction0_picture0" or not contract.get("evidence") is String: return fail("Bank has no client static picture contract.")
-	if not _manifest.get("static_pictures") is Dictionary or not _index.registry_is_dictionary("members"): return fail("Missing static picture registry.")
+	var statics: Variant = _manifest.get("static_pictures")
+	if not (statics is Dictionary or statics is BANK_INDEX.PackedRows) or not _index.registry_is_dictionary("members"): return fail("Missing static picture registry.")
 	return _install_source_exclusions()
+
+## One sprite's static picture row (read only), or null: the registry is packed
+## by BANK_INDEX unless its keys were not plain sprite ids.
+func _static_row(source_sprite_id: int) -> Variant:
+	var rows: Variant = _manifest.static_pictures
+	return rows.row(source_sprite_id) if rows is BANK_INDEX.PackedRows else rows.get("sprite:" + str(source_sprite_id))
+
+func _has_static(source_sprite_id: int) -> bool:
+	var rows: Variant = _manifest.static_pictures
+	return rows.has_id(source_sprite_id) if rows is BANK_INDEX.PackedRows else rows.has("sprite:" + str(source_sprite_id))
 
 func load_static(manifest_path: String, expected_sha: String, source_sprite_id: int) -> Dictionary:
 	var opened: Dictionary = _open_static(manifest_path, expected_sha)
 	if not opened.ok: return opened
 	var admitted: Dictionary = source_actor_admission(source_sprite_id)
 	if not admitted.ok: return admitted
-	var entry: Variant = _manifest.static_pictures.get("sprite:" + str(source_sprite_id))
+	var entry: Variant = _static_row(source_sprite_id)
 	if not entry is Dictionary or entry.get("branch") != "client_static_no_action_descriptor" or not entry.get("layers") is Array: return fail("Exact source sprite has no static picture.")
 	if background_loading and LOADER.inputs_on():
 		background_wait.clear()
@@ -650,7 +670,7 @@ func ground_kind(manifest_path: String, expected_sha: String, source_sprite_id: 
 	if _manifest_path != manifest_path or _manifest_sha != expected_sha or _index == null:
 		if not _open_static(manifest_path, expected_sha).ok: return ""
 	if not source_actor_admission(source_sprite_id).ok: return "excluded"
-	if _manifest.static_pictures.has("sprite:" + str(source_sprite_id)): return "static"
+	if _has_static(source_sprite_id): return "static"
 	var entries: Variant = _actor_registry("sprite:" + str(source_sprite_id))
 	if not entries is Dictionary or entries.is_empty(): return ""
 	return "action3" if entries.has("3") else "still"

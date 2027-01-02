@@ -4,6 +4,7 @@ extends "res://scripts/maps/current523_aden_source_field.gd"
 const FISHING = preload("res://scripts/content523/angling_removed523.gd")
 const GEOGRAPHIC_CONTRACT="CURRENT523_S32_OWN_SOURCE_FIELD_V1"
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
+const PACKED_SOURCE = preload("res://scripts/maps/current523_source_pack_packed.gd")
 const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
 const MAP_IMAGES = preload("res://scripts/maps/current523_map_images.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -40,7 +41,7 @@ func configure_catalog(directory: String, expected_manifest_sha256: String, land
 ## Each admission selects its own verified reader. The renderer uses its
 ## read-only job API and keeps a reference even when the field is retired.
 func selected_source_reader(root: String, manifest_sha256: String) -> RefCounted:
-	if not loaded or _raw.get_script() != SOURCE_PACK or root != catalog_root or manifest_sha256 != catalog_sha256:
+	if not loaded or not _raw is SOURCE_PACK or root != catalog_root or manifest_sha256 != catalog_sha256:
 		return null
 	return _raw
 
@@ -48,8 +49,8 @@ func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: S
 	close()
 	problem = ""
 	if not _configure_policy(interpretation): return false
-	if catalog==null or catalog.get_script()!=SOURCE_PACK or not SOURCE_PACK.S32_FORMAT._sha(expected_manifest_sha256) or catalog.catalog_identity().get("manifest_sha256")!=expected_manifest_sha256: return _fail("검증된 동일 SHA 카탈로그가 필요합니다.")
-	var originals: RefCounted=catalog.fork_catalog()
+	if not catalog is SOURCE_PACK or not SOURCE_PACK.S32_FORMAT._sha(expected_manifest_sha256) or catalog.catalog_identity().get("manifest_sha256")!=expected_manifest_sha256: return _fail("검증된 동일 SHA 카탈로그가 필요합니다.")
+	var originals: RefCounted=PACKED_SOURCE.of(catalog)
 	if originals==null: return _fail("검증된 카탈로그 복사에 실패했습니다.")
 	var directory: String=originals.catalog_directory()
 	var record: Dictionary = originals.land_record(land_id)

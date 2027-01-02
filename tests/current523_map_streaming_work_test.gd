@@ -90,12 +90,12 @@ func atlas_discovery() -> void:
 	renderer._tile_pack=tiles
 	var cell := Vector2i.ZERO
 	renderer._chunk_rects = {"resident":Rect2(0,0,512,512),"late":Rect2(0,0,512,512)}
-	var data := PackedInt64Array()
+	var data := PackedInt32Array()
 	for i: int in 8192:
 		data.append(i%256)
 		data.append(i%240)
 		data.append((1+(i%2))<<8)
-	renderer._raw_chunks["resident"] = {-2:data,-1:PackedInt64Array([0,0,4294967295,10,10,255<<8])}
+	renderer._raw_chunks["resident"] = {-2:data,-1:PackedInt32Array([0,0,4294967295,10,10,255<<8])}
 	renderer._chunk_bins["resident"] = RENDERER._bin_chunk(renderer._raw_chunks.resident)
 	renderer.stalled_member = "late"
 	var retry_count: int = 40
@@ -119,7 +119,7 @@ func atlas_discovery() -> void:
 	check(repeat_walks==retry_count and renderer.walks==1,"slow neighbour no longer repeats the resident record scan")
 	evidence["partial_block_retries"]={"retries":retry_count,"resident_records":8192,"repeat_walks":repeat_walks,"retained_walks":renderer.walks,"repeat_usec":repeat_usec,"retained_usec":retained_usec}
 	renderer.stalled_member=""
-	renderer._raw_chunks["late"] = {0:PackedInt64Array([0,0,512,20,20,768])}
+	renderer._raw_chunks["late"] = {0:PackedInt32Array([0,0,512,20,20,768])}
 	tiles.requested.clear()
 	check(renderer._pending_tiles_ready(cell) and renderer.walks==2 and tiles.requested==[1,2,3],"late member is walked once and merged without a duplicate atlas request")
 	check(renderer._pending_tile_members.is_empty() and renderer._pending_tiles[cell]==PackedInt32Array([1,2,3]),"complete block keeps one compact list")
@@ -129,16 +129,16 @@ func atlas_discovery() -> void:
 	renderer.free()
 
 func resident_atlas_lists() -> void:
-	var floor_lane := PackedInt64Array()
+	var floor_lane := PackedInt32Array()
 	for i: int in 96:
 		# Touch four bins across the negative seam. The invalid source and
 		# several frames of each real atlas are interleaved in file order.
 		var ref: int = [4294967295, 2 << 8 | i, 9 << 8, 1 << 8 | i][i % 4]
-		floor_lane.append_array(PackedInt64Array([-1,-1,ref]))
-	for i: int in 64: floor_lane.append_array(PackedInt64Array([1024,0,i << 8]))
-	for i: int in 64: floor_lane.append_array(PackedInt64Array([1536,0,4294967295]))
-	floor_lane.append_array(PackedInt64Array([2048,0,256]))
-	var layers: Dictionary = {-2: floor_lane, -1: PackedInt64Array([0,0,256]), 0: PackedInt64Array([0,0,768])}
+		floor_lane.append_array(PackedInt32Array([-1,-1,ref]))
+	for i: int in 64: floor_lane.append_array(PackedInt32Array([1024,0,i << 8]))
+	for i: int in 64: floor_lane.append_array(PackedInt32Array([1536,0,4294967295]))
+	floor_lane.append_array(PackedInt32Array([2048,0,256]))
+	var layers: Dictionary = {-2: floor_lane, -1: PackedInt32Array([0,0,256]), 0: PackedInt32Array([0,0,768])}
 	var renderer := Probe.new()
 	var tiles := Tiles.new()
 	renderer._tile_pack = tiles
@@ -171,9 +171,9 @@ func resident_atlas_lists() -> void:
 func resident_atlas_bound() -> void:
 	var renderer := Probe.new()
 	renderer._tile_pack = Tiles.new()
-	var lane := PackedInt64Array()
+	var lane := PackedInt32Array()
 	for cell: int in RENDERER.MAX_ATLAS_LISTS_PER_CHUNK + 1:
-		for record: int in RENDERER.MIN_ATLAS_CACHE_RECORDS: lane.append_array(PackedInt64Array([cell * 512,0,256 | record]))
+		for record: int in RENDERER.MIN_ATLAS_CACHE_RECORDS: lane.append_array(PackedInt32Array([cell * 512,0,256 | record]))
 	var layers: Dictionary = {-2:lane}
 	renderer._raw_chunks["slots"] = layers
 	var matches: bool = true
@@ -195,8 +195,8 @@ func resident_arrival_jobs() -> void:
 	renderer._chunk_bins["elsewhere"] = {}
 	renderer.begin_arrival_view(view)
 	check(renderer._block_jobs.is_empty() and renderer._chunk_jobs.is_empty(), "arrival hint starts no reads for an absent destination member")
-	var lane := PackedInt64Array()
-	for x: int in range(-1,5): lane.append_array(PackedInt64Array([512*x+8,8,257]))
+	var lane := PackedInt32Array()
+	for x: int in range(-1,5): lane.append_array(PackedInt32Array([512*x+8,8,257]))
 	var layers: Dictionary = {-2:lane}
 	renderer._raw_chunks["ground"] = layers
 	renderer.begin_arrival_view(view)
@@ -272,7 +272,7 @@ func wake_dependencies() -> void:
 	renderer._pending_retry = {start:freeze,next:freeze,distant:freeze}
 	renderer._pending_blocks.assign([start])
 	renderer._chunk_rects = {"near":Rect2(0,0,90,90)}
-	renderer._raw_chunks["near"] = {-2:PackedInt64Array([4,4,256,20,20,512])}
+	renderer._raw_chunks["near"] = {-2:PackedInt32Array([4,4,256,20,20,512])}
 	check(renderer._bake_pending(-1)==0 and renderer._blocks.is_empty(),"an unexpired retry still holds with no completion")
 	renderer._wake_blocks_for_atlases(PackedInt32Array([2]),Rect2(0,0,1024,512))
 	check(not renderer._pending_retry.has(start) and renderer._pending_retry.has(next) and renderer._pending_retry.has(distant),"atlas completion wakes only related visible or approaching blocks")
