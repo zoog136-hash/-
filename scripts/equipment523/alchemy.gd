@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Common = preload("res://scripts/equipment523/common.gd")
+const Common = preload("res://scripts/equipment523/rule_rows.gd")
 const PROBABILITY_TOTAL := 10000000
 
 # Client definitions expose price components, but not their evaluation algorithm.
@@ -69,7 +69,7 @@ static func quote(pack: Dictionary, action: Dictionary, context: Dictionary) -> 
 		if grade_value < minimum_grade:
 			return _fail("material_grade_too_low")
 		var definition: Dictionary = {}
-		for row in Common.rows(pack, "AlchemyItem"):
+		for row in Common.matching(pack, "AlchemyItem", {"ItemClassID": source_id, "RecipeTypeID": recipe_id}):
 			if int(row.get("ItemClassID", 0)) == source_id and int(row.get("RecipeTypeID", 0)) == recipe_id:
 				if not definition.is_empty():
 					return _fail("ambiguous_material_definition")
@@ -93,7 +93,7 @@ static func quote(pack: Dictionary, action: Dictionary, context: Dictionary) -> 
 	var ranges: Dictionary = {}
 	var total := 0
 	var result_ids: Array = []
-	for row in Common.rows(pack, "AlchemyResult"):
+	for row in Common.matching(pack, "AlchemyResult", {"RecipeTypeID": recipe_id, "ServerLimitSetID": server_set}, {"PriceLow": score}, {"PriceHigh": score}):
 		if int(row.get("RecipeTypeID", 0)) != recipe_id or int(row.get("ServerLimitSetID", 0)) != server_set:
 			continue
 		if score < int(row.get("PriceLow", 0)) or score > int(row.get("PriceHigh", -1)):

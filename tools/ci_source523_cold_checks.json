@@ -36,6 +36,7 @@
     "patch523_equipment_test",
     "patch523_rules_cold_bake_test",
     "quest_category_entries_test",
+    "equipment_rules_packed_test",
     "quest_category_record_reads_test",
     "quest_text_window_test",
     "reference_sp2_packed_tables_test",

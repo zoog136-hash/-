@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Common = preload("res://scripts/equipment523/common.gd")
+const Common = preload("res://scripts/equipment523/rule_rows.gd")
 const PROBABILITY_SCALE: int = 10000000
 
 # All operations reroll their complete namespace. Quotes do not mutate inventory.
@@ -118,7 +118,7 @@ static func _bless(pack: Dictionary, target: Dictionary, material: Dictionary, r
 	var slots: Array = []
 	for number in range(1, slot_amount + 1):
 		var pool: Array = []
-		for row in Common.rows(pack, "ItemBlessReinforcementBonus"):
+		for row in Common.matching(pack, "ItemBlessReinforcementBonus", {"ItemBlessReinforcementID": int(entry.ID), "SlotNumber": number}):
 			if int(row.get("ItemBlessReinforcementID", 0)) == int(entry.ID) and int(row.get("SlotNumber", 0)) == number:
 				pool.append(row)
 		var check: Dictionary = _pool_check(pack, pool, "Prob1")
@@ -325,7 +325,7 @@ static func _pool_check(pack: Dictionary, pool: Array, weight: String) -> Dictio
 static func _match_equipment(pack: Dictionary, table: String, target: Dictionary, raw: Dictionary, needs_slot: bool) -> Dictionary:
 	var weapon_type: int = _value(pack, int(target.source_id), "WeaponType", 0)
 	var equip_slots: Array = []
-	for slot in Common.rows(pack, "ItemEquipSlot"):
+	for slot in Common.matching(pack, "ItemEquipSlot", {"ItemClassID": int(target.source_id)}):
 		if int(slot.get("ItemClassID", 0)) == int(target.source_id):
 			equip_slots.append(int(slot.get("EquipSlotID", 0)))
 	for row in Common.rows(pack, table):
@@ -338,7 +338,7 @@ static func _match_equipment(pack: Dictionary, table: String, target: Dictionary
 
 static func _item_bonus_rows(pack: Dictionary, source_id: int) -> Array:
 	var out: Array = []
-	for row in Common.rows(pack, "ItemBonus"):
+	for row in Common.matching(pack, "ItemBonus", {"ItemClassID": source_id}):
 		if int(row.get("ItemClassID", 0)) == source_id:
 			var info: Dictionary = Common.bonus(pack, int(row.get("BonusID", 0)))
 			if not info.is_empty():
