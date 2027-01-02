@@ -12557,18 +12557,22 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# Older saves: drop acquisition history no rule reads (drop proofs, receipt
 	# row copies, per-floor pickup receipts). Owned state is unchanged.
 	stage = FRAME_HITCH.detail_next("load.normalize", stage)
+	# The other characters' records stay as short as the file has them.
+	var account_form: Script = preload("res://scripts/save/account_file_form.gd")
+	var resting: Dictionary = account_form.take(value.get(CHARACTER_ACCOUNT.KEY))
 	SAVE_TRIM.loaded_save(value)
 	# Receipts hold only item ID, bless and count; ledger/merge/partition
 	# history is dropped (user 2026-12-05, native_stack_compact.gd).
 	stage = FRAME_HITCH.detail_next("load.trim", stage)
 	preload("res://scripts/loot/native_stack_compact.gd").loaded_save(value)
+	var resting_form: Variant = account_form.give(value[CHARACTER_ACCOUNT.KEY], resting) if value.has(CHARACTER_ACCOUNT.KEY) else null
 	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
 	stage = FRAME_HITCH.detail_next("load.compact", stage)
 	if not await _load_pause(boot_frames, "keep"): return
 	stage = FRAME_HITCH.now()
 	# The validated file just read: the next save needs no second parse of it.
 	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
-		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),value[CHARACTER_ACCOUNT.KEY],loaded_save_sha)
+		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),resting_form,loaded_save_sha)
 	character_dormant_physical = CHARACTER_ACCOUNT.dormant_items(value)
 	gender_change_elsewhere = GENDER_CHANGE.bought_elsewhere(value.get(CHARACTER_ACCOUNT.KEY))
 	var data: Dictionary = value as Dictionary
