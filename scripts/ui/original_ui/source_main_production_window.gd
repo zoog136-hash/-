@@ -486,6 +486,9 @@ func _toggle_ready_first() -> Dictionary:
 	(_scrolls.items as ListScroll).y=0.0
 	return _stage()
 
+## The adena held as the shown recipe's rows tell it (its fee, or adena as a
+## material); -1 without such a row.
+var shown_gold: int=-1
 const ADENA_RECORD: Dictionary={"source_item_class_id":26,"name":"아데나","_item_class_only":true}
 
 func _max_count(world: Node) -> int:
@@ -685,6 +688,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var quote: Dictionary=_picked_quote(world,_selected,_count) if not _selected.is_empty() else {}
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
 	var materials: Array[Dictionary]=_material_rows(world,quote,recipe)
+	shown_gold=int(world.gold) if materials.any(func(row: Dictionary) -> bool:return str(row.item).get_slice(" · 원본#",0)=="아데나") else -1
 	var product: Dictionary=recipe.get("result",{})
 	var quantity: Dictionary=_quantity_spec(int(product.get("quantity",0))*_count,_max_count(world),bool(quote.get("ok",false)))
 	started=FRAME_HITCH.detail_next("craft.recipe_detail",started)

@@ -82,6 +82,10 @@ var _origin: Dictionary={"bag":Vector2.ZERO,"store":Vector2.ZERO}
 var _view: Dictionary={"bag":0.0,"store":0.0}
 ## The line the finger went down on: it is not freed before the finger is up.
 var _pressed_line: Dictionary={"bag":-1,"store":-1}
+## The press came through the HUD's button router. A window that opens over this
+## one (or the app losing focus) takes the finger from the router, and its release
+## never comes here.
+var _routed_press: bool=false
 var _failure_logged: bool=false
 var last_result: Dictionary={}
 var cart: RefCounted=Cart.new()
@@ -189,6 +193,12 @@ func follow_bag(seen: Dictionary) -> bool:
 		if cart.state()==listed:cart.redraw_weight()
 		else:cart.redraw()
 	return true
+
+## The router holds no finger any more: the line it pressed is not held either.
+func drop_lost_press() -> void:
+	if not _routed_press:return
+	_routed_press=false
+	_pressed_line={"bag":-1,"store":-1}
 
 ## The bag as the rows were last read from it.
 var _seen_bag: Dictionary={}
@@ -434,11 +444,16 @@ func _set_node_visible(suffix: String, shown: bool) -> void:
 func _lines(side: String) -> int:
 	return maxi(1,ceili(float((_rows[side] as Array).size())/float(SET_SLOTS.size())))
 
+func _routed_input(event: InputEvent, input: Callable) -> void:
+	input.call(event)
+	if event is InputEventScreenTouch:_routed_press=event.pressed and not event.canceled
+
 ## A drag or wheel, then the lines it reveals: before anything is drawn.
 func _list_input(event: InputEvent, side: String) -> void:
 	var scroller: Scroller=_scrollers[side]
 	if event is InputEventScreenTouch or event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		_pressed_line[side]=-1
+		_routed_press=false
 		if event.pressed and is_instance_valid(scroller.content):
 			var at: float=(scroller.content.get_global_transform_with_canvas().affine_inverse()*event.position).y
 			_pressed_line[side]=roundi((at-float(_origin[side].y))/ROW_PITCH)
@@ -584,7 +599,7 @@ func _forward(root: Node2D, out: Dictionary, suffix: String, input: Callable) ->
 	if area is Control:
 		# The native router consumes screen touches before GUI input. Forward
 		# that same gesture so a drag scrolls and the next tap starts cleanly.
-		button.set_meta("source_drag_forward",input)
+		button.set_meta("source_drag_forward",Callable(self,"_routed_input").bind(input))
 		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,input)
 
 ## The item picture the existing image owner resolves; none -> the slot stays empty.

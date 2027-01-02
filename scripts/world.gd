@@ -405,6 +405,11 @@ var original_maps: Array = []
 var legacy_population: FieldPopulation
 var original_population: OriginalSourcePopulation
 var source_save_blocked: bool = false
+## The save the game starts with was read and refused, whoever refused it. The
+## world then holds an empty character: Loading never opens it and it is never
+## saved. An accepted load ends it.
+var boot_save_refused: bool = false
+var _load_undecided: bool = false
 ## The save file is there but cannot be read: it is kept, and Loading stops
 ## with this reason instead of opening the default character.
 const UNREADABLE_SAVE: String = "저장 파일이 손상되어 읽을 수 없습니다. 파일은 그대로 두었습니다."
@@ -812,7 +817,7 @@ func loading_readiness() -> Dictionary:
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
 	elif map_bootstrap_blocked: reason = "원본 지도 팩을 확인해 주세요."
 	elif save_file_unreadable: reason = UNREADABLE_SAVE
-	elif source_save_blocked: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
+	elif source_save_blocked or boot_save_refused: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
 		reason = current523_aden_play_problem if not current523_aden_play_problem.is_empty() else "선택 캐릭터의 원본 지도 복원 실패"
@@ -838,7 +843,8 @@ func loading_readiness() -> Dictionary:
 		skill_cards523.load_prepared_index()
 		preload("res://scripts/exchange/trade523_market.gd").load_prepared_index()
 	return {"ready": ready, "failed": not reason.is_empty(),
-		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
+		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null,
+		"save_refused": not map_bootstrap_blocked and (save_file_unreadable or source_save_blocked or boot_save_refused)}
 
 ## Publish the actual stage before its synchronous work. The first frame
 ## lets Loading observe it and the second permits a render. Main instantiated
@@ -11969,7 +11975,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		_note_save(want_background, collection_override)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
-	if equipment523.save_blocked: return ERR_UNAVAILABLE
+	if equipment523.save_blocked or boot_save_refused: return ERR_UNAVAILABLE
 	if not BONUS_STAT_CAP.valid_extension(bonus_stat_cap_extension):return ERR_INVALID_DATA
 	if not EVA_AUTO_POTION.valid_unlocks(eva_auto_potion_unlocks): return ERR_INVALID_DATA
 	var rune_problem: String = SLOT_EXPANDERS.save_problem(collection_override.get(SLOT_EXPANDERS.RUNE_KEY, rune_slot2_unlocked),
@@ -12436,7 +12442,11 @@ var _play_restore_held_total: int = 0
 
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	_play_restore_held_by_load += 1
+	_load_undecided = false
 	await _load_game_steps(quiet, boot_frames)
+	if boot_frames and _load_undecided and is_inside_tree():
+		boot_save_refused = true
+		BOOT_LOG.mark("save_refused", {"reason": _hud_message_text()})
 	_play_restore_held_by_load -= 1
 	if _play_restore_held_by_load == 0 and _play_restore_after_load:
 		_play_restore_after_load = false
@@ -12485,6 +12495,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return
+	_load_undecided = true
 	# JSON.parse_string() emits an engine ERROR on invalid saves even if handled.
 	# The explicit parser returns an error code, so damaged local saves can be
 	# rejected without corrupting the current session or failing a smoke test.
@@ -12923,6 +12934,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# Reject missing/corrupt saves and failed migration backups before retiring
 	# any live combat, summons or shields. Only an accepted load may reset them.
 	source_save_blocked = false
+	boot_save_refused = false
+	_load_undecided = false
 	_clear_combat_actions()
 	stage = FRAME_HITCH.detail_next("load.restore_protection", stage)
 	warehouse.restore(data.get("warehouse", {}))
@@ -17212,6 +17225,7 @@ func _refresh_ammo_counters(potions: bool = true) -> void:
 			var bag: Variant=hud.get("lineage_inventory_ui")
 			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
 	if not potions: return
+	if not shown.is_empty() and hud.has_method("publish_counted_ammo"): hud.publish_counted_ammo(shown, inventory)
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:

@@ -2253,6 +2253,7 @@ func refresh_storage_window() -> Dictionary:
 
 ## Bag items that changed outside the window; false: ask again later.
 func follow_storage_bag(seen: Dictionary) -> bool:
+	if storage_window_is_open() and not _native_buttons.is_capturing():_storage_window.drop_lost_press()
 	return _storage_window.follow_bag(seen) if storage_window_is_open() else true
 
 func close_storage_window() -> void:
