@@ -4,7 +4,7 @@
   "minimum_hunt_seconds": 60,
   "efficiency_percent": 50,
   "minimum_away_minutes": 10,
-  "maximum_away_hours": 8,
+  "maximum_away_hours": 24,
   "rare_grade_value": 4,
-  "rare_kills_maximum": 20000
+  "rare_kills_maximum": 60000
 }
