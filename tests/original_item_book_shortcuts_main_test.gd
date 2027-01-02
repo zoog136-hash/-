@@ -208,6 +208,7 @@ func _production_progress(production: RefCounted) -> void:
 			runtime.state.revision+=1
 			h.open_crafting(CRAFT_RECIPE)
 			await frames()
+		while production.filling():await process_frame
 		var expected: int=rows.size()-marked
 		var entry: Node=production._item_rows.get(production._item_ids.find(CRAFT_RECIPE))
 		if not ck(entry!=null and entry.is_visible_in_tree(),"selected craft is mounted"):break

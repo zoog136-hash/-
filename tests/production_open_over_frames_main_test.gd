@@ -38,7 +38,7 @@ func covered(x: Object) -> bool:
 ## Runs the fill to its end: {frames, most: the most recipes asked in one,
 ## msec: the longest frame, total}.
 func fill(x: Object, label: String, each: Callable=Callable()) -> Dictionary:
-	var run_of: Dictionary={"frames":0,"most":0,"msec":0.0,"total":0.0}
+	var run_of: Dictionary={"frames":0,"most":0,"last":0,"msec":0.0,"total":0.0}
 	var clear: bool=true
 	while x.filling() and int(run_of.frames)<2000:
 		clear=clear and covered(x)
@@ -47,7 +47,8 @@ func fill(x: Object, label: String, each: Callable=Callable()) -> Dictionary:
 		await process_frame
 		var msec: float=(Time.get_ticks_usec()-from)/1000.0
 		run_of.frames+=1
-		run_of.most=maxi(run_of.most,x.craftable_checks-asked)
+		run_of.last=x.craftable_checks-asked
+		run_of.most=maxi(run_of.most,run_of.last)
 		run_of.msec=maxf(run_of.msec,msec)
 		run_of.total+=msec
 		if each.is_valid() and x.filling():each.call(run_of.frames)
@@ -120,6 +121,29 @@ func exact(_archive: String) -> void:
 		same("kept, "+press,false)
 		x._set_category("")
 	x._set_tab("equip")
+	# A link to the recipe the kept window showed in another tab or category.
+	for from_tab: String in ["search","forge"]:
+		x._set_tab(from_tab)
+		if from_tab=="search":
+			x._query="검"
+			x._stage()
+		else:x._set_category(str(x._categories(w)[1][0]))
+		var linked: String=""
+		for id: String in x._item_ids:
+			if linked.is_empty() and id.begins_with("patch523:"):linked=id
+		if not ck(not linked.is_empty(),from_tab+": has a recipe to link to"):continue
+		x._select(linked)
+		ck(x.last_result.selected==linked,from_tab+": it is chosen")
+		var was: Array=[x.tab(),x.category()]
+		ck(was[0]==from_tab and (from_tab=="search" or not was[1].is_empty()),"%s: shown in %s" % [from_tab,was])
+		await shut()
+		opened("link from "+from_tab,linked)
+		ck(x.selected()==linked,from_tab+": the link keeps its recipe")
+		evidence["link_"+from_tab]=[was,[x.tab(),x.category()]]
+		await fill(x,"link from "+from_tab)
+		same("link from "+from_tab,false)
+	x._query=""
+	x._set_tab("equip");x._set_category("")
 	# 4. Closed while it fills: nothing is kept, and it opens again.
 	for after: int in [0,1,3]:
 		await shut()
@@ -177,9 +201,39 @@ func exact(_archive: String) -> void:
 	same("bag changed",false)
 	materials(FIRST_KINDS)
 	await again(x)
-	evidence["adena_moves"]=await fill(x,"adena moves every frame",func(_at: int) -> void:w.gold+=1)
-	ck(int(evidence.adena_moves.frames)<=6,"and it does not wait for the adena to rest: %d" % evidence.adena_moves.frames)
-	same("adena moves",false)
+	# Hunting: nothing is asked again for the adena or an arrow, and a bag that
+	# never rests neither starves the fill nor puts the rest in one frame.
+	var arrows: String="화살"
+	var worn: Array=[w.equipped_ammo,w.ammo_unequipped,w.equipped_items.get("weapon",{})]
+	w.equipped_items["weapon"]={"name":"시험 활","type":"활","slot":"weapon","instance_id":""}
+	w.equipped_ammo=arrows;w.ammo_unequipped=false
+	w._invalidate_equipment_static()
+	w.inventory[arrows]=5000
+	arrows=w._current_ammo_name()
+	ck(not arrows.is_empty(),"arrows are worn: "+arrows)
+	var moves: Dictionary={"adena":func(_at: int) -> void:w.gold+=1,
+		"arrow":func(_at: int) -> void:w.inventory[arrows]=int(w.inventory[arrows])-1,
+		"bag":func(at: int) -> void:w.inventory["시험 물약"]=at}
+	for what: String in moves:
+		w.inventory[arrows]=5000
+		await again(x)
+		var begun: int=x.craftable_checks
+		var restarts: Array[int]=[0]
+		var moving: Dictionary=await fill(x,what+" moves every frame",func(at: int) -> void:
+			restarts[0]=maxi(restarts[0],x._opening.restarts)
+			moves[what].call(at))
+		evidence[what+"_moves"]=moving
+		var asked: int=x.craftable_checks-begun
+		ck(restarts[0]==(1 if what=="bag" else 0),what+" moves: begun again %d times" % restarts[0])
+		ck(moving.last<=40 and moving.most<asked and asked<x._item_ids.size()*2,"%s moves: the last frame asks %d, the most in one %d of %d" % [what,moving.last,moving.most,asked])
+		same(what+" moves",false,true)
+		var order: Array[String]=x._item_ids.duplicate()
+		ck(x._ready_key.is_empty(),what+" moves: answers of several bags are not kept")
+		x._order_key=[];x._stage()
+		ck(x._item_ids==order,what+" moves: the order is the one of a new window")
+	w.inventory.erase("시험 물약");w.inventory.erase(arrows);w.equipped_ammo=worn[0];w.ammo_unequipped=worn[1];w.equipped_items["weapon"]=worn[2]
+	w._invalidate_equipment_static()
+	w._sync_item_instances();w.mark_ownership_changed()
 	# 8. A caller that wants all of it now.
 	await again(x)
 	ck(x.filling() and x.complete().get("recipes",0)==x._item_ids.size() and not x.filling(),"complete() gives the whole window")
@@ -192,6 +246,14 @@ func exact(_archive: String) -> void:
 	await process_frame
 	ck(x.filling(),"filling as the world goes")
 	print("PRODUCTION_OPEN_FRAMES_EVIDENCE ",JSON.stringify(evidence))
+
+## The 대장간 icons move: both windows are compared at the same frame of them.
+func fresh_of(shown: Object,kept_order: bool) -> Object:
+	var fresh: Object=super.fresh_of(shown,kept_order)
+	for x: Object in [shown,fresh]:
+		for node: Node in x._scene.find_children("*","Node2D",true,false):
+			if node.has_method("playback_status") and node.playback_status().get("playing",false):node.seek_frame(0.0)
+	return fresh
 
 ## Opened with nothing ready.
 func again(x: Object, recipe: String="") -> void:

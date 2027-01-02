@@ -216,6 +216,8 @@ func open(parent: Node, world: Node, focus_id: String="", sliced: bool=false) ->
 	if not kept:return _begin_fill() if sliced else _stage()
 	reopens+=1
 	if focus and last_result.get("selected")!=focus_id:return _begin_fill() if sliced else _stage()
+	# The kept tree draws another tab or category: it is built anew.
+	if sliced and (last_result.get("tab")!=_tab or last_result.get("category")!=_category or last_result.get("sub2")!=_sub2):return _begin_fill()
 	# Another bag than the kept order was made with.
 	if sliced and _ready_first and _order_inputs(world)!=_order_key:return _begin_fill(not str(last_result.get("selected","")).is_empty())
 	return _show_kept()
@@ -355,6 +357,7 @@ func close(keep_warm: bool=true) -> void:
 	if not _progress.is_empty():_end_progress()
 	# A window that is still being filled has nothing worth keeping.
 	if filling():
+		if _opening.moved:_order_key=[]
 		_stop_fill()
 		keep_warm=false
 	close_search()
@@ -670,10 +673,13 @@ func _build_end(world: Node) -> void:
 ## order or category tap, a chosen recipe) finishes it at once the same way.
 ## Nothing prepared outlives the fill.
 const FILL_USEC: int=24000
-## A bag that changed under the fill starts its answers again; after this many
-## times the rest is done at once instead (every kill moves the adena).
-const FILL_RESTARTS: int=2
-## {frame: begun in, at: next step, key, ids, next, restarts, kept, reads, jobs, rows}
+## A bag that changed under the fill starts its answers again, this many times.
+## After that, and when only the adena or the worn arrows moved (every kill and
+## every shot), the fill goes on: the list keeps the order its answers gave, as
+## an open window does when the bag changes (_kept_order), and the stage that
+## ends the fill asks every shown mark, amount and the chosen recipe afresh.
+const FILL_RESTARTS: int=1
+## {frame: begun in, at: next step, key, seen, ids, next, restarts, moved, kept, reads, jobs, rows}
 var _opening: Dictionary={}
 ## The window _stage_empty made, until the stage that fills it.
 var _empty_scene: Node2D
@@ -690,6 +696,7 @@ func _begin_fill(kept: bool=false) -> Dictionary:
 	# 메인 and 검색 are drawn with other parts, 즐겨찾기 is short.
 	if _tab in ["main","favorites","search"]:return _show_kept() if kept else _stage()
 	var reused: bool=filling() and not _opening.kept
+	if filling() and _opening.moved:_order_key=[]
 	var rows: Node=_stop_fill()
 	if rows!=null:rows.queue_free()
 	_in_place=""
@@ -703,7 +710,7 @@ func _begin_fill(kept: bool=false) -> Dictionary:
 		_cover(false)
 		return _stage()
 	_empty_scene=null
-	_opening={"frame":Engine.get_process_frames(),"at":"book","key":[],"ids":[],"next":0,"restarts":-1,"kept":kept,"reads":{},"jobs":[],"rows":null}
+	_opening={"frame":Engine.get_process_frames(),"at":"book","key":[],"seen":[],"ids":[],"next":0,"restarts":-1,"moved":false,"kept":kept,"reads":{},"jobs":[],"rows":null}
 	(Engine.get_main_loop() as SceneTree).process_frame.connect(_fill_frame)
 	_publish_stage(0,0,{},0,0)
 	last_result["filling"]=true
@@ -742,6 +749,8 @@ func _stop_fill() -> Node:
 	if not filling():return null
 	var rows: Variant=_opening.rows
 	var kept: bool=_opening.kept
+	# Answers of more than one state of the bag are this fill's only.
+	if _opening.moved:_ready_key=[]
 	_opening={}
 	(Engine.get_main_loop() as SceneTree).process_frame.disconnect(_fill_frame)
 	if is_open():
@@ -758,13 +767,21 @@ func _fill_frame() -> void:
 		return
 	var key: Array=_character_inputs(world)
 	if key!=_opening.key:
+		var seen: Array=_fill_inputs(world,key)
+		if seen!=_opening.seen and int(_opening.restarts)<FILL_RESTARTS:
+			_opening.restarts+=1
+			_opening.moved=false
+			_opening.next=0
+			if _opening.at!="book":_opening.at="list"
+			if is_instance_valid(_opening.rows):_opening.rows.free()
+		else:
+			_opening.moved=true
+			_ready_key=key
+			if _opening.at in ["rows","done"] and _ready_first:_order_key=_order_inputs(world)
 		_opening.key=key
-		_opening.restarts+=1
-		_opening.next=0
-		if _opening.at!="book":_opening.at="list"
-		if is_instance_valid(_opening.rows):_opening.rows.free()
+		_opening.seen=seen
 	# The finished window has a frame of its own.
-	if _opening.at=="done" or int(_opening.restarts)>FILL_RESTARTS:
+	if _opening.at=="done":
 		var result: Dictionary=complete()
 		var hud: Variant=_hud.get_ref() if _hud!=null else null
 		if is_instance_valid(hud) and hud.get("original_main_ui_status") is Dictionary:hud.original_main_ui_status["production_window"]=result
@@ -783,6 +800,18 @@ func _fill_frame() -> void:
 	_build_end(world)
 	FRAME_HITCH.detail("craft.fill",started)
 	FRAME_HITCH.add_self("ui_crafting",started,nested)
+
+## _character_inputs without what fighting moves: the adena, and how many of the
+## worn arrows are left.
+static func _fill_inputs(world: Node, key: Array) -> Array:
+	var seen: Array=key.duplicate()
+	seen[1]=0
+	var arrows: String=world._current_ammo_name() if world.has_method("_current_ammo_name") else ""
+	if int((world.inventory as Dictionary).get(arrows,0))>0:
+		var bag: Dictionary=(world.inventory as Dictionary).duplicate()
+		bag[arrows]=1
+		seen[0]=bag.hash()
+	return seen
 
 ## One piece of work for the coming stage.
 func _fill_step(world: Node) -> void:
