@@ -111,6 +111,7 @@ func run() -> void:
 	lands(world)
 	at_once()
 	on_the_loading_path()
+	budgets()
 	opened_in_play()
 	var originals: bool = original_tables()
 	# The list is taken at all: alone in its world, it uses less.
@@ -268,6 +269,25 @@ func on_the_loading_path() -> void:
 	idle.free()
 	KEPT.reset()
 	LINKS.reset_shared()
+
+## A frame's share: 1 ms, more in frames that only wait, a twentieth of slow ones.
+func budgets() -> void:
+	var limit: int = Engine.max_fps
+	var scale: float = Engine.time_scale
+	KEPT._spare = 0
+	Engine.max_fps = 60
+	check(KEPT.budget(1.0 / 60.0) == 1250 and KEPT.budget(1.0 / 60.0) == 1500, "a little more in every frame that reaches the limit")
+	for turn: int in 40: KEPT.budget(1.0 / 60.0)
+	check(KEPT.budget(1.0 / 60.0) == 4000, "never over 4 ms")
+	check(KEPT.budget(1.0 / 30.0) == 1666 and KEPT.budget(1.0 / 55.0) == 1000, "a late frame takes it back")
+	check(KEPT.budget(0.5) == 2000, "a long frame does not ask for more than 2 ms")
+	Engine.time_scale = 0.5
+	check(KEPT.budget(1.0 / 120.0) == 1250, "slow motion is not a fast frame")
+	Engine.time_scale = scale
+	Engine.max_fps = 0
+	KEPT._spare = 0
+	check(KEPT.budget(1.0 / 200.0) == 1000, "without a limit nothing is known to spare")
+	Engine.max_fps = limit
 
 ## What is opened later: the SP2 manifest, the original index and
 ## item templates, each once.

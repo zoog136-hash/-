@@ -978,8 +978,6 @@ func _ready() -> void:
 	if not await _boot_frame(): return
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
-	KEPT_TABLES.share_now(self, "patch523_equipment/data")
-	KEPT_TABLES.share_now(self, "patch523_equipment/recipes")
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):

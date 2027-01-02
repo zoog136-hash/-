@@ -13,6 +13,8 @@ const SHARED = preload("res://scripts/resources/shared_values.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const BUDGET_USEC: int = 1000
+const BUDGET_SLOW_USEC: int = 2000
+const BUDGET_SPARE_USEC: int = 3000
 const LARGE: int = 256
 ## Value texts and key lists remembered by the pass at once: most texts are
 ## unique, and their index must neither grow nor be dropped in one long step.
@@ -28,20 +30,16 @@ const TABLES: Array = [
 	["original_skills/catalog/source523/profiles", false],
 	["patch523_equipment/recipes", true],
 	["patch523_equipment/data", false],
-	["source_shop/inventory_tickets/document/tickets", true],
 	["source_shop/inventory_tickets/document/pools", true],
 	["quest_service/index", false],
 	["titles/source/quests", true],
 	["growth/guardian_source/data", true],
-	# The same rows by ID, with the same pool.
-	["growth/guardian_source/_selected_rows", true],
 	["growth/source523/data", true],
 	["unconfirmed523/source/_metadata", false],
 	# Chunk workers read `_members` and the open record file, never the Lands.
 	["_current523_aden_play_controller/_cached_catalog/_lands", false],
 	["monsterbook523/_indexes", false],
 	["equipment_collections/_rows", false],
-	["option_awakening/core/native_conditions/profiles", false],
 	# Not `pack` itself: its indexes and set cache are written there.
 	["equipment523/store/pack/tables", true],
 	["equipment523/store/pack/bonuses", true],
@@ -71,6 +69,7 @@ static var _index_done: bool = false
 static var _template_done: String = ""
 static var _template_seen: String = ""
 static var _look_in: int = 0
+static var _spare: int = 0
 ## Tables shared on the loading path: path -> the world they belong to.
 static var _done: Dictionary = {}
 ## Test switch: false leaves the loading path's tables to the pass.
@@ -148,6 +147,15 @@ static func _refill(row: Dictionary, values: Array, names: Dictionary, shapes: D
 	for key: Variant in shared:
 		row[key] = values[at]
 		at += 1
+
+## What a frame may spend: a twentieth of a slow one, and more and more while the
+## frames reach the frame limit, when the time would only be waited out. A frame
+## that is late takes it back. 1 ms a frame took minutes on a phone.
+static func budget(delta: float) -> int:
+	var spent: float = delta / maxf(Engine.time_scale, 0.001)
+	if Engine.max_fps > 0 and spent <= 1.05 / Engine.max_fps: _spare = mini(_spare + 250, BUDGET_SPARE_USEC)
+	else: _spare = 0
+	return maxi(BUDGET_USEC + _spare, mini(int(spent * 50000.0), BUDGET_SLOW_USEC))
 
 ## One frame's share of the work; true while some is left.
 static func step(world: Object, budget_usec: int = BUDGET_USEC) -> bool:
