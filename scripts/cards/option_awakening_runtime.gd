@@ -743,6 +743,8 @@ func _active_summon_timers() -> int:
 func refresh_summon_timers() -> void:
 	var active: int=_active_summon_timers()
 	if active==_last_active_summon_timers:return
+	# The first look after the start: both still run, so they did in every read before it.
+	if _last_active_summon_timers==-1 and active==3:_last_active_summon_timers=active;return
 	var expired: bool=active!=3 and (active & _last_active_summon_timers)!=_last_active_summon_timers
 	_last_active_summon_timers=active;_bonus_signature.clear();world._invalidate_equipment_static()
 	if expired:

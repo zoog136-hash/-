@@ -11071,6 +11071,7 @@ func _update_hud(by: String = "outside") -> void:
 
 ## Why a cost still published the whole HUD (totals of the phone log).
 func _material_hud_refused(why: String) -> bool:
+	FRAME_HITCH.count_untrailed(HITCH_DRAWS.REFUSED + why)
 	HITCH_DRAWS.ran(HITCH_DRAWS.REFUSED + why, FRAME_HITCH.now())
 	return false
 
@@ -16365,6 +16366,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	var growth_record: Dictionary = growth.stat_record()
 	if not growth_record.is_empty(): records.append(growth_record)
 	var extra_record: Dictionary = unconfirmed523.stat_record()
+	unconfirmed523.worn_record = extra_record.duplicate()
 	if not extra_record.is_empty(): records.append(extra_record)
 	var half_record: Dictionary = half_elixir.stat_record()
 	if not half_record.is_empty(): records.append(half_record)

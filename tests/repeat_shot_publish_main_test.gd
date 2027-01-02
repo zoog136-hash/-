@@ -30,6 +30,7 @@ func cases() -> void:
 	world.mark_ownership_changed()
 	world._update_hud()
 	shot(target, "the last arrows", 1, 3)
+	first_second(target)
 	# 무형 화살: too few arrows for three, then none.
 	world.inventory[ARROWS] = 2
 	world.mark_ownership_changed()
@@ -42,6 +43,46 @@ func cases() -> void:
 	shot(target, "무형 화살 without arrows", 0, 0)
 	combination(target)
 	skills.progression.on.erase(TRIPLE)
+
+## The world's first second after a load, and the second after a new level, looked
+## at clocks and rules that had moved no stat, yet counted as an equipment
+## change: the first attack derived the whole sheet again (phone 523.2622:
+## attack.repeat 285 ms with hud.publish_stats 208 ms inside).
+func first_second(target: TwilightMonster) -> void:
+	world.inventory[ARROWS] = 900
+	world.equipped_ammo = ARROWS
+	world.mark_ownership_changed()
+	world._update_hud()
+	var service: Object = world.equipment523
+	world.unconfirmed523._expiry_signature = ""
+	world.option_awakening._last_active_summon_timers = -1
+	var rules: Dictionary = service.compact_smelt_rules
+	if rules.is_empty(): rules = {"source_sha256":"none"}
+	service.compact_smelt_rules = {}
+	service._compact_smelt_job = Thread.new()
+	service._compact_smelt_job.start(func() -> Dictionary: return {"rules":rules, "usec":0})
+	while service._compact_smelt_job.is_alive(): OS.delay_msec(1)
+	var changes: int = world._equipment_changes
+	service.tick(world, 0.01)
+	check(service.compact_smelt_rules == rules, "the smelting rules have arrived")
+	world.option_awakening.refresh_summon_timers()
+	world.unconfirmed523.advance_time()
+	check(world._equipment_changes == changes, "the first second changes no equipment: %d marks" % (world._equipment_changes - changes))
+	shot(target, "the first one after a load", 0, 3)
+	world.level += 1
+	world._update_hud()
+	world.unconfirmed523.advance_time()
+	shot(target, "a second after a new level", 0, 3)
+	world.level -= 1
+	# A bonus the worn records took and that is gone is a change.
+	world._update_hud()
+	world._all_equipped_records()
+	changes = world._equipment_changes
+	world.unconfirmed523.worn_record = world.unconfirmed523.stat_record().merged({"atk":5}, true)
+	world.unconfirmed523._expiry_signature = ""
+	world.unconfirmed523.advance_time()
+	check(world._equipment_changes == changes + 1, "a bonus the worn records still hold marks them")
+	world._update_hud()
 
 func give(id: int, amount: int, level: int) -> String:
 	var staged: Dictionary = SUPPLY.stage(world, [{"item_class_id":id, "amount":amount, "bless_raw":1, "enchant":level}], ORIGIN)

@@ -32,6 +32,8 @@ var _committing_plan: String = ""
 var _held_requests: Dictionary = {}
 var _held_consumption: Dictionary = {}
 var _expiry_signature: String = ""
+## stat_record() as the world's worn records last took it.
+var worn_record: Dictionary = {}
 var _event_nonce: String = Crypto.new().generate_random_bytes(12).hex_encode()
 var _last_survival_tick: String = ""
 var time_policy: Dictionary = {}
@@ -159,7 +161,9 @@ func advance_time() -> void:
 	if signature != _expiry_signature:
 		_expiry_signature = signature
 		rebuild()
-		if world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
+		# The first look after a load and a new level alone change no bonus: marked
+		# as an equipment change, they made the next shot derive every stat again.
+		if stat_record() != worn_record and world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
 
 func now() -> int:
 	return test_now if test_now > 0 else int(Time.get_unix_time_from_system())
