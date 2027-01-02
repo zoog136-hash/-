@@ -98,6 +98,10 @@ func resolve(id: String) -> Dictionary:
 func definitions() -> Array:
 	return _by_id.values().duplicate(true)
 
+## The same rows as the service keeps, in the same order: read only.
+func rows_view() -> Array:
+	return _by_id.values()
+
 func availability(id: String) -> Dictionary:
 	var c: Dictionary = resolve(id)
 	if c.is_empty():

@@ -17,13 +17,30 @@ const ABSOLUTE_SENTENCES = {
 	81:{1:"스턴 상태 대미지 리덕션+5", 2:"원거리 연사 대미지 리덕션+5", 3:"아머 브레이크 피해량 감소 18%"},
 	54:{4:"스턴 적중 +5%"},
 }
+## Import evidence of tools/import_symbol523.py: nothing in the game reads it.
+const UNREAD: Array[String] = ["source_archives","tables","payments","shop","ui_evidence","local_adapters",
+	"pvp_only_adapters","single_player_adapters","estimated_adapters","unresolved"]
 var data: Dictionary = {}
 
 func _init() -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if parsed is Dictionary and parsed.get("source_snapshot") == "patch523":
 		data = parsed
+		_drop_unread()
 		_adopt_original_rows()
+
+## recharge() is the only reader of item_bonuses: the item and the option's
+## name. Equal pairs are one entry; the list keeps its order and size.
+func _drop_unread() -> void:
+	for key: String in UNREAD: data.erase(key)
+	var bonuses: Variant = data.get("item_bonuses")
+	if not bonuses is Array: return
+	var shared: Dictionary = {}
+	for index: int in range(bonuses.size()):
+		var detail: Dictionary = bonuses[index]
+		var key: Array = [detail.row.ItemClassID,detail.type.Name]
+		if not shared.has(key): shared[key] = {"row":{"ItemClassID":key[0]},"type":{"Name":key[1]}}
+		bonuses[index] = shared[key]
 
 func _original_row(table: String, cached: Dictionary) -> Dictionary:
 	var value: Variant = cached.get("ID")
@@ -93,7 +110,7 @@ func _adopt_original_rows() -> void:
 					if options is Array:
 						for detail: Variant in options:
 							if detail is Dictionary: _original_detail(detail,"SymbolAbsoluteBonusView")
-	for pair: Array in [["constants","SymbolConstant"],["probabilities","SymbolEnchantProbability"],["payments","SymbolPayment"],["enchant_levels","SymbolEnchant"]]:
+	for pair: Array in [["constants","SymbolConstant"],["probabilities","SymbolEnchantProbability"],["enchant_levels","SymbolEnchant"]]:
 		_original_full_list(data,pair[0],pair[1])
 	_original_list(data,"dates","DateTimes_Korean")
 	var items: Variant = data.get("items")
@@ -104,13 +121,6 @@ func _adopt_original_rows() -> void:
 	if grades is Dictionary:
 		for grade: Variant in grades.values():
 			if grade is Dictionary: _original_field(grade,"row","Grade")
-	var item_bonuses: Variant = data.get("item_bonuses")
-	if item_bonuses is Array:
-		for detail: Variant in item_bonuses:
-			if not detail is Dictionary: continue
-			_original_field(detail,"row","ItemBonus")
-			_original_field(detail,"bonus","Bonus")
-			_original_field(detail,"type","BonusType")
 	_original_field(data,"delete_time_application","BonusApplicationType")
 	var invoke: Variant = data.get("veil_invoke")
 	if invoke is Dictionary:
@@ -131,7 +141,6 @@ func apply(config: Dictionary) -> void:
 			for stage: Dictionary in row.effects:
 				for key: String in stage.keys():
 					if key.begins_with("local_"):stage.erase(key)
-		row["source_absolute"] = native.absolute.duplicate(true)
 		row["deferred_effects"] = []
 		for detail: Dictionary in native.normal:
 			var label: String = str(detail.description.get("Description",detail.bonus_type.Name))

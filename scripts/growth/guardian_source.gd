@@ -14,6 +14,8 @@ const REWARD_RAW_FIELDS = {"row":"SkillTreeSlotReward","bonus":"Bonus","bonus_ty
 var data: Dictionary = {}
 var nodes: Dictionary = {}
 var _selected_rows: Dictionary = {}
+## SpellClass ID -> its DescData_Korean text (spell_name).
+var _spell_names: Dictionary = {}
 
 func _init() -> void:
 	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA))
@@ -23,6 +25,22 @@ func _init() -> void:
 	_adopt_original_rows()
 	for group: Dictionary in data.guardians:
 		for row: Dictionary in group.nodes: nodes[row.id] = row
+	_drop_unread()
+
+## Nothing reads these after the rows above are adopted (~8 MB): the compiler's
+## source_rows and table_provenance, the selection index and every source table
+## but the constants. With the index gone _selected_original() hands out the row
+## it is given; it only ever replaced a row by an equal one.
+func _drop_unread() -> void:
+	var tables: Dictionary = data.get("source_tables",{})
+	var texts: Dictionary = {}
+	for row: Dictionary in tables.get("DescData_Korean",[]):
+		if not texts.has(int(row.ID)): texts[int(row.ID)] = str(row.Description)
+	for row: Dictionary in tables.get("SpellClass",[]):
+		if not _spell_names.has(int(row.ID)) and texts.has(int(row.DescID)): _spell_names[int(row.ID)] = texts[int(row.DescID)]
+	data["source_tables"] = {"SkillTreeConstant":tables.get("SkillTreeConstant",[])}
+	data.erase("source_rows"); data.erase("table_provenance")
+	_selected_rows.clear()
 
 static func _source_integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
@@ -67,12 +85,9 @@ func _adopt_effect(effect: Dictionary, link_table: String) -> void:
 
 func _adopt_original_rows() -> void:
 	if DEFINITIONS.identity().is_empty(): return
-	for table: String in data.get("source_tables",{}):
-		# Description text remains lazy at the existing spell_name consumer.
-		# Non-ID text keys are retained by _selected_original without new joins.
-		if table=="DescData_Korean": continue
-		var selected: Array = data.source_tables[table]
-		for index: int in range(selected.size()): selected[index] = _selected_original(table,selected[index])
+	# The other source tables go in _drop_unread().
+	var constants: Array = data.get("source_tables",{}).get("SkillTreeConstant",[])
+	for index: int in range(constants.size()): constants[index] = _selected_original("SkillTreeConstant",constants[index])
 	for group: Dictionary in data.get("guardians",[]):
 		for node: Dictionary in group.get("nodes",[]):
 			for reward: Dictionary in node.get("rewards",[]): _adopt_reward(reward)
@@ -119,14 +134,12 @@ func ignore_effects(id: String, level: int) -> Dictionary:
 func rewards(id: String, level: int) -> Array:
 	var out: Array = []
 	for reward: Dictionary in nodes.get(id,{}).get("rewards",[]):
-		if int(reward.row.Level) == level:
-			_adopt_reward(reward)
-			out.append(reward)
+		if int(reward.row.Level) == level: out.append(reward)
 	return out
 
 func upgrade(id: String, next_level: int) -> Dictionary:
 	for row: Dictionary in nodes.get(id,{}).get("upgrades",[]):
-		if int(row.Level) == next_level: return _selected_original("SkillTreeSlotEnchant",row)
+		if int(row.Level) == next_level: return row
 	return {}
 
 func detail(id: String, level: int) -> String:
@@ -160,13 +173,8 @@ func detail(id: String, level: int) -> String:
 
 func constant(name: String) -> float:
 	for row: Dictionary in data.source_tables.get("SkillTreeConstant",[]):
-		if row.Name==name:return float(_selected_original("SkillTreeConstant",row).Value)
+		if row.Name==name:return float(row.Value)
 	return 0
 
 func spell_name(id: int) -> String:
-	for cached: Dictionary in data.source_tables.get("SpellClass",[]):
-		if int(cached.ID)!=id:continue
-		var row: Dictionary = _selected_original("SpellClass",cached)
-		for cached_text: Dictionary in data.source_tables.get("DescData_Korean",[]):
-			if int(cached_text.ID)==int(row.DescID):return str(_selected_original("DescData_Korean",cached_text).Description)
-	return "수호성"
+	return str(_spell_names.get(id,"수호성"))

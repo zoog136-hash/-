@@ -39,6 +39,12 @@ func _frame_value(node: Node2D, cell_width: int) -> int:
 	if texture is AtlasTexture: return int((texture as AtlasTexture).region.position.x / maxf(1.0, cell_width))
 	return -1
 
+## The manifest's own entry: the game keeps none of a retired picture.
+var _manifest: Dictionary = {}
+func _manifest_entry(key: String) -> Dictionary:
+	if _manifest.is_empty(): _manifest = JSON.parse_string(FileAccess.get_file_as_string(VISUALS.PATH)).catalog
+	return _manifest[key]
+
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	var world: TwilightWorld = load("res://Main.tscn").instantiate()
@@ -99,12 +105,12 @@ func _run() -> void:
 				else:
 					var scale_value: Vector2 = world.player.transform_sprite.get_meta("base_scale") if kind == "transform" else world.doll_motion.base_scale
 					motion.apply(node, scale_value)
-				frame_values.append(_frame_value(node, int(VISUALS.record(key).cell[0])))
+				frame_values.append(_frame_value(node, int(_manifest_entry(key).cell[0])))
 				hashes.append(await _draw_pose(node, kind + "-" + str(record.sourceId) + "-" + str(phase)))
 			if hashes[0].is_empty() or hashes[0] == hashes[1]: failures.append("rendered frames did not change " + key)
 			if frame_values[0] == frame_values[1]: failures.append("authored frame did not advance " + key)
 			records.append({"key":key, "name":record.name, "pixel_sha256":hashes, "frames":frame_values,
-				"views_available":VISUALS.record(key).get("directions", 1), "drawn_frames":2, "passed":before == failures.size()})
+				"views_available":_manifest_entry(key).get("directions", 1), "drawn_frames":2, "passed":before == failures.size()})
 			if records.size()%25 == 0:
 				_save()
 				print("FULL_CATALOG_RENDER_PROGRESS ",records.size())

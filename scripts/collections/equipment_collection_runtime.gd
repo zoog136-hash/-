@@ -95,7 +95,9 @@ func configure(host: Node) -> bool:
 		problem = core.last_error
 		save_blocked = true
 		return false
-	_rows = core.definitions()
+	# The service's own rows: nothing writes to them, and definitions() still
+	# hands out a deep copy. A copy here held all 447 collections twice (~6 MB).
+	_rows = core.rows_view()
 	_availability.clear()
 	for row: Dictionary in _rows:
 		_availability[str(row.id)] = core.availability(str(row.id))

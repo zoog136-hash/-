@@ -27,7 +27,7 @@ var problem: String=""
 func _init() -> void:
 	data=CurrentInput.build(Native.cards().get("catalog",{}))
 	problem=str(data.get("problem","")) if data.get("source_definition_archive",{}).is_empty() or data.get("cards",{}).is_empty() else ""
-	cards=data.cards.duplicate(true)
+	cards=data.cards
 	conditions.configure(data.source_server_limits)
 	patch523_conditions.configure(data.source_server_limits)
 	for row: Dictionary in data.tables.get("BuffCardSkillAwakenStat",[]):
@@ -43,6 +43,20 @@ func _init() -> void:
 		if pools.has(key) or int(book.group_row.ID)==0 or int(book.pool_weight_sum)!=100000:
 			problem="원본 스킬 각성 pool 연결 오류";continue
 		pools[key]=book
+	# Only books and spells are read from here on: the cards, the level rows and
+	# the server rows live in the variables above (~5 MB as second copies).
+	data.erase("cards");data.erase("tables");data.erase("source_server_limits")
+
+## A card's BuffCard row and archive identity are also in its catalog record
+## (World keeps catalog_db for the whole session). Where both are equal the card
+## points to the record's own: read only, as view() hands out copies.
+func share_source_cards(catalog: Dictionary) -> void:
+	for category: String in Cards.CATEGORIES:
+		for record: Dictionary in catalog.get(category,[]):
+			var card: Dictionary=cards.get(Cards.card_id(record),{})
+			for pair: Array in [["source_card","source_original_card"],["source_definition_archive","source_definition_archive"]]:
+				var own: Variant=card.get(pair[0]);var kept: Variant=record.get(pair[1])
+				if own is Dictionary and kept is Dictionary and own==kept and own.keys()==kept.keys():card[pair[0]]=kept
 
 static func _invoke_key(deck: int, grade: int, level: int) -> String:return str(deck)+":"+str(grade)+":"+str(level)
 static func fresh_state() -> Dictionary:return {"version":1,"source_snapshot":"base508","cards":{},"revision":0,"rng_state":"","last_operation_id":""}
