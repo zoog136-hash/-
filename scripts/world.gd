@@ -1001,6 +1001,8 @@ func _ready() -> void:
 		else:push_error(skill_awakening.problem)
 	if not card_deck_bonus.configure(self):print("CARD_DECK_BONUS523_HELD "+card_deck_bonus.problem)
 	preload("res://scripts/expedition/reward_cards.gd").register_profiles(self,get_expedition_catalog())
+	# After it: it gives every card a copy of its own.
+	skill_awakening.core.share_source_cards(catalog_db)
 	if not await _boot_frame(): return
 	_boot_step("world_field_services")
 	expedition_local.world = self

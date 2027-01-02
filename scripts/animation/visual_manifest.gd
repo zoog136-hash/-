@@ -29,7 +29,34 @@ static func _ensure() -> void:
 	if not FileAccess.file_exists(PATH): return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if parsed is Dictionary and int(parsed.get("schema", 0)) == 1:
-		_data = compact(parsed)
+		_data = compact(_live(parsed))
+
+## What can still give an answer. The repository's own pictures are retired
+## (retired_assets.gd), so a catalog or item entry without a usable path never
+## gives a picture, a frame or a route: only the monsters' names and paths stay
+## (monster.gd asks whether a name is there). ~5 MB of the manifest's 1,700 rows.
+static func _live(parsed: Dictionary) -> Dictionary:
+	var result: Dictionary = {"catalog":{}, "monsters":{}, "items":{}, "item_names":{}}
+	for section: String in ["catalog", "items"]:
+		var entries: Variant = parsed.get(section)
+		if not entries is Dictionary: continue
+		for key: String in entries:
+			if entries[key] is Dictionary and _shown(entries[key]): result[section][key] = entries[key]
+	var monsters: Variant = parsed.get("monsters")
+	if monsters is Dictionary:
+		for key: String in monsters:
+			if monsters[key] is Dictionary and not monsters[key].is_empty(): result.monsters[key] = {"path":str(monsters[key].get("path", ""))}
+	var names: Variant = parsed.get("item_names")
+	if names is Dictionary:
+		for key: String in names:
+			if result.items.has(str(names[key])): result.item_names[key] = names[key]
+	return result
+
+static func _shown(entry: Dictionary) -> bool:
+	for field: String in ["atlas", "path", "ground_path"]:
+		var path: String = str(entry.get(field, ""))
+		if _safe(path) and not preload("res://scripts/resources/retired_assets.gd").retired(path): return true
+	return false
 
 ## The manifest repeats the same track lists, cells, offsets and bindings for
 ## hundreds of entries. Share each equal sub-value once (shared_values.gd);
