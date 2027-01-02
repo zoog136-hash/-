@@ -230,10 +230,9 @@ func _compare_collections(data: Dictionary, catalog: Dictionary, label: String) 
 	var before: int = hash(data)
 	var slim: RefCounted = RULES.new()
 	var full: RefCounted = RULES.new()
-	check(RULES.slim_rows and slim.configure(data, catalog), label + ": trimmed rows configure: " + slim.error)
-	RULES.slim_rows = false
+	check(slim.slim_rows and slim.configure(data, catalog), label + ": trimmed rows configure: " + slim.error)
+	full.slim_rows = false
 	check(full.configure(data, catalog), label + ": full rows configure: " + full.error)
-	RULES.slim_rows = true
 	check(hash(data) == before, label + ": the input stays whole")
 	check(slim.availability == full.availability and slim.definitions.size() == full.definitions.size() and not slim.definitions.is_empty(), label + ": the same rows and problems")
 	var wrong: Array = []

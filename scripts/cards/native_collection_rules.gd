@@ -47,8 +47,9 @@ static func accepts_catalog(catalog: Dictionary) -> bool:
 			if not preload("res://scripts/lineagem_base508.gd").native(record): return false
 	return true
 
-## Off in a test: the rows keep every field of the projection.
-static var slim_rows: bool = true
+## Off in a test: the rows keep every field of the projection. Not static: a
+## script with a static variable, and all it loads, would stay loaded at exit.
+var slim_rows: bool = true
 
 ## Takes off what no reader asks for once configure() has checked a row (~9 of
 ## 22 MB: members equal in several collections are then one row). The reward
