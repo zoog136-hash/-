@@ -687,11 +687,26 @@ func schedule_record_position() -> Dictionary:
 ## The existing return-scroll owner (consumable_service, original 239 rule,
 ## current523_return_destination): debit, move and save in one transaction.
 func schedule_use_return_scroll(key: String) -> Dictionary:
+	var ready: Dictionary = _plain_scroll(key)
+	if not ready.get("ok",false): return ready
 	internal_mode_change = true
 	var result: Dictionary = world.consumable_service.use_owned_native_return(key)
 	internal_mode_change = false
 	if result.get("ok",false) and world.get("hud") != null: world.hud.append_log(str(result.get("message","")))
 	return result
+
+## The scroll's owner spends units counted under the name only. With none left
+## but bought ones (stacks with a receipt) the save refused the return and the
+## run stopped; they are handed over first, as a tap on the scroll does.
+func _plain_scroll(key: String) -> Dictionary:
+	if world._item_locked(key,""): return {"ok":true} # Its owner refuses it.
+	var stacks: Script = load("res://scripts/loot/current523_native_stack.gd")
+	var ids: Array[String] = []
+	for uid: String in world.item_instances:
+		var entry: Variant = world.item_instances[uid]
+		if entry is Dictionary and entry.get("name") == key and entry.has(stacks.RECEIPT): ids.append(uid)
+	if ids.is_empty() or int(stacks.warehouse_legacy_quantity(world,key,int(world.inventory.get(key,0)),world.item_instances,ids,false)) > 0: return {"ok":true}
+	return stacks.handoff_plain(world,key)
 
 ## The existing registered-target transaction (preview + commit_plan, the
 ## same code the portal route ran on arrival). It needs no NPC position.

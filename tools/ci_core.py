@@ -181,6 +181,7 @@ CHECKS = [
     ('competition_dungeon523_test', []),
     ('tower_village_first_main_test', []),
     ('tower_schedule_scroll_main_test', []),
+    ('schedule_bought_scroll_main_test', []),
     ('original_boss_presence_main_test', []),
     ('girtas_raid523_main_test', []),
     ('domination_stones523_main_test', []),
@@ -1919,6 +1920,7 @@ ISOLATED_CHECKS = frozenset({
     'coin_pot_touch_main_test',
     'critical_effect_undrawn_notice_test',
     'rules523_auto_main_test',
+    'schedule_bought_scroll_main_test',
     'character_equipped_tap_detail_main_test',
     'character_equipment_refresh_main_test',
     # Saves and reloads on the actual Main.
@@ -3211,6 +3213,7 @@ def main():
                       'competition_dungeon523_test':'COMPETITION_DUNGEON523_RESULT',
                       'tower_village_first_main_test':'TOWER_VILLAGE_FIRST_RESULT',
                       'tower_schedule_scroll_main_test':'TOWER_SCHEDULE_SCROLL_RESULT',
+                      'schedule_bought_scroll_main_test':'SCHEDULE_PRESETS_MAIN_RESULT',
                       'original_boss_presence_main_test':'ORIGINAL_BOSS_PRESENCE_RESULT',
                       'girtas_raid523_main_test':'GIRTAS_RAID_RESULT',
                       'domination_stones523_main_test':'DOMINATION_STONES_RESULT',
