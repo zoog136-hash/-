@@ -37,7 +37,6 @@ func _initialize() -> void: run.call_deferred()
 
 func run() -> void:
 	limits_synthetic()
-	relics()
 	policy_choices(synthetic_limits(), "made-up")
 	relations_synthetic()
 	effect_index_synthetic()
@@ -140,32 +139,6 @@ func policy_choices(rows: Array, label: String) -> void:
 		if equal and (choice.get_item_text(at + 1) != labels[at] or not same(choice.get_item_metadata(at + 1), wanted[labels[at]])): equal = false
 	check(equal, "%s: the policy window offers the same %d servers" % [label, labels.size()])
 	view.free()
-
-func relics() -> void:
-	var levels := GDScript.new()
-	levels.source_code = "extends RefCounted\nstatic var _rules: Dictionary = {}\nstatic var _conditions = preload(\"res://scripts/cards/source_collection_conditions.gd\").new()\n"
-	check(levels.reload() == OK, "stand-in relic rules")
-	levels.set("_rules", {"ok":true, "server_rows":[limit(5.0, 3.0, "KR", 1.0)]})
-	LIMITS.pack_relics(levels)
-	var conditions: RefCounted = levels.get("_conditions")
-	var korea: Dictionary = {"source_snapshot":"patch523", "ServiceRegionCode":"KR", "WorldNo":1}
-	check(conditions.get_script() == LIMITS and conditions.evaluate(3, korea).get("matched_source_row_id") == 5, "rules loaded before are packed")
-	check((levels.get("_rules") as Dictionary).server_rows.is_empty(), "their second copy is released")
-	LIMITS.pack_relics(levels)
-	check(is_same(levels.get("_conditions"), conditions), "a second world keeps the packed ones")
-	var newer: Array = [limit(6.0, 4.0, "KR", 1.0)]
-	conditions.configure(newer)
-	check(newer.is_empty() and conditions.evaluate(4, korea).status == "eligible" and conditions.evaluate(3, korea).status == "definition_missing", "a later load packs its own rows")
-	var odd: Array = [limit(6.0, 4.0, "KR", 1.5)]
-	conditions.configure(odd)
-	check(odd.size() == 1, "rows kept whole are left where they are")
-	# The real rules take it, too (their static variables are set by name).
-	var real: GDScript = load("res://scripts/cards/relic_spell_levels.gd")
-	var own: RefCounted = real._conditions
-	LIMITS.pack_relics(real)
-	check(real._conditions.get_script() == LIMITS, "the relic rules hold packed conditions")
-	real._conditions = own
-	levels.set("_conditions", null)
 
 ## One staged model of made-up tables: every table the input requires, the
 ## relation tables with rows.

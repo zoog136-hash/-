@@ -1,18 +1,18 @@
 extends "res://scripts/cards/source_collection_conditions.gd"
 ## The same answers as source_collection_conditions.gd (a bake key input, so it
-## stays as it is) without a Dictionary per ServerLimit row. Each of the seven
+## stays as it is) without a Dictionary per ServerLimit row. Each of the
 ## owners held its own deep copy of thousands of rows (~14 MB together). A row
 ## is three integers here: its region's place in `_regions`, WorldNo and ID.
 ## No static variable: a script that has one stays loaded at exit, and all that
-## it loads with it. Rows that do not fit (another type, a broken or huge number) keep the full
-## form in `profiles`, which is empty otherwise.
+## it loads with it.
+## Rows that do not fit (another type, a broken or huge number) keep the full form in
+## `profiles`, which is empty otherwise.
 const INT32_MAX: int = 2147483647
 var _sets: PackedInt32Array = PackedInt32Array() # limit set IDs, ascending
 var _starts: PackedInt32Array = PackedInt32Array() # first row of each set, one more for the end
 var _rows: PackedInt32Array = PackedInt32Array() # region, WorldNo, ID; a set keeps its row order
 var _regions: PackedStringArray = PackedStringArray()
 var _world_type: int = TYPE_FLOAT
-var _empties_rows: bool = false # pack_relics
 
 func configure(rows: Array) -> void:
 	profiles.clear()
@@ -20,7 +20,6 @@ func configure(rows: Array) -> void:
 	if not _pack(rows):
 		_clear()
 		super.configure(rows)
-	elif _empties_rows and not rows.is_read_only(): rows.clear()
 
 func _clear() -> void:
 	_sets = PackedInt32Array()
@@ -112,17 +111,3 @@ func servers() -> Array[Dictionary]:
 		seen[key] = true
 		result.append({"ServiceRegionCode":_regions[_rows[at]], "WorldNo":type_convert(_rows[at + 1], _world_type)})
 	return result
-
-## The relic rules (relic_spell_levels.gd) are hashed into bakes, so their file
-## keeps naming the full form. Main gives them this one before they load. Their
-## `_rules` hold one more whole ServerLimit table ("server_rows") that only
-## configure() reads: it is emptied once packed.
-static func pack_relics(levels: GDScript) -> void:
-	var current: Variant = levels.get("_conditions")
-	if not current is RefCounted or current.get("_empties_rows") == true: return
-	var conditions: RefCounted = new()
-	conditions._empties_rows = true
-	# Rules loaded before this world: theirs are packed now.
-	var rules: Variant = levels.get("_rules")
-	if rules is Dictionary and rules.get("server_rows") is Array: conditions.configure(rules.server_rows)
-	levels.set("_conditions", conditions)
